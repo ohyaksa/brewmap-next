@@ -4,7 +4,9 @@
 - Decision: `BM-00-DEC-20261126-006 v0.1`
 - Repository baseline: `95b2df607d902adca245379a5730f8649d7ae21d`
 - Executable-code baseline: `4233d41869d1280664ebea3914f4b2994ea33038`
-- Status: **Design consolidation only — no implementation authorization**
+- Status: **Design consolidation, corrected by ALL-006 — no implementation authorization**
+- Follow-up alignment: `BM-00-REQ-20261127-ALL-006`
+- Authority: `BM-02-D05-LOGICAL-CONTRACT-20261126-001 v0.3` is authoritative for lifecycle state and Audit semantics. This document consolidates service/adapter boundaries; `PASSWORD_CHANGE_CONTRACT.md` is the supporting password policy and flow contract. In conflicts, 02_4 v0.3 prevails and the discrepancy is reported to 00_9.
 - PR #1: remain Draft and unmerged
 
 ## 1. Scope and preservation
@@ -41,7 +43,7 @@ A successful password change updates only the Firebase Authentication credential
 
 ## 3. Authentication service contract
 
-The application-facing service owns workflow and policy. The Firebase Auth adapter owns provider-specific operations. The account-state adapter reads the existing authoritative account-state field.
+The application-facing service owns workflow and policy. The Firebase Auth adapter owns provider-specific operations. The account-state adapter reads the existing authoritative account-state field. The 02_4 v0.3 contract is authoritative; neither this document nor the supporting password contract may redefine its entity, field, enum semantics, or Audit event.
 
 ### 3.1 Application-facing methods
 
@@ -159,7 +161,7 @@ Only invoke this method after the user explicitly chooses Change password and su
 5. Call `validateUserPassword(newPassword)` at this point only. Accept 6–12 characters; numeric-only is allowed.
 6. Call `reauthenticateCurrentUser({currentPassword})`.
 7. If reauthentication succeeds, call `updateCurrentUserPassword({newPassword})`.
-8. Only after the provider confirms success, emit a non-secret success event to the existing Audit mechanism, if 02_4's approved Audit contract supports it.
+8. Only after the provider confirms success, append the required `PASSWORD_CHANGED` success event to the existing Audit structure, using only fields permitted by the 02_4 Audit contract. This event is mandatory under the existing contract; it does not create a new Entity or Collection.
 9. Clear all password values from UI/controller memory after success, cancellation, or failure.
 
 No first-login forced change, periodic forced change, general-user MFA, or paid identity feature is introduced.
@@ -180,13 +182,13 @@ No first-login forced change, periodic forced change, general-user MFA, or paid 
 | Provider throttling | `AUTH_TEMPORARILY_THROTTLED` | Stop repeated attempts and ask user to wait |
 | Network failure before provider call | `PASSWORD_CHANGE_NOT_SUBMITTED` | User may explicitly retry after connection recovery |
 | Network failure / timeout after update request | `PASSWORD_CHANGE_RESULT_UNKNOWN` | Do not claim success or blindly replay. Re-establish authentication and verify by explicit sign-in with the new credential; if unsuccessful, allow a deliberate retry |
-| Audit append fails after provider confirms password changed | `PASSWORD_CHANGED_AUDIT_PENDING` | Do not roll back credential or claim credential failure. Record/reconcile the non-secret audit event using the existing Audit recovery contract |
+| Audit append fails after provider confirms password changed | `PASSWORD_CHANGED_AUDIT_PENDING` | Credential change remains successful. Report the Audit failure separately and reconcile the non-secret event under the existing Audit recovery contract; do not roll back the credential or claim password-change failure |
 
 Do not retry credential mutation automatically after an ambiguous provider response. A repeated password update may be unsafe or confusing; require a user-visible recovery step.
 
 ## 6. Existing Audit event
 
-02_4 has determined that successful password changes should be represented in the existing Audit structure using event `PASSWORD_CHANGED`, with no secret fields and no new Audit entity/collection.
+02_4 v0.3 confirms that every successful password change is represented in the existing Audit structure using event `PASSWORD_CHANGED`, with no secret fields and no new Audit entity/collection. This is a required success event, not conditional on optional Audit support.
 
 Candidate minimum event attributes, subject to the existing Audit schema:
 - event: `PASSWORD_CHANGED`
@@ -234,7 +236,7 @@ Do not expose the internal virtual email alias and do not add public registratio
 
 No first-login forced change, mandatory interruption, general-user MFA, paid authentication, or UI code is authorized in this phase.
 
-The detailed screen labels, navigation placement within the signed-in shell, and final 04 addendum approval are not included in the source materials available to this 05_4 review. The flow above records the minimum instruction-required behavior and must be reconciled with 04's final addendum before UI implementation.
+The detailed screen labels, navigation placement within the signed-in shell, and final 04 UX addendum v0.2 are not included in the source materials available to this 05_4 review. The flow above records the minimum required behavior and remains subject to reconciliation with 04's final addendum before UI implementation.
 
 ## 8. Expected implementation file list (planning only)
 
@@ -287,9 +289,9 @@ Preserve BMN-TC-001~084 and the existing Test Matrix. Do not create new official
 
 ## 10. 06_2 review boundary
 
-The current branch at the requested baseline contains the previous ALL-004 contract and README update only. The 05_4 repository comparison confirms no additional commits or source changes since SHA `95b2df607d902adca245379a5730f8649d7ae21d`.
+At the ALL-006 starting HEAD `66b745da47cd8e41db6482baf93119a538d873b3`, the earlier ALL-004 password contract incorrectly allowed password change only for `ACTIVE`. ALL-006 corrects that error: `ACTIVE` and `PENDING_ACTIVATION` are allowed; `ACTIVATING`, inactive, `UNKNOWN`, missing, and unreadable states are denied (fail closed). The exact persisted inactive enum remains the 02_4 schema authority and is not invented here.
 
-No commit-specific 06_2 review result for that SHA was available to this 05_4 consolidation. 06_2 must record its independent document review separately. This instruction does not authorize execution tests for documentation-only changes.
+The 06_2 independent review of the ALL-006 follow-up commits is pending and must be reported separately. This instruction does not authorize execution tests for documentation-only changes.
 
 ## 11. Approval gates
 
