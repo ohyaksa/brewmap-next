@@ -33,7 +33,7 @@ function makeAdapters({ failCrosswalk = false } = {}) {
 
 test("provisions with generated owner ID and completes request", async () => {
   const mock = makeAdapters();
-  const result = await provisionUser({ userId: "User123", aliasDomain: "auth.brewmap.example", actorId: "master-1", temporaryPassword: "temporary-password-1", requestId: "prv-1" }, mock.adapters);
+  const result = await provisionUser({ userId: "User123", aliasDomain: "auth.brewmap.com", actorId: "master-1", temporaryPassword: "temporary-password-1", requestId: "prv-1" }, mock.adapters);
   assert.equal(result.status, ProvisioningStatus.COMPLETED);
   assert.equal(result.ownerUserId, "owner-test");
   assert.equal(mock.authCreates, 1);
@@ -43,7 +43,7 @@ test("provisions with generated owner ID and completes request", async () => {
 
 test("records partial failure and does not recreate Auth user on retry", async () => {
   const mock = makeAdapters({ failCrosswalk: true });
-  const input = { userId: "User123", aliasDomain: "auth.brewmap.example", actorId: "master-1", temporaryPassword: "temporary-password-1", requestId: "prv-2" };
+  const input = { userId: "User123", aliasDomain: "auth.brewmap.com", actorId: "master-1", temporaryPassword: "temporary-password-1", requestId: "prv-2" };
   await assert.rejects(() => provisionUser(input, mock.adapters), /SIMULATED_CROSSWALK_FAILURE/);
   assert.equal(mock.requests.get("prv-2").status, ProvisioningStatus.PARTIAL);
   assert.equal(mock.authCreates, 1);
@@ -52,5 +52,5 @@ test("records partial failure and does not recreate Auth user on retry", async (
 test("rejects request ID reuse for a different normalized user", async () => {
   const mock = makeAdapters();
   mock.requests.set("prv-3", { requestId: "prv-3", normalizedUserId: "other123", status: ProvisioningStatus.REQUESTED });
-  await assert.rejects(() => provisionUser({ userId: "User123", aliasDomain: "auth.brewmap.example", actorId: "master-1", temporaryPassword: "temporary-password-1", requestId: "prv-3" }, mock.adapters), /REQUEST_ID_REUSED_FOR_DIFFERENT_USER/);
+  await assert.rejects(() => provisionUser({ userId: "User123", aliasDomain: "auth.brewmap.com", actorId: "master-1", temporaryPassword: "temporary-password-1", requestId: "prv-3" }, mock.adapters), /REQUEST_ID_REUSED_FOR_DIFFERENT_USER/);
 });
