@@ -1,0 +1,15 @@
+{
+  "name": "brewmap-admin-provisioning",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated, dry-run-first administrator provisioning foundation for BrewMap Next",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test",
+    "plan": "node ./src/cli.js --plan"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.6.0"
+  }
+}
