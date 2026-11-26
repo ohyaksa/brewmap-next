@@ -54,6 +54,10 @@ The plan command prints a normalized ID, deterministic alias, and a generated re
 - Password plaintext must never be stored in Provisioning Request, Audit, logs, CSV, or repository files. It is passed only to the trusted Auth adapter at account creation.
 - This is a deliberately minimal policy for accounts that do not collect personal information. User-specific data isolation remains mandatory and must be enforced by server-side authorization rules.
 
+## General-user password change status
+
+The repository does **not** yet contain an implemented general-user login flow, password-change UI/API, or general-user Auth adapter. `validateUserPassword()` is a policy helper and is not wired into an application flow. See [PASSWORD_CHANGE_CONTRACT.md](./PASSWORD_CHANGE_CONTRACT.md) for the proposed voluntary-only flow, adapter boundary, failure handling, free-security assessment, and P0 gaps. That document is a design contract only, not an implementation claim.
+
 ## Trusted adapter contract (current implementation boundary)
 
 The orchestration requires injected trusted adapters. In particular:
