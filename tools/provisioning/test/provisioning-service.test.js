@@ -49,7 +49,7 @@ function makeAdapters({ failCrosswalk = false, unknownAuthCreate = false } = {})
 
 const input = (requestId) => ({
   userId: "User123", aliasDomain: "auth.brewmap.com", actorId: "master-1",
-  mfaProof: "verified-mfa", temporaryPassword: "temporary-password-1", requestId
+  mfaProof: "verified-mfa", temporaryPassword: "123456", requestId
 });
 
 test("provisions using trusted owner allocation and activates only after Crosswalk", async () => {
@@ -86,4 +86,19 @@ test("rejects reuse of request ID for a different normalized user", async () => 
 test("requires verified Master MFA and all trusted adapter boundaries", async () => {
   const mock = makeAdapters();
   await assert.rejects(() => provisionUser({ ...input("prv-4"), mfaProof: null }, mock.adapters), /MFA/);
+});
+
+test("rejects temporary passwords unless exactly six characters", async () => {
+  const mock = makeAdapters();
+  await assert.rejects(() => provisionUser({ ...input("prv-temp-5"), temporaryPassword: "12345" }, mock.adapters), /EXACTLY_6/);
+  await assert.rejects(() => provisionUser({ ...input("prv-temp-7"), temporaryPassword: "1234567" }, mock.adapters), /EXACTLY_6/);
+});
+
+test("does not persist temporary password in provisioning request or audit records", async () => {
+  const mock = makeAdapters();
+  await provisionUser(input("prv-no-secret"), mock.adapters);
+  const request = mock.requests.get("prv-no-secret");
+  assert.equal(Object.hasOwn(request, "temporaryPassword"), false);
+  assert.equal(Object.hasOwn(request, "password"), false);
+  assert.ok(mock.audits.every(row => !Object.hasOwn(row, "temporaryPassword") && !Object.hasOwn(row, "password")));
 });
