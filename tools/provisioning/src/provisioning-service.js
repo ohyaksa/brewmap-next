@@ -9,7 +9,10 @@ export async function provisionUser(input, adapters) {
   const normalizedUserId = normalizeUserId(input?.userId);
   const alias = createVirtualEmailAlias(normalizedUserId, input?.aliasDomain);
   if (!input?.actorId) throw new Error("actorId is required");
-  if (!adapters?.requests || !adapters?.auth || !adapters?.crosswalk || !adapters?.audit) {
+  if (!input?.temporaryPassword || input.temporaryPassword.length < 12) {
+    throw new Error("A temporary password of at least 12 characters is required");
+  }
+  if (!adapters?.requests || !adapters?.auth || !adapters?.crosswalk || !adapters?.audit || !adapters?.ownerIds) {
     throw new Error("All trusted provisioning adapters are required");
   }
 
@@ -22,7 +25,7 @@ export async function provisionUser(input, adapters) {
 
   let request = existing || {
     requestId, normalizedUserId, status: ProvisioningStatus.REQUESTED,
-    uid: null, ownerUserId: input.ownerUserId, createdAt: new Date().toISOString()
+    uid: null, ownerUserId: null, createdAt: new Date().toISOString()
   };
   if (!existing) await adapters.requests.create(request);
   await adapters.audit.append(safeAuditRecord({ requestId, event: "PROVISIONING_REQUESTED", actorId: input.actorId, status: request.status }));
@@ -31,9 +34,7 @@ export async function provisionUser(input, adapters) {
     let uid = request.uid;
     if (!uid) {
       const authUser = await adapters.auth.findByEmail(alias);
-      if (authUser) {
-        throw new Error("AUTH_ACCOUNT_EXISTS_WITHOUT_MATCHING_REQUEST");
-      }
+      if (authUser) throw new Error("AUTH_ACCOUNT_EXISTS_WITHOUT_MATCHING_REQUEST");
       const created = await adapters.auth.createUser({ email: alias, password: input.temporaryPassword, disabled: true });
       uid = created.uid;
       request = transitionProvisioningRequest(request, ProvisioningStatus.AUTH_CREATED);
@@ -42,17 +43,25 @@ export async function provisionUser(input, adapters) {
       await adapters.audit.append(safeAuditRecord({ requestId, event: "AUTH_ACCOUNT_CREATED", actorId: input.actorId, uid, status: request.status }));
     }
 
-    const existingPair = await adapters.crosswalk.findPair(uid, request.ownerUserId);
-    assertCrosswalkPairIsAvailable(existingPair?.byUid || {}, existingPair?.byOwner || {}, uid, request.ownerUserId);
+    let ownerUserId = request.ownerUserId;
+    if (!ownerUserId) {
+      ownerUserId = await adapters.ownerIds.getOrAllocateForRequest(requestId);
+      if (!ownerUserId) throw new Error("OWNER_ID_ALLOCATION_FAILED");
+      request = { ...request, ownerUserId };
+      await adapters.requests.save(request);
+    }
+
+    const existingPair = await adapters.crosswalk.findPair(uid, ownerUserId);
+    assertCrosswalkPairIsAvailable(existingPair?.byUid || {}, existingPair?.byOwner || {}, uid, ownerUserId);
     if (!existingPair?.exactMatch) {
-      await adapters.crosswalk.createImmutablePair({ uid, ownerUserId: request.ownerUserId, normalizedUserId });
+      await adapters.crosswalk.createImmutablePair({ uid, ownerUserId, normalizedUserId });
     }
 
     request = transitionProvisioningRequest(request, ProvisioningStatus.CROSSWALK_CREATED);
     await adapters.requests.save(request);
     request = transitionProvisioningRequest(request, ProvisioningStatus.COMPLETED);
     await adapters.requests.save(request);
-    await adapters.audit.append(safeAuditRecord({ requestId, event: "PROVISIONING_COMPLETED", actorId: input.actorId, uid, ownerUserId: request.ownerUserId, status: request.status }));
+    await adapters.audit.append(safeAuditRecord({ requestId, event: "PROVISIONING_COMPLETED", actorId: input.actorId, uid, ownerUserId, status: request.status }));
     return request;
   } catch (error) {
     const latest = await adapters.requests.get(requestId);
