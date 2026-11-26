@@ -3,54 +3,87 @@ import assert from "node:assert/strict";
 import { provisionUser } from "../src/provisioning-service.js";
 import { ProvisioningStatus } from "../src/provisioning-state.js";
 
-function makeAdapters({ failCrosswalk = false } = {}) {
-  const requests = new Map();
-  const audits = [];
-  let authCreates = 0;
-  let crosswalkCreates = 0;
+function makeAdapters({ failCrosswalk = false, unknownAuthCreate = false } = {}) {
+  const requests = new Map(), audits = [], authUsers = new Map(), lifecycleRows = new Map();
+  let authCreates = 0, crosswalkCreates = 0, enabled = 0, claimed = false;
   const adapters = {
     requests: {
       async get(id) { return requests.get(id) || null; },
-      async create(value) { requests.set(value.requestId, value); },
-      async save(value) { requests.set(value.requestId, value); }
+      async claim({ requestId, normalizedUserId, leaseOwner }) {
+        if (claimed) return { acquired: false, reasonCode: "REQUEST_ALREADY_CLAIMED" };
+        const old = requests.get(requestId);
+        if (old && old.normalizedUserId !== normalizedUserId) return { acquired: false, reasonCode: "REQUEST_ID_REUSED_FOR_DIFFERENT_USER" };
+        claimed = true; return { acquired: true, request: old || null, leaseOwner };
+      },
+      async save(value) { requests.set(value.requestId, value); },
+      async release() { claimed = false; }
     },
     auth: {
-      async findByEmail() { return null; },
-      async createUser() { authCreates += 1; return { uid: "uid-test" }; }
+      async findByEmail(email) { return authUsers.get(email) || null; },
+      async createUser({ email, provisioningRequestId }) {
+        authCreates++;
+        const user = { uid: "uid-test", email, provisioningRequestId, disabled: true };
+        authUsers.set(email, user);
+        if (unknownAuthCreate) throw new Error("simulated transport timeout");
+        return user;
+      },
+      async setDisabled({ uid, disabled }) {
+        const user = [...authUsers.values()].find(x => x.uid === uid);
+        user.disabled = disabled; if (!disabled) enabled++;
+      }
     },
     ownerIds: { async getOrAllocateForRequest() { return "owner-test"; } },
     crosswalk: {
       async findPair() { return { byUid: {}, byOwner: {}, exactMatch: false }; },
-      async createImmutablePair() {
-        crosswalkCreates += 1;
-        if (failCrosswalk) throw new Error("SIMULATED_CROSSWALK_FAILURE");
-      }
+      async createImmutablePair() { crosswalkCreates++; if (failCrosswalk) throw new Error("SIMULATED_CROSSWALK_FAILURE"); }
     },
+    lifecycle: {
+      async get() { return lifecycleRows.get("uid-test") || { status: "PENDING_ACTIVATION" }; },
+      async transition({ uid, nextStatus }) { lifecycleRows.set(uid, { status: nextStatus }); }
+    },
+    adminAuth: { async assertMasterMfa({ actorId, proof }) { assert.equal(actorId, "master-1"); assert.equal(proof, "verified-mfa"); } },
     audit: { async append(record) { audits.push(record); } }
   };
-  return { adapters, requests, audits, get authCreates() { return authCreates; }, get crosswalkCreates() { return crosswalkCreates; } };
+  return { adapters, requests, audits, authUsers, get authCreates(){return authCreates;}, get crosswalkCreates(){return crosswalkCreates;}, get enabled(){return enabled;} };
 }
 
-test("provisions with generated owner ID and completes request", async () => {
+const input = (requestId) => ({
+  userId: "User123", aliasDomain: "auth.brewmap.com", actorId: "master-1",
+  mfaProof: "verified-mfa", temporaryPassword: "temporary-password-1", requestId
+});
+
+test("provisions using trusted owner allocation and activates only after Crosswalk", async () => {
   const mock = makeAdapters();
-  const result = await provisionUser({ userId: "User123", aliasDomain: "auth.brewmap.com", actorId: "master-1", temporaryPassword: "temporary-password-1", requestId: "prv-1" }, mock.adapters);
+  const result = await provisionUser(input("prv-1"), mock.adapters);
   assert.equal(result.status, ProvisioningStatus.COMPLETED);
   assert.equal(result.ownerUserId, "owner-test");
   assert.equal(mock.authCreates, 1);
   assert.equal(mock.crosswalkCreates, 1);
-  assert.ok(mock.audits.every((row) => !Object.hasOwn(row, "password") && !Object.hasOwn(row, "token")));
+  assert.equal(mock.enabled, 1);
+  assert.ok(mock.audits.every(row => !Object.hasOwn(row, "password") && !Object.hasOwn(row, "token")));
 });
 
-test("records partial failure and does not recreate Auth user on retry", async () => {
+test("reconciles an Auth create timeout by request marker without duplicate creation", async () => {
+  const mock = makeAdapters({ unknownAuthCreate: true });
+  const result = await provisionUser(input("prv-unknown"), mock.adapters);
+  assert.equal(result.status, ProvisioningStatus.COMPLETED);
+  assert.equal(mock.authCreates, 1);
+});
+
+test("records partial failure and retains Auth UID for safe retry", async () => {
   const mock = makeAdapters({ failCrosswalk: true });
-  const input = { userId: "User123", aliasDomain: "auth.brewmap.com", actorId: "master-1", temporaryPassword: "temporary-password-1", requestId: "prv-2" };
-  await assert.rejects(() => provisionUser(input, mock.adapters), /SIMULATED_CROSSWALK_FAILURE/);
+  await assert.rejects(() => provisionUser(input("prv-2"), mock.adapters), /SIMULATED_CROSSWALK_FAILURE/);
   assert.equal(mock.requests.get("prv-2").status, ProvisioningStatus.PARTIAL);
   assert.equal(mock.authCreates, 1);
 });
 
-test("rejects request ID reuse for a different normalized user", async () => {
+test("rejects reuse of request ID for a different normalized user", async () => {
   const mock = makeAdapters();
   mock.requests.set("prv-3", { requestId: "prv-3", normalizedUserId: "other123", status: ProvisioningStatus.REQUESTED });
-  await assert.rejects(() => provisionUser({ userId: "User123", aliasDomain: "auth.brewmap.com", actorId: "master-1", temporaryPassword: "temporary-password-1", requestId: "prv-3" }, mock.adapters), /REQUEST_ID_REUSED_FOR_DIFFERENT_USER/);
+  await assert.rejects(() => provisionUser(input("prv-3"), mock.adapters), /REQUEST_ID_REUSED_FOR_DIFFERENT_USER/);
+});
+
+test("requires verified Master MFA and all trusted adapter boundaries", async () => {
+  const mock = makeAdapters();
+  await assert.rejects(() => provisionUser({ ...input("prv-4"), mfaProof: null }, mock.adapters), /MFA/);
 });
