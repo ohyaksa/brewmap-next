@@ -41,6 +41,20 @@ BREWMAP_AUTH_ALIAS_DOMAIN=auth.your-controlled-domain.tld npm run plan -- --plan
 
 The plan command prints a normalized ID, deterministic alias, and a generated request ID. It does not connect to Firebase.
 
+## Trusted adapter contract (current implementation boundary)
+
+The orchestration requires injected trusted adapters. In particular:
+
+- `requests.claim({requestId, normalizedUserId, leaseOwner, leaseMs})` must atomically claim a request and reject concurrent claims; `release` must be lease-owner scoped.
+- `auth.createUser` must persist the immutable `provisioningRequestId` marker as Auth custom metadata. After an unknown create response, the service re-reads by alias and accepts only the matching marker.
+- `ownerIds.getOrAllocateForRequest({requestId, normalizedUserId})` must be idempotent for the same request.
+- `crosswalk.createImmutablePair` must atomically enforce uniqueness in both UID and owner_user_id directions. The in-memory pre-check is not a substitute for transactional uniqueness.
+- `adminAuth.assertMasterMfa` must verify a fresh, server-verifiable Master MFA proof; a caller-supplied boolean is not sufficient.
+- Account lifecycle is separate from processing status: `PENDING_ACTIVATION -> ACTIVATING -> ACTIVE`. Auth is created disabled and enabled only after Crosswalk creation and the ACTIVATING transition.
+- `audit.append` must be append-only and enforce its own actor/field allowlist. The current factory excludes password/token fields but is not a persistence control.
+
+These are adapter obligations, not yet implemented Firebase guarantees. No adapter implementation is present in this repository slice.
+
 ## Pending before live provisioning
 
 1. 00_9-approved alias namespace/domain recorded in configuration.
