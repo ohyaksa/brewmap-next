@@ -56,7 +56,7 @@ The plan command prints a normalized ID, deterministic alias, and a generated re
 
 ## General-user password change status
 
-The repository does **not** yet contain an implemented general-user login flow, password-change UI/API, or general-user Auth adapter. `validateUserPassword()` is a policy helper and is not wired into an application flow. See [PASSWORD_CHANGE_CONTRACT.md](./PASSWORD_CHANGE_CONTRACT.md) for the proposed voluntary-only flow, adapter boundary, failure handling, free-security assessment, and P0 gaps. That document is a design contract only, not an implementation claim.
+The repository does **not** yet contain an implemented general-user login flow, password-change UI/API, or general-user Auth adapter. `validateUserPassword()` is a policy helper and is not wired into an application flow. See [PASSWORD_CHANGE_CONTRACT.md](./PASSWORD_CHANGE_CONTRACT.md) for the initial proposed voluntary-only flow and [AUTH_IMPLEMENTATION_BOUNDARY_ALL005.md](./AUTH_IMPLEMENTATION_BOUNDARY_ALL005.md) for the consolidated account-state, sign-in/session, voluntary password-change, Audit, failure, UI boundary, candidate file list, and test plan. Both documents are design contracts only, not implementation claims.
 
 ## Trusted adapter contract (current implementation boundary)
 
