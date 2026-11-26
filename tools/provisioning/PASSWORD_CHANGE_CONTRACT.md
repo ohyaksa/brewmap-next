@@ -1,7 +1,11 @@
 # General User Password Change Contract
 
-- Status: **Proposed contract; not implemented**
-- Instruction: `BM-00-REQ-20261126-ALL-004`
+- Status: **Design contract; not implemented**
+- Original instruction: `BM-00-REQ-20261126-ALL-004`
+- Alignment instruction: `BM-00-REQ-20261127-ALL-006`
+- Contract authority: `BM-02-D05-LOGICAL-CONTRACT-20261126-001 v0.3` (02_4)
+- Consolidated implementation boundary: `AUTH_IMPLEMENTATION_BOUNDARY_ALL005.md`, as corrected by ALL-006
+- Precedence: the 02_4 v0.3 logical contract governs account-state and Audit semantics; this file is a supporting password-policy/flow contract; the ALL005 boundary consolidates application/adapter responsibilities. In a conflict, follow 02_4 and record the discrepancy for 00_9.
 - Decision basis: `BM-00-DEC-20261126-006 v0.1`
 - Reviewed code baseline: `4233d41869d1280664ebea3914f4b2994ea33038`
 - Scope: design only for the existing Firebase Authentication Email/Password direction
@@ -26,12 +30,12 @@ The future application must follow this sequence:
 2. Show a separate **Change password** action in the signed-in user's account/settings area. Do not force a change on first login and do not interrupt normal use with a mandatory prompt.
 3. Start the change operation only after the user explicitly selects that action and submits the form.
 4. Require an authenticated current user. The UI accepts the current password, new password, and confirmation of the new password. Keep the virtual Auth email alias internal; do not display it as the user's email address.
-5. Check that the account lifecycle status is `ACTIVE` using the account-state source agreed with 02_4. If the status is missing, unknown, or not active, deny this password-change operation safely. Do not create a new collection or data area for this check.
+5. Read the authoritative existing `USER_ACCOUNT.account_lifecycle_status` defined by 02_4. Permit voluntary password change only for `ACTIVE` and `PENDING_ACTIVATION`. Deny `ACTIVATING`, the existing inactive state, `UNKNOWN`, missing state, or read failure (fail closed). `PENDING_ACTIVATION` remains pending; password change must not activate the account. The exact persisted inactive enum remains unconfirmed until 02_4 supplies it. Do not create a new collection or data area.
 6. Confirm that the two new-password fields match, then call `validateUserPassword(newPassword)`. The accepted range is 6–12 characters; numeric-only passwords are allowed. No composition rule is added.
 7. Reauthenticate the current user with the existing credential, then call Firebase Auth `updatePassword`. Firebase requires a recent sign-in for password changes; reauthentication is the supported recovery path.
 8. Report success only after the provider operation succeeds. Clear password form state after success or cancellation.
 
-The operation changes the credential held by Firebase Authentication only. It does not change `uid`, `owner_user_id`, Crosswalk, account lifecycle state, or any BrewMap coffee data.
+After Firebase confirms the credential update, record the existing Audit event `PASSWORD_CHANGED` under the 02_4 contract. The operation changes the Firebase Authentication credential only. It does not change `uid`, `owner_user_id`, Crosswalk, `USER_ACCOUNT.account_lifecycle_status`, or any BrewMap coffee data.
 
 ## 3. Required Auth Adapter boundary
 
@@ -82,13 +86,15 @@ The 6–12 character limit is an application rule. A Firebase project-level pass
 | Condition | Internal result | User-facing handling |
 |---|---|---|
 | No authenticated user | `UNAUTHENTICATED` | Ask the user to sign in again |
-| Account state unknown or not `ACTIVE` | `ACCOUNT_NOT_ACTIVE` | State that the operation cannot be completed now; do not reveal account existence to another ID |
+| `ACTIVATING`, inactive, `UNKNOWN`, missing, or unreadable account state | `ACCOUNT_NOT_ELIGIBLE` / `ACCOUNT_STATE_UNAVAILABLE` | Deny safely (fail closed); do not reveal account existence to another ID |
+| `PENDING_ACTIVATION` | Eligible if authenticated | Allow voluntary password change; lifecycle remains `PENDING_ACTIVATION` |
 | New password outside 6–12 | `USER_PASSWORD_LENGTH_MUST_BE_6_TO_12` | Show the 6–12 character rule |
 | Confirmation mismatch | `PASSWORD_CONFIRMATION_MISMATCH` | Ask the user to re-enter the two new-password fields |
 | Current password rejected | `REAUTHENTICATION_FAILED` | Ask the signed-in user to check the current password |
 | Recent sign-in required | `REAUTHENTICATION_REQUIRED` | Reauthenticate, then allow one explicit continuation |
 | Provider throttling / `too-many-requests` | `AUTH_TEMPORARILY_THROTTLED` | Stop attempts and ask the user to try again later |
-| Network or unknown provider result | `PASSWORD_CHANGE_RESULT_UNKNOWN` | Do not claim success; re-establish sign-in and verify before retrying |
+| Network or unknown provider result after update request | `PASSWORD_CHANGE_RESULT_UNKNOWN` | Do not claim success or automatically replay. Re-establish authentication and verify the credential before any user-initiated retry |
+| Audit append fails after provider confirms update | `PASSWORD_CHANGED_AUDIT_PENDING` | Credential change remains successful; distinguish audit failure and reconcile using the existing Audit recovery contract; do not roll back |
 
 For login itself, use one generic message for invalid ID/password combinations. Do not expose whether a user ID or virtual alias exists. The actual UI error mapping remains unimplemented.
 
@@ -116,7 +122,11 @@ Do not introduce paid Identity Platform features, general-user MFA, paid CAPTCHA
 
 These are implementation gaps, not approvals to add collections. Continue to use existing approved logical entities and storage areas. Any missing account-state or audit field must be referred to 02_4 rather than invented here.
 
-## 7. 02_4 and 06_2 handoff
+## 7. Existing Audit event contract
+
+02_4 confirms that successful password changes are recorded as `PASSWORD_CHANGED` in the existing Audit structure. This is a required success event, not an optional event. Record only the approved non-secret attributes allowed by the existing Audit schema. Never include current/new password, virtual email alias, ID/refresh token, credential object, or raw provider error. Do not add an Entity, Collection, or top-level data area. If the credential update succeeds but Audit append fails, report/reconcile `PASSWORD_CHANGED_AUDIT_PENDING` separately; do not describe the credential update as failed and do not attempt to roll it back.
+
+## 8. 02_4 and 06_2 handoff
 
 ### 02_4 questions
 
@@ -135,7 +145,7 @@ These are implementation gaps, not approvals to add collections. Continue to use
 - Test error mapping and ensure captured logs, audit records, and request payloads contain no password values.
 - No Firebase Emulator is authorized by this instruction.
 
-## 8. References
+## 9. References
 
 - Firebase Web password authentication and password policy: https://firebase.google.com/docs/auth/web/password-auth
 - Firebase Web user management, password update, and reauthentication: https://firebase.google.com/docs/auth/web/manage-users
