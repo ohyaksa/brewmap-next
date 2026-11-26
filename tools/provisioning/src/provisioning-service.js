@@ -1,7 +1,7 @@
 import { normalizeUserId, createVirtualEmailAlias, createProvisioningRequestId } from "./identity.js";
 import { ProvisioningStatus, transitionProvisioningRequest, assertCrosswalkPairIsAvailable } from "./provisioning-state.js";
 
-const MIN_TEMP_PASSWORD_LENGTH = 12;
+const TEMP_PASSWORD_LENGTH = 6;
 const LEASE_MS = 60_000;
 const SAFE_REASON = /^[A-Z0-9_]{1,64}$/;
 
@@ -34,8 +34,8 @@ export async function provisionUser(input, adapters) {
   const normalizedUserId = normalizeUserId(input?.userId);
   const alias = createVirtualEmailAlias(normalizedUserId, input?.aliasDomain);
   if (!input?.actorId) throw new Error("ACTOR_ID_REQUIRED");
-  if (typeof input?.temporaryPassword !== "string" || input.temporaryPassword.length < MIN_TEMP_PASSWORD_LENGTH) {
-    throw new Error("TEMPORARY_PASSWORD_MIN_12_REQUIRED");
+  if (typeof input?.temporaryPassword !== "string" || input.temporaryPassword.length !== TEMP_PASSWORD_LENGTH) {
+    throw new Error("TEMPORARY_PASSWORD_EXACTLY_6_REQUIRED");
   }
   requireAdapters(adapters);
   await adapters.adminAuth.assertMasterMfa({ actorId: input.actorId, proof: input.mfaProof });
