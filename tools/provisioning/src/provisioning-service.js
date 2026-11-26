@@ -116,13 +116,24 @@ export async function provisionUser(input, adapters) {
     }
 
     // Account lifecycle is distinct from provisioning processing state.
-    const lifecycle = await adapters.lifecycle.get({ uid, ownerUserId });
-    if (lifecycle?.status !== "PENDING_ACTIVATION") throw new Error("ACCOUNT_LIFECYCLE_NOT_PENDING_ACTIVATION");
-    await adapters.auth.setDisabled({ uid, disabled: false });
-    await adapters.lifecycle.transition({
-      uid, ownerUserId, expectedStatus: "PENDING_ACTIVATION", nextStatus: "ACTIVE",
-      requestId, actorId: input.actorId
-    });
+    let lifecycle = await adapters.lifecycle.get({ uid, ownerUserId });
+    if (lifecycle?.status === "PENDING_ACTIVATION") {
+      await adapters.lifecycle.transition({
+        uid, ownerUserId, expectedStatus: "PENDING_ACTIVATION", nextStatus: "ACTIVATING",
+        requestId, actorId: input.actorId
+      });
+      lifecycle = { ...lifecycle, status: "ACTIVATING" };
+    }
+    if (lifecycle?.status !== "ACTIVATING" && lifecycle?.status !== "ACTIVE") {
+      throw new Error("ACCOUNT_LIFECYCLE_NOT_ACTIVATABLE");
+    }
+    if (lifecycle.status !== "ACTIVE") {
+      await adapters.auth.setDisabled({ uid, disabled: false });
+      await adapters.lifecycle.transition({
+        uid, ownerUserId, expectedStatus: "ACTIVATING", nextStatus: "ACTIVE",
+        requestId, actorId: input.actorId
+      });
+    }
 
     request = transitionProvisioningRequest(request, ProvisioningStatus.COMPLETED);
     await adapters.requests.save(request);
