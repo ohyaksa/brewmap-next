@@ -5,6 +5,9 @@ This package is an isolated Node.js tool foundation for the approved administrat
 ## Current scope
 
 - Normalize general-user IDs as case-insensitive ASCII alphanumeric strings, 4–24 characters.
+- Require exactly 6 characters for administrator-issued temporary passwords.
+- Validate user-selected passwords as 6–12 characters; numeric-only values are permitted.
+- Do not require a password change at first login; any recommendation message belongs to the UX layer.
 - Build a deterministic virtual email alias only when an explicit alias domain is configured.
 - Track an immutable provisioning request identifier.
 - Validate provisioning state transitions.
@@ -40,6 +43,16 @@ BREWMAP_AUTH_ALIAS_DOMAIN=auth.your-controlled-domain.tld npm run plan -- --plan
 ```
 
 The plan command prints a normalized ID, deterministic alias, and a generated request ID. It does not connect to Firebase.
+
+## Password policy (DEC-006)
+
+- Temporary password: exactly 6 characters.
+- User-selected password: 6–12 characters.
+- Numeric-only passwords are permitted.
+- No first-login password-change enforcement is implemented or required by this policy.
+- General-user MFA and paid security services are out of scope.
+- Password plaintext must never be stored in Provisioning Request, Audit, logs, CSV, or repository files. It is passed only to the trusted Auth adapter at account creation.
+- This is a deliberately minimal policy for accounts that do not collect personal information. User-specific data isolation remains mandatory and must be enforced by server-side authorization rules.
 
 ## Trusted adapter contract (current implementation boundary)
 
