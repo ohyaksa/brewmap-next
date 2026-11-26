@@ -4,8 +4,13 @@
 - Decision: `BM-00-DEC-20261126-006 v0.1`
 - Repository baseline: `95b2df607d902adca245379a5730f8649d7ae21d`
 - Executable-code baseline: `4233d41869d1280664ebea3914f4b2994ea33038`
-- Status: **Design consolidation, corrected by ALL-006 — no implementation authorization**
+- Status: **ALL-007 reviewed: provider-independent Auth service core and Mock test source exist; Firebase/DB/Audit/UI adapters remain unimplemented**
 - Follow-up alignment: `BM-00-REQ-20261127-ALL-006`
+- Current instruction: `BM-00-REQ-20261127-ALL-007`
+- Latest document baseline: `575aa3a7a280103394b0ff2d900036574e33e84c`
+- Latest code baseline: `ad5fb6d7c688ef0b52e63cf545f293ee0dc4e3d6`
+- Auth service blob: `9866aba01c54664422f134bcc46816251a36484d`
+- Auth test blob: `7aca0c5ebd5adc0e8e0edb0e73131afaa793f1e2`
 - Authority: `BM-02-D05-LOGICAL-CONTRACT-20261126-001 v0.3` is authoritative for lifecycle state and Audit semantics. This document consolidates service/adapter boundaries; `PASSWORD_CHANGE_CONTRACT.md` is the supporting password policy and flow contract. In conflicts, 02_4 v0.3 prevails and the discrepancy is reported to 00_9.
 - PR #1: remain Draft and unmerged
 
@@ -23,7 +28,7 @@ Preserve:
 - No new Collection, Entity, or top-level data area.
 - No Firebase Emulator, live Auth account issuance, Firestore operational writes, Rules deployment, Production deployment, or PR merge.
 
-This document is a design boundary, not a claim of implemented login or password change.
+The repository contains a provider-independent service core and Mock-test source only. This does not mean Firebase Auth, Firestore, Audit persistence, UI, or production login/password-change functionality is connected.
 
 ## 2. Authoritative account state contract (02_4)
 
@@ -47,7 +52,7 @@ The application-facing service owns workflow and policy. The Firebase Auth adapt
 
 ### 3.1 Application-facing methods
 
-Proposed contract signatures (not existing code):
+The following remains the intended application-facing contract. At code HEAD `ad5fb6d7`, only `signInWithPassword()`, `signOut()`, and `changeOwnPassword()` are implemented in the provider-independent core. `getCurrentUser()` and `subscribeAuthState()`/session restoration are not yet implemented by this file.
 
 ```ts
 type AuthUser = {
@@ -92,7 +97,6 @@ interface FirebaseAuthAdapter {
 
   getCurrentProviderUser(): Promise<{
     uid: string;
-    virtualEmail: string;
   } | null>;
 
   subscribeProviderAuthState(
@@ -123,7 +127,7 @@ interface AccountStateAdapter {
 }
 ```
 
-The adapter must resolve the authenticated UID to the existing 02_4 account record and read `USER_ACCOUNT.account_lifecycle_status`. It must not accept a caller-supplied UID or owner ID as authority. Missing, duplicate, inaccessible, malformed, or unavailable state is treated as `UNKNOWN`. The exact inactive enum mapping must be supplied by 02_4's schema.
+The adapter receives only the UID obtained from `auth.getCurrentProviderUser()` inside the service core. Internally it must resolve UID → existing `IdentityCrosswalk` → exactly one `owner_user_id` → existing `USER_ACCOUNT`, then read `USER_ACCOUNT.account_lifecycle_status`. It must not accept a caller-supplied owner ID as authority. Missing, duplicate, conflicting, inaccessible, malformed, or unavailable mapping/state must fail closed. The physical Collection/Document path, field key, and exact persisted inactive enum remain unconfirmed under the 02_4 ALL-007 physical verification; do not invent them. `UNKNOWN` is a fail-closed interpretation result unless a current physical schema proves it is a stored value.
 
 ## 4. Method responsibilities and call order
 
@@ -154,14 +158,14 @@ The adapter must resolve the authenticated UID to the existing 02_4 account reco
 
 Only invoke this method after the user explicitly chooses Change password and submits the form.
 
-1. Resolve the current authenticated user. If absent, return `UNAUTHENTICATED`.
-2. Read the authoritative `USER_ACCOUNT.account_lifecycle_status` by the authenticated UID.
-3. Allow only `ACTIVE` and `PENDING_ACTIVATION`. Deny `ACTIVATING`, inactive, missing, unknown, or unreadable state. A `PENDING_ACTIVATION` password change must not transition the account to `ACTIVE`.
+1. Resolve the current authenticated provider user via `auth.getCurrentProviderUser()`. If lookup throws, the current implementation returns `SESSION_UNAVAILABLE`; if no user/UID exists, it returns `UNAUTHENTICATED`.
+2. Call `accountState.getOwnAccountLifecycleStatus({ uid })`. The adapter must resolve UID → existing IdentityCrosswalk (exactly one owner) → USER_ACCOUNT before returning the authoritative lifecycle status. An adapter read error currently normalizes to `ACCOUNT_STATE_UNAVAILABLE`.
+3. Allow only `ACTIVE` and `PENDING_ACTIVATION`. Any other, missing, null, empty, or unrecognized status returns `ACCOUNT_NOT_ELIGIBLE`. A `PENDING_ACTIVATION` password change must not transition the account to `ACTIVE`.
 4. Compare new password and confirmation. If unequal, return `PASSWORD_CONFIRMATION_MISMATCH`.
 5. Call `validateUserPassword(newPassword)` at this point only. Accept 6–12 characters; numeric-only is allowed.
 6. Call `reauthenticateCurrentUser({currentPassword})`.
 7. If reauthentication succeeds, call `updateCurrentUserPassword({newPassword})`.
-8. Only after the provider confirms success, append the required `PASSWORD_CHANGED` success event to the existing Audit structure, using only fields permitted by the 02_4 Audit contract. This event is mandatory under the existing contract; it does not create a new Entity or Collection.
+8. Only after the provider confirms success, call `audit.appendPasswordChanged({ uid })`. The Audit adapter must map the UID through existing identity/account references and append `PASSWORD_CHANGED` in the existing Audit structure. The current logical required fields are `event_type`, `actor_ref`, `target_account_ref`, `occurred_at`, `result=SUCCESS`, and `reason_code=USER_SELF_SERVICE`; `correlation_ref` is optional if already supported. The physical field mapping/writer is not present.
 9. Clear all password values from UI/controller memory after success, cancellation, or failure.
 
 No first-login forced change, periodic forced change, general-user MFA, or paid identity feature is introduced.
@@ -171,31 +175,36 @@ No first-login forced change, periodic forced change, general-user MFA, or paid 
 | Condition | Internal result | Required handling |
 |---|---|---|
 | Invalid user ID/password on sign-in | `INVALID_CREDENTIALS` | One generic message; no account enumeration |
+| Sign-in network failure | `NETWORK_ERROR` | Do not describe as invalid credentials; verify Auth state before allowing protected access |
 | Auth state not initialized | `AUTH_STATE_PENDING` | Wait for provider restoration; do not treat as signed out prematurely |
+| Provider user lookup fails during change | `SESSION_UNAVAILABLE` | Stop and ask the user to sign in again |
 | No authenticated user during change | `UNAUTHENTICATED` | Ask user to sign in |
 | Account `ACTIVATING`, inactive, or `UNKNOWN` | `ACCOUNT_NOT_ELIGIBLE` | Deny change; do not guess or fall back to client cache |
-| Account-state read network error | `ACCOUNT_STATE_UNAVAILABLE` | Fail closed; do not change password |
+| AccountState adapter cannot read/resolve lifecycle state | `ACCOUNT_STATE_UNAVAILABLE` | Fail closed; do not change password; adapter must not fall back to client data |
+| IdentityCrosswalk missing/duplicate/conflicting | Adapter must fail closed; current service normalizes adapter throws to `ACCOUNT_STATE_UNAVAILABLE` | No owner inference; block password change and protected access |
 | New password invalid | `USER_PASSWORD_LENGTH_MUST_BE_6_TO_12` | Show the 6–12 character rule |
 | Confirmation mismatch | `PASSWORD_CONFIRMATION_MISMATCH` | Keep form open and ask for correction |
 | Current password rejected | `REAUTHENTICATION_FAILED` | No automatic retry; user may explicitly re-enter current password |
 | Provider requires recent sign-in | `REAUTHENTICATION_REQUIRED` | Reauthenticate explicitly; then permit one continuation |
 | Provider throttling | `AUTH_TEMPORARILY_THROTTLED` | Stop repeated attempts and ask user to wait |
 | Network failure before provider call | `PASSWORD_CHANGE_NOT_SUBMITTED` | User may explicitly retry after connection recovery |
-| Network failure / timeout after update request | `PASSWORD_CHANGE_RESULT_UNKNOWN` | Do not claim success or blindly replay. Re-establish authentication and verify by explicit sign-in with the new credential; if unsuccessful, allow a deliberate retry |
+| Network failure / timeout after update request | `PASSWORD_CHANGE_RESULT_UNKNOWN` | Do not claim success or blindly replay. Re-establish authentication and use a separately approved Provider result-check procedure; current core has no result-resolution API |
 | Audit append fails after provider confirms password changed | `PASSWORD_CHANGED_AUDIT_PENDING` | Credential change remains successful. Report the Audit failure separately and reconcile the non-secret event under the existing Audit recovery contract; do not roll back the credential or claim password-change failure |
 
 Do not retry credential mutation automatically after an ambiguous provider response. A repeated password update may be unsafe or confusing; require a user-visible recovery step.
 
 ## 6. Existing Audit event
 
-02_4 v0.3 confirms that every successful password change is represented in the existing Audit structure using event `PASSWORD_CHANGED`, with no secret fields and no new Audit entity/collection. This is a required success event, not conditional on optional Audit support.
+02_4 v0.3 and its ALL-007 physical verification confirm that every successful password change must be represented in the existing Audit structure using event `PASSWORD_CHANGED`, with no secret fields and no new Audit entity/collection. The logical required fields are listed above; the physical writer and field mapping are not present in the repository.
 
-Candidate minimum event attributes, subject to the existing Audit schema:
-- event: `PASSWORD_CHANGED`
-- actor: authenticated UID / existing actor reference
-- target: same authenticated account reference
-- occurredAt
-- result: success
+Required logical event attributes from 02_4 (physical names/path still unverified):
+- `event_type = PASSWORD_CHANGED`
+- `actor_ref` (existing safe reference)
+- `target_account_ref` (existing USER_ACCOUNT reference)
+- `occurred_at`
+- `result = SUCCESS`
+- `reason_code = USER_SELF_SERVICE`
+- `correlation_ref` only if an existing correlation field is already supported
 
 Never include:
 - current or new password
@@ -203,7 +212,7 @@ Never include:
 - ID token, refresh token, credential object, or provider error object
 - password length or password content
 
-No event is written for a failed reauthentication or a rejected policy validation. If Audit is temporarily unavailable after Firebase confirms the credential update, use the existing Audit recovery contract; do not invent a new queue/collection.
+No event is written for a failed reauthentication or a rejected policy validation. If Audit is unavailable after the provider confirms the credential update, the service returns `PASSWORD_CHANGED_AUDIT_PENDING`. Use only an existing verified event ID/correlation/idempotency facility for Audit-only retry. The current physical Audit schema and durable recovery mechanism are unknown; do not invent a queue/outbox/collection or repeat the Auth password update. Escalate for 00_9 decision if durable recovery cannot be achieved within existing structures.
 
 ## 7. 04 UX flow alignment
 
@@ -236,7 +245,7 @@ Do not expose the internal virtual email alias and do not add public registratio
 
 No first-login forced change, mandatory interruption, general-user MFA, paid authentication, or UI code is authorized in this phase.
 
-The detailed screen labels, navigation placement within the signed-in shell, and final 04 UX addendum v0.2 are not included in the source materials available to this 05_4 review. The flow above records the minimum required behavior and remains subject to reconciliation with 04's final addendum before UI implementation.
+04 has published `BM-04-D05-AUTH-UX-ADDENDUM-20261127-001 v0.2` and the ALL-007 result-code mapping `BM-04-D05-AUTH-UX-RESULT-MAPPING-20261127-001 v0.3`. The v0.3 mapping is the controlling screen-state reference for the actual outputs of `auth-service.js`: `PASSWORD_CHANGED` and `PASSWORD_CHANGED_AUDIT_PENDING` both produce a password-change success screen; the latter is internal Audit-pending only. `PASSWORD_CHANGE_RESULT_UNKNOWN` is unresolved, not a confirmed success or failure, and no automatic retry is allowed. Keep session persistence/re-login message undecided until the Provider adapter is implemented and tested.
 
 ## 8. Expected implementation file list (planning only)
 
@@ -244,14 +253,14 @@ The exact repository frontend structure is not yet established; these are propos
 
 | Candidate file / module | Responsibility | Expected change |
 |---|---|---|
-| `public/js/auth/auth-service.js` | `signInWithPassword`, `getCurrentUser`, `subscribeAuthState`, `signOut`, `changeOwnPassword` orchestration | New |
-| `public/js/auth/firebase-auth-adapter.js` | Firebase Auth SDK calls, alias resolution, provider error normalization | New |
-| `public/js/auth/account-state-adapter.js` | Read existing `USER_ACCOUNT.account_lifecycle_status` by authenticated UID | New |
+| `tools/provisioning/src/auth-service.js` | Provider-independent `createAuthService()` core: `signInWithPassword`, `signOut`, `changeOwnPassword` | Exists (core only; blob `9866aba01c54664422f134bcc46816251a36484d`) |
+| Future Firebase Auth adapter module (path not yet approved) | Implement the injected `auth` port using Firebase Web SDK; keep virtual alias internal | Not implemented |
+| Future AccountState adapter module (path not yet approved) | UID → existing IdentityCrosswalk → exactly one owner_user_id → USER_ACCOUNT lifecycle lookup | Not implemented; physical path/enum unconfirmed |
 | Existing login HTML/CSS/JS module | Login form and state rendering | Modify after 04 approval |
 | Existing account/settings HTML/CSS/JS module | Voluntary password-change form and feedback | Modify after 04 approval |
-| Existing Audit adapter/module | Emit `PASSWORD_CHANGED` with allowlisted non-secret fields | Modify only if existing schema requires it |
+| Existing Audit adapter/module | Map UID to current actor/target references and append `PASSWORD_CHANGED` using existing Audit fields | Not implemented; physical path/writer/recovery unconfirmed |
 | Existing application bootstrap | Initialize Auth state listener before protected application routing | Modify |
-| Existing auth unit tests | Service and adapter contract tests | New/extend |
+| `tools/provisioning/test/auth-service.test.js` | Mock tests for the provider-independent core | Exists (blob `7aca0c5ebd5adc0e8e0edb0e73131afaa793f1e2`); execution result pending 06_2 |
 | Existing test matrix | Map scenarios to existing test IDs only | Update traceability, not ID namespace |
 
 Do not create these paths blindly. Before implementation, inspect the actual app structure and map each responsibility to the established source layout.
@@ -287,11 +296,15 @@ Do not run tests merely for this documentation-only change. After code implement
 
 Preserve BMN-TC-001~084 and the existing Test Matrix. Do not create new official Test IDs without 00_9 approval.
 
-## 10. 06_2 review boundary
+## 10. ALL-007 source, physical-schema, and independent-test boundary
 
-At the ALL-006 starting HEAD `66b745da47cd8e41db6482baf93119a538d873b3`, the earlier ALL-004 password contract incorrectly allowed password change only for `ACTIVE`. ALL-006 corrects that error: `ACTIVE` and `PENDING_ACTIVATION` are allowed; `ACTIVATING`, inactive, `UNKNOWN`, missing, and unreadable states are denied (fail closed). The exact persisted inactive enum remains the 02_4 schema authority and is not invented here.
+The requested code HEAD `ad5fb6d7c688ef0b52e63cf545f293ee0dc4e3d6` is the current branch HEAD. Compared with document HEAD `575aa3a7a280103394b0ff2d900036574e33e84c`, exactly two files were added: `tools/provisioning/src/auth-service.js` and `tools/provisioning/test/auth-service.test.js` (2 commits ahead, 0 behind). No Firebase adapter or physical DB writer was added in that compare.
 
-The 06_2 independent review of the ALL-006 follow-up commits is pending and must be reported separately. This instruction does not authorize execution tests for documentation-only changes.
+02_4's ALL-007 physical verification reports the following are not evidenced in the current source tree: USER_ACCOUNT physical locator/field key; existing inactive stored enum; Audit physical path/document ID/field mapping/writer; Audit idempotency/recovery; Crosswalk physical locator/uniqueness and Security Rules path/enforcement. It explicitly prohibits treating examples as confirmed physical enum values or adding a new Audit queue/outbox.
+
+04's result mapping v0.3 directly reviewed the current service source and distinguishes service success `status` from thrown `error.code`. It confirms `PASSWORD_CHANGED_AUDIT_PENDING` must be displayed as password-change success, not failure. It also records that 04 did not execute tests.
+
+06_2 must independently execute and report `auth-service.test.js` separately from the existing provisioning suite, with no Firebase Emulator/live services. Preserve BMN-TC-001~084 and the existing Test Matrix; no official Test IDs are added by this work.
 
 ## 11. Approval gates
 
@@ -301,4 +314,4 @@ Before implementation:
 3. 06_2 completes the independent document review of the baseline and this addendum.
 4. 00_9 approves the implementation file mapping and code scope.
 
-**Implementation status: NOT IMPLEMENTED.** This document only consolidates contracts and a proposed implementation/test plan. No source code, UI, Auth adapter, Firestore record, Rules, or live Firebase configuration has been changed.
+**Implementation status at ALL-007: PARTIAL.** The provider-independent service core and Mock test source exist. The Firebase Auth adapter, AccountState/Crosswalk adapter, Audit writer, `getCurrentUser()`/auth-state restoration API, UI/controller, physical Firestore mapping, and Security Rules remain unimplemented or unverified. No Emulator, real Auth account change, operational Firestore write, Rules deployment, Production deployment, or PR merge occurred.
