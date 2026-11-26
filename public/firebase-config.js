@@ -2,7 +2,7 @@
 // Paste the exact apiKey value from the Firebase Web app SDK config.
 // This is a public client configuration value, not an Admin SDK secret.
 export const firebaseConfig = {
-  apiKey: "PASTE_FIREBASE_WEB_API_KEY_HERE",
+  apiKey: "AIzaSyCisUBf91DIf7-2YRsUUYpIY7UwW_FpL70",
   authDomain: "brewmap-next.firebaseapp.com",
   projectId: "brewmap-next",
   storageBucket: "brewmap-next.firebasestorage.app",
