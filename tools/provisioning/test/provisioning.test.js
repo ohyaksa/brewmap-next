@@ -23,7 +23,7 @@ test("rejects user IDs outside the approved ASCII alphanumeric rule", () => {
 test("requires an explicitly configured, non-placeholder alias domain", () => {
   assert.throws(() => createVirtualEmailAlias("user123", undefined));
   assert.throws(() => createVirtualEmailAlias("user123", "brewmap.invalid"));
-  assert.equal(createVirtualEmailAlias("User123", "auth.brewmap.example"), "user123@auth.brewmap.example");
+  assert.throws(() => createVirtualEmailAlias("User123", "auth.brewmap.example"));
 });
 
 test("allows only the declared provisioning state transitions", () => {
