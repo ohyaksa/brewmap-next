@@ -1,0 +1,14 @@
+{
+  "name": "brewmap-auth-provisioning",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "create-master": "node create-master.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}
