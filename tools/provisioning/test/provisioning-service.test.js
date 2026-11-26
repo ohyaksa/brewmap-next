@@ -41,7 +41,7 @@ function makeAdapters({ failCrosswalk = false, unknownAuthCreate = false } = {})
       async get() { return lifecycleRows.get("uid-test") || { status: "PENDING_ACTIVATION" }; },
       async transition({ uid, nextStatus }) { lifecycleRows.set(uid, { status: nextStatus }); }
     },
-    adminAuth: { async assertMasterMfa({ actorId, proof }) { assert.equal(actorId, "master-1"); assert.equal(proof, "verified-mfa"); } },
+    adminAuth: { async assertMasterMfa({ actorId, proof }) { if (actorId !== "master-1" || proof !== "verified-mfa") throw new Error("MASTER_MFA_REQUIRED"); } },
     audit: { async append(record) { audits.push(record); } }
   };
   return { adapters, requests, audits, authUsers, get authCreates(){return authCreates;}, get crosswalkCreates(){return crosswalkCreates;}, get enabled(){return enabled;} };
