@@ -86,7 +86,7 @@ export function createOwnerScopedRepository({
       if (current == null || current.ownerUserId !== context.ownerUserId) return null;
       if (isImmutable(current)) fail(C.IMMUTABLE_RECORD);
 
-      const updated = await adapter.updateById(id, patch);
+      const updated = await adapter.updateById(id, patch, { ownerUserId: context.ownerUserId });
       if (updated == null) return null;
       if (updated.ownerUserId !== context.ownerUserId || updated.id !== current.id) {
         fail(C.OWNER_SCOPE_VIOLATION);
@@ -100,7 +100,7 @@ export function createOwnerScopedRepository({
       if (current == null || current.ownerUserId !== context.ownerUserId) return false;
       if (isImmutable(current)) fail(C.IMMUTABLE_RECORD);
       if (!canDelete(current)) fail(C.DELETE_NOT_ALLOWED);
-      return Boolean(await adapter.deleteById(id));
+      return Boolean(await adapter.deleteById(id, { ownerUserId: context.ownerUserId }));
     }
   });
 }
