@@ -19,7 +19,7 @@ function makeHarness({getFrameState=()=>null}={}) {
     getUniformLocation:(p,name)=>({name}),useProgram:()=>{},
     createBuffer:()=>({id:nextBuffer++}),bindBuffer:()=>{},bufferData:()=>{},deleteBuffer:()=>calls.push("deleteBuffer"),
     viewport:()=>{},clearColor:()=>{},clear:()=>{},enable:()=>{},disable:()=>{},
-    uniformMatrix4fv:()=>{},uniform3f:()=>{},uniform1i:()=>{},uniform1f:()=>{},
+    uniformMatrix4fv:()=>{},uniform3f:()=>{},uniform1i:(location,value)=>calls.push(["uniform1i",location?.name,value]),uniform1f:()=>{},
     enableVertexAttribArray:()=>{},vertexAttribPointer:()=>{},depthMask:()=>{},blendFunc:()=>{},
     drawArrays:(mode,start,count)=>calls.push(["draw",count])
   };
@@ -89,13 +89,14 @@ test("StaticSceneRenderer draws dynamic meshes from the Host frame-state project
   const frameState=Object.freeze({
     enabled:true,timeSec:42,waterRatio:0.42,extractedRatio:0.2,
     isPouring:true,impactPoint:[0.08,-0.04],flowRate:7,dropHeightCm:5,
-    agitation:4,cutaway:true,temperatureNorm:0.65,showSteam:true
+    agitation:4,cutaway:true,thermalMode:true,temperatureNorm:0.65,showSteam:true
   });
   const h=makeHarness({getFrameState:()=>frameState});
   h.renderer.mount();
   const [id,frame]=[...h.frames.entries()][0];h.frames.delete(id);frame(40);
   const drawCalls=h.calls.filter(x=>Array.isArray(x)&&x[0]==="draw");
   assert.ok(drawCalls.length>4,"dynamic geometry should add draw calls beyond the four static groups");
+  assert.ok(h.calls.some(x=>Array.isArray(x)&&x[0]==="uniform1i"&&x[1]==="uThermal"&&x[2]===1));
   assert.ok(h.calls.includes("deleteBuffer")===false);
   h.renderer.dispose();
   assert.ok(h.calls.includes("deleteBuffer"));
