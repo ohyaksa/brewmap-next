@@ -64,3 +64,8 @@ Geometry validation coverage includes finite vertex data, primitive bounds/count
 ## Static Scene Renderer
 
 `static-scene-renderer.mjs` composes the static asset groups, checked shader program, GPU mesh ownership, camera projection, and WebGL draw calls. The BrewMotion screen dynamically imports this module and mounts it only while that module is active; leaving the screen disposes the Renderer and its owned resources. Dripper switching supports V60, Blue Bottle, and Kalita. This first screen integration is a static scene preview, not yet the animated pour/bed simulation or Timer Core connection.
+
+
+## Camera Controls
+
+`camera-controller.mjs` adds orbit rotation by pointer drag (including touch through Pointer Events), wheel zoom, and keyboard controls (arrow keys plus/minus). Camera state is local to the Renderer; it does not mutate BrewSession or Timer Core. Input listeners and pointer capture are released on Renderer Safe-Stop/unmount.
