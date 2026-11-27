@@ -41,3 +41,8 @@ These tests exercise ownership and cleanup logic with mocks. They do not constit
 ## CPU Geometry Toolkit
 
 `geometry.mjs` provides pure CPU mesh builders for triangle data, guide tubes/cylinders, spheres, Y-axis frusta, disks, rings, tori, and boxes. The shared vertex layout is 10 Float32 values (position 3, normal 3, RGBA 4). Geometry builders do not access WebGL; GPU upload remains the responsibility of an explicitly owned scene/mesh uploader.
+
+
+## GPU Mesh Ownership
+
+`mesh-uploader.mjs` converts the CPU 10-float vertex layout to owned WebGL buffers, concatenates CPU meshes without mutating sources, performs output-first GPU mesh replacement, and tracks scene-owned meshes through `MeshOwner`. Borrowed meshes are never released by the combine helper. If output upload fails, source meshes remain intact.
