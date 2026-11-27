@@ -11,6 +11,8 @@ import { OrbitCameraController } from "./camera-controller.mjs";
 import { buildDynamicSceneMeshes } from "./dynamic-scene.mjs";
 import { ResourceScope } from "./renderer-runtime.mjs";
 import { BrewMotionAudioEngine } from "./audio-engine.mjs";
+import { screenToBedXZ } from "./camera-controller.mjs";
+import { ManualPourInputController } from "./manual-pour-input.mjs";
 
 export function perspective(fovy, aspect, near, far) {
   const f=1/Math.tan(fovy/2), nf=1/(near-far);
@@ -41,16 +43,17 @@ export function multiplyMatrices(a,b) {
 }
 
 export class StaticSceneRenderer {
-  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicThermalNorm=-1; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicThermalNorm=-1; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
   #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
   #disposed=false;
 
-  constructor({canvas,dripper="v60",onStatus=()=>{},requestFrame,cancelFrame,ResizeObserverClass,pixelRatioCap=2,getFrameState=()=>null,AudioContextClass}) {
+  constructor({canvas,dripper="v60",onStatus=()=>{},requestFrame,cancelFrame,ResizeObserverClass,pixelRatioCap=2,getFrameState=()=>null,AudioContextClass,practiceEngine=null,onPracticeUpdate=()=>{}}) {
     if(!canvas) throw new TypeError("canvas is required");
     if(!["v60","blueBottle","kalita"].includes(dripper)) throw new RangeError("Unsupported dripper");
     this.#canvas=canvas; this.#dripper=dripper; this.#onStatus=onStatus;
     this.#requestFrame=requestFrame; this.#cancelFrame=cancelFrame; this.#ResizeObserverClass=ResizeObserverClass; this.#pixelRatioCap=pixelRatioCap; this.#getFrameState=getFrameState;
     this.#audioEngine=new BrewMotionAudioEngine({AudioContextClass});
+    this.#practiceEngine=practiceEngine;this.#onPracticeUpdate=onPracticeUpdate;
   }
 
   get dripper() { return this.#dripper; }
@@ -69,7 +72,7 @@ export class StaticSceneRenderer {
       ResizeObserverClass:this.#ResizeObserverClass,
       pixelRatioCap:this.#pixelRatioCap,
       onStatus:status=>{
-        if(status.status==="stopped") { this.#cameraController?.dispose(); this.#cameraController=null; this.#audioEngine.stopSources(); this.#dynamicScope.dispose(); this.#dynamicMeshes={}; this.#dynamicThermalNorm=-1; this.#resources.dispose(); }
+        if(status.status==="stopped") { this.#manualInputController?.dispose(); this.#manualInputController=null; this.#manualPourMode=false; this.#cameraController?.dispose(); this.#cameraController=null; this.#audioEngine.stopSources(); this.#dynamicScope.dispose(); this.#dynamicMeshes={}; this.#dynamicThermalNorm=-1; this.#resources.dispose(); }
         this.#onStatus(status);
       }
     });
@@ -98,6 +101,36 @@ export class StaticSceneRenderer {
     }
   }
 
+  setManualPourMode(enabled) {
+    if(this.#disposed)return false;
+    if(!this.#practiceEngine)throw new Error("Manual pour practice engine is unavailable");
+    const next=enabled===true;
+    if(next===this.#manualPourMode)return false;
+    if(next) {
+      this.#cameraController?.setPointerEnabled(false);
+      this.#manualInputController=new ManualPourInputController({
+        canvas:this.#canvas,
+        project:(x,y)=>this.#screenToBed(x,y),
+        onPosition:(x,z)=>this.#practiceEngine.setPointer(x,z),
+        onPouring:value=>this.#practiceEngine.setPouring(value)
+      });
+      this.#manualPourMode=true;
+      this.#lastPracticeTimestamp=0;
+    } else {
+      this.#manualInputController?.dispose();this.#manualInputController=null;
+      this.#practiceEngine.setPouring(false);
+      this.#cameraController?.setPointerEnabled(true);
+      this.#manualPourMode=false;
+      this.#lastPracticeTimestamp=0;
+    }
+    this.#host?.requestRender();
+    return true;
+  }
+
+  setManualFlowRate(value) { this.#practiceEngine?.setFlowRate(value); }
+  setManualDropHeight(value) { this.#practiceEngine?.setDropHeightCm(value); }
+  get practiceSnapshot() { return this.#practiceSnapshot; }
+
   setAudioEnabled(enabled) {
     if(this.#disposed) return false;
     return enabled===true?this.#audioEngine.enable():this.#audioEngine.disable();
@@ -115,6 +148,8 @@ export class StaticSceneRenderer {
     if(this.#disposed) return false;
     this.#disposed=true;
     this.#host?.stop("renderer-unmount");
+    this.#manualInputController?.dispose(); this.#manualInputController=null;
+    this.#practiceEngine?.setPouring(false); this.#manualPourMode=false;
     this.#cameraController?.dispose(); this.#cameraController=null;
     this.#audioEngine.dispose();
     this.#dynamicScope.dispose(); this.#dynamicMeshes={}; this.#dynamicThermalNorm=-1;
@@ -127,6 +162,7 @@ export class StaticSceneRenderer {
 
   #render({gl,width,height,timestampMs,frameState}) {
     if(!this.#program||!this.#meshes) throw new Error("Static scene resources are not ready");
+    const renderState=this.#resolvePracticeFrameState(frameState,timestampMs);
     gl.clearColor(0.035,0.065,0.095,1);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
@@ -143,7 +179,7 @@ export class StaticSceneRenderer {
     gl.uniform3f(u.uEye,eye[0],eye[1],eye[2]);
     gl.uniform1i(u.uCutaway,0); gl.uniform1i(u.uThermal,0);
     gl.uniform1f(u.uTempNorm,-1); gl.uniform3f(u.uImpactPos,0,0,0);
-    this.#refreshDynamicScene(gl,frameState,timestampMs);
+    this.#refreshDynamicScene(gl,renderState,timestampMs);
 
     const draw=(mesh,material,transparent,cutaway=false,tempNorm=-1)=>{
       if(!mesh||!mesh.buffer||mesh.vertexCount===0) return;
@@ -170,11 +206,11 @@ export class StaticSceneRenderer {
     draw(this.#meshes[dripper],material,true);
 
     const dynamic=this.#dynamicMeshes;
-    const thermalNorm=frameState?.thermalMode===true?(this.#dynamicThermalNorm>=0?this.#dynamicThermalNorm:(Number.isFinite(frameState?.temperatureNorm)?frameState.temperatureNorm:-1)):-1;
-    draw(dynamic.bed,1,false,frameState?.cutaway===true,thermalNorm);
+    const thermalNorm=renderState?.thermalMode===true?(this.#dynamicThermalNorm>=0?this.#dynamicThermalNorm:(Number.isFinite(frameState?.temperatureNorm)?frameState.temperatureNorm:-1)):-1;
+    draw(dynamic.bed,1,false,renderState?.cutaway===true,thermalNorm);
     draw(dynamic.guides,4,true,false,-1);
-    draw(dynamic.cutawayParticles,3,true,frameState?.cutaway===true,thermalNorm);
-    draw(dynamic.slurry,3,true,frameState?.cutaway===true,thermalNorm);
+    draw(dynamic.cutawayParticles,3,true,renderState?.cutaway===true,thermalNorm);
+    draw(dynamic.slurry,3,true,renderState?.cutaway===true,thermalNorm);
     draw(dynamic.stream,3,true,false,-1);
     draw(dynamic.pourTrail,3,true,false,-1);
     draw(dynamic.drops,3,true,false,-1);
@@ -184,13 +220,48 @@ export class StaticSceneRenderer {
     draw(dynamic.drips,3,true,false,-1);
     draw(dynamic.steam,0,true,false,-1);
     this.#audioEngine.update({
-      isPouring:frameState?.isPouring===true,
-      isRunning:frameState?.isRunning===true,
-      flowRate:frameState?.flowRate,
-      dropHeightCm:frameState?.dropHeightCm,
-      activeDrip:frameState?.extractedRatio>0,
+      isPouring:renderState?.isPouring===true,
+      isRunning:renderState?.isRunning===true,
+      flowRate:renderState?.flowRate,
+      dropHeightCm:renderState?.dropHeightCm,
+      activeDrip:renderState?.extractedRatio>0,
       nowMs:timestampMs
     });
+  }
+
+  #screenToBed(clientX,clientY) {
+    const rect=this.#canvas.getBoundingClientRect();
+    const eye=[
+      this.#target[0]+this.#distance*Math.cos(this.#pitch)*Math.sin(this.#yaw),
+      this.#target[1]+this.#distance*Math.sin(this.#pitch),
+      this.#target[2]+this.#distance*Math.cos(this.#pitch)*Math.cos(this.#yaw)
+    ];
+    return screenToBedXZ({clientX,clientY,rect,eye,targetCenter:this.#target,planeY:1.05,maxRadius:0.355});
+  }
+
+  #resolvePracticeFrameState(frameState,timestampMs=0) {
+    if(!this.#manualPourMode||!this.#practiceEngine||!frameState)return frameState;
+    const dt=this.#lastPracticeTimestamp>0?Math.max(0,Math.min(0.5,(timestampMs-this.#lastPracticeTimestamp)/1000)):0;
+    this.#lastPracticeTimestamp=timestampMs||this.#lastPracticeTimestamp;
+    const practice=this.#practiceEngine.advance({dt,elapsedSec:frameState.timeSec,playing:frameState.isRunning===true});
+    this.#practiceSnapshot=practice;
+    try{this.#onPracticeUpdate(practice);}catch{}
+    const total=Math.max(1,practice.totalWaterG);
+    const waterRatio=Math.min(1.15,practice.manualWater/total);
+    const event=practice.recipe.current;
+    return {
+      ...frameState,
+      waterRatio,currentWaterG:practice.manualWater,totalWaterG:total,
+      isPouring:practice.manualPouring,impactPoint:practice.manualPosition,
+      flowRate:practice.flowRate,dropHeightCm:practice.dropHeightCm,
+      pourEvent:event,pourProgress:practice.recipe.progress,
+      flowMin:event?.flowMin??frameState.flowMin,flowMax:event?.flowMax??frameState.flowMax,
+      manualTrailPoints:practice.trail,slurryGrams:practice.manualWater*0.42,
+      extractedVolumeMl:practice.manualWater*0.68,
+      extractedRatio:Math.min(1,practice.manualWater/total),
+      impactStrength:practice.manualPouring?0.8:0.1,
+      bedShape:{dome:practice.manualPouring?1:0.45,crater:practice.manualPouring?0:0.4,phase:practice.manualPouring?"POUR":"DRAIN"}
+    };
   }
 
   #refreshDynamicScene(gl,frameState,timestampMs=0) {
