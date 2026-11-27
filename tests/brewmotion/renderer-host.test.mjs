@@ -1,0 +1,66 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { RendererHost } from "../../public/brewmotion/renderer-host.mjs";
+
+function makeHarness({ renderFrame = () => {}, getFrameState = () => null } = {}) {
+  const calls = [], listeners = new Map(), frames = new Map();
+  let nextId = 1;
+  const gl = { viewport: (...args) => calls.push(["viewport", ...args]), isContextLost: () => false };
+  const canvas = {
+    width: 0, height: 0, clientWidth: 320, clientHeight: 180,
+    getContext: (name, options) => { calls.push(["context", name, options]); return gl; },
+    getBoundingClientRect: () => ({ width: 320, height: 180 }),
+    addEventListener: (name, fn) => listeners.set(name, fn),
+    removeEventListener: name => listeners.delete(name)
+  };
+  const host = new RendererHost({
+    canvas, renderFrame, getFrameState,
+    requestFrame: fn => { const id = nextId++; frames.set(id, fn); return id; },
+    cancelFrame: id => { calls.push(["cancel", id]); frames.delete(id); },
+    onStatus: status => calls.push(["status", status.status])
+  });
+  return { host, calls, listeners, frames, canvas, gl };
+}
+
+test("RendererHost obtains WebGL and initializes canvas viewport", () => {
+  const { host, canvas, gl, calls } = makeHarness();
+  assert.equal(canvas.width, 320); assert.equal(canvas.height, 180);
+  assert.ok(calls.some(x => x[0] === "context" && x[1] === "webgl"));
+  assert.ok(calls.some(x => x[0] === "viewport"));
+  assert.equal(host.gl, gl); host.stop();
+});
+
+test("RendererHost supplies host-owned frame state and visual RAF delta", () => {
+  let received;
+  const frameState = Object.freeze({ sessionKey: "host-owned-reference" });
+  const { host, frames } = makeHarness({ getFrameState: () => frameState, renderFrame: frame => { received = frame; } });
+  host.start();
+  let [id, callback] = [...frames.entries()][0]; frames.delete(id); callback(1000);
+  [id, callback] = [...frames.entries()][0]; frames.delete(id); callback(1040);
+  assert.equal(received.frameState, frameState);
+  assert.equal(received.timestampMs, 1040);
+  assert.equal(received.deltaSeconds, 0.04);
+  host.stop();
+});
+
+test("RendererHost stops permanently after render callback throws", () => {
+  const { host, frames } = makeHarness({ renderFrame: () => { throw new Error("render fault"); } });
+  host.start();
+  const [id, callback] = [...frames.entries()][0]; frames.delete(id); callback(1000);
+  assert.equal(host.stopped, true); assert.equal(host.running, false); assert.equal(frames.size, 0);
+  assert.throws(() => host.start(), /cannot be restarted/);
+});
+
+test("RendererHost context loss triggers terminal stop and detaches listener", () => {
+  const { host, listeners } = makeHarness();
+  assert.equal(listeners.has("webglcontextlost"), true);
+  listeners.get("webglcontextlost")();
+  assert.equal(host.stopped, true); assert.equal(listeners.has("webglcontextlost"), false);
+});
+
+test("RendererHost requestRender schedules only one pending visual frame", () => {
+  const { host, frames } = makeHarness();
+  assert.equal(host.requestRender(), true); assert.equal(frames.size, 1);
+  host.requestRender(); assert.equal(frames.size, 1);
+  host.stop(); assert.equal(frames.size, 0);
+});
