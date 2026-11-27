@@ -8,4 +8,21 @@ export {
   assertBrewSessionReferences
 } from "./reference-integrity.js";
 export { runMigrationDryRun } from "./migration-dry-run.js";
+export { runCsvMigrationDryRun, runLocalStorageMigrationDryRun } from "./legacy-migration.js";
 export { createImmutableRecordPolicy } from "./immutability-policy.js";
+export { createFirebaseAuthAdapter } from "./firebase-auth-adapter.js";
+export {
+  createFirestoreIdentityReaders,
+  createFirestorePasswordAuditAdapter,
+  createFirestoreOwnerRepositoryAdapter
+} from "./firestore-adapters.js";
+export { createSchemaValidator, validateDatabaseFile } from "./schema-validator.js";
+export {
+  createBackupPackage,
+  verifyBackupPackage,
+  writeBackupPackageFile,
+  readBackupPackageFile,
+  restoreBackupDryRun,
+  restoreBackupToEmulator
+} from "./backup-package.js";
+export { parseLegacyCsv } from "./csv-import.js";

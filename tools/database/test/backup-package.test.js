@@ -1,0 +1,84 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {
+  createBackupPackage, verifyBackupPackage, restoreBackupDryRun,
+  writeBackupPackageFile, readBackupPackageFile, restoreBackupToEmulator
+} from "../src/index.js";
+
+const recordsByCollection = {
+  bean_masters: [{ bean_id: "bean-1", canonical_name: "Test Bean" }],
+  recipes: [{ recipe_id: "recipe-1" }]
+};
+
+test("creates and verifies deterministic SHA-256 backup package", () => {
+  const backup = createBackupPackage({
+    recordsByCollection,
+    createdAt: "2026-11-28T00:00:00.000Z",
+    backupId: "backup-test-1"
+  });
+  assert.equal(backup.manifest.checksum_algorithm, "SHA-256");
+  assert.equal(backup.manifest.record_counts.bean_masters, 1);
+  assert.deepEqual(verifyBackupPackage(backup), {
+    valid: true,
+    reason: "CHECKSUM_VERIFIED",
+    recordCounts: { bean_masters: 1, recipes: 1 }
+  });
+});
+
+test("rejects modified backup payload and count tampering", () => {
+  const backup = createBackupPackage({ recordsByCollection, createdAt: "2026-11-28T00:00:00.000Z" });
+  const changed = { ...backup, payload: { ...backup.payload, records_by_collection: { bean_masters: [] } } };
+  assert.equal(verifyBackupPackage(changed).reason, "CHECKSUM_MISMATCH");
+  const badCounts = { ...backup, manifest: { ...backup.manifest, record_counts: {} } };
+  assert.equal(verifyBackupPackage(badCounts).reason, "RECORD_COUNT_MISMATCH");
+});
+
+test("restore dry-run validates records and never writes", () => {
+  const backup = createBackupPackage({ recordsByCollection, createdAt: "2026-11-28T00:00:00.000Z" });
+  const result = restoreBackupDryRun({
+    backupPackage: backup,
+    validateRecord: ({ record }) => record.bean_id ? [] : [{ code: "RECORD_INVALID" }]
+  });
+  assert.equal(result.status, "REJECTED");
+  assert.equal(result.writeCount, 0);
+  assert.equal(result.readyRecordCount, 1);
+  assert.equal(result.rejectedRecordCount, 1);
+});
+
+test("writes a new backup file without overwriting an existing file", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "brewmap-backup-"));
+  const filePath = path.join(directory, "backup.json");
+  try {
+    const backup = createBackupPackage({ recordsByCollection, createdAt: "2026-11-28T00:00:00.000Z" });
+    await writeBackupPackageFile({ backupPackage: backup, filePath });
+    const loaded = JSON.parse(await readFile(filePath, "utf8"));
+    assert.equal(verifyBackupPackage(loaded).valid, true);
+    await assert.rejects(() => writeBackupPackageFile({ backupPackage: backup, filePath }));
+    const read = await readBackupPackageFile({ filePath });
+    assert.equal(read.verification.valid, true);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("restore writes only when the target explicitly proves it is a demo emulator", async () => {
+  const backup = createBackupPackage({ recordsByCollection, createdAt: "2026-11-28T00:00:00.000Z" });
+  const writes = [];
+  await assert.rejects(() => restoreBackupToEmulator({
+    backupPackage: backup,
+    target: { projectId: "brewmap-next", assertEmulator: async () => true, writeRecord: async () => {} }
+  }), /EMULATOR_ONLY_RESTORE_TARGET_REQUIRED/);
+  const result = await restoreBackupToEmulator({
+    backupPackage: backup,
+    target: {
+      projectId: "demo-brewmap-next",
+      assertEmulator: async () => true,
+      writeRecord: async (item) => writes.push(item)
+    }
+  });
+  assert.equal(result.writeCount, 2);
+  assert.equal(writes.length, 2);
+});

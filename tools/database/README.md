@@ -1,35 +1,90 @@
-# BrewMap Database Safety Core — v0.1.0
+# BrewMap Database Safety Core — v0.2.0
 
-Provider-independent safeguards for BrewMap Next DB work. This package implements logical contracts only; it does not invent Firestore paths, persisted field names, or lifecycle enums.
+This package adds a provider-independent DB safety core plus Firebase adapter boundaries, schema validation, migration preflight, backup/restore utilities and a local Firebase Emulator safety baseline.
+
+## Confirmed contracts and non-negotiable boundaries
+
+- Preserve DB Design v2.4's existing 9 top-level logical data areas.
+- Preserve BM-SDB Schema v1.1.0 as a separate approved schema artifact. It defines 25 required collection arrays and additional optional definitions; it is not the same taxonomy as the 9 logical areas.
+- Auth UID and `owner_user_id` remain different identifiers. Resolve only through the existing IdentityCrosswalk and then the existing USER_ACCOUNT.
+- The authoritative logical lifecycle field is `USER_ACCOUNT.account_lifecycle_status`. PENDING_ACTIVATION does not imply permission to access protected data; 00_9 must explicitly decide that scope.
+- Existing physical collection/document paths, field locators, lifecycle enums, Audit mappings and Rules have not been confirmed. This package requires those locators/mappers as explicit injections and does not invent defaults.
+- The BM-SDB JSON file is held in the personal Library. This repository contains a Draft 2020-12 validator, not a copied/modified schema artifact.
 
 ## Implemented
-- Resolve an owner context from a trusted Auth UID through a bidirectionally unique IdentityCrosswalk adapter and account-state reader.
-- Owner-scoped CRUD wrapper: assign owner from trusted context, reject owner overrides, conceal foreign reads, verify list results, protect immutable records, and deny deletion by default.
-- Logical reference checks for BeanMaster/CoffeeLot, PurchaseRecord/CoffeeLot, and BrewSession relationships.
-- Pure migration preflight with injected mapping and validation functions; no writer is available and `writeCount` is always 0.
-- Injectable immutability policy for RecipeVersion and committed BrewInputSnapshot without assuming persisted status fields.
 
-## Adapter boundary
-All objects are canonical in-memory DTOs, not Firestore declarations:
-- Crosswalk reader: `listByAuthUid(authUid)` and `listByOwnerUserId(ownerUserId)` return arrays of `{ authUid, ownerUserId }`.
-- Account reader: `getByOwnerUserId(ownerUserId)` returns `{ ownerUserId, lifecycleStatus }`.
-- Repository adapter: `create`, `getById`, `listByOwnerUserId`, `updateById`, `deleteById`; returned records use `id` and `ownerUserId`.
+### Provider-independent core
+- Fail-closed owner context resolution using a bidirectionally unique IdentityCrosswalk reader and USER_ACCOUNT state reader.
+- Owner-scoped CRUD wrapper, owner injection, client owner-override rejection, foreign read concealment, immutable-record guard and deny-by-default deletion.
+- Logical BeanMaster/CoffeeLot, PurchaseRecord/CoffeeLot and BrewSession relationship checks.
+- Injected immutability policy for RecipeVersion and committed BrewInputSnapshot.
 
-Protected data access is ACTIVE-only. PENDING_ACTIVATION, missing, unreadable, conflicting, and unknown account states fail closed. An explicit 00_9 decision is required to relax this policy. A physical Firebase adapter must independently enforce access server-side / through Security Rules.
+### Firebase adapters
+- Firebase modular Auth adapter for Email/Password sign-in, current user, auth-state subscription, sign-out, reauthentication and password update.
+- Firestore IdentityCrosswalk and USER_ACCOUNT read adapters.
+- Firestore owner-scoped CRUD adapter requiring explicit collection/document locators, physical owner field and serializers.
+- Existing Schema v1.1.0 audit_events append adapter for PASSWORD_CHANGED. It requires a physical locator and a mapper that outputs only existing Schema fields. No actor/target namespace is inferred.
+- These adapters are implemented as injectable modules; they are not yet connected to a confirmed production schema or Firebase project.
 
-## Not implemented
-No Firebase SDK adapter, Firestore repository, USER_ACCOUNT or Crosswalk physical locator, Audit writer, Security Rules, Indexes, Emulator integration, CSV/localStorage parser, data migration, or production operation. No full BM-SDB v1.1.0 JSON Schema conformance claim: the complete schema artifact and validator dependency must be made available before implementing that check. DB v2.4's nine logical areas and BM-SDB v1.1.0 remain distinct and preserved.
+### Schema and legacy data
+- Draft 2020-12 validator using Ajv 2020 and date-time formats.
+- CSV parser preserving quoted fields. Domain mapping is always caller-supplied.
+- localStorage export and CSV migration dry-run helpers requiring exact source key, selector, mapper and validator.
+- Migration remains write-free: `writeCount=0`, and `READY_FOR_REVIEW` is not permission to import.
 
-## Test
-Node.js 20 or later; no third-party dependencies:
+### Backup and restore
+- JSON backup package with SHA-256 checksum and per-collection record counts.
+- Local backup file writer uses restrictive permissions and refuses to overwrite an existing destination.
+- Backup reader verifies checksum and record counts before returning data.
+- Restore dry-run validates every record and never writes.
+- A separate restore helper only accepts a `demo-*` project ID and an explicit emulator attestation callback. It cannot target `brewmap-next` production by design.
+- The manifest shape follows the existing Schema v1.1.0 `backup_manifests` field names. `backup_status: DRY_RUN_ONLY` is a local tool marker and is not written as a DB lifecycle enum.
+
+## Firebase Emulator
+
+The files in this directory are intentionally isolated from the root Hosting configuration:
+- `firebase.emulator.json`
+- `firestore.rules`
+- `firestore.indexes.json`
+
+The local Firestore rules are **deny-all** until 20_3/00_9 confirms the physical paths and 02/05 approve the real owner-isolation rules. They are not production rules and must not be deployed. The empty index file does not claim any production index requirement.
+
+Run from this directory:
+
 ```sh
+npm install
 npm test
+npm run test:emulator
 ```
 
+The emulator command explicitly uses project ID `demo-brewmap-next`, never the `brewmap-next` production project ID. It starts Auth and Firestore emulators and verifies the deny-by-default Firestore baseline plus Firebase Auth adapter behavior.
+
+## Full BM-SDB Schema validation
+
+Use the original approved Library file; do not replace it with an abridged or regenerated copy:
+
+```sh
+npm run validate:schema -- --schema /absolute/path/BrewMap_Standard_DB_Schema_v1.1.0.json --data /absolute/path/export.json
+```
+
+This repository's unit tests validate the validator against a small Draft 2020-12 fixture. Full validation against the official 529,903-byte schema remains NOT RUN until the original file is available as a raw local file in the execution environment.
+
+## Explicitly not implemented / not run
+
+- No production Firebase SDK configuration, project connection, live Auth account, Firestore read/write, or production data change.
+- No physical USER_ACCOUNT / IdentityCrosswalk locator or persisted field mapping.
+- No Crosswalk privileged writer: its bidirectional uniqueness and atomicity must be proven in the trusted provisioning boundary.
+- No Audit append retry queue/outbox; no new entity or collection.
+- No owner-allowing Firestore Security Rules or production indexes. Emulator Rules are deny-all only.
+- No live Firebase Emulator execution from this authoring session. GitHub Actions is configured to execute unit and emulator tests after the branch update.
+- No official BM-SDB full-file validation, actual legacy CSV/localStorage migration, or backup/restore against user data.
+- No PR merge, deployment, live account/permission change or production migration.
+
 ## Next integration gates
-1. Obtain authoritative USER_ACCOUNT, IdentityCrosswalk, Audit Event and owner-enforcement physical mappings from 20_3 / 00_9.
-2. Add Firebase Auth and Firestore adapters without trusting client-supplied owners.
-3. Add Rules and index drafts after physical structure approval.
-4. Integrate the complete approved Schema v1.1.0 into a Draft 2020-12 validator.
-5. Inventory legacy localStorage / CSV exports before defining migration mappings; first execution remains dry-run.
-6. Run Firebase Emulator and 06_3 independent tests before asking for production approval.
+
+1. Receive the physical USER_ACCOUNT, IdentityCrosswalk and Audit mappings from 20_3/00_9.
+2. Approve PENDING_ACTIVATION protected-data access policy and actual lifecycle values.
+3. Map the existing audit_events schema fields without adding fields or inventing actor/target IDs.
+4. Implement and independently test trusted Crosswalk atomic writer and owner Security Rules.
+5. Run Emulator owner-isolation tests, full BM-SDB validation, real export dry-run, and backup/restore recovery tests.
+6. Request 00_9 approval before any production operation.
