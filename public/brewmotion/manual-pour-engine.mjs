@@ -97,6 +97,8 @@ export class ManualPourPracticeEngine {
   }
 
   #appendTrail() {
+    const last=this.#trail[this.#trail.length-1];
+    if(last&&Math.hypot(this.#manualPos[0]-last[0],this.#manualPos[1]-last[1])<0.003)return;
     this.#trail.push([...this.#manualPos]);
     if(this.#trail.length>48)this.#trail.shift();
   }
