@@ -102,6 +102,7 @@ export function createFirestoreIdempotentDocumentWriter({
 
       const snapshot = await sdk.getDoc(ref);
       if (!snapshot.exists()) throw new Error("IDEMPOTENT_WRITE_NOT_VISIBLE");
+      if (!sameValue(snapshot.data(), data)) throw new Error("IDEMPOTENT_WRITE_POSTCONDITION_FAILED");
       return Object.freeze({
         status: outcome,
         record: deserialize(snapshot)
