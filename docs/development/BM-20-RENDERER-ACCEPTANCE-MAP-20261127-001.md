@@ -34,3 +34,13 @@ This map applies the historical Renderer F-01~F-09 review criteria to the new Br
 - Follow-up GitHub Actions run [46028626673](https://github.com/ohyaksa/brewmap-next/actions/runs/46028626673): SUCCESS; 89 Node tests passed, 0 failed; Chromium desktop and mobile viewport-emulation WebGL smoke tests passed.
 - Screenshot artifact: [desktop and mobile captures](https://github.com/ohyaksa/brewmap-next/actions/runs/46028626673/artifacts/15212813506).
 - Physical Galaxy/Android verification remains pending.
+
+
+## 2026-11-28 Manual Pour / Recovery Follow-up
+
+- **Coordinate mapping:** added projection round-trip tests for portrait, landscape and square CSS viewport rectangles with non-zero canvas offsets. Input uses CSS client coordinates and does not multiply by device pixel ratio again.
+- **Trail continuity:** fixed final-segment interpolation denominator; trail now uses a consistent 5.5 mm radius and a small surface lift to reduce z-fighting.
+- **Trail data bound:** manual practice samples only append after 3 mm of movement, ignore stationary frame duplicates, cap at 48 points, and clear on reset.
+- **Long-session resource policy:** dynamic scene replacement remains candidate-first; old owned GPU resources are disposed after successful candidate upload. Automated checks cover bounded CPU trail data and resource ownership. Physical GPU memory/thermal profiling on a Galaxy device remains pending.
+- **Render recovery:** added integration coverage for a simulated draw failure, Safe-Stop and successful rendering after mounting a fresh Renderer instance. A lost WebGL context itself remains terminal; in-place context restoration is not implemented.
+- **Latest code under verification:** a02fcc4ee4cb70e102beffa5d936cfe0aad79b96. Application shell syntax and the complete Node unit-test step passed. Desktop/mobile Chromium WebGL smoke tests were still running when this document update was prepared; do not treat this run as a full CI pass until its final conclusion is SUCCESS.
