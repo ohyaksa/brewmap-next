@@ -94,3 +94,8 @@ Geometry validation coverage includes finite vertex data, primitive bounds/count
 ## Manual Pour Practice (Local Only)
 
 `manual-pour-engine.mjs` ports a local practice timeline and scoring model for path accuracy, flow/drop-height accuracy, and total water amount. `manual-pour-input.mjs` maps pointer/touch gestures onto the bed plane; in practice mode, orbit pointer dragging is suspended and restored on exit. Flow rate and drop height can be adjusted from the BrewMotion UI. The current practice recipe is a clearly labelled demonstration recipe and all practice values remain in memory; nothing is written to BrewLog or BrewSession.
+
+
+## Background / Visibility Policy
+
+RendererHost suspends its visual RAF while the document is hidden and resumes rendering when visible. This is strictly a rendering/battery optimization: it does not pause, stop, or mutate BrewSession or Timer Core state. Context loss remains a terminal Renderer Safe-Stop condition.
