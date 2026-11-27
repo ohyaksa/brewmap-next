@@ -59,3 +59,8 @@ Geometry validation coverage includes finite vertex data, primitive bounds/count
 ## Renderer Program and Materials
 
 `renderer-program.mjs` ports the Test 1.95 vertex/fragment shader paths, including the material modes, cutaway section edge, and thermal color ramp. Shader compile/link checks use the shared checked helpers; required attribute/uniform locations are validated, temporary shader objects are released after linking, and the linked program has explicit ownership.
+
+
+## Static Scene Renderer
+
+`static-scene-renderer.mjs` composes the static asset groups, checked shader program, GPU mesh ownership, camera projection, and WebGL draw calls. The BrewMotion screen dynamically imports this module and mounts it only while that module is active; leaving the screen disposes the Renderer and its owned resources. Dripper switching supports V60, Blue Bottle, and Kalita. This first screen integration is a static scene preview, not yet the animated pour/bed simulation or Timer Core connection.
