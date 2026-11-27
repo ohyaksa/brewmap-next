@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { initializeTestEnvironment, assertFails } from "@firebase/rules-unit-testing";
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, query, runTransaction,
+  addDoc, collection, deleteDoc, doc, getDoc, getDocs, query, runTransaction,
   setDoc, updateDoc, where
 } from "firebase/firestore";
 import { createFirestoreOwnerRepositoryAdapter, createFirestoreIdempotentDocumentWriter } from "../src/index.js";
@@ -29,7 +29,7 @@ test("Firestore Emulator starts and denies all access until owner Rules are appr
     // Rules, collection paths, or physical schema mappings.
     await testEnv.withSecurityRulesDisabled(async (context) => {
       const db = context.firestore();
-      const sdk = { collection, deleteDoc, doc, getDoc, getDocs, query, runTransaction, updateDoc, where };
+      const sdk = { addDoc, collection, deleteDoc, doc, getDoc, getDocs, query, runTransaction, updateDoc, where };
       const repository = createFirestoreOwnerRepositoryAdapter({
         db,
         sdk,
