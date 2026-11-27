@@ -8,6 +8,8 @@ import { createBrewMotionProgram } from "./renderer-program.mjs";
 import { buildStaticSceneAssets } from "./static-scene.mjs";
 import { uploadMeshData, MeshOwner } from "./mesh-uploader.mjs";
 import { OrbitCameraController } from "./camera-controller.mjs";
+import { buildDynamicSceneMeshes } from "./dynamic-scene.mjs";
+import { ResourceScope } from "./renderer-runtime.mjs";
 
 export function perspective(fovy, aspect, near, far) {
   const f=1/Math.tan(fovy/2), nf=1/(near-far);
@@ -38,15 +40,15 @@ export function multiplyMatrices(a,b) {
 }
 
 export class StaticSceneRenderer {
-  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
   #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
   #disposed=false;
 
-  constructor({canvas,dripper="v60",onStatus=()=>{},requestFrame,cancelFrame,ResizeObserverClass,pixelRatioCap=2}) {
+  constructor({canvas,dripper="v60",onStatus=()=>{},requestFrame,cancelFrame,ResizeObserverClass,pixelRatioCap=2,getFrameState=()=>null}) {
     if(!canvas) throw new TypeError("canvas is required");
     if(!["v60","blueBottle","kalita"].includes(dripper)) throw new RangeError("Unsupported dripper");
     this.#canvas=canvas; this.#dripper=dripper; this.#onStatus=onStatus;
-    this.#requestFrame=requestFrame; this.#cancelFrame=cancelFrame; this.#ResizeObserverClass=ResizeObserverClass; this.#pixelRatioCap=pixelRatioCap;
+    this.#requestFrame=requestFrame; this.#cancelFrame=cancelFrame; this.#ResizeObserverClass=ResizeObserverClass; this.#pixelRatioCap=pixelRatioCap; this.#getFrameState=getFrameState;
   }
 
   get dripper() { return this.#dripper; }
@@ -59,12 +61,13 @@ export class StaticSceneRenderer {
     this.#host=new RendererHost({
       canvas:this.#canvas,
       renderFrame:frame=>this.#render(frame),
+      getFrameState:this.#getFrameState,
       requestFrame:this.#requestFrame,
       cancelFrame:this.#cancelFrame,
       ResizeObserverClass:this.#ResizeObserverClass,
       pixelRatioCap:this.#pixelRatioCap,
       onStatus:status=>{
-        if(status.status==="stopped") { this.#cameraController?.dispose(); this.#cameraController=null; this.#resources.dispose(); }
+        if(status.status==="stopped") { this.#cameraController?.dispose(); this.#cameraController=null; this.#dynamicScope.dispose(); this.#dynamicMeshes={}; this.#resources.dispose(); }
         this.#onStatus(status);
       }
     });
@@ -106,6 +109,7 @@ export class StaticSceneRenderer {
     this.#disposed=true;
     this.#host?.stop("renderer-unmount");
     this.#cameraController?.dispose(); this.#cameraController=null;
+    this.#dynamicScope.dispose(); this.#dynamicMeshes={};
     this.#resources.dispose();
     this.#host=null;
     this.#meshes=null;
@@ -113,7 +117,7 @@ export class StaticSceneRenderer {
     return true;
   }
 
-  #render({gl,width,height}) {
+  #render({gl,width,height,timestampMs,frameState}) {
     if(!this.#program||!this.#meshes) throw new Error("Static scene resources are not ready");
     gl.clearColor(0.035,0.065,0.095,1);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -131,18 +135,23 @@ export class StaticSceneRenderer {
     gl.uniform3f(u.uEye,eye[0],eye[1],eye[2]);
     gl.uniform1i(u.uCutaway,0); gl.uniform1i(u.uThermal,0);
     gl.uniform1f(u.uTempNorm,-1); gl.uniform3f(u.uImpactPos,0,0,0);
+    this.#refreshDynamicScene(gl,frameState,timestampMs);
 
-    const draw=(mesh,material,transparent)=>{
+    const draw=(mesh,material,transparent,cutaway=false,tempNorm=-1)=>{
       if(!mesh||!mesh.buffer||mesh.vertexCount===0) return;
       gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);
       gl.enableVertexAttribArray(a.aPosition); gl.vertexAttribPointer(a.aPosition,3,gl.FLOAT,false,40,0);
       gl.enableVertexAttribArray(a.aNormal); gl.vertexAttribPointer(a.aNormal,3,gl.FLOAT,false,40,12);
       gl.enableVertexAttribArray(a.aColor); gl.vertexAttribPointer(a.aColor,4,gl.FLOAT,false,40,24);
       gl.uniform1i(u.uMat,material);
+      gl.uniform1i(u.uCutaway,cutaway?1:0);
+      gl.uniform1i(u.uThermal,tempNorm>=0?1:0);
+      gl.uniform1f(u.uTempNorm,tempNorm);
       if(transparent){gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);}
       else {gl.disable(gl.BLEND);gl.depthMask(true);}
       gl.drawArrays(gl.TRIANGLES,0,mesh.vertexCount);
       if(transparent){gl.disable(gl.BLEND);gl.depthMask(true);}
+      gl.uniform1i(u.uCutaway,0); gl.uniform1i(u.uThermal,0);
     };
 
     draw(this.#meshes.opaque,0,false);
@@ -151,5 +160,46 @@ export class StaticSceneRenderer {
     const material=this.#dripper==="blueBottle"?5:this.#dripper==="kalita"?6:2;
     draw(this.#meshes[dripper+"Paper"],4,true);
     draw(this.#meshes[dripper],material,true);
+
+    const dynamic=this.#dynamicMeshes;
+    const thermalNorm=Number.isFinite(frameState?.temperatureNorm)?frameState.temperatureNorm:-1;
+    draw(dynamic.bed,1,false,frameState?.cutaway===true,thermalNorm);
+    draw(dynamic.slurry,3,true,frameState?.cutaway===true,thermalNorm);
+    draw(dynamic.stream,3,true,false,thermalNorm);
+    draw(dynamic.drops,3,true,false,thermalNorm);
+    draw(dynamic.impact,3,true,false,thermalNorm);
+    draw(dynamic.kettle,0,false,false,-1);
+    draw(dynamic.liquid,3,true,false,thermalNorm);
+    draw(dynamic.drips,3,true,false,thermalNorm);
+    draw(dynamic.steam,0,true,false,-1);
+  }
+
+  #refreshDynamicScene(gl,frameState,timestampMs=0) {
+    if(!frameState||frameState.enabled!==true) {
+      if(this.#dynamicStateKey!=="") {
+        this.#dynamicScope.dispose(); this.#dynamicScope=new ResourceScope();
+        this.#dynamicMeshes={}; this.#dynamicStateKey="";
+      }
+      return;
+    }
+    const key=JSON.stringify({
+      timeSec:frameState.timeSec,waterRatio:frameState.waterRatio,extractedRatio:frameState.extractedRatio,
+      isPouring:frameState.isPouring,impactPoint:frameState.impactPoint,flowRate:frameState.flowRate,
+      dropHeightCm:frameState.dropHeightCm,agitation:frameState.agitation,cutaway:frameState.cutaway,
+      temperatureNorm:frameState.temperatureNorm,showSteam:frameState.showSteam
+    });
+    if(key===this.#dynamicStateKey&&timestampMs-this.#lastDynamicBuild<33)return;
+    this.#dynamicScope.dispose(); this.#dynamicScope=new ResourceScope();
+    const cpuGroups=buildDynamicSceneMeshes({...frameState,visualTimeSec:timestampMs/1000});
+    const gpuGroups={};
+    for(const [name,cpuMesh] of Object.entries(cpuGroups)) {
+      if(!cpuMesh||cpuMesh.vertexCount===0)continue;
+      const gpuMesh=uploadMeshData(gl,cpuMesh);
+      this.#dynamicScope.own(gpuMesh,mesh=>mesh.release());
+      gpuGroups[name]=gpuMesh;
+    }
+    this.#dynamicMeshes=gpuGroups;
+    this.#dynamicStateKey=key;
+    this.#lastDynamicBuild=timestampMs;
   }
 }
