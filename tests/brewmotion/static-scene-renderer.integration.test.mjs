@@ -100,8 +100,16 @@ test("StaticSceneRenderer draws dynamic meshes from the Host frame-state project
   assert.ok(drawCalls.length>4,"dynamic geometry should add draw calls beyond the four static groups");
   assert.ok(h.calls.some(x=>Array.isArray(x)&&x[0]==="uniform1i"&&x[1]==="uThermal"&&x[2]===1));
   assert.ok(h.calls.includes("deleteBuffer")===false);
+  const resources=h.renderer.resourceSnapshot;
+  assert.ok(resources.staticBufferCount>=8);
+  assert.ok(resources.dynamicBufferCount>0);
+  assert.ok(resources.trackedGpuBufferPayloadBytes>resources.staticBufferBytes);
+  assert.equal(resources.trackedGpuBufferPayloadBytes,resources.staticBufferBytes+resources.dynamicBufferBytes);
+  assert.equal(resources.dynamicSceneBuildCount,1);
   h.renderer.dispose();
   assert.ok(h.calls.includes("deleteBuffer"));
+  assert.equal(h.renderer.resourceSnapshot.trackedGpuBufferPayloadBytes,0);
+  assert.equal(h.renderer.resourceSnapshot.trackedBufferCount,0);
 });
 
 test("StaticSceneRenderer manual pour mode maps pointer gestures and scores local practice",()=>{
