@@ -2,19 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RendererHost } from "../../public/brewmotion/renderer-host.mjs";
 
-function makeHarness({ renderFrame = () => {}, getFrameState = () => null, detachInputs = () => {}, stopAudio = () => {}, disposeTransient = () => {}, visibilityTarget, onStatus } = {}) {
+function makeHarness({ renderFrame = () => {}, getFrameState = () => null, detachInputs = () => {}, stopAudio = () => {}, disposeTransient = () => {}, visibilityTarget, onStatus, ResizeObserverClass, getBoundingClientRect = () => ({ width: 320, height: 180 }) } = {}) {
   const calls = [], listeners = new Map(), frames = new Map();
   let nextId = 1;
   const gl = { viewport: (...args) => calls.push(["viewport", ...args]), isContextLost: () => false };
   const canvas = {
     width: 0, height: 0, clientWidth: 320, clientHeight: 180,
     getContext: (name, options) => { calls.push(["context", name, options]); return gl; },
-    getBoundingClientRect: () => ({ width: 320, height: 180 }),
+    getBoundingClientRect,
     addEventListener: (name, fn) => listeners.set(name, fn),
     removeEventListener: name => listeners.delete(name)
   };
   const host = new RendererHost({
-    canvas, renderFrame, getFrameState, detachInputs, stopAudio, disposeTransient, visibilityTarget,
+    canvas, renderFrame, getFrameState, detachInputs, stopAudio, disposeTransient, visibilityTarget, ResizeObserverClass,
     requestFrame: fn => { const id = nextId++; frames.set(id, fn); return id; },
     cancelFrame: id => { calls.push(["cancel", id]); frames.delete(id); },
     onStatus: onStatus || (status => calls.push(["status", status.status]))
@@ -150,4 +150,30 @@ test("RendererHost keeps performance samples bounded during long-running session
   h.host.stop("long-session-test");
   assert.equal(h.host.performanceSnapshot.sampleCount,120,
     "stopping the renderer must not mutate the last bounded diagnostic snapshot");
+});
+
+test("RendererHost observes canvas resizing and updates the backing viewport",()=>{
+  let rect={left:0,top:0,width:320,height:180};
+  let observer;
+  class ResizeObserverStub {
+    constructor(callback){this.callback=callback;this.targets=[];this.disconnected=false;observer=this;}
+    observe(target){this.targets.push(target);}
+    disconnect(){this.disconnected=true;}
+    trigger(){this.callback(this.targets.map(target=>({target})));}
+  }
+  const h=makeHarness({ResizeObserverClass:ResizeObserverStub,getBoundingClientRect:()=>rect});
+  assert.deepEqual(observer.targets,[h.canvas]);
+  assert.equal(h.canvas.width,320);
+  assert.equal(h.canvas.height,180);
+
+  rect={left:12,top:18,width:480,height:240};
+  observer.trigger();
+  assert.equal(h.canvas.width,480);
+  assert.equal(h.canvas.height,240);
+  assert.ok(h.calls.some(call=>call[0]==="viewport"&&call[3]===480&&call[4]===240));
+  assert.equal(h.frames.size,1,"a resized canvas should schedule a render");
+
+  h.host.stop("resize-test");
+  assert.equal(observer.disconnected,true,"Safe-Stop must disconnect ResizeObserver");
+  assert.equal(h.frames.size,0);
 });
