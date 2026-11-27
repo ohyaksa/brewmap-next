@@ -170,17 +170,17 @@ export class StaticSceneRenderer {
     draw(this.#meshes[dripper],material,true);
 
     const dynamic=this.#dynamicMeshes;
-    const thermalNorm=this.#dynamicThermalNorm>=0?this.#dynamicThermalNorm:(Number.isFinite(frameState?.temperatureNorm)?frameState.temperatureNorm:-1);
+    const thermalNorm=frameState?.thermalMode===true?(this.#dynamicThermalNorm>=0?this.#dynamicThermalNorm:(Number.isFinite(frameState?.temperatureNorm)?frameState.temperatureNorm:-1)):-1;
     draw(dynamic.bed,1,false,frameState?.cutaway===true,thermalNorm);
     draw(dynamic.guides,4,true,false,-1);
     draw(dynamic.cutawayParticles,3,true,frameState?.cutaway===true,thermalNorm);
     draw(dynamic.slurry,3,true,frameState?.cutaway===true,thermalNorm);
-    draw(dynamic.stream,3,true,false,thermalNorm);
-    draw(dynamic.drops,3,true,false,thermalNorm);
-    draw(dynamic.impact,3,true,false,thermalNorm);
+    draw(dynamic.stream,3,true,false,-1);
+    draw(dynamic.drops,3,true,false,-1);
+    draw(dynamic.impact,3,true,false,-1);
     draw(dynamic.kettle,0,false,false,-1);
-    draw(dynamic.liquid,3,true,false,thermalNorm);
-    draw(dynamic.drips,3,true,false,thermalNorm);
+    draw(dynamic.liquid,3,true,false,-1);
+    draw(dynamic.drips,3,true,false,-1);
     draw(dynamic.steam,0,true,false,-1);
     this.#audioEngine.update({
       isPouring:frameState?.isPouring===true,
@@ -204,7 +204,7 @@ export class StaticSceneRenderer {
       timeSec:frameState.timeSec,waterRatio:frameState.waterRatio,extractedRatio:frameState.extractedRatio,
       isPouring:frameState.isPouring,impactPoint:frameState.impactPoint,flowRate:frameState.flowRate,
       dropHeightCm:frameState.dropHeightCm,agitation:frameState.agitation,cutaway:frameState.cutaway,
-      temperatureNorm:frameState.temperatureNorm,showSteam:frameState.showSteam,
+      temperatureNorm:frameState.temperatureNorm,thermalMode:frameState.thermalMode,showSteam:frameState.showSteam,
       bedShape:frameState.bedShape,slurryGrams:frameState.slurryGrams,currentWaterG:frameState.currentWaterG,
       totalWaterG:frameState.totalWaterG,brewTemperatureC:frameState.brewTemperatureC,grindSize:frameState.grindSize,
       impactStrength:frameState.impactStrength,showGuides:frameState.showGuides,dripperType:this.#dripper
