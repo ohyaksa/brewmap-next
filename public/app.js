@@ -25,6 +25,7 @@ let previewPouring = false;
 let previewCutaway = false;
 let previewAudioEnabled = false;
 let previewThermal = false;
+let manualPourMode = false;
 
 function escapeText(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -34,7 +35,7 @@ function escapeText(value) {
 
 function shell() {
   const generation = ++renderGeneration;
-  if (activeModule !== "brewmotion") { previewPouring = false; previewCutaway = false; previewThermal = false; }
+  if (activeModule !== "brewmotion") { previewPouring = false; previewCutaway = false; previewThermal = false; manualPourMode = false; }
   if (rendererInstance) { rendererInstance.dispose(); rendererInstance = null; previewAudioEnabled = false; previewPouring = false; previewCutaway = false; previewThermal = false; }
   const current = modules.find((item) => item.id === activeModule) || modules[0];
   app.innerHTML = `
@@ -99,6 +100,14 @@ function renderModule(id) {
       <div class="brewmotion-stage"><canvas id="brewmotion-canvas" aria-label="BrewMotion 3D 브루잉 장면"></canvas></div>
       <p id="brewmotion-renderer-status" class="small-note" role="status" aria-live="polite">3D Renderer 초기화 중</p>
       <div class="brewmotion-preview-controls"><button id="preview-pour-toggle" class="secondary-button" type="button" aria-pressed="false">물줄기 미리보기</button><button id="preview-cutaway-toggle" class="secondary-button" type="button" aria-pressed="false">단면 보기</button><button id="preview-audio-toggle" class="secondary-button" type="button" aria-pressed="false">ASMR 사운드</button><button id="preview-thermal-toggle" class="secondary-button" type="button" aria-pressed="false">열화상 보기</button></div>
+      <div class="brewmotion-practice-panel">
+        <div class="brewmotion-practice-heading"><strong>수동 푸어 연습</strong><button id="manual-pour-toggle" class="secondary-button" type="button" aria-pressed="false">연습 모드 시작</button></div>
+        <div class="brewmotion-practice-sliders">
+          <label>유속 <output id="manual-flow-value">6.5 g/s</output><input id="manual-flow-rate" type="range" min="0.5" max="20" step="0.5" value="6.5"></label>
+          <label>낙하 높이 <output id="manual-drop-value">4 cm</output><input id="manual-drop-height" type="range" min="0" max="12" step="0.5" value="4"></label>
+        </div>
+        <p id="manual-pour-status" class="small-note" aria-live="polite">연습 모드를 켜고 타이머를 시작한 뒤 드리퍼 안쪽을 누른 채 움직이세요. 점수는 연습용이며 BrewLog에 저장되지 않습니다.</p>
+      </div>
       <p class="small-note">3D 물·추출액 높이는 아래 데모 타이머의 경과값을 시각화합니다. 물줄기는 별도 미리보기 조작이며 실제 푸어 기록이나 BrewSession을 생성하지 않습니다.</p>
       <div class="brewmotion-drippers" role="group" aria-label="드리퍼 선택">
         <button type="button" class="secondary-button" data-dripper="v60" aria-pressed="true">Hario V60</button>
@@ -175,11 +184,28 @@ function bindModule(id, generation) {
       };
       rendererStatus.textContent = labels[status.status] || "3D Renderer 상태 확인 중";
     };
-    import("./brewmotion/static-scene-renderer.mjs")
-      .then(({ StaticSceneRenderer }) => {
+    Promise.all([
+      import("./brewmotion/static-scene-renderer.mjs"),
+      import("./brewmotion/manual-pour-engine.mjs")
+    ])
+      .then(([{ StaticSceneRenderer }, { ManualPourPracticeEngine }]) => {
         if (generation !== renderGeneration || activeModule !== "brewmotion" || !canvas) return;
+        const practiceEngine = new ManualPourPracticeEngine({
+          events: [
+            { id: "bloom", type: "bloom", start: 0, water: 60, flowMin: 6, flowMax: 8, dropCm: 4 },
+            { id: "main", type: "standard", start: 8, water: 180, flowMin: 5, flowMax: 7, dropCm: 5 }
+          ],
+          totalWaterG: 240,
+          flowMode: "min"
+        });
         rendererInstance = new StaticSceneRenderer({
           canvas,
+          practiceEngine,
+          onPracticeUpdate: (practice) => {
+            if (generation !== renderGeneration) return;
+            const status = document.querySelector("#manual-pour-status");
+            if (status) status.textContent = "연습 물량 " + practice.manualWater.toFixed(1) + "/" + practice.totalWaterG + "g · 경로 " + practice.scores.path + "% · 유속/높이 " + practice.scores.flow + "% · 물량 " + practice.scores.water + "% · 종합 " + practice.scores.total + "점";
+          },
           getFrameState: () => Object.freeze({
             enabled: true,
             isRunning: timerRunning,
@@ -217,6 +243,42 @@ function bindModule(id, generation) {
           onStatus: paintRendererStatus
         });
         rendererInstance.mount();
+        const manualToggle = document.querySelector("#manual-pour-toggle");
+        const flowSlider = document.querySelector("#manual-flow-rate");
+        const dropSlider = document.querySelector("#manual-drop-height");
+        const flowValue = document.querySelector("#manual-flow-value");
+        const dropValue = document.querySelector("#manual-drop-value");
+        manualToggle?.addEventListener("click", () => {
+          manualPourMode = !manualPourMode;
+          try {
+            if (manualPourMode) {
+              previewPouring = false;
+              const previewButton = document.querySelector("#preview-pour-toggle");
+              if (previewButton) { previewButton.setAttribute("aria-pressed", "false"); previewButton.textContent = "물줄기 미리보기"; }
+            }
+            rendererInstance.setManualPourMode(manualPourMode);
+            manualToggle.setAttribute("aria-pressed", manualPourMode ? "true" : "false");
+            manualToggle.textContent = manualPourMode ? "연습 모드 종료" : "연습 모드 시작";
+            const status = document.querySelector("#manual-pour-status");
+            if (status) status.textContent = manualPourMode ? "타이머를 시작한 뒤 드리퍼 안쪽을 누른 채 드래그해 물을 부으세요. 포인터를 놓으면 푸어링이 멈춥니다." : "연습 모드를 켜고 타이머를 시작한 뒤 드리퍼 안쪽을 누른 채 움직이세요. 점수는 연습용이며 BrewLog에 저장되지 않습니다.";
+          } catch (error) {
+            manualPourMode = false;
+            manualToggle.setAttribute("aria-pressed", "false");
+            manualToggle.textContent = "연습 모드 시작";
+            const status = document.querySelector("#manual-pour-status");
+            if (status) status.textContent = "연습 모드를 시작할 수 없습니다: " + (error?.message || "확인되지 않은 오류");
+          }
+        });
+        flowSlider?.addEventListener("input", () => {
+          const value = Number(flowSlider.value);
+          rendererInstance?.setManualFlowRate(value);
+          if (flowValue) flowValue.textContent = value.toFixed(1) + " g/s";
+        });
+        dropSlider?.addEventListener("input", () => {
+          const value = Number(dropSlider.value);
+          rendererInstance?.setManualDropHeight(value);
+          if (dropValue) dropValue.textContent = value.toFixed(1) + " cm";
+        });
         const pourToggle = document.querySelector("#preview-pour-toggle");
         const cutawayToggle = document.querySelector("#preview-cutaway-toggle");
         pourToggle?.addEventListener("click", () => {
@@ -287,9 +349,13 @@ function bindModule(id, generation) {
       timerRunning = false;
       window.clearInterval(timerInterval);
       elapsedSeconds = 0;
+      rendererInstance?.resetPractice();
       previewPouring = false;
       previewCutaway = false;
       previewThermal = false;
+      manualPourMode = false;
+      const manualToggle = document.querySelector("#manual-pour-toggle");
+      if (manualToggle) { manualToggle.setAttribute("aria-pressed", "false"); manualToggle.textContent = "연습 모드 시작"; }
       const thermalToggle = document.querySelector("#preview-thermal-toggle");
       if (thermalToggle) { thermalToggle.setAttribute("aria-pressed", "false"); thermalToggle.textContent = "열화상 보기"; }
       const pourToggle = document.querySelector("#preview-pour-toggle");
