@@ -55,6 +55,7 @@ try {
   await manualToggle.click();
   assert.equal(await manualToggle.getAttribute("aria-pressed"), "true");
   await desktop.locator("#timer-toggle").click();
+  await desktop.locator("#brewmotion-canvas").scrollIntoViewIfNeeded();
   const canvasBox = await desktop.locator("#brewmotion-canvas").boundingBox();
   assert.ok(canvasBox);
   const hitTarget = await desktop.evaluate(({ x, y }) => {
