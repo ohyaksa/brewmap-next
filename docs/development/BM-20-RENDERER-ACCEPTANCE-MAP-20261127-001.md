@@ -82,3 +82,13 @@ This map applies the historical Renderer F-01~F-09 review criteria to the new Br
 - `ManualPourInputController` rejects an invalid initial projection before setting pointer capture or entering the pouring state; invalid moves retain the last valid point.
 - Automated tests cover parallel rays, backward-facing rays, extreme viewport-edge rays and invalid initial/move projections.
 - This is an input-safety correction only; the Renderer still does not mutate BrewSession or Timer Core.
+
+## Final Regression Verification — 2026-11-28
+
+- Verified implementation/test commit: `c7c74c343b6eee0274bb565980cce2e6d752478a`.
+- GitHub Actions [46074635730](https://github.com/ohyaksa/brewmap-next/actions/runs/46074635730): **SUCCESS**.
+- Node unit tests: **99 passed, 0 failed**.
+- Desktop and Mobile Chromium WebGL Smoke Tests: **SUCCESS**.
+- Screenshot artifact: [Desktop + Mobile captures](https://github.com/ohyaksa/brewmap-next/actions/runs/46074635730/artifacts/15233798568).
+- Current branch also contains later documentation-only updates. No runtime implementation or test source was changed after the verified commit.
+- Physical Galaxy/Android validation, measured VRAM/thermal profiling and full BM Next integration remain unverified.
