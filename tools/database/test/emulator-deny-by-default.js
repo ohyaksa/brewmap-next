@@ -40,7 +40,11 @@ test("Firestore Emulator starts and denies all access until owner Rules are appr
         ownerField: "owner_user_id",
         serialize: (record) => {
           const { ownerUserId, ...rest } = record;
-          return { ...rest, owner_user_id: ownerUserId };
+          // Partial updates must omit the owner field entirely; otherwise the
+          // adapter correctly rejects an attempted owner-field patch.
+          return Object.prototype.hasOwnProperty.call(record, "ownerUserId")
+            ? { ...rest, owner_user_id: ownerUserId }
+            : rest;
         },
         deserialize: (snapshot) => ({ id: snapshot.id, ...snapshot.data(), ownerUserId: snapshot.data().owner_user_id })
       });
