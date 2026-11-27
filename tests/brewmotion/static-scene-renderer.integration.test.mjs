@@ -4,8 +4,8 @@ import { StaticSceneRenderer } from "../../public/brewmotion/static-scene-render
 import { ManualPourPracticeEngine } from "../../public/brewmotion/manual-pour-engine.mjs";
 
 function makeHarness({getFrameState=()=>null,practiceEngine=null,onPracticeUpdate=()=>{}}={}) {
-  const calls=[],frames=new Map(),listeners=new Map();
-  let nextFrame=1,nextBuffer=1,nextShader=1,contextLost=false;
+  const calls=[],frames=new Map(),listeners=new Map(),createdBuffers=[],deletedBuffers=[];
+  let nextFrame=1,nextBuffer=1,nextShader=1,contextLost=false,bufferDataFailureCountdown=null;
   const gl={
     VERTEX_SHADER:1,FRAGMENT_SHADER:2,COMPILE_STATUS:3,LINK_STATUS:4,NO_ERROR:0,
     ARRAY_BUFFER:5,STATIC_DRAW:6,FLOAT:7,TRIANGLES:8,
@@ -18,7 +18,15 @@ function makeHarness({getFrameState=()=>null,practiceEngine=null,onPracticeUpdat
     getProgramParameter:()=>true,getProgramInfoLog:()=>"",deleteProgram:()=>calls.push("deleteProgram"),
     getAttribLocation:(p,name)=>({aPosition:0,aNormal:1,aColor:2}[name]),
     getUniformLocation:(p,name)=>({name}),useProgram:()=>{},
-    createBuffer:()=>{calls.push("createBuffer");return {id:nextBuffer++};},bindBuffer:()=>{},bufferData:()=>{},deleteBuffer:()=>calls.push("deleteBuffer"),
+    createBuffer:()=>{const buffer={id:nextBuffer++};createdBuffers.push(buffer);calls.push("createBuffer");return buffer;},
+    bindBuffer:()=>{},
+    bufferData:()=>{
+      if(bufferDataFailureCountdown!==null){
+        bufferDataFailureCountdown--;
+        if(bufferDataFailureCountdown===0){bufferDataFailureCountdown=null;throw new Error("simulated candidate buffer upload failure");}
+      }
+    },
+    deleteBuffer:buffer=>{deletedBuffers.push(buffer);calls.push("deleteBuffer");},
     viewport:()=>{},clearColor:()=>{},clear:()=>{},enable:()=>{},disable:()=>{},
     uniformMatrix4fv:()=>{},uniform3f:()=>{},uniform1i:(location,value)=>calls.push(["uniform1i",location?.name,value]),uniform1f:()=>{},
     enableVertexAttribArray:()=>{},vertexAttribPointer:()=>{},depthMask:()=>{},blendFunc:()=>{},
@@ -38,7 +46,11 @@ function makeHarness({getFrameState=()=>null,practiceEngine=null,onPracticeUpdat
     onStatus:status=>calls.push(["status",status.status])
   });
   // The RendererHost frame APIs are injected at host construction in production; use global RAF shims here.
-  return {renderer,calls,frames,listeners,canvas,gl,setContextLost:()=>{contextLost=true;}};
+  return {
+    renderer,calls,frames,listeners,canvas,gl,createdBuffers,deletedBuffers,
+    setContextLost:()=>{contextLost=true;},
+    failBufferDataAfter:count=>{bufferDataFailureCountdown=count;}
+  };
 }
 
 test("StaticSceneRenderer mounts, draws static scene, and releases resources on unmount",()=>{
@@ -188,4 +200,96 @@ test("StaticSceneRenderer limits dynamic GPU scene replacement to about 30 Hz wh
   assert.ok(h.calls.filter(x=>x==="createBuffer").length>afterInitialBuild,
     "the newest dynamic state should be built after the 33 ms refresh interval");
   h.renderer.dispose();
+});
+
+test("StaticSceneRenderer invalidates dynamic caches when disabled and rebuilds after re-enable",()=>{
+  let frameState={enabled:true,timeSec:1,waterRatio:0.2,extractedRatio:0,agitation:3};
+  const h=makeHarness({getFrameState:()=>frameState});
+  h.renderer.mount();
+  const runFrame=timestamp=>{
+    const [id,frame]=[...h.frames.entries()][0];h.frames.delete(id);frame(timestamp);
+  };
+  runFrame(100);
+  const first=h.renderer.resourceSnapshot;
+  assert.ok(first.dynamicBufferCount>0);
+  assert.equal(first.dynamicSceneBuildCount,1);
+
+  frameState={enabled:false,timeSec:2};
+  runFrame(116);
+  assert.equal(h.renderer.resourceSnapshot.dynamicBufferCount,0,
+    "disabling dynamic rendering must release its committed GPU buffers");
+  assert.equal(h.renderer.resourceSnapshot.trackedBufferCount,first.staticBufferCount);
+
+  frameState={enabled:true,timeSec:3,waterRatio:0.35,extractedRatio:0,agitation:3};
+  runFrame(150);
+  const rebuilt=h.renderer.resourceSnapshot;
+  assert.ok(rebuilt.dynamicBufferCount>0);
+  assert.equal(rebuilt.dynamicSceneBuildCount,2,
+    "re-enabling must build a fresh dynamic scene rather than reuse the invalidated cache");
+  h.renderer.dispose();
+});
+
+test("StaticSceneRenderer cleans failed candidate buffers before releasing the previous committed scene",()=>{
+  let frameState={enabled:true,timeSec:1,waterRatio:0.2,extractedRatio:0,agitation:3};
+  const h=makeHarness({getFrameState:()=>frameState});
+  h.renderer.mount();
+  const runFrame=timestamp=>{
+    const [id,frame]=[...h.frames.entries()][0];h.frames.delete(id);frame(timestamp);
+  };
+  runFrame(100);
+  const committed=h.renderer.resourceSnapshot;
+  const previousDynamicBuffers=h.createdBuffers.slice(committed.staticBufferCount);
+  assert.equal(previousDynamicBuffers.length,committed.dynamicBufferCount);
+  assert.ok(previousDynamicBuffers.length>0);
+
+  frameState={...frameState,timeSec:2,waterRatio:0.42};
+  const candidateStart=h.createdBuffers.length;
+  h.failBufferDataAfter(2);
+  runFrame(140);
+
+  const candidateBuffers=h.createdBuffers.slice(candidateStart);
+  assert.equal(candidateBuffers.length,2,"the simulated failure should occur during the second candidate upload");
+  const candidateDeletionPositions=candidateBuffers.map(buffer=>h.deletedBuffers.indexOf(buffer));
+  const previousDeletionPositions=previousDynamicBuffers.map(buffer=>h.deletedBuffers.indexOf(buffer));
+  assert.ok(candidateDeletionPositions.every(index=>index>=0),
+    "both the failed allocation and the already-uploaded candidate must be released");
+  assert.ok(previousDeletionPositions.every(index=>index>=0),
+    "Safe-Stop must eventually release the previous committed scene");
+  assert.ok(Math.max(...candidateDeletionPositions)<Math.min(...previousDeletionPositions),
+    "candidate cleanup must finish before Safe-Stop releases the previous committed scene");
+  assert.equal(h.renderer.running,false);
+  assert.equal(h.renderer.resourceSnapshot.trackedBufferCount,0);
+  assert.equal(h.renderer.resourceSnapshot.trackedGpuBufferPayloadBytes,0);
+  h.renderer.dispose();
+});
+
+test("StaticSceneRenderer keeps committed GPU resource counts bounded during repeated long-session scene replacement",()=>{
+  let frameState={enabled:true,timeSec:0,waterRatio:0.12,extractedRatio:0,agitation:3};
+  const h=makeHarness({getFrameState:()=>frameState});
+  h.renderer.mount();
+  const runFrame=timestamp=>{
+    const [id,frame]=[...h.frames.entries()][0];h.frames.delete(id);frame(timestamp);
+  };
+  runFrame(100);
+  const initial=h.renderer.resourceSnapshot;
+  assert.ok(initial.dynamicBufferCount>0);
+  const dynamicCount=initial.dynamicBufferCount;
+  const staticCount=initial.staticBufferCount;
+
+  for(let i=1;i<=40;i++){
+    frameState={...frameState,timeSec:i,waterRatio:0.12+(i%7)*0.03};
+    runFrame(100+i*34);
+    const snapshot=h.renderer.resourceSnapshot;
+    assert.equal(snapshot.staticBufferCount,staticCount);
+    assert.equal(snapshot.dynamicBufferCount,dynamicCount,
+      "committed dynamic Buffer count must not grow with each scene replacement");
+    assert.equal(snapshot.trackedBufferCount,staticCount+dynamicCount);
+    assert.equal(snapshot.trackedGpuBufferPayloadBytes,snapshot.staticBufferBytes+snapshot.dynamicBufferBytes);
+    assert.equal(snapshot.dynamicSceneBuildCount,i+1);
+  }
+  assert.ok(h.deletedBuffers.length>=dynamicCount*40,
+    "old committed dynamic buffers should be released on each successful replacement");
+  h.renderer.dispose();
+  assert.equal(h.renderer.resourceSnapshot.trackedBufferCount,0);
+  assert.equal(h.renderer.resourceSnapshot.trackedGpuBufferPayloadBytes,0);
 });
