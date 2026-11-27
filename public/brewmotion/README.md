@@ -182,3 +182,11 @@ The dynamic-scene cache key includes frame-derived values such as `timeSec`, so 
 - **Performance diagnostics:** the RendererHost retains at most 120 render-duration samples during long-running sessions.
 - **Automated CI:** run [46074297928](https://github.com/ohyaksa/brewmap-next/actions/runs/46074297928) on commit `ef01165767568bc0e05f85f454f9cac3789a7d08` completed successfully: 98 Node tests passed, 0 failed; Desktop and Mobile Chromium WebGL Smoke Tests passed. Screenshot artifact: [desktop/mobile captures](https://github.com/ohyaksa/brewmap-next/actions/runs/46074297928/artifacts/15234092875).
 - **Device boundary:** these results are hosted Ubuntu/Chromium and mock-WebGL automation. Physical Galaxy GPU memory, thermal behavior, touch latency, and audio output remain unverified.
+
+## Final Regression Verification — 2026-11-28
+
+- Latest verified implementation includes the no-intersection ray correction: parallel rays and rays that meet the bed plane only behind the camera return `null`; Manual Pour refuses to start on an invalid initial projection.
+- GitHub Actions [46074635730](https://github.com/ohyaksa/brewmap-next/actions/runs/46074635730) completed with **99 Node tests passed, 0 failed**, plus successful Desktop and Mobile Chromium WebGL Smoke Tests.
+- Verified commit: `c7c74c343b6eee0274bb565980cce2e6d752478a`.
+- Screenshot artifact: [Desktop + Mobile captures](https://github.com/ohyaksa/brewmap-next/actions/runs/46074635730/artifacts/15233798568).
+- This CI run validates the implementation and test changes in that commit. Later changes to the acceptance-map document do not modify runtime source or tests.
