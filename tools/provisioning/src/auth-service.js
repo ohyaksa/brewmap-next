@@ -38,6 +38,13 @@ function requireCoreAdapters({ auth, aliasDomain }) {
   if (typeof aliasDomain !== "string" || !aliasDomain.trim()) {
     throw codedError("AUTH_ALIAS_DOMAIN_REQUIRED");
   }
+  try {
+    // Validate the explicit configuration against the existing identity contract
+    // at construction time, without exposing the generated alias.
+    createVirtualEmailAlias("validation", aliasDomain);
+  } catch {
+    throw codedError("AUTH_ALIAS_DOMAIN_INVALID");
+  }
 }
 
 function requirePasswordChangeAdapters({ auth, accountState, audit }) {
