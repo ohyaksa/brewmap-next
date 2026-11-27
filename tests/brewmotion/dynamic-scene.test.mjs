@@ -57,3 +57,18 @@ test("dynamic scene uses legacy bed/crust and cutaway percolation geometry",()=>
   assert.ok(groups.slurry.vertexCount>0);
   assert.ok(groups.thermalNorm>0&&groups.thermalNorm<=1);
 });
+
+test("manual pour trail remains visible after pointer release and outside recipe event",()=>{
+  const trail=[[0,0],[0.08,0.04],[0.16,0.02]];
+  const groups=buildDynamicSceneMeshes({
+    timeSec:18,waterRatio:0.22,isPouring:false,pourEvent:null,
+    manualTrailPoints:trail,agitation:3,bedShape:{dome:0.45,crater:0.4,phase:"DRAIN"}
+  });
+  assert.ok(groups.pourTrail.vertexCount>0);
+  checkMesh(groups.pourTrail);
+});
+
+test("manual pour trail geometry is omitted until at least two points exist",()=>{
+  const groups=buildDynamicSceneMeshes({timeSec:1,isPouring:false,manualTrailPoints:[[0,0]]});
+  assert.equal(groups.pourTrail.vertexCount,0);
+});
