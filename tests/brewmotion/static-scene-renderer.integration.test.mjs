@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { StaticSceneRenderer } from "../../public/brewmotion/static-scene-renderer.mjs";
 
-function makeHarness() {
+function makeHarness({getFrameState=()=>null}={}) {
   const calls=[],frames=new Map(),listeners=new Map();
   let nextFrame=1,nextBuffer=1,nextShader=1,contextLost=false;
   const gl={
@@ -30,7 +30,7 @@ function makeHarness() {
     removeEventListener:name=>listeners.delete(name)
   };
   const renderer=new StaticSceneRenderer({
-    canvas,
+    canvas,getFrameState,
     requestFrame:fn=>{const id=nextFrame++;frames.set(id,fn);return id;},
     cancelFrame:id=>frames.delete(id),
     onStatus:status=>calls.push(["status",status.status])
@@ -83,4 +83,20 @@ test("StaticSceneRenderer context loss stops rendering without deleting lost-con
   assert.equal(h.frames.size,0);
   assert.equal(h.calls.includes("deleteBuffer"),false);
   assert.equal(h.calls.includes("deleteProgram"),false);
+});
+
+test("StaticSceneRenderer draws dynamic meshes from the Host frame-state projection",()=>{
+  const frameState=Object.freeze({
+    enabled:true,timeSec:42,waterRatio:0.42,extractedRatio:0.2,
+    isPouring:true,impactPoint:[0.08,-0.04],flowRate:7,dropHeightCm:5,
+    agitation:4,cutaway:true,temperatureNorm:0.65,showSteam:true
+  });
+  const h=makeHarness({getFrameState:()=>frameState});
+  h.renderer.mount();
+  const [id,frame]=[...h.frames.entries()][0];h.frames.delete(id);frame(40);
+  const drawCalls=h.calls.filter(x=>Array.isArray(x)&&x[0]==="draw");
+  assert.ok(drawCalls.length>4,"dynamic geometry should add draw calls beyond the four static groups");
+  assert.ok(h.calls.includes("deleteBuffer")===false);
+  h.renderer.dispose();
+  assert.ok(h.calls.includes("deleteBuffer"));
 });
