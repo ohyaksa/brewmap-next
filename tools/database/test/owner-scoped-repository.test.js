@@ -106,11 +106,11 @@ test("passes trusted owner context to persistence update and delete operations",
     async getById() { return { id: "a1", ownerUserId: "owner-a", deletable: true }; },
     async listByOwnerUserId() { return []; },
     async updateById(id, patch, scope) {
-      calls.push(["update", id, patch, scope]);
+      calls.push(["update", id, patch, { ownerUserId: scope.ownerUserId, hasAssertMutable: typeof scope.assertMutable === "function" }]);
       return { id, ownerUserId: scope.ownerUserId, ...patch };
     },
     async deleteById(id, scope) {
-      calls.push(["delete", id, scope]);
+      calls.push(["delete", id, { ownerUserId: scope.ownerUserId, hasAssertDeletable: typeof scope.assertDeletable === "function" }]);
       return true;
     }
   };
@@ -122,7 +122,7 @@ test("passes trusted owner context to persistence update and delete operations",
   await repo.update({ authUid: "uid-a", id: "a1", patch: { value: "updated" } });
   await repo.delete({ authUid: "uid-a", id: "a1" });
   assert.deepEqual(calls, [
-    ["update", "a1", { value: "updated" }, { ownerUserId: "owner-a" }],
-    ["delete", "a1", { ownerUserId: "owner-a" }]
+    ["update", "a1", { value: "updated" }, { ownerUserId: "owner-a", hasAssertMutable: true }],
+    ["delete", "a1", { ownerUserId: "owner-a", hasAssertDeletable: true }]
   ]);
 });
