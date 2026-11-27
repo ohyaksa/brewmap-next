@@ -31,5 +31,6 @@ This map applies the historical Renderer F-01~F-09 review criteria to the new Br
 
 - Manual pour pointer lifecycle now has unit coverage for pointercancel, lostpointercapture, unrelated pointer IDs, duplicate end notifications, and disposal.
 - Dynamic scene cache key now includes `manualTrailPoints`; unit coverage verifies that changing the trail changes the cache key.
-- Latest follow-up GitHub Actions run is tracked separately from the historical run above. Do not treat the historical 83/84-test result as validation of these changes.
+- Follow-up GitHub Actions run [46028626673](https://github.com/ohyaksa/brewmap-next/actions/runs/46028626673): SUCCESS; 89 Node tests passed, 0 failed; Chromium desktop and mobile viewport-emulation WebGL smoke tests passed.
+- Screenshot artifact: [desktop and mobile captures](https://github.com/ohyaksa/brewmap-next/actions/runs/46028626673/artifacts/15212813506).
 - Physical Galaxy/Android verification remains pending.
