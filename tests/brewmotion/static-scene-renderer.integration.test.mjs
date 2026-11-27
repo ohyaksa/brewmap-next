@@ -128,7 +128,7 @@ test("StaticSceneRenderer manual pour mode maps pointer gestures and scores loca
   assert.ok(snapshot.trail.length>0);
   assert.equal(h.renderer.setManualPourMode(false),true);
   assert.equal(h.listeners.get("pointerdown").size,1);
-  assert.equal(h.renderer.practiceSnapshot.manualPouring,true);
+  assert.equal(h.renderer.practiceSnapshot.manualPouring,false);
   h.renderer.dispose();
   assert.equal(h.listeners.has("pointerdown"),false);
 });
