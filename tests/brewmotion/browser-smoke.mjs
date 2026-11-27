@@ -57,6 +57,12 @@ try {
   await desktop.locator("#timer-toggle").click();
   const canvasBox = await desktop.locator("#brewmotion-canvas").boundingBox();
   assert.ok(canvasBox);
+  const hitTarget = await desktop.evaluate(({ x, y }) => {
+    const element = document.elementFromPoint(x, y);
+    const canvas = document.querySelector("#brewmotion-canvas");
+    return { tag: element?.tagName, id: element?.id, className: element?.className, isCanvas: element === canvas, isStage: element === canvas?.parentElement };
+  }, { x: canvasBox.x + canvasBox.width * 0.5, y: canvasBox.y + canvasBox.height * 0.5 });
+  console.log("manual input hit target", JSON.stringify(hitTarget));
   await desktop.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.5);
   await desktop.mouse.down();
   await desktop.waitForTimeout(50);
