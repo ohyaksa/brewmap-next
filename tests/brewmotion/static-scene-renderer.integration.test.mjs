@@ -132,3 +132,21 @@ test("StaticSceneRenderer manual pour mode maps pointer gestures and scores loca
   h.renderer.dispose();
   assert.equal(h.listeners.has("pointerdown"),false);
 });
+
+test("StaticSceneRenderer can be recreated after a render failure without reusing stopped host state",()=>{
+  const h=makeHarness();
+  const first=h.renderer.mount();
+  h.gl.drawArrays=()=>{throw new Error("simulated GPU draw failure");};
+  const [id,frame]=[...h.frames.entries()][0];h.frames.delete(id);frame(16);
+  assert.equal(first.running,false);
+  assert.equal(h.frames.size,0);
+  assert.ok(h.calls.some(x=>Array.isArray(x)&&x[0]==="status"&&x[1]==="stopped"));
+  first.dispose();
+  h.gl.drawArrays=(mode,start,count)=>h.calls.push(["draw",count]);
+  const second=new StaticSceneRenderer({canvas:h.canvas,requestFrame:fn=>{const next=h.frames.size+100;h.frames.set(next,fn);return next;},cancelFrame:id=>h.frames.delete(id)});
+  second.mount();
+  assert.equal(second.running,true);
+  const [nextId,nextFrame]=[...h.frames.entries()][0];h.frames.delete(nextId);nextFrame(32);
+  assert.ok(h.calls.some(x=>Array.isArray(x)&&x[0]==="draw"));
+  second.dispose();
+});
