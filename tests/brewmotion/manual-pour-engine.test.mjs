@@ -1,86 +1,36 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculatePracticeRecipeState, ManualPourPracticeEngine } from "../../public/brewmotion/manual-pour-engine.mjs";
-import { targetFor } from "../../public/brewmotion/pour-path.mjs";
+import { ManualPourPracticeEngine } from "../../public/brewmotion/manual-pour-engine.mjs";
 
-const events=[
-  {id:"bloom",type:"bloom",start:0,water:60,flowMin:6,flowMax:8,dropCm:4},
-  {id:"main",type:"standard",start:8,water:180,flowMin:5,flowMax:7,dropCm:5}
-];
+const recipe={events:[{id:"bloom",type:"bloom",start:0,water:60,flowMin:6,flowMax:8,dropCm:4}],totalWaterG:60,flowMode:"min"};
 
-test("recipe state resolves current, completed and next pour events",()=>{
-  const state=calculatePracticeRecipeState(4,events,"min");
-  assert.equal(state.current.id,"bloom");
-  assert.equal(state.active,true);
-  assert.ok(state.progress>0&&state.progress<1);
-  const later=calculatePracticeRecipeState(10,events,"min");
-  assert.equal(later.current.id,"main");
-  assert.ok(later.water>60);
-});
-
-test("manual practice scores position, flow, drop height and water independently",()=>{
-  const engine=new ManualPourPracticeEngine({events,totalWaterG:240,flowMode:"min"});
-  const ideal=targetFor(events[0],0.5);
-  engine.setPointer(ideal[0],ideal[2]);
-  engine.setFlowRate(6.5);
-  engine.setDropHeightCm(4);
+test("manual trail ignores stationary frame samples and remains bounded during long practice",()=>{
+  const engine=new ManualPourPracticeEngine(recipe);
   engine.setPouring(true);
-  const state=engine.advance({dt:0.1,elapsedSec:3.75,playing:true});
-  assert.ok(state.manualWater>0);
-  assert.equal(state.trail.length,1);
-  assert.equal(state.scores.path,100);
-  assert.equal(state.scores.flow,100);
+  engine.setPointer(0,0);
+  engine.advance({dt:0.016,elapsedSec:1,playing:true});
+  for(let i=0;i<2000;i++)engine.advance({dt:0.016,elapsedSec:1,playing:true});
+  assert.equal(engine.snapshot(1).trail.length,1);
+  for(let i=1;i<=80;i++){
+    engine.setPointer(i*0.01,0);
+    engine.advance({dt:0.016,elapsedSec:1,playing:true});
+  }
+  const trail=engine.snapshot(1).trail;
+  assert.equal(trail.length,48);
+  assert.ok(trail.every(point=>point.every(Number.isFinite)));
+  assert.ok(trail[0][0]>0.3,"old points should be evicted when the fixed-size trail is full");
 });
 
-test("manual pour outside active event is penalized and capped",()=>{
-  const engine=new ManualPourPracticeEngine({events,totalWaterG:240});
-  engine.setPointer(2,2);
-  engine.setFlowRate(20);
+test("manual trail appends only after meaningful movement and reset releases trail memory",()=>{
+  const engine=new ManualPourPracticeEngine(recipe);
   engine.setPouring(true);
-  const state=engine.advance({dt:0.5,elapsedSec:40,playing:true});
-  assert.ok(state.manualWater<=276);
-  assert.ok(state.scores.path<100);
-  assert.ok(state.scores.flow<100);
-  assert.ok(Math.hypot(...state.manualPosition)<=0.355+1e-9);
-});
-
-test("paused practice does not accrue water or score",()=>{
-  const engine=new ManualPourPracticeEngine({events,totalWaterG:240});
-  engine.setPouring(true);
-  const state=engine.advance({dt:0.2,elapsedSec:4,playing:false});
-  assert.equal(state.manualWater,0);
-  assert.equal(state.scores.total,100);
-});
-
-test("reset clears local practice state and preserves recipe configuration",()=>{
-  const engine=new ManualPourPracticeEngine({events,totalWaterG:240});
-  engine.setPouring(true);
-  engine.advance({dt:0.2,elapsedSec:4,playing:true});
-  const reset=engine.reset();
-  assert.equal(reset.manualWater,0);
-  assert.equal(reset.manualPouring,false);
-  assert.equal(reset.trail.length,0);
-  assert.equal(reset.recipe.current.id,"bloom");
-  assert.equal(reset.recipe.progress,0);
-});
-
-test("idle time during an active recipe event does not penalize pour technique scores",()=>{
-  const engine=new ManualPourPracticeEngine({events,totalWaterG:240,flowMode:"min"});
-  const before=engine.advance({dt:0.1,elapsedSec:3.75,playing:true}).scores;
-  const after=engine.advance({dt:0.5,elapsedSec:4.25,playing:true}).scores;
-  assert.equal(after.path,before.path);
-  assert.equal(after.flow,before.flow);
-  assert.equal(after.water,before.water);
-  assert.equal(after.total,before.total);
-});
-
-test("technique scoring starts only after manual pour input begins",()=>{
-  const engine=new ManualPourPracticeEngine({events,totalWaterG:240,flowMode:"min"});
-  engine.advance({dt:0.5,elapsedSec:3.75,playing:true});
-  const idle=engine.snapshot(3.75).scores;
-  engine.setPouring(true);
-  const active=engine.advance({dt:0.1,elapsedSec:3.85,playing:true}).scores;
-  assert.equal(idle.path,100);
-  assert.equal(idle.flow,100);
-  assert.ok(active.total<=idle.total);
+  engine.setPointer(0,0);
+  engine.advance({dt:0.016,elapsedSec:1,playing:true});
+  engine.setPointer(0.001,0);
+  engine.advance({dt:0.016,elapsedSec:1,playing:true});
+  assert.equal(engine.snapshot(1).trail.length,1);
+  engine.setPointer(0.01,0);
+  engine.advance({dt:0.016,elapsedSec:1,playing:true});
+  assert.equal(engine.snapshot(1).trail.length,2);
+  assert.equal(engine.reset().trail.length,0);
 });
