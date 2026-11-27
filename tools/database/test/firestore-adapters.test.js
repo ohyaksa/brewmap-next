@@ -155,6 +155,10 @@ test("owner repository mutations require trusted owner and enforce it inside Fir
   assert.equal(await adapter.updateById("foreign", { value: "hijacked" }, { ownerUserId: "owner-a" }), null);
   assert.equal(rows.get("foreign").value, "secret");
   await assert.rejects(() => adapter.updateById("owned", { value: "x" }), /OWNER_SCOPE_REQUIRED_FOR_UPDATE/);
+  await assert.rejects(
+    () => adapter.updateById("owned", { owner_key: "owner-b" }, { ownerUserId: "owner-a" }),
+    /OWNER_FIELD_PATCH_REJECTED/
+  );
   const updated = await adapter.updateById("owned", { value: "after" }, { ownerUserId: "owner-a" });
   assert.equal(updated.value, "after");
   assert.equal(await adapter.deleteById("foreign", { ownerUserId: "owner-a" }), false);
