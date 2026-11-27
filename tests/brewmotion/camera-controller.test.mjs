@@ -69,3 +69,17 @@ test("disposing during an active drag releases pointer capture",()=>{
   assert.ok(element.calls.some(x=>x[0]==="release"&&x[1]===12));
   assert.equal(element.listeners.size,0);
 });
+
+test("camera pointer rotation can be suspended while manual pour mode is active",()=>{
+  const element=makeElement(),camera=new OrbitCameraController({element});
+  const initial=camera.state;
+  camera.setPointerEnabled(false);
+  element.emit("pointerdown",{button:0,pointerId:9,clientX:0,clientY:0});
+  element.emit("pointermove",{pointerId:9,clientX:100,clientY:80});
+  assert.deepEqual(camera.state,initial);
+  camera.setPointerEnabled(true);
+  element.emit("pointerdown",{button:0,pointerId:10,clientX:0,clientY:0});
+  element.emit("pointermove",{pointerId:10,clientX:20,clientY:20});
+  assert.notDeepEqual(camera.state,initial);
+  camera.dispose();
+});
