@@ -25,7 +25,7 @@ function makeHarness({getFrameState=()=>null,practiceEngine=null,onPracticeUpdat
     drawArrays:(mode,start,count)=>calls.push(["draw",count])
   };
   const canvas={
-    width:0,height:0,clientWidth:400,clientHeight:260,
+    dataset:{},width:0,height:0,clientWidth:400,clientHeight:260,
     getContext:()=>gl,getBoundingClientRect:()=>({left:0,top:0,width:400,height:260}),
     addEventListener:(name,fn)=>{if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(fn);},
     removeEventListener:(name,fn)=>{const set=listeners.get(name);set?.delete(fn);if(set?.size===0)listeners.delete(name);},
