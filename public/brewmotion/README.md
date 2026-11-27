@@ -156,3 +156,8 @@ This does not constitute physical Galaxy/Android device verification.
 - Recovery is performed by disposing the failed renderer and mounting a fresh StaticSceneRenderer; the stopped host is not restarted or reused.
 - A new integration test injects a draw failure, confirms Safe-Stop, then mounts a new Renderer on the same test canvas and verifies drawing resumes.
 - WebGL context loss remains terminal for that context. This test does not claim that a lost WebGL context can be restored in place.
+
+
+## Dynamic GPU Refresh Rate Enforcement — 2026-11-28
+
+The dynamic-scene cache key includes frame-derived values such as `timeSec`, so the key may change on every animation frame. The refresh gate now enforces the 33 ms minimum interval after an initial scene build even when the key changes continuously. Identical keys are skipped regardless of elapsed time. This keeps expensive CPU geometry generation and GPU buffer replacement to approximately 30 Hz maximum while the Renderer may continue drawing at the display refresh rate. A renderer integration test changes `timeSec` on every frame and verifies GPU buffer creation is skipped inside the interval and resumes after it.
