@@ -139,3 +139,20 @@ h1 { margin:0; font-size:30px; letter-spacing:-.04em; }
   .brewmotion-drippers { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
   .brewmotion-drippers button { padding:9px 6px; font-size:11px; }
 }
+
+.brewmotion-preview-controls {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:12px;
+}
+.brewmotion-preview-controls button[aria-pressed="true"] {
+  border-color:var(--green);
+  background:var(--green-soft);
+  color:var(--green-dark);
+  font-weight:700;
+}
+@media (max-width:760px) {
+  .brewmotion-preview-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .brewmotion-preview-controls button { padding:9px 8px; font-size:12px; }
+}
