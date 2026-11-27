@@ -84,3 +84,8 @@ Geometry validation coverage includes finite vertex data, primitive bounds/count
 ## Legacy Bed / Thermal Model
 
 `legacy-bed-model.mjs` ports the Test 1.95 bed-surface equations, dome/crater shape, radial bed and crust geometry, cutaway wall, CO₂ bubble and percolation particles, slurry retention pool, and kettle/stream/slurry/server thermal decay model. The BrewMotion screen exposes cutaway and thermal modes separately; thermal colors are not applied unless the user explicitly enables the thermal preview.
+
+
+## Legacy Pour / Kettle / Server Geometry
+
+`pour-path.mjs` ports the legacy `targetFor` bloom/heavy/standard/reverse paths, event duration calculation, active pour trail, recipe guide path, gooseneck kettle geometry, parabolic stream, and server volume-level geometry. Dynamic preview now uses the volume-derived server liquid surface and the legacy stream/kettle builders. The current UI supplies a labelled standard-pour preview event; actual recipe events must come from the authoritative Recipe/Host projection before production use.
