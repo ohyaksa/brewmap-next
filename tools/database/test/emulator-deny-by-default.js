@@ -45,9 +45,9 @@ test("Firestore Emulator starts and denies all access until owner Rules are appr
       const created = await repository.create({ owner_user_id: "synthetic-owner", value: "first" });
       assert.equal((await repository.getById(created.id)).value, "first");
       assert.equal((await repository.listByOwnerUserId("synthetic-owner")).length, 1);
-      const updated = await repository.updateById(created.id, { value: "updated" });
+      const updated = await repository.updateById(created.id, { value: "updated" }, { ownerUserId: "synthetic-owner" });
       assert.equal(updated.value, "updated");
-      assert.equal(await repository.deleteById(created.id), true);
+      assert.equal(await repository.deleteById(created.id, { ownerUserId: "synthetic-owner" }), true);
       assert.equal(await repository.getById(created.id), null);
 
       const idempotent = createFirestoreIdempotentDocumentWriter({
@@ -67,6 +67,23 @@ test("Firestore Emulator starts and denies all access until owner Rules are appr
       });
       assert.equal(first.status, "CREATED");
       assert.equal(retry.status, "EXISTING");
+
+      const concurrentId = "stable-emulator-concurrent";
+      const concurrent = await Promise.all([
+        idempotent.createOnce({ id: concurrentId, record: { owner_user_id: "synthetic-owner", value: "concurrent" } }),
+        idempotent.createOnce({ id: concurrentId, record: { value: "concurrent", owner_user_id: "synthetic-owner" } })
+      ]);
+      assert.deepEqual(concurrent.map((item) => item.status).sort(), ["CREATED", "EXISTING"]);
+
+      const foreign = await repository.create({ owner_user_id: "other-synthetic-owner", value: "private" });
+      assert.equal(await repository.updateById(foreign.id, { value: "hijacked" }, { ownerUserId: "synthetic-owner" }), null);
+      assert.equal((await repository.getById(foreign.id)).value, "private");
+      assert.equal(await repository.deleteById(foreign.id, { ownerUserId: "synthetic-owner" }), false);
+      assert.notEqual(await repository.getById(foreign.id), null);
+      const ownUpdated = await repository.updateById(foreign.id, { value: "owned-update" }, { ownerUserId: "other-synthetic-owner" });
+      assert.equal(ownUpdated.value, "owned-update");
+      assert.equal(await repository.deleteById(foreign.id, { ownerUserId: "other-synthetic-owner" }), true);
+
       await assert.rejects(() => idempotent.createOnce({
         id: "stable-emulator-id",
         record: { owner_user_id: "synthetic-owner", value: "conflict" }
