@@ -58,7 +58,7 @@ export function multiplyMatrices(a,b) {
 }
 
 export class StaticSceneRenderer {
-  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #lastPracticeUiUpdate=0; #lastPracticeElapsed=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicThermalNorm=-1; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #lastPracticeUiUpdate=0; #lastPracticeElapsed=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicBuildCount=0; #dynamicThermalNorm=-1; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
   #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
   #disposed=false;
 
@@ -172,6 +172,22 @@ export class StaticSceneRenderer {
   setManualDropHeight(value) { this.#practiceEngine?.setDropHeightCm(value); }
   get practiceSnapshot() { return this.#practiceSnapshot; }
   get performanceSnapshot() { return this.#host?.performanceSnapshot || null; }
+  get resourceSnapshot() {
+    const stopped=this.#disposed||this.#host?.stopped===true;
+    const staticMeshes=stopped?[]:Object.values(this.#meshes||{}).filter(mesh=>mesh?.buffer);
+    const dynamicMeshes=stopped?[]:Object.values(this.#dynamicMeshes||{}).filter(mesh=>mesh?.buffer);
+    const staticBufferBytes=staticMeshes.reduce((sum,mesh)=>sum+(mesh.byteLength??mesh.vertexCount*mesh.strideBytes),0);
+    const dynamicBufferBytes=dynamicMeshes.reduce((sum,mesh)=>sum+(mesh.byteLength??mesh.vertexCount*mesh.strideBytes),0);
+    return Object.freeze({
+      staticBufferCount:staticMeshes.length,
+      dynamicBufferCount:dynamicMeshes.length,
+      staticBufferBytes,
+      dynamicBufferBytes,
+      trackedBufferCount:staticMeshes.length+dynamicMeshes.length,
+      trackedGpuBufferPayloadBytes:staticBufferBytes+dynamicBufferBytes,
+      dynamicSceneBuildCount:this.#dynamicBuildCount
+    });
+  }
 
   setAudioEnabled(enabled) {
     if(this.#disposed) return false;
@@ -361,6 +377,7 @@ export class StaticSceneRenderer {
     this.#dynamicThermalNorm=candidateThermalNorm;
     this.#dynamicStateKey=key;
     this.#lastDynamicBuild=timestampMs;
+    this.#dynamicBuildCount++;
     previousScope.dispose();
   }
 }
