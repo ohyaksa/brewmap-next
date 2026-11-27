@@ -97,3 +97,32 @@ test("deletion is denied by default and allowed only by explicit predicate", asy
     { code: DATA_ERROR_CODES.DELETE_NOT_ALLOWED }
   );
 });
+
+
+test("passes trusted owner context to persistence update and delete operations", async () => {
+  const calls = [];
+  const adapter = {
+    async create(record) { return record; },
+    async getById() { return { id: "a1", ownerUserId: "owner-a", deletable: true }; },
+    async listByOwnerUserId() { return []; },
+    async updateById(id, patch, scope) {
+      calls.push(["update", id, patch, scope]);
+      return { id, ownerUserId: scope.ownerUserId, ...patch };
+    },
+    async deleteById(id, scope) {
+      calls.push(["delete", id, scope]);
+      return true;
+    }
+  };
+  const repo = createOwnerScopedRepository({
+    adapter,
+    resolveContext: async () => ({ ownerUserId: "owner-a" }),
+    canDelete: () => true
+  });
+  await repo.update({ authUid: "uid-a", id: "a1", patch: { value: "updated" } });
+  await repo.delete({ authUid: "uid-a", id: "a1" });
+  assert.deepEqual(calls, [
+    ["update", "a1", { value: "updated" }, { ownerUserId: "owner-a" }],
+    ["delete", "a1", { ownerUserId: "owner-a" }]
+  ]);
+});
