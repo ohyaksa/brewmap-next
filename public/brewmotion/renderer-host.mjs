@@ -7,14 +7,14 @@ import { RendererSafeStop, isWebGLContextLost, observeWebGLContext } from "./ren
 export class RendererHost {
   #canvas; #gl; #renderFrame; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserver;
   #observer = null; #detachContextLoss = null; #safeStop; #running = false; #rafId = 0;
-  #lastTimestamp = null; #width = 0; #height = 0; #pixelRatioCap; #onStatus;
+  #lastTimestamp = null; #width = 0; #height = 0; #pixelRatioCap; #onStatus; #visibilityTarget; #onVisibilityChange;
 
   constructor({
     canvas, renderFrame, getFrameState = () => null,
     detachInputs = () => {}, stopAudio = () => {}, disposeTransient = () => {},
     requestFrame = globalThis.requestAnimationFrame?.bind(globalThis),
     cancelFrame = globalThis.cancelAnimationFrame?.bind(globalThis),
-    ResizeObserverClass = globalThis.ResizeObserver, pixelRatioCap = 2, onStatus = () => {}
+    ResizeObserverClass = globalThis.ResizeObserver, visibilityTarget = globalThis.document, pixelRatioCap = 2, onStatus = () => {}
   }) {
     if (!canvas || typeof canvas.getContext !== "function") throw new TypeError("A canvas element is required");
     if (typeof renderFrame !== "function") throw new TypeError("renderFrame callback is required");
@@ -24,6 +24,8 @@ export class RendererHost {
     this.#canvas = canvas; this.#renderFrame = renderFrame; this.#getFrameState = getFrameState;
     this.#requestFrame = requestFrame; this.#cancelFrame = cancelFrame; this.#ResizeObserver = ResizeObserverClass;
     this.#pixelRatioCap = pixelRatioCap; this.#onStatus = onStatus;
+    this.#visibilityTarget=visibilityTarget;
+    this.#onVisibilityChange=()=>this.#handleVisibilityChange();
     const gl = canvas.getContext("webgl", { alpha: true, antialias: true, preserveDrawingBuffer: false });
     if (!gl) throw new Error("WebGL is unavailable");
     this.#gl = gl;
@@ -35,6 +37,7 @@ export class RendererHost {
       notifyUi: (reason, cleanupErrors) => this.#onStatus({ status: "stopped", reason, cleanupErrors })
     });
     this.#detachContextLoss = observeWebGLContext(canvas, gl, reason => this.stop(reason));
+    this.#visibilityTarget?.addEventListener?.("visibilitychange",this.#onVisibilityChange);
     this.#installResizeObserver(); this.resize();
     this.#onStatus({ status: "ready", width: this.#width, height: this.#height });
   }
@@ -85,15 +88,30 @@ export class RendererHost {
   #detachObservers() {
     this.#observer?.disconnect(); this.#observer = null;
     this.#detachContextLoss?.(); this.#detachContextLoss = null;
+    this.#visibilityTarget?.removeEventListener?.("visibilitychange",this.#onVisibilityChange);
   }
+  #handleVisibilityChange() {
+    if(this.#safeStop.stopped)return;
+    if(this.#visibilityTarget?.hidden===true) {
+      if(this.#rafId) {
+        const id=this.#rafId;this.#rafId=0;
+        try{this.#cancelFrame(id);}finally{this.#safeStop.setAnimationFrame(0);}
+      }
+      this.#lastTimestamp=null;
+      return;
+    }
+    if(this.#running){this.#lastTimestamp=null;this.#schedule();}
+  }
+
   #schedule() {
-    if (!this.#running || this.#safeStop.stopped || this.#rafId) return;
+    if (!this.#running || this.#safeStop.stopped || this.#rafId || this.#visibilityTarget?.hidden===true) return;
     this.#rafId = this.#requestFrame(timestamp => this.#frame(timestamp));
     this.#safeStop.setAnimationFrame(this.#rafId);
   }
   #frame(timestamp) {
     this.#rafId = 0;
     if (!this.#running || this.#safeStop.stopped) return;
+    if (this.#visibilityTarget?.hidden===true) { this.#lastTimestamp=null; return; }
     if (isWebGLContextLost(this.#gl)) return this.stop("webgl-context-lost");
     const previous = this.#lastTimestamp; this.#lastTimestamp = timestamp;
     const deltaSeconds = previous == null ? 0 : Math.min(0.1, Math.max(0, (timestamp - previous) / 1000));
