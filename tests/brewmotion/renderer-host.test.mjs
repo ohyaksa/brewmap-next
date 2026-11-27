@@ -30,17 +30,49 @@ test("RendererHost obtains WebGL and initializes canvas viewport", () => {
   assert.equal(host.gl, gl); host.stop();
 });
 
-test("RendererHost supplies host-owned frame state and visual RAF delta", () => {
+test("RendererHost snapshots Host frame views as deeply immutable data and preserves visual RAF delta", () => {
   let received;
-  const frameState = Object.freeze({ sessionKey: "host-owned-reference" });
+  const frameState = { sessionKey: "host-owned-reference", scene: { impactPoint: [0.1, 0.2] } };
   const { host, frames } = makeHarness({ getFrameState: () => frameState, renderFrame: frame => { received = frame; } });
   host.start();
   let [id, callback] = [...frames.entries()][0]; frames.delete(id); callback(1000);
+  const firstView = received.frameState;
+  assert.notEqual(firstView, frameState);
+  assert.notEqual(firstView.scene, frameState.scene);
+  assert.notEqual(firstView.scene.impactPoint, frameState.scene.impactPoint);
+  assert.ok(Object.isFrozen(firstView) && Object.isFrozen(firstView.scene) && Object.isFrozen(firstView.scene.impactPoint));
+  assert.throws(() => { firstView.scene.impactPoint[0] = 9; }, TypeError);
+  frameState.scene.impactPoint[0] = 0.9;
   [id, callback] = [...frames.entries()][0]; frames.delete(id); callback(1040);
-  assert.equal(received.frameState, frameState);
+  assert.equal(received.frameState, firstView, "same Host view identity reuses its immutable snapshot");
+  assert.equal(received.frameState.scene.impactPoint[0], 0.1, "later mutation of the source cannot mutate the renderer snapshot");
   assert.equal(received.timestampMs, 1040);
   assert.equal(received.deltaSeconds, 0.04);
   host.stop();
+});
+
+test("RendererHost creates a new immutable snapshot when Host supplies a new view revision object", () => {
+  let source = { revision: 1, values: [1] };
+  const received = [];
+  const { host, frames } = makeHarness({ getFrameState: () => source, renderFrame: frame => received.push(frame.frameState) });
+  host.start();
+  let [id, callback] = [...frames.entries()][0]; frames.delete(id); callback(1000);
+  const first = received[0];
+  source = { revision: 2, values: [2] };
+  [id, callback] = [...frames.entries()][0]; frames.delete(id); callback(1040);
+  assert.notEqual(received[1], first);
+  assert.equal(received[1].revision, 2);
+  assert.ok(Object.isFrozen(received[1].values));
+  host.stop();
+});
+
+test("RendererHost rejects non-plain or non-JSON Host frame views and Safe-Stops", () => {
+  const { host, frames } = makeHarness({ getFrameState: () => ({ invalid: Number.POSITIVE_INFINITY }) });
+  host.start();
+  const [id, callback] = [...frames.entries()][0]; frames.delete(id); callback(1000);
+  assert.equal(host.stopped, true);
+  assert.equal(host.running, false);
+  assert.equal(frames.size, 0);
 });
 
 test("RendererHost stops permanently after render callback throws", () => {
