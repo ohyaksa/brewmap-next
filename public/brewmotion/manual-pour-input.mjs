@@ -28,20 +28,23 @@ export class ManualPourInputController {
     return true;
   }
   #update(event){
-    const point=this.#project(event.clientX,event.clientY);
-    if(!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite))return;
+    let point;
+    try{point=this.#project(event.clientX,event.clientY);}catch{return false;}
+    if(!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite))return false;
     this.#lastPosition=[point[0],point[1]];
     this.#onPosition(point[0],point[1]);
+    return true;
   }
   #down(event){
-    if(this.#disposed||event.button!==0||this.#pointerId!==null)return;
+    if(this.#disposed||event.button!==0||!Number.isFinite(event.pointerId)||this.#pointerId!==null)return;
     if(this.#eventTarget!==this.#canvas){
       const parent=this.#canvas.parentElement;
       const insideCanvas=event.target===this.#canvas||this.#canvas.contains?.(event.target);
       const insideStage=event.target===parent||parent?.contains?.(event.target);
       if(!insideCanvas&&!insideStage)return;
     }
-    this.#pointerId=event.pointerId;this.#update(event);
+    if(!this.#update(event))return;
+    this.#pointerId=event.pointerId;
     try{this.#canvas.setPointerCapture?.(event.pointerId);}catch{}
     this.#onPouring(true);
   }
