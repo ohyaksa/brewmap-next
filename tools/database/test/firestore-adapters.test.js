@@ -159,8 +159,24 @@ test("owner repository mutations require trusted owner and enforce it inside Fir
     () => adapter.updateById("owned", { owner_key: "owner-b" }, { ownerUserId: "owner-a" }),
     /OWNER_FIELD_PATCH_REJECTED/
   );
+  await assert.rejects(
+    () => adapter.updateById("owned", { value: "blocked" }, {
+      ownerUserId: "owner-a",
+      assertMutable: () => { throw new Error("IMMUTABLE_RECORD"); }
+    }),
+    /IMMUTABLE_RECORD/
+  );
+  assert.equal(rows.get("owned").value, "before");
   const updated = await adapter.updateById("owned", { value: "after" }, { ownerUserId: "owner-a" });
   assert.equal(updated.value, "after");
+  await assert.rejects(
+    () => adapter.deleteById("owned", {
+      ownerUserId: "owner-a",
+      assertDeletable: () => { throw new Error("DELETE_NOT_ALLOWED"); }
+    }),
+    /DELETE_NOT_ALLOWED/
+  );
+  assert.equal(rows.has("owned"), true);
   assert.equal(await adapter.deleteById("foreign", { ownerUserId: "owner-a" }), false);
   assert.equal(rows.has("foreign"), true);
   await assert.rejects(() => adapter.deleteById("owned"), /OWNER_SCOPE_REQUIRED_FOR_DELETE/);
