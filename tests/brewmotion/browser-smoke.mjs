@@ -80,7 +80,8 @@ try {
   mobile.setDefaultTimeout(defaultTimeout);
   mobile.on("pageerror", error => pageErrors.push(error.message));
   await mobile.goto("http://127.0.0.1:4173/", { waitUntil: "networkidle" });
-  await mobile.locator('[data-module="brewmotion"]:visible').first().click();
+  await mobile.locator('.mobile-nav-item[data-module="more"]').click();
+  await mobile.locator('.tool-card[data-module="brewmotion"]').click();
   await mobile.locator("#brewmotion-canvas").waitFor({ state: "visible" });
   await mobile.waitForFunction(() => (document.querySelector("#brewmotion-renderer-status")?.textContent || "").includes("렌더링 중"), null, { timeout: 15000 });
   const mobileState = await mobile.evaluate(() => {
