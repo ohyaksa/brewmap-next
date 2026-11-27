@@ -1,0 +1,27 @@
+# BM-20 Renderer Acceptance Mapping — F-01~F-09
+
+Date: 2026-11-27  
+Branch: `feat/20-brewmotion-renderer-20261127`  
+PR: [#2](https://github.com/ohyaksa/brewmap-next/pull/2)
+
+This map applies the historical Renderer F-01~F-09 review criteria to the new BrewMap Next internal module. It does not change the historical legacy-source findings.
+
+| ID | Acceptance area | Next module evidence | Assessment |
+|---|---|---|---|
+| F-01 | Frame/operation resource ownership | `ResourceScope`, `MeshOwner`, dynamic candidate scope; reverse-order/idempotent cleanup | Implemented |
+| F-02 | Output-first mesh replacement | `combineGpuMeshesOutputFirst`; dynamic scene retains previous scope until candidate uploads all succeed | Implemented |
+| F-03 | WebGL errors / context loss / shader-program fail-stop | `createOwnedBuffer`, `compileShader`, `linkProgram`, `observeWebGLContext`, terminal RendererHost Safe-Stop | Implemented |
+| F-04 | Input mutation stop latch | Camera and manual input listeners are disposed before UI notification; disposed controllers ignore events; manual mode suspends orbit pointer input | Implemented |
+| F-05 | Safe-Stop core vs best-effort UI | RAF cancel → observer/input detach → audio stop → GPU disposal → UI notification; cleanup errors retained in `cleanupErrors` | Implemented |
+| F-06 | Persistent loop / one-shot audio ownership | AudioSourceRegistry owns source+gain pairs; AudioEngine owns loop and one-shot sources; Safe-Stop stops sources without closing AudioContext | Implemented |
+| F-07 | render/renderUI/setRecipe commit contract | Render exceptions propagate to RendererHost and Safe-Stop; dripper selection is validated. This module has no separate `renderUI` or `setRecipe` API; frame input is read-only projection | Adapted / no legacy API parity claim |
+| F-08 | event.label fallback | No event-label UI rendering in the current module; recipe event type is used for local practice path calculation | Not applicable |
+| F-09 | brewMap outer-shape validation | New module does not consume a `brewMap` outer object; it receives explicit Renderer options and frame projection | Not applicable |
+
+## Verification boundary
+
+- Node unit tests and Mock WebGL/WebAudio tests: 83 passed, 0 failed in GitHub Actions run [46002858398](https://github.com/ohyaksa/brewmap-next/actions/runs/46002858398).
+- Playwright Chromium desktop and mobile viewport WebGL smoke tests: passed.
+- Physical Galaxy/Android GPU, thermal, touch-latency and audio-output tests: not performed.
+- BrewMap Recipe event timeline and authoritative Timer Core frame projection: not connected; current UI uses a labelled demo timer and demo recipe.
+- No BrewSession, BrewLog, Firebase, Firestore, or production data writes.
