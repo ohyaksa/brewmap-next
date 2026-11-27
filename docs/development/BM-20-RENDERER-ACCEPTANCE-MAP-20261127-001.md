@@ -44,3 +44,12 @@ This map applies the historical Renderer F-01~F-09 review criteria to the new Br
 - **Long-session resource policy:** dynamic scene replacement remains candidate-first; old owned GPU resources are disposed after successful candidate upload. Automated checks cover bounded CPU trail data and resource ownership. Physical GPU memory/thermal profiling on a Galaxy device remains pending.
 - **Render recovery:** added integration coverage for a simulated draw failure, Safe-Stop and successful rendering after mounting a fresh Renderer instance. A lost WebGL context itself remains terminal; in-place context restoration is not implemented.
 - **Latest code under verification:** a02fcc4ee4cb70e102beffa5d936cfe0aad79b96. Application shell syntax and the complete Node unit-test step passed. Desktop/mobile Chromium WebGL smoke tests were still running when this document update was prepared; do not treat this run as a full CI pass until its final conclusion is SUCCESS.
+
+
+## 2026-11-28 Dynamic Refresh Rate Guard
+
+- Corrected a refresh-throttle condition that previously limited updates only when the cache key stayed identical. Because the cache key includes frame-derived time, it could otherwise trigger dynamic CPU/GPU mesh replacement on every RAF frame.
+- The renderer now skips an unchanged key unconditionally and enforces a minimum 33 ms interval before replacing a changed dynamic scene after the initial build.
+- Added an integration test that changes time on successive frames, verifies no additional GPU buffers are created inside the 33 ms window, and verifies that the latest state is built after the interval.
+- The display/render loop continues independently; only dynamic-scene CPU/GPU rebuilding is rate-limited.
+- Verification is tied to the CI run for the follow-up code commit; report the final Actions conclusion separately.
