@@ -85,3 +85,33 @@ export class OrbitCameraController {
   }
   #publish(){this.#onChange(this.state);}
 }
+
+/** Ray-project screen coordinates onto the coffee-bed plane, clamped to the bed radius. */
+export function screenToBedXZ({clientX,clientY,rect,eye,targetCenter,planeY=1.05,maxRadius=0.355}) {
+  if(!rect||!Number.isFinite(rect.width)||!Number.isFinite(rect.height)||rect.width<=0||rect.height<=0) {
+    throw new TypeError("A non-empty canvas rectangle is required");
+  }
+  if(!Array.isArray(eye)||eye.length!==3||!Array.isArray(targetCenter)||targetCenter.length!==3) {
+    throw new TypeError("eye and targetCenter must be 3D vectors");
+  }
+  const nx=((clientX-rect.left)/rect.width)*2-1;
+  const ny=1-((clientY-rect.top)/rect.height)*2;
+  let f=[targetCenter[0]-eye[0],targetCenter[1]-eye[1],targetCenter[2]-eye[2]];
+  const fl=Math.hypot(...f)||1;f=f.map(v=>v/fl);
+  let r=[-f[2],0,f[0]];
+  const rl=Math.hypot(...r)||1;r=r.map(v=>v/rl);
+  const u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
+  const tanHalf=Math.tan(20*Math.PI/180),aspect=rect.width/rect.height;
+  const dir=[
+    f[0]+nx*aspect*tanHalf*r[0]+ny*tanHalf*u[0],
+    f[1]+nx*aspect*tanHalf*r[1]+ny*tanHalf*u[1],
+    f[2]+nx*aspect*tanHalf*r[2]+ny*tanHalf*u[2]
+  ];
+  if(Math.abs(dir[1])<0.001)return [0,0];
+  const t=(planeY-eye[1])/dir[1];
+  if(t<=0)return [0,0];
+  let x=eye[0]+dir[0]*t,z=eye[2]+dir[2]*t;
+  const radius=Math.hypot(x,z);
+  if(radius>maxRadius){x=x/radius*maxRadius;z=z/radius*maxRadius;}
+  return [x,z];
+}
