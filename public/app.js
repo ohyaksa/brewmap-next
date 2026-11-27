@@ -19,6 +19,8 @@ let activeModule = "beans";
 let timerInterval = null;
 let elapsedSeconds = 0;
 let timerRunning = false;
+let rendererInstance = null;
+let renderGeneration = 0;
 
 function escapeText(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -27,6 +29,8 @@ function escapeText(value) {
 }
 
 function shell() {
+  const generation = ++renderGeneration;
+  if (rendererInstance) { rendererInstance.dispose(); rendererInstance = null; }
   const current = modules.find((item) => item.id === activeModule) || modules[0];
   app.innerHTML = `
     <header class="topbar">
@@ -59,7 +63,7 @@ function shell() {
       shell();
     });
   });
-  bindModule(activeModule);
+  bindModule(activeModule, generation);
 }
 
 function renderModule(id) {
@@ -86,10 +90,20 @@ function renderModule(id) {
     <div class="notice"><strong>계산 범위</strong><p>원두량 비율에 따라 접촉수량과 입력된 바이패스 수량만 변환합니다. 물 온도, 추출 시간, 분쇄도, 푸어 단계는 변환하지 않습니다. TDS/EY·향미 예측이나 최적 레시피 추천이 아닙니다.</p></div>`;
   if (id === "brewmotion") return `
     <div class="panel">
-      <div class="panel-heading"><div><h2>경과 시간 타이머</h2><p>단계별 푸어 계산 없이 전체 추출 시간만 측정합니다.</p></div><span class="mini-tag">로컬 화면 동작</span></div>
+      <div class="panel-heading"><div><h2>3D 브루잉 장면</h2><p>기존 3D 모델의 Next 내부 포팅 1차 — 테이블, 서버, 드리퍼 정적 장면</p></div><span class="mini-tag">Renderer 연결</span></div>
+      <div class="brewmotion-stage"><canvas id="brewmotion-canvas" aria-label="BrewMotion 3D 브루잉 장면"></canvas></div>
+      <p id="brewmotion-renderer-status" class="small-note" role="status" aria-live="polite">3D Renderer 초기화 중</p>
+      <div class="brewmotion-drippers" role="group" aria-label="드리퍼 선택">
+        <button type="button" class="secondary-button" data-dripper="v60" aria-pressed="true">Hario V60</button>
+        <button type="button" class="secondary-button" data-dripper="blueBottle" aria-pressed="false">Blue Bottle</button>
+        <button type="button" class="secondary-button" data-dripper="kalita" aria-pressed="false">Kalita Wave</button>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-heading"><div><h2>경과 시간 타이머</h2><p>3D 장면과 독립된 기존 데모 타이머입니다.</p></div><span class="mini-tag">로컬 화면 동작</span></div>
       <div class="timer-face" id="timer-face">00:00</div>
       <div class="timer-actions"><button id="timer-toggle" class="primary-button">시작</button><button id="timer-reset" class="secondary-button">초기화</button></div>
-      <p class="small-note">화면을 닫거나 새로고침하면 타이머 상태는 유지되지 않습니다. 백그라운드 정확성은 보장하지 않습니다.</p>
+      <p class="small-note">현재 타이머는 Timer Core 연결 전 데모입니다. 화면을 닫거나 새로고침하면 초기화되며 백그라운드 정확성을 보장하지 않습니다.</p>
     </div>`;
   const labels = {
     beans: ["원두 마스터", "구매 로트", "기존 데이터 가져오기"],
@@ -108,7 +122,7 @@ function renderModule(id) {
     <div class="notice"><strong>데이터 안전 안내</strong><p>현재 화면은 빈 상태를 표시합니다. 임의 샘플 원두나 가짜 구매·추출 기록을 생성하지 않으며, Firebase·localStorage·CSV 데이터도 읽거나 변경하지 않습니다.</p></div>`;
 }
 
-function bindModule(id) {
+function bindModule(id, generation) {
   if (id === "brewiq") {
     const form = document.querySelector("#scale-form");
     form.addEventListener("submit", (event) => {
@@ -142,6 +156,38 @@ function bindModule(id) {
     });
   }
   if (id === "brewmotion") {
+    const canvas = document.querySelector("#brewmotion-canvas");
+    const rendererStatus = document.querySelector("#brewmotion-renderer-status");
+    const paintRendererStatus = (status) => {
+      if (generation !== renderGeneration || !rendererStatus) return;
+      const labels = {
+        ready: "3D Renderer 준비 완료",
+        running: "3D 장면 렌더링 중",
+        stopped: "3D Renderer 정지: " + (status.reason || "정지"),
+        error: "3D Renderer 오류: " + (status.error?.message || "알 수 없는 오류")
+      };
+      rendererStatus.textContent = labels[status.status] || "3D Renderer 상태 확인 중";
+    };
+    import("./brewmotion/static-scene-renderer.mjs")
+      .then(({ StaticSceneRenderer }) => {
+        if (generation !== renderGeneration || activeModule !== "brewmotion" || !canvas) return;
+        rendererInstance = new StaticSceneRenderer({ canvas, onStatus: paintRendererStatus });
+        rendererInstance.mount();
+        document.querySelectorAll("[data-dripper]").forEach((button) => {
+          button.addEventListener("click", () => {
+            const type = button.dataset.dripper;
+            rendererInstance?.setDripper(type);
+            document.querySelectorAll("[data-dripper]").forEach((item) => {
+              item.setAttribute("aria-pressed", item === button ? "true" : "false");
+            });
+          });
+        });
+      })
+      .catch((error) => {
+        if (generation === renderGeneration && rendererStatus) {
+          rendererStatus.textContent = "3D Renderer 초기화 실패: " + (error?.message || "확인되지 않은 오류");
+        }
+      });
     const face = document.querySelector("#timer-face");
     const toggle = document.querySelector("#timer-toggle");
     const reset = document.querySelector("#timer-reset");
