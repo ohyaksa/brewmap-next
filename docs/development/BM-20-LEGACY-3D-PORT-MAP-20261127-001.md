@@ -55,7 +55,8 @@ Inventory the preserved Test 1.95 standalone renderer so its rendering capabilit
 - Renderer runtime ownership foundation: implemented.
 - Renderer Host lifecycle: implemented.
 - CPU geometry toolkit: implemented in this branch.
-- Legacy scene/static geometry port: not yet performed.
-- Simulation mesh builders port: not yet performed.
+- Legacy static geometry port: implemented for table/scale, glass server, V60, Blue Bottle and Kalita models.
+- Static scene renderer: implemented and mounted in BrewMap Next BrewMotion module; dripper selector supported.
+- Simulation mesh builders (bed/slurry/stream/kettle/liquid/steam): not yet ported.
 - BrewTimer / BrewSession integration: intentionally not implemented here.
 - Browser, WebGL and Android device verification: not performed.
