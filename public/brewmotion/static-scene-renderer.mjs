@@ -43,7 +43,7 @@ export function multiplyMatrices(a,b) {
 }
 
 export class StaticSceneRenderer {
-  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicThermalNorm=-1; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #lastPracticeUiUpdate=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicThermalNorm=-1; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
   #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
   #disposed=false;
 
@@ -72,7 +72,7 @@ export class StaticSceneRenderer {
       ResizeObserverClass:this.#ResizeObserverClass,
       pixelRatioCap:this.#pixelRatioCap,
       onStatus:status=>{
-        if(status.status==="stopped") { this.#manualInputController?.dispose(); this.#manualInputController=null; this.#manualPourMode=false; this.#cameraController?.dispose(); this.#cameraController=null; this.#audioEngine.stopSources(); this.#dynamicScope.dispose(); this.#dynamicMeshes={}; this.#dynamicThermalNorm=-1; this.#resources.dispose(); }
+        if(status.status==="stopped") { this.#manualInputController?.dispose(); this.#manualInputController=null; this.#manualPourMode=false; this.#practiceEngine?.setPouring(false); this.#cameraController?.dispose(); this.#cameraController=null; this.#audioEngine.stopSources(); this.#dynamicScope.dispose(); this.#dynamicMeshes={}; this.#dynamicThermalNorm=-1; this.#resources.dispose(); }
         this.#onStatus(status);
       }
     });
@@ -206,7 +206,7 @@ export class StaticSceneRenderer {
     draw(this.#meshes[dripper],material,true);
 
     const dynamic=this.#dynamicMeshes;
-    const thermalNorm=renderState?.thermalMode===true?(this.#dynamicThermalNorm>=0?this.#dynamicThermalNorm:(Number.isFinite(frameState?.temperatureNorm)?frameState.temperatureNorm:-1)):-1;
+    const thermalNorm=renderState?.thermalMode===true?(this.#dynamicThermalNorm>=0?this.#dynamicThermalNorm:(Number.isFinite(renderState?.temperatureNorm)?renderState.temperatureNorm:-1)):-1;
     draw(dynamic.bed,1,false,renderState?.cutaway===true,thermalNorm);
     draw(dynamic.guides,4,true,false,-1);
     draw(dynamic.cutawayParticles,3,true,renderState?.cutaway===true,thermalNorm);
@@ -245,7 +245,7 @@ export class StaticSceneRenderer {
     this.#lastPracticeTimestamp=timestampMs||this.#lastPracticeTimestamp;
     const practice=this.#practiceEngine.advance({dt,elapsedSec:frameState.timeSec,playing:frameState.isRunning===true});
     this.#practiceSnapshot=practice;
-    try{this.#onPracticeUpdate(practice);}catch{}
+    if(timestampMs-this.#lastPracticeUiUpdate>=250){this.#lastPracticeUiUpdate=timestampMs;try{this.#onPracticeUpdate(practice);}catch{}}
     const total=Math.max(1,practice.totalWaterG);
     const waterRatio=Math.min(1.15,practice.manualWater/total);
     const event=practice.recipe.current;
