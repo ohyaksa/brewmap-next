@@ -101,3 +101,39 @@ h1 { margin:0; font-size:30px; letter-spacing:-.04em; }
 .tool-card span { color:var(--muted); font-size:12px; line-height:1.5; }
 .tool-card em { margin-top:auto; color:var(--green); font-size:12px; font-style:normal; font-weight:700; }
 @media (max-width:760px) { .tool-grid { grid-template-columns:1fr; } }
+
+
+/* BrewMotion 3D Renderer */
+.brewmotion-stage {
+  width:100%;
+  aspect-ratio:16 / 10;
+  min-height:220px;
+  max-height:480px;
+  overflow:hidden;
+  border:1px solid #263746;
+  border-radius:12px;
+  background:#09111a;
+}
+.brewmotion-stage canvas {
+  display:block;
+  width:100%;
+  height:100%;
+  outline:none;
+}
+.brewmotion-drippers {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:12px;
+}
+.brewmotion-drippers button[aria-pressed="true"] {
+  border-color:var(--green);
+  background:var(--green-soft);
+  color:var(--green-dark);
+  font-weight:700;
+}
+@media (max-width:760px) {
+  .brewmotion-stage { aspect-ratio:4 / 3; min-height:230px; }
+  .brewmotion-drippers { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .brewmotion-drippers button { padding:9px 6px; font-size:11px; }
+}
