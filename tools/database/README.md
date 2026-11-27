@@ -36,7 +36,7 @@ This package adds a provider-independent DB safety core plus Firebase adapter bo
 ### Backup and restore
 - JSON backup package with SHA-256 checksum and per-collection record counts.
 - Local backup file writer uses restrictive permissions and refuses to overwrite an existing destination.
-- Backup reader verifies checksum and record counts before returning data.
+- Backup reader verifies SHA-256 payload checksum, manifest metadata, and record counts before returning data. The checksum covers the canonical payload; manifest metadata is structurally validated but is not independently covered by a second signature.
 - Restore dry-run requires an explicit caller-supplied record validator. Missing validators and non-array validator results fail closed; no implicit allow-all validator is used.
 - A separate restore helper only accepts a `demo-*` project ID and an explicit emulator attestation callback. It cannot target `brewmap-next` production by design.
 - The manifest shape follows the existing Schema v1.1.0 `backup_manifests` field names. `backup_status: DRY_RUN_ONLY` is a local tool marker and is not written as a DB lifecycle enum.
