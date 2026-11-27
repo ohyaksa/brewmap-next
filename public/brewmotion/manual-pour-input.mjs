@@ -35,7 +35,12 @@ export class ManualPourInputController {
   }
   #down(event){
     if(this.#disposed||event.button!==0||this.#pointerId!==null)return;
-    if(this.#eventTarget!==this.#canvas&&!this.#canvas.contains?.(event.target))return;
+    if(this.#eventTarget!==this.#canvas){
+      const parent=this.#canvas.parentElement;
+      const insideCanvas=event.target===this.#canvas||this.#canvas.contains?.(event.target);
+      const insideStage=event.target===parent||parent?.contains?.(event.target);
+      if(!insideCanvas&&!insideStage)return;
+    }
     this.#pointerId=event.pointerId;this.#update(event);
     try{this.#canvas.setPointerCapture?.(event.pointerId);}catch{}
     this.#onPouring(true);
