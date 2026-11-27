@@ -91,3 +91,29 @@ test("idempotent writer rejects ambiguous non-JSON serializer values before tran
     );
   }
 });
+
+
+test("idempotent writer rejects a post-transaction payload mismatch", async () => {
+  const writer = createFirestoreIdempotentDocumentWriter({
+    db: {},
+    sdk: {
+      async runTransaction(_db, callback) {
+        const transaction = {
+          async get() { return { exists: () => false, data: () => undefined }; },
+          set() {}
+        };
+        return callback(transaction);
+      },
+      async getDoc() {
+        return { id: "stable-race", exists: () => true, data: () => ({ owner_user_id: "owner-a", value: "concurrent-overwrite" }) };
+      }
+    },
+    document: ({ id }) => ({ id }),
+    serialize: (record) => ({ owner_user_id: record.ownerUserId, value: record.value }),
+    deserialize: (snapshot) => ({ id: snapshot.id, ...snapshot.data() })
+  });
+  await assert.rejects(
+    () => writer.createOnce({ id: "stable-race", record: { ownerUserId: "owner-a", value: "original" } }),
+    /IDEMPOTENT_WRITE_POSTCONDITION_FAILED/
+  );
+});
