@@ -22,3 +22,30 @@ test("screen ray projection clamps to the bed radius",()=>{
 test("screen ray projection rejects invalid canvas geometry",()=>{
   assert.throws(()=>screenToBedXZ({clientX:0,clientY:0,rect:{left:0,top:0,width:0,height:0},eye:[0,1,1],targetCenter:[0,0,0]}),/rectangle/);
 });
+
+function projectBedPoint({point,rect,eye,targetCenter}){
+  const f=targetCenter.map((v,i)=>v-eye[i]);
+  const fl=Math.hypot(...f),forward=f.map(v=>v/fl);
+  const right=[-forward[2],0,forward[0]],rl=Math.hypot(...right),r=right.map(v=>v/rl);
+  const up=[r[1]*forward[2]-r[2]*forward[1],r[2]*forward[0]-r[0]*forward[2],r[0]*forward[1]-r[1]*forward[0]];
+  const delta=[point[0]-eye[0],1.05-eye[1],point[1]-eye[2]];
+  const x=delta.reduce((s,v,i)=>s+v*r[i],0),y=delta.reduce((s,v,i)=>s+v*up[i],0),z=delta.reduce((s,v,i)=>s+v*forward[i],0);
+  const tan=Math.tan(20*Math.PI/180),aspect=rect.width/rect.height;
+  const nx=x/(z*tan*aspect),ny=y/(z*tan);
+  return [rect.left+(nx+1)*rect.width/2,rect.top+(1-ny)*rect.height/2];
+}
+
+test("screen input projection round-trips to the same bed coordinates across viewport aspect ratios",()=>{
+  const eye=[2.1,3.4,5.2],targetCenter=[0,0.88,0],planeY=1.05;
+  for(const rect of [
+    {left:0,top:0,width:390,height:844},
+    {left:30,top:70,width:844,height:390},
+    {left:12,top:18,width:600,height:600}
+  ]){
+    const expected=[0.12,-0.09];
+    const [clientX,clientY]=projectBedPoint({point:expected,rect,eye,targetCenter});
+    const actual=screenToBedXZ({clientX,clientY,rect,eye,targetCenter,planeY,maxRadius:0.355});
+    assert.ok(Math.abs(actual[0]-expected[0])<1e-8,JSON.stringify({rect,actual,expected}));
+    assert.ok(Math.abs(actual[1]-expected[1])<1e-8,JSON.stringify({rect,actual,expected}));
+  }
+});
