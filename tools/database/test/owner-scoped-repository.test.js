@@ -23,6 +23,10 @@ function fixture() {
   return { repo, rows };
 }
 
+test("owner override error code is explicitly defined", () => {
+  assert.equal(DATA_ERROR_CODES.OWNER_OVERRIDE_REJECTED, "OWNER_OVERRIDE_REJECTED");
+});
+
 test("create assigns owner from trusted context", async () => {
   const { repo } = fixture();
   const record = await repo.create({ authUid: "uid-a", record: { value: "new" } });
@@ -31,12 +35,18 @@ test("create assigns owner from trusted context", async () => {
 
 test("rejects client owner override", async () => {
   const { repo } = fixture();
-  await assert.rejects(() => repo.create({ authUid: "uid-a", record: { ownerUserId: "owner-b" } }), { code: DATA_ERROR_CODES.OWNER_OVERRIDE_REJECTED });
+  await assert.rejects(
+    () => repo.create({ authUid: "uid-a", record: { ownerUserId: "owner-b" } }),
+    { code: DATA_ERROR_CODES.OWNER_OVERRIDE_REJECTED }
+  );
 });
 
 test("rejects legacy snake-case owner override before adapter write", async () => {
   const { repo } = fixture();
-  await assert.rejects(() => repo.create({ authUid: "uid-a", record: { owner_user_id: "owner-b" } }), { code: DATA_ERROR_CODES.OWNER_OVERRIDE_REJECTED });
+  await assert.rejects(
+    () => repo.create({ authUid: "uid-a", record: { owner_user_id: "owner-b" } }),
+    { code: DATA_ERROR_CODES.OWNER_OVERRIDE_REJECTED }
+  );
 });
 
 test("conceals foreign records on direct read and update", async () => {
@@ -46,9 +56,6 @@ test("conceals foreign records on direct read and update", async () => {
 });
 
 test("checks all rows returned by owner-list adapter", async () => {
-  const { repo } = fixture();
-  const originalList = repo.list;
-  // A compromised or misconfigured adapter must not leak mixed-owner rows.
   const { rows } = fixture();
   const mixed = createOwnerScopedRepository({
     adapter: {
@@ -60,19 +67,33 @@ test("checks all rows returned by owner-list adapter", async () => {
     },
     resolveContext: async () => ({ ownerUserId: "owner-a" })
   });
-  await assert.rejects(() => mixed.list({ authUid: "uid-a" }), { code: DATA_ERROR_CODES.OWNER_SCOPE_VIOLATION });
-  assert.equal(typeof originalList, "function");
+  await assert.rejects(
+    () => mixed.list({ authUid: "uid-a" }),
+    { code: DATA_ERROR_CODES.OWNER_SCOPE_VIOLATION }
+  );
 });
 
 test("rejects immutable records and owner/id patch attempts", async () => {
   const { repo, rows } = fixture();
   rows.set("a2", { id: "a2", ownerUserId: "owner-a", immutable: true });
-  await assert.rejects(() => repo.update({ authUid: "uid-a", id: "a2", patch: { value: "x" } }), { code: DATA_ERROR_CODES.IMMUTABLE_RECORD });
-  await assert.rejects(() => repo.update({ authUid: "uid-a", id: "a1", patch: { ownerUserId: "owner-b" } }), { code: DATA_ERROR_CODES.IMMUTABLE_FIELD });
-  await assert.rejects(() => repo.update({ authUid: "uid-a", id: "a1", patch: { id: "a2" } }), { code: DATA_ERROR_CODES.IMMUTABLE_FIELD });
+  await assert.rejects(
+    () => repo.update({ authUid: "uid-a", id: "a2", patch: { value: "x" } }),
+    { code: DATA_ERROR_CODES.IMMUTABLE_RECORD }
+  );
+  await assert.rejects(
+    () => repo.update({ authUid: "uid-a", id: "a1", patch: { ownerUserId: "owner-b" } }),
+    { code: DATA_ERROR_CODES.IMMUTABLE_FIELD }
+  );
+  await assert.rejects(
+    () => repo.update({ authUid: "uid-a", id: "a1", patch: { id: "a2" } }),
+    { code: DATA_ERROR_CODES.IMMUTABLE_FIELD }
+  );
 });
 
 test("deletion is denied by default and allowed only by explicit predicate", async () => {
   const { repo } = fixture();
-  await assert.rejects(() => repo.delete({ authUid: "uid-a", id: "a1" }), { code: DATA_ERROR_CODES.DELETE_NOT_ALLOWED });
+  await assert.rejects(
+    () => repo.delete({ authUid: "uid-a", id: "a1" }),
+    { code: DATA_ERROR_CODES.DELETE_NOT_ALLOWED }
+  );
 });
