@@ -335,7 +335,9 @@ export class StaticSceneRenderer {
       return;
     }
     const key=dynamicSceneCacheKey(frameState,this.#dripper);
-    if(key===this.#dynamicStateKey&&timestampMs-this.#lastDynamicBuild<33)return;
+    if(key===this.#dynamicStateKey)return;
+    // The frame key includes visual time; rate-limit even when it changes every RAF tick.
+    if(this.#dynamicStateKey!==""&&timestampMs-this.#lastDynamicBuild<33)return;
     // Candidate-first frame replacement: retain the last valid dynamic scene until every new GPU mesh is uploaded.
     const candidateScope=new ResourceScope();
     const gpuGroups={};
