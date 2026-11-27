@@ -21,6 +21,8 @@ let elapsedSeconds = 0;
 let timerRunning = false;
 let rendererInstance = null;
 let renderGeneration = 0;
+let previewPouring = false;
+let previewCutaway = false;
 
 function escapeText(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -30,6 +32,7 @@ function escapeText(value) {
 
 function shell() {
   const generation = ++renderGeneration;
+  if (activeModule !== "brewmotion") { previewPouring = false; previewCutaway = false; }
   if (rendererInstance) { rendererInstance.dispose(); rendererInstance = null; }
   const current = modules.find((item) => item.id === activeModule) || modules[0];
   app.innerHTML = `
@@ -93,6 +96,8 @@ function renderModule(id) {
       <div class="panel-heading"><div><h2>3D 브루잉 장면</h2><p>기존 3D 모델의 Next 내부 포팅 1차 — 테이블, 서버, 드리퍼 정적 장면</p></div><span class="mini-tag">Renderer 연결</span></div>
       <div class="brewmotion-stage"><canvas id="brewmotion-canvas" aria-label="BrewMotion 3D 브루잉 장면"></canvas></div>
       <p id="brewmotion-renderer-status" class="small-note" role="status" aria-live="polite">3D Renderer 초기화 중</p>
+      <div class="brewmotion-preview-controls"><button id="preview-pour-toggle" class="secondary-button" type="button" aria-pressed="false">물줄기 미리보기</button><button id="preview-cutaway-toggle" class="secondary-button" type="button" aria-pressed="false">단면 보기</button></div>
+      <p class="small-note">3D 물·추출액 높이는 아래 데모 타이머의 경과값을 시각화합니다. 물줄기는 별도 미리보기 조작이며 실제 푸어 기록이나 BrewSession을 생성하지 않습니다.</p>
       <div class="brewmotion-drippers" role="group" aria-label="드리퍼 선택">
         <button type="button" class="secondary-button" data-dripper="v60" aria-pressed="true">Hario V60</button>
         <button type="button" class="secondary-button" data-dripper="blueBottle" aria-pressed="false">Blue Bottle</button>
@@ -171,8 +176,37 @@ function bindModule(id, generation) {
     import("./brewmotion/static-scene-renderer.mjs")
       .then(({ StaticSceneRenderer }) => {
         if (generation !== renderGeneration || activeModule !== "brewmotion" || !canvas) return;
-        rendererInstance = new StaticSceneRenderer({ canvas, onStatus: paintRendererStatus });
+        rendererInstance = new StaticSceneRenderer({
+          canvas,
+          getFrameState: () => Object.freeze({
+            enabled: true,
+            timeSec: elapsedSeconds,
+            waterRatio: Math.min(1.15, elapsedSeconds / 150),
+            extractedRatio: Math.min(1, Math.max(0, (elapsedSeconds - 8) / 150)),
+            isPouring: previewPouring,
+            impactPoint: [0.12 * Math.sin(elapsedSeconds * 0.06), 0.12 * Math.cos(elapsedSeconds * 0.06)],
+            flowRate: 6.5,
+            dropHeightCm: 4,
+            agitation: 4,
+            cutaway: previewCutaway,
+            temperatureNorm: Math.max(0.05, 1 - elapsedSeconds / 240),
+            showSteam: true
+          }),
+          onStatus: paintRendererStatus
+        });
         rendererInstance.mount();
+        const pourToggle = document.querySelector("#preview-pour-toggle");
+        const cutawayToggle = document.querySelector("#preview-cutaway-toggle");
+        pourToggle?.addEventListener("click", () => {
+          previewPouring = !previewPouring;
+          pourToggle.setAttribute("aria-pressed", previewPouring ? "true" : "false");
+          pourToggle.textContent = previewPouring ? "물줄기 미리보기 중지" : "물줄기 미리보기";
+        });
+        cutawayToggle?.addEventListener("click", () => {
+          previewCutaway = !previewCutaway;
+          cutawayToggle.setAttribute("aria-pressed", previewCutaway ? "true" : "false");
+          cutawayToggle.textContent = previewCutaway ? "단면 보기 해제" : "단면 보기";
+        });
         document.querySelectorAll("[data-dripper]").forEach((button) => {
           button.addEventListener("click", () => {
             const type = button.dataset.dripper;
@@ -209,6 +243,12 @@ function bindModule(id, generation) {
       timerRunning = false;
       window.clearInterval(timerInterval);
       elapsedSeconds = 0;
+      previewPouring = false;
+      previewCutaway = false;
+      const pourToggle = document.querySelector("#preview-pour-toggle");
+      const cutawayToggle = document.querySelector("#preview-cutaway-toggle");
+      if (pourToggle) { pourToggle.setAttribute("aria-pressed", "false"); pourToggle.textContent = "물줄기 미리보기"; }
+      if (cutawayToggle) { cutawayToggle.setAttribute("aria-pressed", "false"); cutawayToggle.textContent = "단면 보기"; }
       paint();
     });
     paint();
