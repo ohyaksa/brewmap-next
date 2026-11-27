@@ -153,6 +153,6 @@ h1 { margin:0; font-size:30px; letter-spacing:-.04em; }
   font-weight:700;
 }
 @media (max-width:760px) {
-  .brewmotion-preview-controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .brewmotion-preview-controls { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
   .brewmotion-preview-controls button { padding:9px 8px; font-size:12px; }
 }
