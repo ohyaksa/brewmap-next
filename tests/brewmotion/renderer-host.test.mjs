@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RendererHost } from "../../public/brewmotion/renderer-host.mjs";
 
-function makeHarness({ renderFrame = () => {}, getFrameState = () => null, detachInputs = () => {}, stopAudio = () => {}, disposeTransient = () => {}, onStatus } = {}) {
+function makeHarness({ renderFrame = () => {}, getFrameState = () => null, detachInputs = () => {}, stopAudio = () => {}, disposeTransient = () => {}, visibilityTarget, onStatus } = {}) {
   const calls = [], listeners = new Map(), frames = new Map();
   let nextId = 1;
   const gl = { viewport: (...args) => calls.push(["viewport", ...args]), isContextLost: () => false };
@@ -14,7 +14,7 @@ function makeHarness({ renderFrame = () => {}, getFrameState = () => null, detac
     removeEventListener: name => listeners.delete(name)
   };
   const host = new RendererHost({
-    canvas, renderFrame, getFrameState, detachInputs, stopAudio, disposeTransient,
+    canvas, renderFrame, getFrameState, detachInputs, stopAudio, disposeTransient, visibilityTarget,
     requestFrame: fn => { const id = nextId++; frames.set(id, fn); return id; },
     cancelFrame: id => { calls.push(["cancel", id]); frames.delete(id); },
     onStatus: onStatus || (status => calls.push(["status", status.status]))
@@ -89,4 +89,34 @@ test("RendererHost reports secondary Safe-Stop cleanup errors after attempting a
   host.stop("fault");
   assert.equal(stoppedStatus.cleanupErrors.length,1);
   assert.match(stoppedStatus.cleanupErrors[0].message,/detach failure/);
+});
+
+test("RendererHost suspends visual RAF while hidden and resumes without stopping Host",()=>{
+  const listeners=new Map();
+  const visibilityTarget={
+    hidden:true,
+    addEventListener:(name,fn)=>listeners.set(name,fn),
+    removeEventListener:name=>listeners.delete(name),
+    emit:name=>listeners.get(name)?.()
+  };
+  const rendered=[];
+  const h=makeHarness({visibilityTarget,renderFrame:frame=>rendered.push(frame.timestampMs)});
+  h.host.start();
+  assert.equal(h.host.running,true);
+  assert.equal(h.frames.size,0);
+  visibilityTarget.hidden=false;
+  visibilityTarget.emit("visibilitychange");
+  assert.equal(h.frames.size,1);
+  let [id,frame]=[...h.frames.entries()][0];h.frames.delete(id);frame(100);
+  assert.deepEqual(rendered,[100]);
+  assert.equal(h.frames.size,1);
+  visibilityTarget.hidden=true;
+  visibilityTarget.emit("visibilitychange");
+  assert.equal(h.host.running,true);
+  assert.equal(h.frames.size,0);
+  visibilityTarget.hidden=false;
+  visibilityTarget.emit("visibilitychange");
+  assert.equal(h.frames.size,1);
+  h.host.stop("test");
+  assert.equal(listeners.size,0);
 });
