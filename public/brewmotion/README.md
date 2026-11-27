@@ -1,0 +1,34 @@
+# BrewMotion Renderer Runtime Foundation
+
+Status: **isolated implementation foundation; not yet mounted in the BrewMap Next UI**.
+
+This module is an internal BrewMap Next Renderer support layer. It is not a separate application and it does not own BrewSession or Timer Core state.
+
+## Implemented responsibilities
+
+- `ResourceScope`: reverse-order, idempotent cleanup for resources created by one operation/frame.
+- `createOwnedBuffer`: checked WebGL buffer allocation/upload with candidate cleanup on failure.
+- `combineMeshesOutputFirst`: upload replacement output before releasing explicitly owned source meshes.
+- `RendererSafeStop`: one-way Renderer stop latch; RAF/input/audio/transient cleanup precedes best-effort UI notification.
+- `AudioSourceRegistry`: source+gain ownership and stop; does not close AudioContext or alter user audio preferences.
+- `observeWebGLContext`: context-loss fail-stop hook; no automatic restoration/restart.
+- `compileShader` / `linkProgram`: null/status/error checks and candidate cleanup.
+
+## Hard boundaries
+
+- No Timer Core or BrewSession imports.
+- No Timer lifecycle mutations.
+- No elapsed-time authority or server timestamp generation.
+- No persistence, Firestore, authentication, recipe or BrewInputSnapshot writes.
+- No automatic WebGL context restoration.
+- No disposal of borrowed/static resources unless their owner explicitly registers them.
+
+## Local unit tests
+
+Run with Node.js 20 or later:
+
+```bash
+node --test tests/brewmotion/renderer-runtime.test.mjs
+```
+
+These tests exercise ownership and cleanup logic with mocks. They do not constitute Browser/WebGL device integration or visual rendering verification.
