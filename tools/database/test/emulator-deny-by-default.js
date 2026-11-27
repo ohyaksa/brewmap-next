@@ -39,7 +39,7 @@ test("Firestore Emulator starts and denies all access until owner Rules are appr
         },
         ownerField: "owner_user_id",
         serialize: (record) => ({ ...record }),
-        deserialize: (snapshot) => ({ id: snapshot.id, ...snapshot.data() })
+        deserialize: (snapshot) => ({ id: snapshot.id, ...snapshot.data(), ownerUserId: snapshot.data().owner_user_id })
       });
 
       const created = await repository.create({ owner_user_id: "synthetic-owner", value: "first" });
