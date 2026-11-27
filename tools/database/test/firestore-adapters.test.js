@@ -92,11 +92,15 @@ test("owner repository adapter refuses guessed physical mapping", async () => {
       async addDoc() { return { id: "id-1" }; },
       async getDoc(ref) { return { exists: () => true, id: ref.id, data: () => ({ owner: "owner-a" }) }; },
       async getDocs() { return { docs: [] }; },
+      async runTransaction(_db, callback) {
+        return callback({
+          async get() { return { exists: () => false, data: () => undefined }; },
+          update() {},
+          delete() {}
+        });
+      },
       query: (...args) => args,
-      where: (...args) => args,
-      doc: (...args) => args,
-      async updateDoc() {},
-      async deleteDoc() {}
+      where: (...args) => args
     },
     locators: { collection: () => ({}), document: ({ id }) => ({ id }) },
     ownerField: "approved_owner_field",
@@ -104,4 +108,59 @@ test("owner repository adapter refuses guessed physical mapping", async () => {
     deserialize: (snapshot) => ({ id: snapshot.id, ...snapshot.data() })
   });
   assert.deepEqual(await adapter.listByOwnerUserId("owner-a"), []);
+});
+
+
+test("owner repository mutations require trusted owner and enforce it inside Firestore transactions", async () => {
+  const rows = new Map([
+    ["owned", { owner_key: "owner-a", value: "before" }],
+    ["foreign", { owner_key: "owner-b", value: "secret" }]
+  ]);
+  const writes = [];
+  const sdk = {
+    async addDoc() { throw new Error("not used"); },
+    async getDoc(ref) {
+      const data = rows.get(ref.id);
+      return { id: ref.id, exists: () => data !== undefined, data: () => data };
+    },
+    async getDocs() { return { docs: [] }; },
+    query: (...args) => args,
+    where: (...args) => args,
+    async runTransaction(_db, callback) {
+      return callback({
+        async get(ref) {
+          const data = rows.get(ref.id);
+          return { exists: () => data !== undefined, data: () => data };
+        },
+        update(ref, patch) {
+          writes.push(["update", ref.id, patch]);
+          rows.set(ref.id, { ...rows.get(ref.id), ...patch });
+        },
+        delete(ref) {
+          writes.push(["delete", ref.id]);
+          rows.delete(ref.id);
+        }
+      });
+    }
+  };
+  const adapter = createFirestoreOwnerRepositoryAdapter({
+    db: {},
+    sdk,
+    locators: { collection: () => ({}), document: ({ id }) => ({ id }) },
+    ownerField: "owner_key",
+    serialize: (value) => value,
+    deserialize: (snapshot) => ({ id: snapshot.id, ownerUserId: snapshot.data().owner_key, value: snapshot.data().value })
+  });
+
+  assert.equal(await adapter.updateById("foreign", { value: "hijacked" }, { ownerUserId: "owner-a" }), null);
+  assert.equal(rows.get("foreign").value, "secret");
+  await assert.rejects(() => adapter.updateById("owned", { value: "x" }), /OWNER_SCOPE_REQUIRED_FOR_UPDATE/);
+  const updated = await adapter.updateById("owned", { value: "after" }, { ownerUserId: "owner-a" });
+  assert.equal(updated.value, "after");
+  assert.equal(await adapter.deleteById("foreign", { ownerUserId: "owner-a" }), false);
+  assert.equal(rows.has("foreign"), true);
+  await assert.rejects(() => adapter.deleteById("owned"), /OWNER_SCOPE_REQUIRED_FOR_DELETE/);
+  assert.equal(await adapter.deleteById("owned", { ownerUserId: "owner-a" }), true);
+  assert.equal(rows.has("owned"), false);
+  assert.deepEqual(writes.map((entry) => entry[0]), ["update", "delete"]);
 });
