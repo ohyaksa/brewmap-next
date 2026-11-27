@@ -32,3 +32,7 @@ node --test tests/brewmotion/renderer-runtime.test.mjs
 ```
 
 These tests exercise ownership and cleanup logic with mocks. They do not constitute Browser/WebGL device integration or visual rendering verification.
+
+## Renderer Host
+
+`renderer-host.mjs` provides the browser mount lifecycle, WebGL canvas sizing, ResizeObserver cleanup, RAF scheduling, host-owned frame-state projection, and terminal Safe-Stop on context loss or render exceptions. RAF timestamps are visual-only and never replace BrewTimer/Timer Core elapsed time. Unit tests: `node --test tests/brewmotion/*.test.mjs`.
