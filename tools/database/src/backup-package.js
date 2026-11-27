@@ -82,20 +82,29 @@ export async function readBackupPackageFile({ filePath }) {
   if (!verification.valid) throw new Error(`BACKUP_VERIFICATION_FAILED:${verification.reason}`);
   return Object.freeze({ backupPackage, verification });
 }
-export function restoreBackupDryRun({ backupPackage, validateRecord = () => [] }) {
+export function restoreBackupDryRun({ backupPackage, validateRecord } = {}) {
+  if (typeof validateRecord !== "function") {
+    throw new TypeError("validateRecord must be an explicit function");
+  }
   const verification = verifyBackupPackage(backupPackage);
   if (!verification.valid) return Object.freeze({ status: "REJECTED", writeCount: 0, reason: verification.reason, readyRecords: [] });
-  if (typeof validateRecord !== "function") throw new TypeError("validateRecord must be a function");
   const readyRecords = [];
   const issues = [];
   for (const [collection, rows] of Object.entries(backupPackage.payload.records_by_collection)) {
     rows.forEach((record, index) => {
+      let errors;
       try {
-        const errors = validateRecord({ collection, record }) || [];
-        if (errors.length) issues.push({ collection, index, errors });
-        else readyRecords.push({ collection, record });
+        errors = validateRecord({ collection, record });
       } catch {
         issues.push({ collection, index, errors: [{ code: "RESTORE_VALIDATOR_FAILED" }] });
+        return;
+      }
+      if (!Array.isArray(errors)) {
+        issues.push({ collection, index, errors: [{ code: "RESTORE_VALIDATOR_CONTRACT_INVALID" }] });
+      } else if (errors.length) {
+        issues.push({ collection, index, errors });
+      } else {
+        readyRecords.push({ collection, record });
       }
     });
   }
@@ -109,7 +118,7 @@ export function restoreBackupDryRun({ backupPackage, validateRecord = () => [] }
     readyRecords
   });
 }
-export async function restoreBackupToEmulator({ backupPackage, target, validateRecord = () => [] }) {
+export async function restoreBackupToEmulator({ backupPackage, target, validateRecord } = {}) {
   const dryRun = restoreBackupDryRun({ backupPackage, validateRecord });
   if (dryRun.status !== "READY_FOR_REVIEW") throw new Error(`RESTORE_DRY_RUN_REJECTED:${dryRun.status}`);
   if (typeof target?.projectId !== "string" || !target.projectId.startsWith("demo-") ||
