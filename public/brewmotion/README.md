@@ -69,3 +69,8 @@ Geometry validation coverage includes finite vertex data, primitive bounds/count
 ## Camera Controls
 
 `camera-controller.mjs` adds orbit rotation by pointer drag (including touch through Pointer Events), wheel zoom, and keyboard controls (arrow keys plus/minus). Camera state is local to the Renderer; it does not mutate BrewSession or Timer Core. Input listeners and pointer capture are released on Renderer Safe-Stop/unmount.
+
+
+## Dynamic Brewing Scene Preview
+
+`dynamic-scene.mjs` builds render-only CPU geometry for the coffee bed, slurry surface, kettle, pour stream, moving droplets, impact ripples, server liquid, drips, and steam. `StaticSceneRenderer` consumes the Host's immutable frame-state projection, caches transient GPU meshes and refreshes them at up to 30 Hz, then releases replaced frame resources. The BrewMotion UI currently supplies an explicitly labelled demo-timer projection and separate pour/cutaway preview toggles. This projection is not a BrewSession, BrewTimer or Timer Core record.
