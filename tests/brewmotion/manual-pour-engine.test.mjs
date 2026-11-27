@@ -60,5 +60,6 @@ test("reset clears local practice state and preserves recipe configuration",()=>
   assert.equal(reset.manualWater,0);
   assert.equal(reset.manualPouring,false);
   assert.equal(reset.trail.length,0);
-  assert.equal(reset.recipe.current,null);
+  assert.equal(reset.recipe.current.id,"bloom");
+  assert.equal(reset.recipe.progress,0);
 });
