@@ -114,9 +114,10 @@ export function screenToBedXZ({clientX,clientY,rect,eye,targetCenter,planeY=1.05
     f[1]+nx*aspect*tanHalf*r[1]+ny*tanHalf*u[1],
     f[2]+nx*aspect*tanHalf*r[2]+ny*tanHalf*u[2]
   ];
-  if(Math.abs(dir[1])<0.001)return [0,0];
+  // No forward intersection means the pointer does not address the bed; never coerce it to bed center.
+  if(Math.abs(dir[1])<0.001)return null;
   const t=(planeY-eye[1])/dir[1];
-  if(t<=0)return [0,0];
+  if(t<=0)return null;
   let x=eye[0]+dir[0]*t,z=eye[2]+dir[2]*t;
   const radius=Math.hypot(x,z);
   if(radius>maxRadius){x=x/radius*maxRadius;z=z/radius*maxRadius;}
