@@ -74,3 +74,20 @@ test("idempotent writer requires explicit stable identity and valid serializatio
   });
   await assert.rejects(() => invalid.createOnce({ id: "x", record: { value: "x" } }), /IDEMPOTENCY_SERIALIZER_CONTRACT_INVALID/);
 });
+
+
+test("idempotent writer rejects ambiguous non-JSON serializer values before transaction", async () => {
+  const { writer } = fixture();
+  for (const value of [
+    { optional: undefined },
+    { amount: Number.NaN },
+    { amount: Number.POSITIVE_INFINITY },
+    { createdAt: new Date("2026-11-28T00:00:00.000Z") },
+    { nested: () => "not-json" }
+  ]) {
+    await assert.rejects(
+      () => writer.createOnce({ id: "invalid-json-payload", record: value }),
+      /IDEMPOTENCY_SERIALIZER_CONTRACT_INVALID/
+    );
+  }
+});
