@@ -113,13 +113,22 @@ export class StaticSceneRenderer {
     const next=enabled===true;
     if(next===this.#manualPourMode)return false;
     if(next) {
-      this.#cameraController?.setPointerEnabled(false);
-      this.#manualInputController=new ManualPourInputController({
-        canvas:this.#canvas,
-        project:(x,y)=>this.#screenToBed(x,y),
-        onPosition:(x,z)=>this.#practiceEngine.setPointer(x,z),
-        onPouring:value=>{this.#practiceEngine.setPouring(value);this.#canvas.dataset.manualPouring=String(value);}
-      });
+      let candidateController;
+      try {
+        candidateController=new ManualPourInputController({
+          canvas:this.#canvas,
+          project:(x,y)=>this.#screenToBed(x,y),
+          onPosition:(x,z)=>this.#practiceEngine.setPointer(x,z),
+          onPouring:value=>{this.#practiceEngine.setPouring(value);this.#canvas.dataset.manualPouring=String(value);}
+        });
+        this.#cameraController?.setPointerEnabled(false);
+      } catch(error) {
+        try{candidateController?.dispose();}catch{}
+        this.#practiceEngine.setPouring(false);
+        this.#cameraController?.setPointerEnabled(true);
+        throw error;
+      }
+      this.#manualInputController=candidateController;
       this.#manualPourMode=true;
       this.#lastPracticeTimestamp=0;
     } else {
