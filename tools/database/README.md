@@ -76,7 +76,7 @@ This repository's unit tests validate the validator against a small Draft 2020-1
 - No Crosswalk privileged writer: its bidirectional uniqueness and atomicity must be proven in the trusted provisioning boundary.
 - No Audit append retry queue/outbox; no new entity or collection.
 - No owner-allowing Firestore Security Rules or production indexes. Emulator Rules are deny-all only.
-- No live Firebase Emulator execution from this authoring session. GitHub Actions is configured to execute unit and emulator tests after the branch update.
+- Emulator integration coverage is committed; actual pass/fail status is determined only by the GitHub Actions run for the current commit. A rules-disabled synthetic adapter test does not establish production Rules or physical mapping correctness.
 - No official BM-SDB full-file validation, actual legacy CSV/localStorage migration, or backup/restore against user data.
 - No PR merge, deployment, live account/permission change or production migration.
 
