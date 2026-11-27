@@ -1,0 +1,52 @@
+/**
+ * BrewMotion Manual Pour Pointer Input
+ * Converts canvas pointer gestures to bed coordinates; emits local practice controls only.
+ */
+export class ManualPourInputController {
+  #canvas;#project;#onPosition;#onPouring;#pointerId=null;#disposed=false;#lastPosition=[0,0];
+  #handlers;
+  constructor({canvas,project,onPosition=()=>{},onPouring=()=>{}}) {
+    if(!canvas?.addEventListener||typeof project!=="function")throw new TypeError("Canvas and projection function are required");
+    this.#canvas=canvas;this.#project=project;this.#onPosition=onPosition;this.#onPouring=onPouring;
+    this.#handlers={
+      pointerdown:event=>this.#down(event),
+      pointermove:event=>this.#move(event),
+      pointerup:event=>this.#end(event),
+      pointercancel:event=>this.#end(event),
+      lostpointercapture:event=>this.#end(event)
+    };
+    for(const [name,handler] of Object.entries(this.#handlers))this.#canvas.addEventListener(name,handler,false);
+  }
+  get position(){return Object.freeze([...this.#lastPosition]);}
+  get pouring(){return this.#pointerId!==null;}
+  dispose(){
+    if(this.#disposed)return false;
+    this.#disposed=true;
+    for(const [name,handler] of Object.entries(this.#handlers))this.#canvas.removeEventListener(name,handler,false);
+    const id=this.#pointerId;this.#pointerId=null;
+    if(id!==null){try{this.#canvas.releasePointerCapture?.(id);}catch{}this.#onPouring(false);}
+    return true;
+  }
+  #update(event){
+    const point=this.#project(event.clientX,event.clientY);
+    if(!Array.isArray(point)||point.length!==2||!point.every(Number.isFinite))return;
+    this.#lastPosition=[point[0],point[1]];
+    this.#onPosition(point[0],point[1]);
+  }
+  #down(event){
+    if(this.#disposed||event.button!==0||this.#pointerId!==null)return;
+    this.#pointerId=event.pointerId;this.#update(event);
+    try{this.#canvas.setPointerCapture?.(event.pointerId);}catch{}
+    this.#onPouring(true);
+  }
+  #move(event){
+    if(this.#disposed||this.#pointerId===null||event.pointerId!==this.#pointerId)return;
+    this.#update(event);
+  }
+  #end(event){
+    if(this.#pointerId===null||event.pointerId!==this.#pointerId)return;
+    const id=this.#pointerId;this.#pointerId=null;
+    try{this.#canvas.releasePointerCapture?.(id);}catch{}
+    this.#onPouring(false);
+  }
+}
