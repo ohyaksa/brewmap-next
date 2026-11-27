@@ -63,3 +63,24 @@ test("reset clears local practice state and preserves recipe configuration",()=>
   assert.equal(reset.recipe.current.id,"bloom");
   assert.equal(reset.recipe.progress,0);
 });
+
+test("idle time during an active recipe event does not penalize pour technique scores",()=>{
+  const engine=new ManualPourPracticeEngine({events,totalWaterG:240,flowMode:"min"});
+  const before=engine.advance({dt:0.1,elapsedSec:3.75,playing:true}).scores;
+  const after=engine.advance({dt:0.5,elapsedSec:4.25,playing:true}).scores;
+  assert.equal(after.path,before.path);
+  assert.equal(after.flow,before.flow);
+  assert.equal(after.water,before.water);
+  assert.equal(after.total,before.total);
+});
+
+test("technique scoring starts only after manual pour input begins",()=>{
+  const engine=new ManualPourPracticeEngine({events,totalWaterG:240,flowMode:"min"});
+  engine.advance({dt:0.5,elapsedSec:3.75,playing:true});
+  const idle=engine.snapshot(3.75).scores;
+  engine.setPouring(true);
+  const active=engine.advance({dt:0.1,elapsedSec:3.85,playing:true}).scores;
+  assert.equal(idle.path,100);
+  assert.equal(idle.flow,100);
+  assert.ok(active.total<=idle.total);
+});
