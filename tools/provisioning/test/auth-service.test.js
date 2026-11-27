@@ -176,7 +176,7 @@ test("login core can be instantiated before password-change adapters are added",
 
 // ALL-010 internal security-boundary tests. These are not official BMN-TC IDs.
 test("ALL-010 T-01: provider sign-in error messages never escape with password or virtual alias", async () => {
-  const password = "SecretPass-7788";
+  const password = "LoginPwd77";
   const virtualEmail = "user123@auth.brewmap.app";
   const h = makeHarness({
     failSignIn: {
@@ -193,7 +193,7 @@ test("ALL-010 T-01: provider sign-in error messages never escape with password o
 });
 
 test("ALL-010 T-01: provider password-update error messages never escape with secrets", async () => {
-  const password = "NewSecret-8899";
+  const password = "Update77";
   const virtualEmail = "user123@auth.brewmap.app";
   const h = makeHarness({
     failUpdate: {
@@ -202,7 +202,7 @@ test("ALL-010 T-01: provider password-update error messages never escape with se
     }
   });
   const error = await h.service.changeOwnPassword({
-    currentPassword: "CurrentSecret-1122",
+    currentPassword: "Current77",
     newPassword: password,
     confirmNewPassword: password
   }).then(() => null, value => value);
@@ -238,12 +238,12 @@ test("ALL-010 T-02: aliasDomain validation follows the existing identity contrac
 });
 
 test("ALL-010 T-03: Audit-pending result contains no password, virtual alias, or auth token", async () => {
-  const password = "SecretNew-5566";
+  const password = "NewPwd778";
   const virtualEmail = "user123@auth.brewmap.app";
   const authToken = "eyJhbGciOiJIUzI1NiJ9.private.signature";
   const h = makeHarness({ failAudit: true });
   const result = await h.service.changeOwnPassword({
-    currentPassword: "SecretCurrent-4455",
+    currentPassword: "CurrPwd778",
     newPassword: password,
     confirmNewPassword: password,
     virtualEmail,
@@ -256,7 +256,7 @@ test("ALL-010 T-03: Audit-pending result contains no password, virtual alias, or
     auditRecorded: false
   });
   const serialized = JSON.stringify(result);
-  for (const secret of [password, virtualEmail, authToken, "SecretCurrent-4455"]) {
+  for (const secret of [password, virtualEmail, authToken, "CurrPwd778"]) {
     assert.equal(serialized.includes(secret), false);
   }
 });
