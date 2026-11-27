@@ -118,3 +118,16 @@ The manual input controller ends the active pour on pointerup, pointercancel, or
 ## Dynamic Scene Cache Invalidation
 
 The dynamic GPU scene cache key includes manual pour trail points in addition to the current impact position and water state. This ensures a changed path trail invalidates the cached geometry even when the pointer is stationary or water accumulation has reached its cap. Candidate-first GPU replacement remains in place: the previous valid scene is retained until all candidate meshes upload successfully.
+
+
+## Follow-up Verification — 2026-11-28
+
+GitHub Actions run [46028626673](https://github.com/ohyaksa/brewmap-next/actions/runs/46028626673) completed successfully on code commit `1e25ecc9e8fd3fff4dc57d48b37019afe1ac08cc`:
+
+- Application shell syntax check: passed.
+- Node unit tests: 89 passed, 0 failed.
+- Playwright Chromium desktop WebGL smoke test: passed.
+- Playwright mobile viewport-emulation WebGL smoke test: passed.
+- Screenshot artifact: [desktop and mobile captures](https://github.com/ohyaksa/brewmap-next/actions/runs/46028626673/artifacts/15212813506).
+
+This does not constitute physical Galaxy/Android device verification.
