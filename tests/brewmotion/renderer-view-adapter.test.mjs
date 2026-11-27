@@ -13,7 +13,11 @@ function makeAdapter(
       sessionKey: source.testSession,
       revision: source.testRevision,
       digest: source.testDigest,
-      eligible: source.testCommitted === true,
+      // Synthetic fixture gate only; authoritative Host eligibility remains
+      // supplied by the approved Host contract, not by this test adapter.
+      eligible: source.testCommitted === true &&
+        source.testPreview !== true &&
+        source.testStructureValid !== false,
     }),
     compareRevision,
     verifyDigest,
@@ -160,4 +164,53 @@ test("adapter rejects malformed views and reports rejection without throwing", (
   assert.equal(adapter.accept(null).code, "INVALID_VIEW_OBJECT");
   assert.equal(adapter.accept(view("s1", null, "h")).code, "REVISION_MISSING");
   assert.deepEqual(rejected, ["INVALID_VIEW_OBJECT", "REVISION_MISSING"]);
+});
+
+test("synthetic DB fixture preserves structurally valid Unknown pour mass without coercion", () => {
+  const adapter = makeAdapter();
+  adapter.beginSession("session-test-A-001");
+  const unknownMass = Object.freeze({
+    value: null,
+    status: "unknown",
+    provenance: "fixture-unknown-source",
+  });
+  const source = view("session-test-A-001", 1, "digest-A1", {
+    pourEvents: [
+      { eventId: "event-A", sequence: 1, water: { addedG: { value: 60, status: "known" } } },
+      { eventId: "event-B", sequence: 2, water: { addedG: unknownMass } },
+      { eventId: "event-C", sequence: 3, water: { addedG: { value: 180, status: "known" } } },
+    ],
+  });
+
+  const result = adapter.accept(source);
+  assert.equal(result.accepted, true);
+  const retained = result.view.pourEvents[1].water.addedG;
+  assert.equal(retained.value, null);
+  assert.equal(retained.status, "unknown");
+  assert.equal(retained.provenance, "fixture-unknown-source");
+  assert.notEqual(retained.value, 0);
+  assert.notEqual(retained.value, 60);
+  assert.notEqual(retained.value, 180);
+  assert.ok(Object.isFrozen(retained));
+});
+
+test("synthetic DB fixture blocks Preview and structurally invalid event candidates", () => {
+  const adapter = makeAdapter();
+  adapter.beginSession("session-test-A-001");
+  const first = adapter.accept(view("session-test-A-001", 1, "digest-A1"));
+  assert.equal(first.accepted, true);
+
+  const preview = adapter.accept(view("session-test-A-001", 2, "digest-A2", {
+    testPreview: true,
+  }));
+  assert.equal(preview.code, "VIEW_NOT_COMMITTED");
+  assert.equal(adapter.acceptedView, first.view);
+  assert.equal(adapter.lastAcceptedRevision, 1);
+
+  const invalidStructure = adapter.accept(view("session-test-A-001", 2, "digest-A3", {
+    testStructureValid: false,
+  }));
+  assert.equal(invalidStructure.code, "VIEW_NOT_COMMITTED");
+  assert.equal(adapter.acceptedView, first.view);
+  assert.equal(adapter.lastAcceptedRevision, 1);
 });
