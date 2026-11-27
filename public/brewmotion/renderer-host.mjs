@@ -3,12 +3,13 @@
  * Browser lifecycle adapter. It schedules visual frames only; it is not a brew timer.
  */
 import { RendererSafeStop, isWebGLContextLost, observeWebGLContext } from "./renderer-runtime.mjs";
+import { createImmutableRendererView } from "./renderer-view.mjs";
 
 export class RendererHost {
   #canvas; #gl; #renderFrame; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserver;
   #observer = null; #detachContextLoss = null; #safeStop; #running = false; #rafId = 0;
   #lastTimestamp = null; #width = 0; #height = 0; #pixelRatioCap; #onStatus; #visibilityTarget; #onVisibilityChange;
-  #renderSamples=[]; #lastRenderMs=0; #averageRenderMs=0; #p95RenderMs=0; #fps=0; #fpsWindowStart=null; #fpsWindowFrames=0; #lastFrameIntervalMs=0;
+  #viewCache = new WeakMap(); #renderSamples=[]; #lastRenderMs=0; #averageRenderMs=0; #p95RenderMs=0; #fps=0; #fpsWindowStart=null; #fpsWindowFrames=0; #lastFrameIntervalMs=0;
 
   constructor({
     canvas, renderFrame, getFrameState = () => null,
@@ -139,7 +140,16 @@ export class RendererHost {
     const deltaSeconds = previous == null ? 0 : Math.min(0.1, Math.max(0, (timestamp - previous) / 1000));
     const renderStartedAt=globalThis.performance?.now?.()??Date.now();
     try {
-      const frameState = this.#getFrameState();
+      const sourceView = this.#getFrameState();
+      let frameState = sourceView;
+      if (sourceView !== null) {
+        if (typeof sourceView !== "object" || Array.isArray(sourceView)) throw new TypeError("Host frame view must be a plain object or null");
+        frameState = this.#viewCache.get(sourceView);
+        if (!frameState) {
+          frameState = createImmutableRendererView(sourceView);
+          this.#viewCache.set(sourceView, frameState);
+        }
+      }
       this.#renderFrame({ gl: this.#gl, width: this.#width, height: this.#height, timestampMs: timestamp, deltaSeconds, frameState });
       this.#recordPerformance(timestamp,(globalThis.performance?.now?.()??Date.now())-renderStartedAt);
     } catch (error) {
