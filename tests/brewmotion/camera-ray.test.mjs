@@ -62,10 +62,23 @@ test("off-canvas and extreme pointer rays stay finite and clamp exactly to the b
     const point=screenToBedXZ({
       clientX,clientY,rect,eye:[2.1,3.4,5.2],targetCenter:[0,0.88,0],planeY:1.05,maxRadius:0.355
     });
+    if(point===null)continue;
     assert.ok(point.every(Number.isFinite),JSON.stringify({clientX,clientY,point}));
     const radius=Math.hypot(...point);
     assert.ok(radius<=0.355+1e-9,JSON.stringify({clientX,clientY,point,radius}));
-    assert.ok(radius===0||Math.abs(radius-0.355)<1e-8,
-      "out-of-bed rays should either miss the forward bed plane or land on the clamped boundary");
+    assert.ok(Math.abs(radius-0.355)<1e-8,
+      "out-of-bed rays that intersect the plane should land on the clamped boundary");
   }
+});
+
+test("screen rays parallel to or facing away from the bed plane return no coordinate",()=>{
+  const rect={left:0,top:0,width:400,height:300};
+  const parallel=screenToBedXZ({
+    clientX:200,clientY:150,rect,eye:[0,1.05,5],targetCenter:[0,1.05,0],planeY:1.05
+  });
+  const facingAway=screenToBedXZ({
+    clientX:200,clientY:150,rect,eye:[0,3,5],targetCenter:[0,5,0],planeY:1.05
+  });
+  assert.equal(parallel,null,"a parallel center ray must not be mapped to the bed center");
+  assert.equal(facingAway,null,"a ray intersecting only behind the camera must be rejected");
 });
