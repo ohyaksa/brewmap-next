@@ -35,7 +35,7 @@ function escapeText(value) {
 function shell() {
   const generation = ++renderGeneration;
   if (activeModule !== "brewmotion") { previewPouring = false; previewCutaway = false; previewThermal = false; }
-  if (rendererInstance) { rendererInstance.dispose(); rendererInstance = null; previewAudioEnabled = false; }
+  if (rendererInstance) { rendererInstance.dispose(); rendererInstance = null; previewAudioEnabled = false; previewPouring = false; previewCutaway = false; previewThermal = false; }
   const current = modules.find((item) => item.id === activeModule) || modules[0];
   app.innerHTML = `
     <header class="topbar">
