@@ -93,7 +93,7 @@ function renderModule(id) {
     <div class="notice"><strong>계산 범위</strong><p>원두량 비율에 따라 접촉수량과 입력된 바이패스 수량만 변환합니다. 물 온도, 추출 시간, 분쇄도, 푸어 단계는 변환하지 않습니다. TDS/EY·향미 예측이나 최적 레시피 추천이 아닙니다.</p></div>`;
   if (id === "brewmotion") return `
     <div class="panel">
-      <div class="panel-heading"><div><h2>3D 브루잉 장면</h2><p>기존 3D 모델의 Next 내부 포팅 1차 — 테이블, 서버, 드리퍼 정적 장면</p></div><span class="mini-tag">Renderer 연결</span></div>
+      <div class="panel-heading"><div><h2>3D 브루잉 시뮬레이션</h2><p>정적 모델과 커피 베드·물줄기·추출액 시각화 미리보기</p></div><span class="mini-tag">Renderer 연결</span></div>
       <div class="brewmotion-stage"><canvas id="brewmotion-canvas" aria-label="BrewMotion 3D 브루잉 장면"></canvas></div>
       <p id="brewmotion-renderer-status" class="small-note" role="status" aria-live="polite">3D Renderer 초기화 중</p>
       <div class="brewmotion-preview-controls"><button id="preview-pour-toggle" class="secondary-button" type="button" aria-pressed="false">물줄기 미리보기</button><button id="preview-cutaway-toggle" class="secondary-button" type="button" aria-pressed="false">단면 보기</button></div>
