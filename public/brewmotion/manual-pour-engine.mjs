@@ -54,7 +54,6 @@ export class ManualPourPracticeEngine {
     if(state.current&&state.active) {
       const ideal=targetFor(state.current,state.progress);
       const distanceError=Math.hypot(this.#manualPos[0]-ideal[0],this.#manualPos[1]-ideal[2]);
-      this.#scoreSamples++;
       if(this.#manualPouring) {
         this.#manualWater=Math.min(this.#totalWater*1.15,this.#manualWater+this.#flowRate*delta);
         this.#appendTrail();
@@ -63,9 +62,8 @@ export class ManualPourPracticeEngine {
         const flowDiff=this.#flowRate<state.current.flowMin?state.current.flowMin-this.#flowRate:
           this.#flowRate>state.current.flowMax?this.#flowRate-state.current.flowMax:0;
         const flowScore=clamp(100-dropDiff*7-flowDiff*15,0,100);
+        this.#scoreSamples++;
         this.#pathScoreSum+=pathScore;this.#flowScoreSum+=flowScore;
-      } else {
-        this.#pathScoreSum+=65;this.#flowScoreSum+=20;
       }
     } else if(this.#manualPouring) {
       this.#manualWater=Math.min(this.#totalWater*1.15,this.#manualWater+this.#flowRate*delta);
