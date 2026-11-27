@@ -134,3 +134,20 @@ test("RendererHost exposes bounded rolling frame-time diagnostics",()=>{
   assert.ok(Number.isFinite(snapshot.p95RenderMs)&&snapshot.p95RenderMs>=0);
   h.host.stop("test");
 });
+
+test("RendererHost keeps performance samples bounded during long-running sessions",()=>{
+  const h=makeHarness();
+  h.host.start();
+  for(let i=0;i<140;i++){
+    const [id,frame]=[...h.frames.entries()][0];
+    h.frames.delete(id);
+    frame(100+i*16);
+  }
+  const snapshot=h.host.performanceSnapshot;
+  assert.equal(snapshot.sampleCount,120);
+  assert.ok(Number.isFinite(snapshot.averageRenderMs));
+  assert.ok(Number.isFinite(snapshot.p95RenderMs));
+  h.host.stop("long-session-test");
+  assert.equal(h.host.performanceSnapshot.sampleCount,120,
+    "stopping the renderer must not mutate the last bounded diagnostic snapshot");
+});
