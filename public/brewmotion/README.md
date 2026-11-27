@@ -54,3 +54,8 @@ Geometry validation coverage includes finite vertex data, primitive bounds/count
 ## Static Scene Assets
 
 `static-scene.mjs` ports the legacy Test 1.95 table/scale, glass server, and the three V60, Blue Bottle, and Kalita dripper/filter model groups into CPU-only geometry assets. It intentionally excludes the legacy page UI, timer loop, recipe fixture data, and live BrewSession integration. Each group can be uploaded by the MeshOwner/GPU uploader layer.
+
+
+## Renderer Program and Materials
+
+`renderer-program.mjs` ports the Test 1.95 vertex/fragment shader paths, including the material modes, cutaway section edge, and thermal color ramp. Shader compile/link checks use the shared checked helpers; required attribute/uniform locations are validated, temporary shader objects are released after linking, and the linked program has explicit ownership.
