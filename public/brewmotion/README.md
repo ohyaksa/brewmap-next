@@ -131,3 +131,28 @@ GitHub Actions run [46028626673](https://github.com/ohyaksa/brewmap-next/actions
 - Screenshot artifact: [desktop and mobile captures](https://github.com/ohyaksa/brewmap-next/actions/runs/46028626673/artifacts/15212813506).
 
 This does not constitute physical Galaxy/Android device verification.
+
+
+## Manual Pour Coordinate and Trail Verification — 2026-11-28
+
+- Manual pointer coordinates are ray-projected from CSS client coordinates onto the coffee-bed plane using the same 40-degree vertical field of view and camera basis as the Renderer.
+- Coordinate round-trip tests cover portrait, landscape and square viewport aspect ratios with a non-zero canvas offset. The projection uses the CSS canvas rectangle, so device-pixel-ratio scaling is not applied a second time.
+- Manual trail samples are added only after at least 3 mm of bed-plane movement; stationary animation frames do not create duplicate points.
+- The local practice trail is capped at 48 points. This bounds retained CPU trail data independently of practice duration.
+- Manual trail segments use a consistent 5.5 mm tube radius and a small additional surface offset to reduce z-fighting against the moving bed surface.
+- Segment interpolation now reaches the exact final trail point; endpoint radius and color are no longer truncated by dividing by the point count.
+
+## Long-session Resource Boundaries
+
+- Manual practice trail memory is bounded to 48 two-dimensional points; reset clears the trail.
+- Dynamic scene GPU resources are candidate-built and uploaded before the prior scene scope is released. Failed candidate upload does not replace the last valid scope.
+- The renderer refreshes dynamic GPU geometry at a maximum of approximately 30 Hz and disposes replaced owned buffers through ResourceScope.
+- Automated tests cover the fixed trail bound, duplicate-sample suppression, reset cleanup, cache-key invalidation and owned-resource disposal.
+- This is an automated ownership/bounded-data verification, not a measured physical-device GPU-memory or thermal benchmark.
+
+## Render Failure Recovery Boundary
+
+- A render exception or WebGL context loss stops the current RendererHost permanently and releases its owned resources.
+- Recovery is performed by disposing the failed renderer and mounting a fresh StaticSceneRenderer; the stopped host is not restarted or reused.
+- A new integration test injects a draw failure, confirms Safe-Stop, then mounts a new Renderer on the same test canvas and verifies drawing resumes.
+- WebGL context loss remains terminal for that context. This test does not claim that a lost WebGL context can be restored in place.
