@@ -11,6 +11,7 @@ export class RendererHost {
 
   constructor({
     canvas, renderFrame, getFrameState = () => null,
+    detachInputs = () => {}, stopAudio = () => {}, disposeTransient = () => {},
     requestFrame = globalThis.requestAnimationFrame?.bind(globalThis),
     cancelFrame = globalThis.cancelAnimationFrame?.bind(globalThis),
     ResizeObserverClass = globalThis.ResizeObserver, pixelRatioCap = 2, onStatus = () => {}
@@ -28,9 +29,10 @@ export class RendererHost {
     this.#gl = gl;
     this.#safeStop = new RendererSafeStop({
       cancelFrame: id => this.#cancelFrame(id),
-      detachInputs: () => this.#detachObservers(),
-      stopAudio: () => {}, disposeTransient: () => {},
-      notifyUi: reason => this.#onStatus({ status: "stopped", reason })
+      detachInputs: () => { try { this.#detachObservers(); } finally { detachInputs(); } },
+      stopAudio,
+      disposeTransient,
+      notifyUi: (reason, cleanupErrors) => this.#onStatus({ status: "stopped", reason, cleanupErrors })
     });
     this.#detachContextLoss = observeWebGLContext(canvas, gl, reason => this.stop(reason));
     this.#installResizeObserver(); this.resize();
