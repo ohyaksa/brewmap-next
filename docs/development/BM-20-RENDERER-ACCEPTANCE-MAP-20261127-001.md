@@ -53,3 +53,12 @@ This map applies the historical Renderer F-01~F-09 review criteria to the new Br
 - Added an integration test that changes time on successive frames, verifies no additional GPU buffers are created inside the 33 ms window, and verifies that the latest state is built after the interval.
 - The display/render loop continues independently; only dynamic-scene CPU/GPU rebuilding is rate-limited.
 - Verification is tied to the CI run for the follow-up code commit; report the final Actions conclusion separately.
+
+
+## 2026-11-28 Committed GPU Payload Diagnostics
+
+- GPU mesh wrappers now retain the uploaded Float32 payload byte length.
+- `StaticSceneRenderer.resourceSnapshot` exposes static/dynamic committed buffer counts, byte totals, combined tracked payload bytes, and successful dynamic-scene build count.
+- After Safe-Stop/disposal, the snapshot reports zero live committed buffer counts and bytes.
+- These are deterministic application-level payload metrics, not physical VRAM measurements. Driver allocations, textures/framebuffers, GPU command overhead and transient candidate allocations are outside the metric.
+- A renderer integration test verifies non-zero committed static/dynamic payload accounting and confirms that disposal resets live counts and bytes to zero.
