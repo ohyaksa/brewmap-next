@@ -59,9 +59,12 @@ try {
   assert.ok(canvasBox);
   await desktop.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.5);
   await desktop.mouse.down();
+  await desktop.waitForTimeout(50);
+  assert.equal(await desktop.locator("#brewmotion-canvas").getAttribute("data-manual-pouring"), "true", "manual pointerdown must enter pouring state");
   await desktop.mouse.move(canvasBox.x + canvasBox.width * 0.56, canvasBox.y + canvasBox.height * 0.55, { steps: 5 });
   await desktop.waitForTimeout(650);
   await desktop.mouse.up();
+  assert.equal(await desktop.locator("#brewmotion-canvas").getAttribute("data-manual-pouring"), "false", "manual pointerup must stop pouring");
   const practiceText = await desktop.locator("#manual-pour-status").innerText();
   assert.match(practiceText, /연습 물량 [1-9]/, "manual pour must accumulate practice water while timer is running");
   await desktop.locator("#timer-toggle").click();
