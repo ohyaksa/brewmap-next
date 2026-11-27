@@ -349,6 +349,7 @@ function bindModule(id, generation) {
       timerRunning = false;
       window.clearInterval(timerInterval);
       elapsedSeconds = 0;
+      if (manualPourMode) rendererInstance?.setManualPourMode(false);
       rendererInstance?.resetPractice();
       previewPouring = false;
       previewCutaway = false;
