@@ -151,7 +151,11 @@ function bindModule(id) {
     };
     toggle.addEventListener("click", () => {
       timerRunning = !timerRunning;
-      if (timerRunning) timerInterval = window.setInterval(() => { elapsedSeconds += 1; paint(); }, 1000);
+      if (timerRunning) timerInterval = window.setInterval(() => {
+        elapsedSeconds += 1;
+        const currentFace = document.querySelector("#timer-face");
+        if (currentFace) currentFace.textContent = `${String(Math.floor(elapsedSeconds / 60)).padStart(2,"0")}:${String(elapsedSeconds % 60).padStart(2,"0")}`;
+      }, 1000);
       else window.clearInterval(timerInterval);
       paint();
     });
