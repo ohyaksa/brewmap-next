@@ -33,6 +33,21 @@ export function lookAt(eye, center, up) {
   ];
 }
 
+export function dynamicSceneCacheKey(frameState,dripperType) {
+  return JSON.stringify({
+    timeSec:frameState.timeSec,waterRatio:frameState.waterRatio,extractedRatio:frameState.extractedRatio,
+    isPouring:frameState.isPouring,impactPoint:frameState.impactPoint,flowRate:frameState.flowRate,
+    dropHeightCm:frameState.dropHeightCm,agitation:frameState.agitation,cutaway:frameState.cutaway,
+    flowMin:frameState.flowMin,flowMax:frameState.flowMax,pourEvent:frameState.pourEvent,pourProgress:frameState.pourProgress,
+    extractedVolumeMl:frameState.extractedVolumeMl,concentrationRatio:frameState.concentrationRatio,
+    temperatureNorm:frameState.temperatureNorm,thermalMode:frameState.thermalMode,showSteam:frameState.showSteam,
+    bedShape:frameState.bedShape,slurryGrams:frameState.slurryGrams,currentWaterG:frameState.currentWaterG,
+    totalWaterG:frameState.totalWaterG,brewTemperatureC:frameState.brewTemperatureC,grindSize:frameState.grindSize,
+    impactStrength:frameState.impactStrength,showGuides:frameState.showGuides,manualTrailPoints:frameState.manualTrailPoints,
+    dripperType
+  });
+}
+
 export function multiplyMatrices(a,b) {
   if(a?.length!==16||b?.length!==16) throw new TypeError("4x4 matrices are required");
   const out=new Array(16);
@@ -319,17 +334,7 @@ export class StaticSceneRenderer {
       }
       return;
     }
-    const key=JSON.stringify({
-      timeSec:frameState.timeSec,waterRatio:frameState.waterRatio,extractedRatio:frameState.extractedRatio,
-      isPouring:frameState.isPouring,impactPoint:frameState.impactPoint,flowRate:frameState.flowRate,
-      dropHeightCm:frameState.dropHeightCm,agitation:frameState.agitation,cutaway:frameState.cutaway,
-      flowMin:frameState.flowMin,flowMax:frameState.flowMax,pourEvent:frameState.pourEvent,pourProgress:frameState.pourProgress,
-      extractedVolumeMl:frameState.extractedVolumeMl,concentrationRatio:frameState.concentrationRatio,
-      temperatureNorm:frameState.temperatureNorm,thermalMode:frameState.thermalMode,showSteam:frameState.showSteam,
-      bedShape:frameState.bedShape,slurryGrams:frameState.slurryGrams,currentWaterG:frameState.currentWaterG,
-      totalWaterG:frameState.totalWaterG,brewTemperatureC:frameState.brewTemperatureC,grindSize:frameState.grindSize,
-      impactStrength:frameState.impactStrength,showGuides:frameState.showGuides,dripperType:this.#dripper
-    });
+    const key=dynamicSceneCacheKey(frameState,this.#dripper);
     if(key===this.#dynamicStateKey&&timestampMs-this.#lastDynamicBuild<33)return;
     // Candidate-first frame replacement: retain the last valid dynamic scene until every new GPU mesh is uploaded.
     const candidateScope=new ResourceScope();
