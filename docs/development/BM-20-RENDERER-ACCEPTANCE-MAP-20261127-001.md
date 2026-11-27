@@ -66,7 +66,7 @@ This map applies the historical Renderer F-01~F-09 review criteria to the new Br
 ## 2026-11-28 Follow-up Regression Suite — Verified
 
 - **ResizeObserver / viewport:** verifies observer subscription, CSS-rectangle resize, backing-store dimension changes, WebGL viewport update, render scheduling, and observer disconnection on Safe-Stop.
-- **Manual pointer boundaries:** invalid initial ray projection cannot start a pour or acquire pointer capture; invalid move coordinates preserve the last valid bed point; non-finite pointer identifiers are ignored. Extreme off-canvas ray samples remain finite and bounded by the coffee-bed radius or safely return the no-intersection origin.
+- **Manual pointer boundaries:** invalid initial ray projection cannot start a pour or acquire pointer capture; invalid move coordinates preserve the last valid bed point; non-finite pointer identifiers are ignored. Extreme off-canvas ray samples remain finite and bounded by the coffee-bed radius. Rays parallel to the bed plane or intersecting only behind the camera return `null`, so a missed ray cannot silently become a pour at bed center.
 - **Dynamic cache lifecycle:** verified that an identical key does not rebuild, the refresh gate limits changing-time rebuilds to approximately 30 Hz, disabling the dynamic layer releases its current buffers, and re-enabling causes a fresh build.
 - **Candidate GPU upload failure:** injected an error on the second candidate Buffer upload. The test confirms failed/candidate allocations are released before Safe-Stop releases the previous committed dynamic resources.
 - **Long-session replacement:** 40 successive dynamic scene replacements keep committed static/dynamic Buffer counts and vertex-payload bytes bounded; each replaced dynamic scope is released; disposal leaves zero live committed Buffer counts/bytes.
@@ -75,3 +75,10 @@ This map applies the historical Renderer F-01~F-09 review criteria to the new Br
 - **GitHub Actions:** [46074297928](https://github.com/ohyaksa/brewmap-next/actions/runs/46074297928) — SUCCESS; 98 Node tests passed, 0 failed; Desktop and Mobile Chromium WebGL Smoke Tests passed.
 - **Screenshot artifact:** [Desktop + Mobile captures](https://github.com/ohyaksa/brewmap-next/actions/runs/46074297928/artifacts/15234092875).
 - **Not verified:** physical Galaxy/Android GPU memory usage, thermal behavior, touch latency, audio output, and full BrewMap Next integration regression. Mock-WebGL resource counters are application-owned committed vertex-payload metrics, not physical VRAM telemetry.
+
+## 2026-11-28 No-Intersection Pointer Safety
+
+- `screenToBedXZ` now returns `null` when the screen ray is parallel to the coffee-bed plane or intersects only behind the camera.
+- `ManualPourInputController` rejects an invalid initial projection before setting pointer capture or entering the pouring state; invalid moves retain the last valid point.
+- Automated tests cover parallel rays, backward-facing rays, extreme viewport-edge rays and invalid initial/move projections.
+- This is an input-safety correction only; the Renderer still does not mutate BrewSession or Timer Core.
