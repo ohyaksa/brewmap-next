@@ -18,7 +18,7 @@ function makeHarness({getFrameState=()=>null,practiceEngine=null,onPracticeUpdat
     getProgramParameter:()=>true,getProgramInfoLog:()=>"",deleteProgram:()=>calls.push("deleteProgram"),
     getAttribLocation:(p,name)=>({aPosition:0,aNormal:1,aColor:2}[name]),
     getUniformLocation:(p,name)=>({name}),useProgram:()=>{},
-    createBuffer:()=>({id:nextBuffer++}),bindBuffer:()=>{},bufferData:()=>{},deleteBuffer:()=>calls.push("deleteBuffer"),
+    createBuffer:()=>{calls.push("createBuffer");return {id:nextBuffer++};},bindBuffer:()=>{},bufferData:()=>{},deleteBuffer:()=>calls.push("deleteBuffer"),
     viewport:()=>{},clearColor:()=>{},clear:()=>{},enable:()=>{},disable:()=>{},
     uniformMatrix4fv:()=>{},uniform3f:()=>{},uniform1i:(location,value)=>calls.push(["uniform1i",location?.name,value]),uniform1f:()=>{},
     enableVertexAttribArray:()=>{},vertexAttribPointer:()=>{},depthMask:()=>{},blendFunc:()=>{},
@@ -149,4 +149,32 @@ test("StaticSceneRenderer can be recreated after a render failure without reusin
   const [nextId,nextFrame]=[...h.frames.entries()][0];h.frames.delete(nextId);nextFrame(32);
   assert.ok(h.calls.some(x=>Array.isArray(x)&&x[0]==="draw"));
   second.dispose();
+});
+
+
+test("StaticSceneRenderer limits dynamic GPU scene replacement to about 30 Hz when visual time changes each frame",()=>{
+  let frameState={enabled:true,timeSec:1,waterRatio:0.2,extractedRatio:0,agitation:3};
+  const h=makeHarness({getFrameState:()=>frameState});
+  h.renderer.mount();
+  const runFrame=timestamp=>{
+    const [id,frame]=[...h.frames.entries()][0];
+    h.frames.delete(id);
+    frame(timestamp);
+  };
+  runFrame(100);
+  const afterInitialBuild=h.calls.filter(x=>x==="createBuffer").length;
+  assert.ok(afterInitialBuild>8,"initial dynamic scene should allocate additional GPU buffers");
+
+  frameState={...frameState,timeSec:2};
+  runFrame(116);
+  frameState={...frameState,timeSec:3};
+  runFrame(132);
+  assert.equal(h.calls.filter(x=>x==="createBuffer").length,afterInitialBuild,
+    "changing timeSec inside the 33 ms window must not trigger GPU scene replacement");
+
+  frameState={...frameState,timeSec:4};
+  runFrame(134);
+  assert.ok(h.calls.filter(x=>x==="createBuffer").length>afterInitialBuild,
+    "the newest dynamic state should be built after the 33 ms refresh interval");
+  h.renderer.dispose();
 });
