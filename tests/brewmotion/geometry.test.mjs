@@ -56,5 +56,5 @@ test("geometry builders reject invalid dimensions and non-finite input",()=>{
   assert.throws(()=>makeFrustumY(0,1,1,0.2,color),/yTop/);
   assert.throws(()=>makeRingY(0,1,1,color),/innerRadius/);
   assert.throws(()=>makeBox(0,0,0,-1,1,1,color),/width/);
-  assert.throws(()=>trianglesToMeshData([[[0,0,0],[1,0,0],[0,Infinity,0],color]),/finite/);
+  assert.throws(()=>trianglesToMeshData([[[0,0,0],[1,0,0],[0,Infinity,0],color]]),/finite/);
 });
