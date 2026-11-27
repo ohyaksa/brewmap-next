@@ -5,7 +5,7 @@
  */
 import { makeSphere, makeTorus } from "./geometry.mjs";
 import { buildLegacyBedScene, calculateThermalState } from "./legacy-bed-model.mjs";
-import { buildGooseneckKettle, buildParabolicStream, buildServerLiquid, buildPourTrail } from "./pour-path.mjs";
+import { buildGooseneckKettle, buildParabolicStream, buildServerLiquid, buildPourTrail, beakerLevelForVolume } from "./pour-path.mjs";
 
 const TAU=Math.PI*2;
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
@@ -84,6 +84,7 @@ export function buildDynamicSceneMeshes(input) {
   }
   if(extractedRatio>0){
     const volumeMl=Math.max(0,finite(input.extractedVolumeMl,extractedRatio*240));
+    const level=beakerLevelForVolume(volumeMl).y;
     groups.liquid=buildServerLiquid(volumeMl,visualTime,true,clamp(finite(input.concentrationRatio,0.4),0,1));
     const dripMeshes=[];
     const span=Math.max(0.08,0.615-level);
