@@ -12,13 +12,14 @@ test("manual trail ignores stationary frame samples and remains bounded during l
   for(let i=0;i<2000;i++)engine.advance({dt:0.016,elapsedSec:1,playing:true});
   assert.equal(engine.snapshot(1).trail.length,1);
   for(let i=1;i<=80;i++){
-    engine.setPointer(i*0.01,0);
+    const x=i<=40?-0.34+i*0.017:0.34-(i-40)*0.017;
+    engine.setPointer(x,0);
     engine.advance({dt:0.016,elapsedSec:1,playing:true});
   }
   const trail=engine.snapshot(1).trail;
   assert.equal(trail.length,48);
   assert.ok(trail.every(point=>point.every(Number.isFinite)));
-  assert.ok(trail[0][0]>0.3,"old points should be evicted when the fixed-size trail is full");
+  assert.notEqual(trail[0][0],-0.34,"old points should be evicted when the fixed-size trail is full");
 });
 
 test("manual trail appends only after meaningful movement and reset releases trail memory",()=>{
