@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RendererViewAdapter } from "../../public/brewmotion/renderer-view-adapter.mjs";
 
-function makeAdapter(onReject = () => {}, verifyDigest = (source, digest) => source.testDigest === digest) {
+function makeAdapter(
+  onReject = () => {},
+  verifyDigest = (source, digest) => source.testDigest === digest,
+  compareRevision = (incoming, current) => Math.sign(incoming - current)
+) {
   return new RendererViewAdapter({
     // Test-only mapping: production field names remain owned by the agreed Host contract.
     inspectView: source => ({
@@ -11,7 +15,7 @@ function makeAdapter(onReject = () => {}, verifyDigest = (source, digest) => sou
       digest: source.testDigest,
       eligible: source.testCommitted === true,
     }),
-    compareRevision: (incoming, current) => Math.sign(incoming - current),
+    compareRevision,
     verifyDigest,
     onReject,
   });
@@ -61,6 +65,37 @@ test("adapter treats same revision and same verified digest as idempotent duplic
   assert.equal(duplicate.accepted, true);
   assert.equal(duplicate.duplicate, true);
   assert.equal(duplicate.view, first.view);
+}); 
+
+test("same-session begin is idempotent and preserves accepted View and revision", () => {
+  const adapter = makeAdapter();
+  adapter.beginSession("s1");
+  const first = adapter.accept(view("s1", 50, "h50"));
+  assert.equal(first.accepted, true);
+
+  adapter.beginSession("s1");
+
+  assert.equal(adapter.activeSession, "s1");
+  assert.equal(adapter.acceptedView, first.view);
+  assert.equal(adapter.lastAcceptedRevision, 50);
+  const duplicate = adapter.accept(view("s1", 50, "h50"));
+  assert.equal(duplicate.accepted, true);
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(duplicate.view, first.view);
+});
+
+test("adapter rejects comparator results outside the exact -1/0/1 contract", () => {
+  for (const invalidOrder of [-2, 2, NaN, undefined, "-1"]) {
+    const adapter = makeAdapter(undefined, undefined, () => invalidOrder);
+    adapter.beginSession("s1");
+    const first = adapter.accept(view("s1", 1, "h1"));
+    assert.equal(first.accepted, true);
+
+    const rejected = adapter.accept(view("s1", 2, "h2"));
+    assert.equal(rejected.code, "INVALID_REVISION_COMPARISON");
+    assert.equal(adapter.acceptedView, first.view);
+    assert.equal(adapter.lastAcceptedRevision, 1);
+  }
 });
 
 test("adapter rejects same revision with a different digest without changing accepted view", () => {
