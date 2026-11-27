@@ -5,7 +5,7 @@
 const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
 
 export class OrbitCameraController {
-  #element; #yaw; #pitch; #distance; #onChange; #pointerId=null; #lastX=0; #lastY=0; #disposed=false;
+  #element; #yaw; #pitch; #distance; #onChange; #pointerEnabled=true; #pointerId=null; #lastX=0; #lastY=0; #disposed=false;
   #handlers;
 
   constructor({element,yaw=0.68,pitch=0.48,distance=5.65,onChange=()=>{}}) {
@@ -31,6 +31,13 @@ export class OrbitCameraController {
   }
 
   get state(){return Object.freeze({yaw:this.#yaw,pitch:this.#pitch,distance:this.#distance});}
+  setPointerEnabled(enabled){
+    this.#pointerEnabled=enabled===true;
+    if(!this.#pointerEnabled&&this.#pointerId!==null){
+      const id=this.#pointerId;this.#pointerId=null;
+      try{this.#element.releasePointerCapture?.(id);}catch{}
+    }
+  }
 
   dispose(){
     if(this.#disposed)return false;
@@ -44,13 +51,13 @@ export class OrbitCameraController {
   }
 
   #pointerDown(event){
-    if(this.#disposed||event.button!==0)return;
+    if(this.#disposed||!this.#pointerEnabled||event.button!==0)return;
     this.#pointerId=event.pointerId;
     this.#lastX=event.clientX;this.#lastY=event.clientY;
     try{this.#element.setPointerCapture?.(event.pointerId);}catch{}
   }
   #pointerMove(event){
-    if(this.#disposed||this.#pointerId===null||event.pointerId!==this.#pointerId)return;
+    if(this.#disposed||!this.#pointerEnabled||this.#pointerId===null||event.pointerId!==this.#pointerId)return;
     const dx=event.clientX-this.#lastX,dy=event.clientY-this.#lastY;
     this.#lastX=event.clientX;this.#lastY=event.clientY;
     this.#yaw-=dx*0.008;
