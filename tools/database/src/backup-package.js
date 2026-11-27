@@ -49,10 +49,27 @@ export function verifyBackupPackage(backupPackage) {
   try {
     if (!backupPackage?.manifest || !backupPackage?.payload) return Object.freeze({ valid: false, reason: "BACKUP_PACKAGE_INVALID" });
     validateRecordsByCollection(backupPackage.payload.records_by_collection);
-    if (sha256(backupPackage.payload) !== backupPackage.manifest.file_checksum) return Object.freeze({ valid: false, reason: "CHECKSUM_MISMATCH" });
+    const manifest = backupPackage.manifest;
+    const payload = backupPackage.payload;
+    if (payload.format !== "BREWMAP_JSON_BACKUP_V1") return Object.freeze({ valid: false, reason: "FORMAT_UNSUPPORTED" });
+    if (typeof payload.schema_version !== "string" || !payload.schema_version ||
+        Number.isNaN(Date.parse(payload.created_at))) {
+      return Object.freeze({ valid: false, reason: "BACKUP_PAYLOAD_METADATA_INVALID" });
+    }
+    if (typeof manifest.backup_manifest_id !== "string" || !manifest.backup_manifest_id ||
+        manifest.backup_format !== "JSON" ||
+        manifest.checksum_algorithm !== "SHA-256" ||
+        typeof manifest.file_checksum !== "string" ||
+        !/^[a-f0-9]{64}$/.test(manifest.file_checksum) ||
+        manifest.created_at !== payload.created_at ||
+        !manifest.record_counts || typeof manifest.record_counts !== "object" ||
+        Array.isArray(manifest.record_counts) ||
+        manifest.backup_status !== "DRY_RUN_ONLY") {
+      return Object.freeze({ valid: false, reason: "BACKUP_MANIFEST_INVALID" });
+    }
+    if (sha256(payload) !== manifest.file_checksum) return Object.freeze({ valid: false, reason: "CHECKSUM_MISMATCH" });
     const counts = Object.fromEntries(Object.entries(backupPackage.payload.records_by_collection).map(([name, records]) => [name, records.length]));
     if (JSON.stringify(stable(counts)) !== JSON.stringify(stable(backupPackage.manifest.record_counts))) return Object.freeze({ valid: false, reason: "RECORD_COUNT_MISMATCH" });
-    if (backupPackage.payload.format !== "BREWMAP_JSON_BACKUP_V1") return Object.freeze({ valid: false, reason: "FORMAT_UNSUPPORTED" });
     return Object.freeze({ valid: true, reason: "CHECKSUM_VERIFIED", recordCounts: counts });
   } catch (error) {
     return Object.freeze({ valid: false, reason: "BACKUP_PACKAGE_INVALID", message: error.message });
