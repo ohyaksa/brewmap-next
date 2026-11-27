@@ -147,6 +147,7 @@ export class StaticSceneRenderer {
   setManualFlowRate(value) { this.#practiceEngine?.setFlowRate(value); }
   setManualDropHeight(value) { this.#practiceEngine?.setDropHeightCm(value); }
   get practiceSnapshot() { return this.#practiceSnapshot; }
+  get performanceSnapshot() { return this.#host?.performanceSnapshot || null; }
 
   setAudioEnabled(enabled) {
     if(this.#disposed) return false;
