@@ -10,7 +10,8 @@ const modules = [
   { id: "brewiq", label: "BrewIQ", title: "BrewIQ 질량 변환", description: "기준 레시피의 원두량에 맞춰 명시된 물 질량만 비례 변환합니다." },
   { id: "brewlink", label: "BrewLink", title: "연결 탐색", description: "원두, 구매 로트, 레시피, 추출 기록의 관계를 탐색합니다." },
   { id: "brewvault", label: "BrewVault", title: "백업 및 복구", description: "개인 커피 데이터의 백업·복구 기능을 준비합니다." },
-  { id: "brewmotion", label: "BrewMotion", title: "추출 타이머", description: "일반 경과 시간 타이머입니다. 푸어 단계 자동화는 포함하지 않습니다." }
+  { id: "brewmotion", label: "BrewMotion", title: "추출 타이머", description: "일반 경과 시간 타이머입니다. 푸어 단계 자동화는 포함하지 않습니다." },
+  { id: "more", label: "More", title: "도구 모음", description: "BrewIQ, BrewLink, BrewVault, BrewMotion 도구로 이동합니다." }
 ];
 
 const app = document.querySelector("#app");
@@ -44,9 +45,7 @@ function shell() {
         <div class="mobile-nav" aria-label="모바일 메뉴">
           ${["beans","recipes","brew","brewlog","more"].map((id) => {
             const item = modules.find((entry) => entry.id === id);
-            return id === "more"
-              ? '<button class="mobile-nav-item" data-module="brewiq">More</button>'
-              : `<button class="mobile-nav-item ${id === activeModule ? "active" : ""}" data-module="${id}">${item.label}</button>`;
+            return `<button class="mobile-nav-item ${id === activeModule ? "active" : ""}" data-module="${id}">${item.label}</button>`;
           }).join("")}
         </div>
         <div class="page-heading"><div><p class="eyebrow">BREWMAP NEXT</p><h1>${current.title}</h1><p class="page-description">${current.description}</p></div><span class="status-pill">저장 미연결</span></div>
@@ -64,6 +63,13 @@ function shell() {
 }
 
 function renderModule(id) {
+  if (id === "more") return `
+    <div class="panel">
+      <div class="panel-heading"><div><h2>도구 및 보조 기능</h2><p>사용할 도구를 선택하세요.</p></div></div>
+      <div class="tool-grid">
+        ${modules.filter((item) => ["brewiq","brewlink","brewvault","brewmotion"].includes(item.id)).map((item) => `<button class="tool-card" data-module="${item.id}"><strong>${item.label}</strong><span>${item.description}</span><em>열기 →</em></button>`).join("")}
+      </div>
+    </div>`;
   if (id === "brewiq") return `
     <div class="panel">
       <div class="panel-heading"><div><h2>원두량 기준 질량 비례 변환</h2><p>원본 레시피를 변경하지 않는 계산 미리보기</p></div><span class="mini-tag">계산 가능</span></div>
