@@ -38,7 +38,7 @@
 | Logical concept | Current schema evidence | Candidate disposition | Status |
 |---|---|---|---|
 | BrewSession identity | Existing BrewSession schema area | Use only the exact existing required identifier and fields after locator review | UNMAPPED |
-| BrewSession owner | Existing owner/identity contract | Resolve Auth UID → IdentityCrosswalk → USER_ACCOUNT; never substitute Auth UID for owner_user_id | LOGICICAL RULE CONFIRMED; physical field UNMAPPED |
+| BrewSession owner | Existing owner/identity contract | Resolve Auth UID → IdentityCrosswalk → USER_ACCOUNT; never substitute Auth UID for owner_user_id | LOGICAL RULE CONFIRMED; physical field UNMAPPED |
 | BrewInputSnapshot | No separately named collection found | Keep as logical immutable snapshot until 00_9 approves a mapping using existing schema fields | UNMAPPED |
 | selected_input_payload | No direct field found | Possible semantic comparison with plan_snapshot.parameters; not equivalent by assumption | UNMAPPED |
 | provenance | No direct BrewInputSnapshot field found | Preserve per-value provenance in the approved existing envelopes; exact representation unresolved | UNMAPPED |
