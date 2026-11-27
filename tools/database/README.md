@@ -23,7 +23,8 @@ This package adds a provider-independent DB safety core plus Firebase adapter bo
 - Firebase modular Auth adapter for Email/Password sign-in, current user, auth-state subscription, sign-out, reauthentication and password update.
 - Firestore IdentityCrosswalk and USER_ACCOUNT read adapters.
 - Firestore owner-scoped CRUD adapter requiring explicit collection/document locators, physical owner field and serializers.
-- Update/delete now require the trusted owner identity and re-check the persisted owner field inside a Firestore transaction; caller-supplied patches cannot modify the configured physical owner field. Immutable-record and delete-eligibility policies are also re-evaluated against the transaction's current document before mutation.
+- Create validates that the serializer maps canonical `ownerUserId` to the configured physical owner field before any write and verifies the returned owner.
+- Update/delete require the trusted owner identity and re-check the persisted owner field inside a Firestore transaction; caller-supplied patches cannot modify the configured physical owner field. Immutable-record and delete-eligibility policies are re-evaluated against the transaction's current document before mutation. Immutable-record and delete-eligibility policies are also re-evaluated against the transaction's current document before mutation.
 - Existing Schema v1.1.0 audit_events append adapter for PASSWORD_CHANGED. It requires a physical locator and a mapper that outputs only existing Schema fields. No actor/target namespace is inferred.
 - These adapters are implemented as injectable modules; they are not yet connected to a confirmed production schema or Firebase project.
 
