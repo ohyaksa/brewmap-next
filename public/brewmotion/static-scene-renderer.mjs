@@ -127,6 +127,15 @@ export class StaticSceneRenderer {
     return true;
   }
 
+  resetPractice() {
+    if(!this.#practiceEngine)return null;
+    this.#practiceEngine.setPouring(false);
+    this.#practiceSnapshot=this.#practiceEngine.reset();
+    this.#onPracticeUpdate(this.#practiceSnapshot);
+    this.#host?.requestRender();
+    return this.#practiceSnapshot;
+  }
+
   setManualFlowRate(value) { this.#practiceEngine?.setFlowRate(value); }
   setManualDropHeight(value) { this.#practiceEngine?.setDropHeightCm(value); }
   get practiceSnapshot() { return this.#practiceSnapshot; }
