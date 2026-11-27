@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { StaticSceneRenderer } from "../../public/brewmotion/static-scene-renderer.mjs";
+import { ManualPourPracticeEngine } from "../../public/brewmotion/manual-pour-engine.mjs";
 
-function makeHarness({getFrameState=()=>null}={}) {
+function makeHarness({getFrameState=()=>null,practiceEngine=null,onPracticeUpdate=()=>{}}={}) {
   const calls=[],frames=new Map(),listeners=new Map();
   let nextFrame=1,nextBuffer=1,nextShader=1,contextLost=false;
   const gl={
@@ -25,12 +26,13 @@ function makeHarness({getFrameState=()=>null}={}) {
   };
   const canvas={
     width:0,height:0,clientWidth:400,clientHeight:260,
-    getContext:()=>gl,getBoundingClientRect:()=>({width:400,height:260}),
-    addEventListener:(name,fn)=>listeners.set(name,fn),
-    removeEventListener:name=>listeners.delete(name)
+    getContext:()=>gl,getBoundingClientRect:()=>({left:0,top:0,width:400,height:260}),
+    addEventListener:(name,fn)=>{if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(fn);},
+    removeEventListener:(name,fn)=>{const set=listeners.get(name);set?.delete(fn);if(set?.size===0)listeners.delete(name);},
+    emit:(name,event)=>{for(const fn of listeners.get(name)||[])fn(event);}
   };
   const renderer=new StaticSceneRenderer({
-    canvas,getFrameState,
+    canvas,getFrameState,practiceEngine,onPracticeUpdate,
     requestFrame:fn=>{const id=nextFrame++;frames.set(id,fn);return id;},
     cancelFrame:id=>frames.delete(id),
     onStatus:status=>calls.push(["status",status.status])
@@ -78,7 +80,7 @@ test("StaticSceneRenderer context loss stops rendering without deleting lost-con
   const h=makeHarness();
   h.renderer.mount();
   h.setContextLost();
-  h.listeners.get("webglcontextlost")();
+  h.canvas.emit("webglcontextlost",{});
   assert.equal(h.renderer.running,false);
   assert.equal(h.frames.size,0);
   assert.equal(h.calls.includes("deleteBuffer"),false);
@@ -100,4 +102,33 @@ test("StaticSceneRenderer draws dynamic meshes from the Host frame-state project
   assert.ok(h.calls.includes("deleteBuffer")===false);
   h.renderer.dispose();
   assert.ok(h.calls.includes("deleteBuffer"));
+});
+
+test("StaticSceneRenderer manual pour mode maps pointer gestures and scores local practice",()=>{
+  const practiceEngine=new ManualPourPracticeEngine({
+    events:[{id:"bloom",type:"bloom",start:0,water:60,flowMin:6,flowMax:8,dropCm:4}],
+    totalWaterG:60,flowMode:"min"
+  });
+  const h=makeHarness({
+    practiceEngine,
+    getFrameState:()=>({enabled:true,timeSec:4,isRunning:true,waterRatio:0,extractedRatio:0,agitation:3,flowRate:6.5,dropHeightCm:4})
+  });
+  h.renderer.mount();
+  assert.equal(h.renderer.setManualPourMode(true),true);
+  assert.equal(h.listeners.get("pointerdown").size,2);
+  h.canvas.emit("pointerdown",{button:0,pointerId:20,clientX:200,clientY:130});
+  h.canvas.emit("pointermove",{pointerId:20,clientX:210,clientY:140});
+  const runFrame=timestamp=>{
+    const [id,frame]=[...h.frames.entries()][0];h.frames.delete(id);frame(timestamp);
+  };
+  runFrame(100);runFrame(250);
+  const snapshot=h.renderer.practiceSnapshot;
+  assert.equal(snapshot.manualPouring,true);
+  assert.ok(snapshot.manualWater>0);
+  assert.ok(snapshot.trail.length>0);
+  assert.equal(h.renderer.setManualPourMode(false),true);
+  assert.equal(h.listeners.get("pointerdown").size,1);
+  assert.equal(h.renderer.practiceSnapshot.manualPouring,true);
+  h.renderer.dispose();
+  assert.equal(h.listeners.has("pointerdown"),false);
 });
