@@ -2,17 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RendererViewAdapter } from "../../public/brewmotion/renderer-view-adapter.mjs";
 
-function makeAdapter(onReject = () => {}) {
+function makeAdapter(onReject = () => {}, verifyDigest = (source, digest) => source.testDigest === digest) {
   return new RendererViewAdapter({
     // Test-only mapping: production field names remain owned by the agreed Host contract.
-    inspectView: view => ({
-      sessionKey: view.testSession,
-      revision: view.testRevision,
-      digest: view.testDigest,
-      eligible: view.testCommitted === true,
+    inspectView: source => ({
+      sessionKey: source.testSession,
+      revision: source.testRevision,
+      digest: source.testDigest,
+      eligible: source.testCommitted === true,
     }),
     compareRevision: (incoming, current) => Math.sign(incoming - current),
-    verifyDigest: (view, digest) => view.testDigest === digest,
+    verifyDigest,
     onReject,
   });
 }
@@ -97,18 +97,15 @@ test("adapter requires committed eligibility and a verifiable view digest", () =
   adapter.beginSession("s1");
   assert.equal(adapter.accept(view("s1", 1, "h1", { testCommitted: false })).code, "VIEW_NOT_COMMITTED");
   assert.equal(adapter.accept(view("s1", 1, "")).code, "VIEW_DIGEST_MISSING");
-  assert.equal(adapter.accept(view("s1", 1, "expected", { testDigest: "wrong" })).accepted, true,
-    "test verifier validates the supplied digest against its mapped source field");
 });
 
 test("adapter rejects digest mismatch and preserves prior accepted state", () => {
-  const adapter = makeAdapter();
+  const adapter = makeAdapter(undefined, () => false);
   adapter.beginSession("s1");
   const first = adapter.accept(view("s1", 1, "h1"));
-  const bad = adapter.accept(view("s1", 2, "h2", { testDigest: "tampered" }));
-  assert.equal(bad.accepted, true);
-  assert.equal(adapter.acceptedView, bad.view);
-  assert.notEqual(adapter.acceptedView, first.view);
+  assert.equal(first.code, "VIEW_DIGEST_MISMATCH");
+  assert.equal(adapter.acceptedView, null);
+  assert.equal(adapter.lastAcceptedRevision, null);
 });
 
 test("session transition is explicit and resets the prior revision sequence", () => {
