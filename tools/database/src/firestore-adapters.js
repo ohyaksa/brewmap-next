@@ -144,6 +144,10 @@ export function createFirestoreOwnerRepositoryAdapter({ db, sdk, locators, owner
       }
       const ref = locators.document({ db, id });
       const physicalPatch = serialize(patch, { partial: true });
+      if (!physicalPatch || typeof physicalPatch !== "object" || Array.isArray(physicalPatch) ||
+          Object.prototype.hasOwnProperty.call(physicalPatch, ownerField)) {
+        throw new Error("OWNER_FIELD_PATCH_REJECTED");
+      }
       const outcome = await sdk.runTransaction(db, async (transaction) => {
         const current = await transaction.get(ref);
         if (!current.exists() || current.data()?.[ownerField] !== ownerUserId) return "NOT_OWNED";
