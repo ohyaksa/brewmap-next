@@ -12,7 +12,7 @@ export function uploadMeshData(gl, cpuMesh) {
     throw new RangeError("CPU mesh data does not match the 10-float vertex contract");
   }
   if (cpuMesh.vertexCount === 0) {
-    return { vertexCount: 0, buffer: null, strideBytes: 40, owned: true, release() {} };
+    return { vertexCount: 0, buffer: null, strideBytes: 40, byteLength: 0, owned: true, release() {} };
   }
   const buffer = createOwnedBuffer(gl, gl.ARRAY_BUFFER, cpuMesh.data, gl.STATIC_DRAW);
   let released = false;
@@ -20,6 +20,7 @@ export function uploadMeshData(gl, cpuMesh) {
     vertexCount: cpuMesh.vertexCount,
     buffer,
     strideBytes: 40,
+    byteLength: cpuMesh.data.byteLength,
     owned: true,
     release() {
       if (released) return false;
