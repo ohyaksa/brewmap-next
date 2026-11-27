@@ -18,7 +18,7 @@
 이번 실사에서 다음 사실을 확인했다.
 
 1. **BM-SDB Schema v1.1.0 원본 파일을 Library에서 직접 확인했다.** 파일명은 `BrewMap_Standard_DB_Schema_v1.1.0.json`, 크기 529,903 bytes, JSON Schema Draft 2020-12, SHA-256은 `80a6633aa2886372625d1554cdead3e1c08a18df0b1bf12905c7d99cb0a306db`다. 기존 2026-11-08 전달 패키지 manifest와 일치한다고 기록된 기존 정적 감사 자료도 확인했다. 이번에는 원본 JSON 전체를 Files 인덱스에서 읽고 D-05 관련 속성·컬렉션을 직접 대조했다. 원본 파일 바이트를 다시 내려받아 해시를 재산출한 것은 아니다.
-2. BM-SDB v1.1.0의 최상위 필수 구조는 `meta`, `system_definitions`, `collections`, `evaluation_template`, `recipe_disposition_register`, `research_archive`다. `collections` 아래에는 25개 배열형 collection 정의가 있다. 이는 DB Design v2.4의 9개 논리 데이터 영역과 동일한 구분 체계가 아니다.
+2. BM-SDB v1.1.0의 최상위 필수 구조는 `meta`, `system_definitions`, `collections`, `evaluation_template`, `recipe_disposition_register`, `research_archive`다. `collections` 아래에는 총 30개의 배열형 collection 정의가 있고, 이 중 root `required`에 포함된 항목은 25개다. 이는 DB Design v2.4의 9개 논리 데이터 영역과 동일한 구분 체계가 아니다.
 3. BM-SDB v1.1.0 원본에서 `USER_ACCOUNT`, `IdentityCrosswalk`, `account_lifecycle_status`, `INACTIVE` 문자열은 확인되지 않았다. `actors`는 존재하지만 USER_ACCOUNT와 동일하다는 근거는 없다.
 4. BM-SDB v1.1.0에는 `audit_events`가 있다. 그러나 정의된 필드와 D-05 PASSWORD_CHANGED 논리 이벤트 필드는 부분적으로만 대응 가능하다. 동일한 필드 의미·물리 경로·append-only writer·재시도 멱등성까지 확정할 근거는 없다.
 5. 현재 GitHub의 D-05 개발 브랜치에서도 Firebase Auth/Firestore 계정 상태·Crosswalk·Audit 영속 어댑터와 Security Rules 구현은 확인되지 않았다. 기존 20_3 보고서 역시 같은 구현 공백을 기록한다.
@@ -103,7 +103,7 @@
 
 원본의 root `required`에는 위 6개 key가 선언되어 있다. 각 key의 세부 하위 구조·속성은 원본 JSON의 전체 정의를 기준으로 하며, 본 보고서는 전체 16,163줄을 중복 복사하지 않는다.
 
-### 2.3 `/collections`에 정의된 기존 25개 배열
+### 2.3 `/collections`에 정의된 기존 30개 배열 (25개 Required + 5개 Optional)
 
 1. `actors`
 2. `bean_masters`
@@ -130,6 +130,14 @@
 23. `prediction_snapshots`
 24. `audit_events`
 25. `backup_manifests`
+
+다음 5개도 `/collections/properties`에 배열로 정의되어 있지만, root `collections.required` 목록에는 포함되지 않는다.
+
+26. `parameter_definitions`
+27. `extraction_measurements`
+28. `brew_environment_snapshots`
+29. `recipe_import_batches`
+30. `recipe_search_snapshots`
 
 **중요한 구분:** 이 목록은 BM-SDB JSON Schema의 `collections` 배열 정의다. 실제 Firestore Collection 경로·문서 경로·운영 데이터가 존재한다는 증거가 아니다. DB Design v2.4의 9개 상위 논리 영역과도 직접 일대일 대응하지 않는다.
 
@@ -368,7 +376,7 @@ D-05 논리 계약에서 요구하는 성공 이벤트는 다음과 같다.
 ### 10.1 수행한 작업
 
 - Library에서 BM-SDB Schema v1.1.0 원본 파일 검색 및 전체 인덱스 열람.
-- 원본 root 구조, 25개 collections, actors 및 audit_events 필드 정적 대조.
+- 원본 root 구조, 30개 collections 정의(25개 Required / 5개 Optional), actors 및 audit_events 필드 정적 대조.
 - DB Design v2.4 수정 2차 원본과 9개 영역·지원 Entity·승인 효력 확인.
 - D-05 논리 계약 부속서와 기존 ALL-007 물리 실사 기록 대조.
 - GitHub D-05 브랜치의 파일 트리·인증 코드·20_3 독립 검토 문서 확인.
@@ -388,7 +396,7 @@ D-05 논리 계약에서 요구하는 성공 이벤트는 다음과 같다.
 ### 10.3 자체 검토 체크
 
 - [x] BM-SDB Schema v1.1.0과 Candidate v1.1.3을 구분했다.
-- [x] DB v2.4 9개 논리 영역과 BM-SDB 25개 JSON collection을 구분했다.
+- [x] DB v2.4 9개 논리 영역과 BM-SDB 30개 JSON collection 정의(25 Required / 5 Optional)을 구분했다.
 - [x] USER_ACCOUNT 논리 필드와 실제 물리 필드를 구분했다.
 - [x] actors를 USER_ACCOUNT 또는 IdentityCrosswalk로 추정하지 않았다.
 - [x] INACTIVE 예시와 실제 저장 Enum을 구분했다.
