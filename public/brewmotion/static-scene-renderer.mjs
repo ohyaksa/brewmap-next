@@ -296,18 +296,29 @@ export class StaticSceneRenderer {
       impactStrength:frameState.impactStrength,showGuides:frameState.showGuides,dripperType:this.#dripper
     });
     if(key===this.#dynamicStateKey&&timestampMs-this.#lastDynamicBuild<33)return;
-    this.#dynamicScope.dispose(); this.#dynamicScope=new ResourceScope();
-    const cpuGroups=buildDynamicSceneMeshes({...frameState,dripperType:this.#dripper,visualTimeSec:timestampMs/1000});
+    // Candidate-first frame replacement: retain the last valid dynamic scene until every new GPU mesh is uploaded.
+    const candidateScope=new ResourceScope();
     const gpuGroups={};
-    this.#dynamicThermalNorm=Number.isFinite(cpuGroups.thermalNorm)?cpuGroups.thermalNorm:-1;
-    for(const [name,cpuMesh] of Object.entries(cpuGroups)) {
-      if(name==="thermalNorm"||!cpuMesh||cpuMesh.vertexCount===0)continue;
-      const gpuMesh=uploadMeshData(gl,cpuMesh);
-      this.#dynamicScope.own(gpuMesh,mesh=>mesh.release());
-      gpuGroups[name]=gpuMesh;
+    let candidateThermalNorm=-1;
+    try {
+      const cpuGroups=buildDynamicSceneMeshes({...frameState,dripperType:this.#dripper,visualTimeSec:timestampMs/1000});
+      candidateThermalNorm=Number.isFinite(cpuGroups.thermalNorm)?cpuGroups.thermalNorm:-1;
+      for(const [name,cpuMesh] of Object.entries(cpuGroups)) {
+        if(name==="thermalNorm"||!cpuMesh||cpuMesh.vertexCount===0)continue;
+        const gpuMesh=uploadMeshData(gl,cpuMesh);
+        candidateScope.own(gpuMesh,mesh=>mesh.release());
+        gpuGroups[name]=gpuMesh;
+      }
+    } catch(error) {
+      candidateScope.dispose();
+      throw error;
     }
+    const previousScope=this.#dynamicScope;
+    this.#dynamicScope=candidateScope;
     this.#dynamicMeshes=gpuGroups;
+    this.#dynamicThermalNorm=candidateThermalNorm;
     this.#dynamicStateKey=key;
     this.#lastDynamicBuild=timestampMs;
+    previousScope.dispose();
   }
 }
