@@ -23,6 +23,7 @@ This package adds a provider-independent DB safety core plus Firebase adapter bo
 - Firebase modular Auth adapter for Email/Password sign-in, current user, auth-state subscription, sign-out, reauthentication and password update.
 - Firestore IdentityCrosswalk and USER_ACCOUNT read adapters.
 - Firestore owner-scoped CRUD adapter requiring explicit collection/document locators, physical owner field and serializers.
+- Update/delete now require the trusted owner identity and re-check the persisted owner field inside a Firestore transaction; caller-supplied patches cannot modify the configured physical owner field.
 - Existing Schema v1.1.0 audit_events append adapter for PASSWORD_CHANGED. It requires a physical locator and a mapper that outputs only existing Schema fields. No actor/target namespace is inferred.
 - These adapters are implemented as injectable modules; they are not yet connected to a confirmed production schema or Firebase project.
 
@@ -76,6 +77,7 @@ This repository's unit tests validate the validator against a small Draft 2020-1
 - No Crosswalk privileged writer: its bidirectional uniqueness and atomicity must be proven in the trusted provisioning boundary.
 - No Audit append retry queue/outbox; no new entity or collection.
 - No owner-allowing Firestore Security Rules or production indexes. Emulator Rules are deny-all only.
+- Update/delete owner checks are performed transactionally against the configured physical owner field; production Rules remain a separate mandatory defense-in-depth layer.
 - Emulator integration coverage is committed; actual pass/fail status is determined only by the GitHub Actions run for the current commit. A rules-disabled synthetic adapter test does not establish production Rules or physical mapping correctness.
 - No official BM-SDB full-file validation, actual legacy CSV/localStorage migration, or backup/restore against user data.
 - No PR merge, deployment, live account/permission change or production migration.
