@@ -86,7 +86,7 @@ export class ManualPourPracticeEngine {
   snapshot(elapsedSec=0) {
     const recipe=calculatePracticeRecipeState(Math.max(0,finite(elapsedSec)),this.#events,this.#flowMode);
     return Object.freeze({
-      recipe,manualWater:this.#manualWater,manualPosition:Object.freeze([...this.#manualPos]),
+      recipe,manualWater:this.#manualWater,totalWaterG:this.#totalWater,manualPosition:Object.freeze([...this.#manualPos]),
       manualPouring:this.#manualPouring,flowRate:this.#flowRate,dropHeightCm:this.#dropHeightCm,
       trail:Object.freeze(this.#trail.map(point=>Object.freeze([...point]))),scores:this.scores()
     });
