@@ -77,19 +77,31 @@ test("idempotent writer requires explicit stable identity and valid serializatio
 
 
 test("idempotent writer rejects ambiguous non-JSON serializer values before transaction", async () => {
-  const { writer } = fixture();
-  for (const value of [
+  let transactionCalls = 0;
+  const writer = createFirestoreIdempotentDocumentWriter({
+    db: {},
+    sdk: {
+      async runTransaction() { transactionCalls += 1; throw new Error("transaction must not run"); },
+      async getDoc() { throw new Error("getDoc must not run"); }
+    },
+    document: ({ id }) => ({ id }),
+    serialize: (record) => ({ ...record }),
+    deserialize: (snapshot) => snapshot.data()
+  });
+  const invalidPayloads = [
     { optional: undefined },
     { amount: Number.NaN },
     { amount: Number.POSITIVE_INFINITY },
     { createdAt: new Date("2026-11-28T00:00:00.000Z") },
     { nested: () => "not-json" }
-  ]) {
+  ];
+  for (let index = 0; index < invalidPayloads.length; index += 1) {
     await assert.rejects(
-      () => writer.createOnce({ id: "invalid-json-payload", record: value }),
+      () => writer.createOnce({ id: `invalid-json-payload-${index}`, record: invalidPayloads[index] }),
       /IDEMPOTENCY_SERIALIZER_CONTRACT_INVALID/
     );
   }
+  assert.equal(transactionCalls, 0);
 });
 
 
