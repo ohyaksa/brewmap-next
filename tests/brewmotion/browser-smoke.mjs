@@ -62,6 +62,8 @@ try {
   });
   assert.equal(gl, true, "WebGL must remain healthy after dynamic scene controls");
 
+  await desktop.screenshot({ path: "/tmp/brewmotion-desktop.png" });
+
   // Terminal context loss must stop the Renderer without throwing page errors.
   await desktop.evaluate(() => {
     const canvas = document.querySelector("#brewmotion-canvas");
@@ -91,6 +93,7 @@ try {
   assert.ok(mobileState.width >= mobileState.cssWidth && mobileState.height >= mobileState.cssHeight);
   assert.ok(mobileState.width <= mobileState.cssWidth * 2 + 2, "DPR backing width should be capped at 2x");
   await mobile.locator('[data-dripper="kalita"]').click();
+  await mobile.screenshot({ path: "/tmp/brewmotion-mobile.png" });
 
   assert.deepEqual(pageErrors, [], "browser page must not throw uncaught JavaScript errors");
   console.log(JSON.stringify({ desktopState, mobileState, pageErrors, result: "PASS" }, null, 2));
