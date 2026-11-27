@@ -38,7 +38,8 @@ export class OrbitCameraController {
     for(const [name,handler] of Object.entries(this.#handlers)){
       this.#element.removeEventListener(name,handler,name==="wheel"?{passive:false}:false);
     }
-    this.#pointerId=null;
+    const pointerId=this.#pointerId; this.#pointerId=null;
+    if(pointerId!==null){try{this.#element.releasePointerCapture?.(pointerId);}catch{}}
     return true;
   }
 
