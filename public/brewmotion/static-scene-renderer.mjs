@@ -112,13 +112,13 @@ export class StaticSceneRenderer {
         canvas:this.#canvas,
         project:(x,y)=>this.#screenToBed(x,y),
         onPosition:(x,z)=>this.#practiceEngine.setPointer(x,z),
-        onPouring:value=>this.#practiceEngine.setPouring(value)
+        onPouring:value=>{this.#practiceEngine.setPouring(value);this.#canvas.dataset.manualPouring=String(value);}
       });
       this.#manualPourMode=true;
       this.#lastPracticeTimestamp=0;
     } else {
       this.#manualInputController?.dispose();this.#manualInputController=null;
-      this.#practiceEngine.setPouring(false);
+      this.#practiceEngine.setPouring(false); if(this.#canvas?.dataset)this.#canvas.dataset.manualPouring="false";
       this.#practiceSnapshot=this.#practiceEngine.snapshot(this.#lastPracticeElapsed);
       try{this.#onPracticeUpdate(this.#practiceSnapshot);}catch{}
       this.#cameraController?.setPointerEnabled(true);
