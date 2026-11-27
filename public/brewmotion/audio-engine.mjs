@@ -33,7 +33,13 @@ export class BrewMotionAudioEngine {
   disable() {
     if(!this.#enabled&&!this.#registry?.size)return false;
     this.#enabled=false;
-    this.#registry?.stopAll({fadeSeconds:0.02});
+    this.stopSources();
+    return true;
+  }
+
+  stopSources() {
+    if(!this.#registry?.size&&!this.#loopSource)return false;
+    this.#registry?.stopAll({fadeSeconds:0.025});
     this.#disconnectLoop();
     return true;
   }
