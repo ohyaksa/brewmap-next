@@ -43,7 +43,7 @@ export function multiplyMatrices(a,b) {
 }
 
 export class StaticSceneRenderer {
-  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #lastPracticeUiUpdate=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicThermalNorm=-1; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #lastPracticeUiUpdate=0; #lastPracticeElapsed=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicThermalNorm=-1; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
   #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
   #disposed=false;
 
@@ -119,6 +119,8 @@ export class StaticSceneRenderer {
     } else {
       this.#manualInputController?.dispose();this.#manualInputController=null;
       this.#practiceEngine.setPouring(false);
+      this.#practiceSnapshot=this.#practiceEngine.snapshot(this.#lastPracticeElapsed);
+      try{this.#onPracticeUpdate(this.#practiceSnapshot);}catch{}
       this.#cameraController?.setPointerEnabled(true);
       this.#manualPourMode=false;
       this.#lastPracticeTimestamp=0;
@@ -130,7 +132,7 @@ export class StaticSceneRenderer {
   resetPractice() {
     if(!this.#practiceEngine)return null;
     this.#practiceEngine.setPouring(false);
-    this.#practiceSnapshot=this.#practiceEngine.reset();
+    this.#practiceSnapshot=this.#practiceEngine.reset(); this.#lastPracticeElapsed=0; this.#lastPracticeTimestamp=0;
     this.#onPracticeUpdate(this.#practiceSnapshot);
     this.#host?.requestRender();
     return this.#practiceSnapshot;
@@ -253,6 +255,7 @@ export class StaticSceneRenderer {
     const dt=this.#lastPracticeTimestamp>0?Math.max(0,Math.min(0.5,(timestampMs-this.#lastPracticeTimestamp)/1000)):0;
     this.#lastPracticeTimestamp=timestampMs||this.#lastPracticeTimestamp;
     const practice=this.#practiceEngine.advance({dt,elapsedSec:frameState.timeSec,playing:frameState.isRunning===true});
+    this.#lastPracticeElapsed=frameState.timeSec;
     this.#practiceSnapshot=practice;
     if(timestampMs-this.#lastPracticeUiUpdate>=250){this.#lastPracticeUiUpdate=timestampMs;try{this.#onPracticeUpdate(practice);}catch{}}
     const total=Math.max(1,practice.totalWaterG);
