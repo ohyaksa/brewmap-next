@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { perspective, lookAt, multiplyMatrices } from "../../public/brewmotion/static-scene-renderer.mjs";
+import { perspective, lookAt, multiplyMatrices, dynamicSceneCacheKey } from "../../public/brewmotion/static-scene-renderer.mjs";
 
 test("perspective returns a finite 4x4 projection matrix",()=>{
   const matrix=perspective(40*Math.PI/180,16/9,0.1,30);
@@ -21,4 +21,13 @@ test("matrix multiplication preserves identity and projection composition",()=>{
   assert.deepEqual(multiplyMatrices(identity,p),p);
   assert.equal(multiplyMatrices(p,identity).length,16);
   assert.throws(()=>multiplyMatrices([],identity),/4x4/);
+});
+
+test("dynamic scene cache key changes when manual pour trail changes",()=>{
+  const base={enabled:true,isPouring:true,timeSec:12,waterRatio:0.2,impactPoint:[0.1,-0.1],manualTrailPoints:[[0,0],[0.1,0.1]]};
+  const first=dynamicSceneCacheKey(base,"v60");
+  const extended=dynamicSceneCacheKey({...base,manualTrailPoints:[[0,0],[0.1,0.1],[0.2,0.15]]},"v60");
+  const otherDripper=dynamicSceneCacheKey(base,"kalita");
+  assert.notEqual(first,extended);
+  assert.notEqual(first,otherDripper);
 });
