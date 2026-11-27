@@ -41,7 +41,7 @@ export function multiplyMatrices(a,b) {
 }
 
 export class StaticSceneRenderer {
-  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicThermalNorm=-1; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
   #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
   #disposed=false;
 
@@ -69,7 +69,7 @@ export class StaticSceneRenderer {
       ResizeObserverClass:this.#ResizeObserverClass,
       pixelRatioCap:this.#pixelRatioCap,
       onStatus:status=>{
-        if(status.status==="stopped") { this.#cameraController?.dispose(); this.#cameraController=null; this.#audioEngine.stopSources(); this.#dynamicScope.dispose(); this.#dynamicMeshes={}; this.#resources.dispose(); }
+        if(status.status==="stopped") { this.#cameraController?.dispose(); this.#cameraController=null; this.#audioEngine.stopSources(); this.#dynamicScope.dispose(); this.#dynamicMeshes={}; this.#dynamicThermalNorm=-1; this.#resources.dispose(); }
         this.#onStatus(status);
       }
     });
@@ -117,7 +117,7 @@ export class StaticSceneRenderer {
     this.#host?.stop("renderer-unmount");
     this.#cameraController?.dispose(); this.#cameraController=null;
     this.#audioEngine.dispose();
-    this.#dynamicScope.dispose(); this.#dynamicMeshes={};
+    this.#dynamicScope.dispose(); this.#dynamicMeshes={}; this.#dynamicThermalNorm=-1;
     this.#resources.dispose();
     this.#host=null;
     this.#meshes=null;
@@ -170,8 +170,10 @@ export class StaticSceneRenderer {
     draw(this.#meshes[dripper],material,true);
 
     const dynamic=this.#dynamicMeshes;
-    const thermalNorm=Number.isFinite(frameState?.temperatureNorm)?frameState.temperatureNorm:-1;
+    const thermalNorm=this.#dynamicThermalNorm>=0?this.#dynamicThermalNorm:(Number.isFinite(frameState?.temperatureNorm)?frameState.temperatureNorm:-1);
     draw(dynamic.bed,1,false,frameState?.cutaway===true,thermalNorm);
+    draw(dynamic.guides,4,true,false,-1);
+    draw(dynamic.cutawayParticles,3,true,frameState?.cutaway===true,thermalNorm);
     draw(dynamic.slurry,3,true,frameState?.cutaway===true,thermalNorm);
     draw(dynamic.stream,3,true,false,thermalNorm);
     draw(dynamic.drops,3,true,false,thermalNorm);
@@ -194,7 +196,7 @@ export class StaticSceneRenderer {
     if(!frameState||frameState.enabled!==true) {
       if(this.#dynamicStateKey!=="") {
         this.#dynamicScope.dispose(); this.#dynamicScope=new ResourceScope();
-        this.#dynamicMeshes={}; this.#dynamicStateKey="";
+        this.#dynamicMeshes={}; this.#dynamicStateKey=""; this.#dynamicThermalNorm=-1;
       }
       return;
     }
@@ -202,14 +204,18 @@ export class StaticSceneRenderer {
       timeSec:frameState.timeSec,waterRatio:frameState.waterRatio,extractedRatio:frameState.extractedRatio,
       isPouring:frameState.isPouring,impactPoint:frameState.impactPoint,flowRate:frameState.flowRate,
       dropHeightCm:frameState.dropHeightCm,agitation:frameState.agitation,cutaway:frameState.cutaway,
-      temperatureNorm:frameState.temperatureNorm,showSteam:frameState.showSteam
+      temperatureNorm:frameState.temperatureNorm,showSteam:frameState.showSteam,
+      bedShape:frameState.bedShape,slurryGrams:frameState.slurryGrams,currentWaterG:frameState.currentWaterG,
+      totalWaterG:frameState.totalWaterG,brewTemperatureC:frameState.brewTemperatureC,grindSize:frameState.grindSize,
+      impactStrength:frameState.impactStrength,showGuides:frameState.showGuides,dripperType:this.#dripper
     });
     if(key===this.#dynamicStateKey&&timestampMs-this.#lastDynamicBuild<33)return;
     this.#dynamicScope.dispose(); this.#dynamicScope=new ResourceScope();
-    const cpuGroups=buildDynamicSceneMeshes({...frameState,visualTimeSec:timestampMs/1000});
+    const cpuGroups=buildDynamicSceneMeshes({...frameState,dripperType:this.#dripper,visualTimeSec:timestampMs/1000});
     const gpuGroups={};
+    this.#dynamicThermalNorm=Number.isFinite(cpuGroups.thermalNorm)?cpuGroups.thermalNorm:-1;
     for(const [name,cpuMesh] of Object.entries(cpuGroups)) {
-      if(!cpuMesh||cpuMesh.vertexCount===0)continue;
+      if(name==="thermalNorm"||!cpuMesh||cpuMesh.vertexCount===0)continue;
       const gpuMesh=uploadMeshData(gl,cpuMesh);
       this.#dynamicScope.own(gpuMesh,mesh=>mesh.release());
       gpuGroups[name]=gpuMesh;
