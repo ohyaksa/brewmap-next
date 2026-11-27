@@ -74,3 +74,8 @@ Geometry validation coverage includes finite vertex data, primitive bounds/count
 ## Dynamic Brewing Scene Preview
 
 `dynamic-scene.mjs` builds render-only CPU geometry for the coffee bed, slurry surface, kettle, pour stream, moving droplets, impact ripples, server liquid, drips, and steam. `StaticSceneRenderer` consumes the Host's immutable frame-state projection, caches transient GPU meshes and refreshes them at up to 30 Hz, then releases replaced frame resources. The BrewMotion UI currently supplies an explicitly labelled demo-timer projection and separate pour/cutaway preview toggles. This projection is not a BrewSession, BrewTimer or Timer Core record.
+
+
+## Optional ASMR Audio
+
+`audio-engine.mjs` ports the procedural filtered-noise pour sound, droplet tones and beeps. It is created without opening an AudioContext; the user must explicitly enable ASMR from the BrewMotion screen. Audio sources are registered as source+gain pairs. Renderer Safe-Stop stops sources and disconnects its owned nodes but never closes AudioContext or silently changes the user's audio preference.
