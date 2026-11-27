@@ -49,3 +49,8 @@ These tests exercise ownership and cleanup logic with mocks. They do not constit
 
 
 Geometry validation coverage includes finite vertex data, primitive bounds/counts, and invalid dimension rejection. GPU upload and source replacement have independent ownership tests.
+
+
+## Static Scene Assets
+
+`static-scene.mjs` ports the legacy Test 1.95 table/scale, glass server, and the three V60, Blue Bottle, and Kalita dripper/filter model groups into CPU-only geometry assets. It intentionally excludes the legacy page UI, timer loop, recipe fixture data, and live BrewSession integration. Each group can be uploaded by the MeshOwner/GPU uploader layer.
