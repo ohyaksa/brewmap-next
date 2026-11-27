@@ -1,6 +1,6 @@
 {
   "name": "brewmap-database-safety-core",
-  "version": "0.2.1",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Owner-safe DB adapters, schema validation, migration preflight, backup and emulator safeguards for BrewMap Next",
@@ -15,7 +15,7 @@
     "ajv": "^8.17.1",
     "ajv-formats": "^3.0.1",
     "csv-parse": "^5.6.0",
-    "firebase": "^11.0.0"
+    "firebase": "^12.6.0"
   },
   "devDependencies": {
     "firebase-tools": "^14.22.0"

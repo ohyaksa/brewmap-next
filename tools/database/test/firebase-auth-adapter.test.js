@@ -1,42 +1,39 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createFirebaseAuthAdapter } from "../src/index.js";
-
 function setup() {
   const calls = [];
   const user = { uid: "auth-uid-1", email: "internal-alias@hidden.invalid" };
   const auth = { currentUser: user };
   const sdk = {
     async signInWithEmailAndPassword(instance, email, password) {
-      calls.push(["signIn", instance, email, password]);
-      instance.currentUser = user;
-      return { user };
+      calls.push(["signIn", instance, email, password]); instance.currentUser = user; return { user };
     },
     async signOut(instance) { calls.push(["signOut", instance]); instance.currentUser = null; },
-    onAuthStateChanged(instance, next, error) { calls.push(["subscribe", instance]); return () => {}; },
+    onAuthStateChanged(instance, next) { calls.push(["subscribe", instance]); next(instance.currentUser); return () => {}; },
     EmailAuthProvider: { credential(email, password) { calls.push(["credential", email, password]); return { email, password }; } },
     async reauthenticateWithCredential(providerUser, credential) { calls.push(["reauth", providerUser.uid, credential]); },
     async updatePassword(providerUser, password) { calls.push(["updatePassword", providerUser.uid, password]); }
   };
   return { adapter: createFirebaseAuthAdapter({ auth, sdk }), auth, calls, user };
 }
-
-test("Firebase Auth adapter delegates sign-in and returns provider user only", async () => {
-  const { adapter, calls, auth, user } = setup();
+test("Firebase Auth adapter returns UID only and keeps alias inside adapter", async () => {
+  const { adapter, calls, auth } = setup();
   const result = await adapter.signInWithEmailAndPassword({ virtualEmail: "internal-alias@hidden.invalid", password: "secret" });
-  assert.equal(result, user);
+  assert.deepEqual(result, { uid: "auth-uid-1" });
+  assert.equal(Object.hasOwn(result, "email"), false);
   assert.equal(calls[0][0], "signIn");
   assert.equal(auth.currentUser.uid, "auth-uid-1");
 });
-
 test("Firebase Auth adapter supports current user, state subscription and sign-out", async () => {
   const { adapter, auth } = setup();
-  assert.equal((await adapter.getCurrentProviderUser()).uid, "auth-uid-1");
-  assert.equal(typeof adapter.subscribeToAuthState(() => {}), "function");
+  assert.deepEqual(await adapter.getCurrentProviderUser(), { uid: "auth-uid-1" });
+  let observed;
+  assert.equal(typeof adapter.subscribeToAuthState((user) => { observed = user; }), "function");
+  assert.deepEqual(observed, { uid: "auth-uid-1" });
   await adapter.signOut();
   assert.equal(await adapter.getCurrentProviderUser(), null);
 });
-
 test("Firebase Auth adapter reauthenticates and updates only the current user", async () => {
   const { adapter, calls } = setup();
   await adapter.reauthenticateCurrentUser({ currentPassword: "current" });
@@ -44,7 +41,6 @@ test("Firebase Auth adapter reauthenticates and updates only the current user", 
   assert.equal(calls.some((call) => call[0] === "reauth" && call[1] === "auth-uid-1"), true);
   assert.equal(calls.some((call) => call[0] === "updatePassword" && call[1] === "auth-uid-1"), true);
 });
-
 test("Firebase Auth adapter requires SDK functions and current user for password mutation", async () => {
   assert.throws(() => createFirebaseAuthAdapter({ auth: {}, sdk: {} }), /Firebase Auth SDK method required/);
   const { adapter, auth } = setup();
