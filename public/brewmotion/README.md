@@ -79,3 +79,8 @@ Geometry validation coverage includes finite vertex data, primitive bounds/count
 ## Optional ASMR Audio
 
 `audio-engine.mjs` ports the procedural filtered-noise pour sound, droplet tones and beeps. It is created without opening an AudioContext; the user must explicitly enable ASMR from the BrewMotion screen. Audio sources are registered as source+gain pairs. Renderer Safe-Stop stops sources and disconnects its owned nodes but never closes AudioContext or silently changes the user's audio preference.
+
+
+## Legacy Bed / Thermal Model
+
+`legacy-bed-model.mjs` ports the Test 1.95 bed-surface equations, dome/crater shape, radial bed and crust geometry, cutaway wall, CO₂ bubble and percolation particles, slurry retention pool, and kettle/stream/slurry/server thermal decay model. The BrewMotion screen exposes cutaway and thermal modes separately; thermal colors are not applied unless the user explicitly enables the thermal preview.
