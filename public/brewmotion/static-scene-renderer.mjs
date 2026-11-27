@@ -7,6 +7,7 @@ import { RendererHost } from "./renderer-host.mjs";
 import { createBrewMotionProgram } from "./renderer-program.mjs";
 import { buildStaticSceneAssets } from "./static-scene.mjs";
 import { uploadMeshData, MeshOwner } from "./mesh-uploader.mjs";
+import { OrbitCameraController } from "./camera-controller.mjs";
 
 export function perspective(fovy, aspect, near, far) {
   const f=1/Math.tan(fovy/2), nf=1/(near-far);
@@ -37,7 +38,7 @@ export function multiplyMatrices(a,b) {
 }
 
 export class StaticSceneRenderer {
-  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
   #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
   #disposed=false;
 
@@ -63,7 +64,7 @@ export class StaticSceneRenderer {
       ResizeObserverClass:this.#ResizeObserverClass,
       pixelRatioCap:this.#pixelRatioCap,
       onStatus:status=>{
-        if(status.status==="stopped") this.#resources.dispose();
+        if(status.status==="stopped") { this.#cameraController?.dispose(); this.#cameraController=null; this.#resources.dispose(); }
         this.#onStatus(status);
       }
     });
@@ -79,6 +80,10 @@ export class StaticSceneRenderer {
         blueBottlePaper:this.#resources.own(uploadMeshData(this.#host.gl,assets.papers.blueBottle)),
         kalitaPaper:this.#resources.own(uploadMeshData(this.#host.gl,assets.papers.kalita))
       };
+      this.#cameraController=new OrbitCameraController({
+        element:this.#canvas,yaw:this.#yaw,pitch:this.#pitch,distance:this.#distance,
+        onChange:state=>{this.#yaw=state.yaw;this.#pitch=state.pitch;this.#distance=state.distance;this.#host?.requestRender();}
+      });
       this.#host.start();
       return this;
     } catch(error) {
@@ -100,6 +105,7 @@ export class StaticSceneRenderer {
     if(this.#disposed) return false;
     this.#disposed=true;
     this.#host?.stop("renderer-unmount");
+    this.#cameraController?.dispose(); this.#cameraController=null;
     this.#resources.dispose();
     this.#host=null;
     this.#meshes=null;
