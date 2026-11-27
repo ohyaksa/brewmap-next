@@ -118,6 +118,7 @@ export class RendererHost {
         try{this.#cancelFrame(id);}finally{this.#safeStop.setAnimationFrame(0);}
       }
       this.#lastTimestamp=null;
+      this.#fpsWindowStart=null;this.#fpsWindowFrames=0;this.#lastFrameIntervalMs=0;
       return;
     }
     if(this.#running){this.#lastTimestamp=null;this.#schedule();}
