@@ -17,11 +17,12 @@ test("dynamic scene builds bed and kettle from host frame projection",()=>{
 
 test("pouring projection adds stream, droplets and impact ripples",()=>{
   const dry=buildDynamicSceneMeshes({timeSec:10,waterRatio:0.2,isPouring:false});
-  const pouring=buildDynamicSceneMeshes({timeSec:10,visualTimeSec:12,waterRatio:0.2,isPouring:true,impactPoint:[0.1,-0.08],flowRate:7,dropHeightCm:5});
+  const pouring=buildDynamicSceneMeshes({timeSec:10,visualTimeSec:12,waterRatio:0.2,isPouring:true,impactPoint:[0.1,-0.08],flowRate:7,flowMin:5,flowMax:8,dropHeightCm:5,pourEvent:{type:"bloom"},pourProgress:0.85});
   assert.equal(dry.stream.vertexCount,0);
   assert.ok(pouring.stream.vertexCount>0);
   assert.ok(pouring.drops.vertexCount>0);
   assert.ok(pouring.impact.vertexCount>0);
+  assert.ok(pouring.pourTrail.vertexCount>0);
 });
 
 test("extracted ratio controls server liquid and drip geometry",()=>{
