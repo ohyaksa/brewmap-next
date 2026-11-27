@@ -1,0 +1,13 @@
+{
+  "name": "brewmap-database-safety-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Provider-independent owner, relationship, immutability and migration dry-run safeguards for BrewMap Next",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
