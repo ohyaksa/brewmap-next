@@ -116,7 +116,7 @@ export function createFirestorePasswordAuditAdapter({ db, sdk, auditEventsCollec
  */
 export function createFirestoreOwnerRepositoryAdapter({ db, sdk, locators, ownerField, serialize, deserialize }) {
   if (!db) throw new TypeError("Firestore instance is required");
-  requireFunctions(sdk, ["addDoc", "getDoc", "getDocs", "query", "where", "doc", "updateDoc", "deleteDoc"], "Firestore SDK");
+  requireFunctions(sdk, ["addDoc", "getDoc", "getDocs", "query", "where", "runTransaction"], "Firestore SDK");
   requireFunctions(locators, ["collection", "document"], "Firestore locators");
   if (typeof ownerField !== "string" || !ownerField) throw new TypeError("Approved physical owner field is required");
   if (typeof serialize !== "function" || typeof deserialize !== "function") {
@@ -138,15 +138,36 @@ export function createFirestoreOwnerRepositoryAdapter({ db, sdk, locators, owner
       const snapshot = await sdk.getDocs(q);
       return snapshot.docs.map(deserialize);
     },
-    async updateById(id, patch) {
+    async updateById(id, patch, { ownerUserId } = {}) {
+      if (typeof ownerUserId !== "string" || !ownerUserId) {
+        throw new Error("OWNER_SCOPE_REQUIRED_FOR_UPDATE");
+      }
       const ref = locators.document({ db, id });
-      await sdk.updateDoc(ref, serialize(patch, { partial: true }));
+      const physicalPatch = serialize(patch, { partial: true });
+      const outcome = await sdk.runTransaction(db, async (transaction) => {
+        const current = await transaction.get(ref);
+        if (!current.exists() || current.data()?.[ownerField] !== ownerUserId) return "NOT_OWNED";
+        transaction.update(ref, physicalPatch);
+        return "UPDATED";
+      });
+      if (outcome !== "UPDATED") return null;
       const snapshot = await sdk.getDoc(ref);
-      return snapshot.exists() ? deserialize(snapshot) : null;
+      if (!snapshot.exists()) return null;
+      const updated = deserialize(snapshot);
+      if (updated?.ownerUserId !== ownerUserId) throw new Error("OWNER_SCOPE_VIOLATION");
+      return updated;
     },
-    async deleteById(id) {
-      await sdk.deleteDoc(locators.document({ db, id }));
-      return true;
+    async deleteById(id, { ownerUserId } = {}) {
+      if (typeof ownerUserId !== "string" || !ownerUserId) {
+        throw new Error("OWNER_SCOPE_REQUIRED_FOR_DELETE");
+      }
+      const ref = locators.document({ db, id });
+      return sdk.runTransaction(db, async (transaction) => {
+        const current = await transaction.get(ref);
+        if (!current.exists() || current.data()?.[ownerField] !== ownerUserId) return false;
+        transaction.delete(ref);
+        return true;
+      });
     }
   });
 }
