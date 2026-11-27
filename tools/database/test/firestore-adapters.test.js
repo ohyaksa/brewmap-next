@@ -184,3 +184,48 @@ test("owner repository mutations require trusted owner and enforce it inside Fir
   assert.equal(rows.has("owned"), false);
   assert.deepEqual(writes.map((entry) => entry[0]), ["update", "delete"]);
 });
+
+
+test("owner repository create validates canonical owner mapping before any Firestore write", async () => {
+  const rows = new Map();
+  let addCalls = 0;
+  const sdk = {
+    async addDoc(_collection, data) {
+      addCalls += 1;
+      const ref = { id: "created-owner-record" };
+      rows.set(ref.id, data);
+      return ref;
+    },
+    async getDoc(ref) {
+      const data = rows.get(ref.id);
+      return { id: ref.id, exists: () => data !== undefined, data: () => data };
+    },
+    async getDocs() { return { docs: [] }; },
+    query: (...args) => args,
+    where: (...args) => args,
+    async runTransaction(_db, callback) {
+      return callback({ async get() { return { exists: () => false, data: () => undefined }; }, update() {}, delete() {} });
+    }
+  };
+  const locators = { collection: () => ({}), document: ({ id }) => ({ id }) };
+  const good = createFirestoreOwnerRepositoryAdapter({
+    db: {}, sdk, locators, ownerField: "owner_key",
+    serialize: (record) => ({ owner_key: record.ownerUserId, value: record.value }),
+    deserialize: (snapshot) => ({ id: snapshot.id, ownerUserId: snapshot.data().owner_key, value: snapshot.data().value })
+  });
+  const created = await good.create({ ownerUserId: "owner-a", value: "bean" });
+  assert.equal(created.ownerUserId, "owner-a");
+  assert.equal(addCalls, 1);
+
+  const bad = createFirestoreOwnerRepositoryAdapter({
+    db: {}, sdk, locators, ownerField: "owner_key",
+    serialize: (record) => ({ owner_key: "owner-b", value: record.value }),
+    deserialize: (snapshot) => ({ id: snapshot.id, ownerUserId: snapshot.data().owner_key, value: snapshot.data().value })
+  });
+  await assert.rejects(
+    () => bad.create({ ownerUserId: "owner-a", value: "wrong-owner" }),
+    /OWNER_FIELD_SERIALIZATION_MISMATCH/
+  );
+  await assert.rejects(() => good.create({ value: "missing-owner" }), /OWNER_SCOPE_REQUIRED_FOR_CREATE/);
+  assert.equal(addCalls, 1);
+});
