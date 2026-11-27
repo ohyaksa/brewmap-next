@@ -38,11 +38,14 @@ test("Firestore Emulator starts and denies all access until owner Rules are appr
           document: ({ db: firestore, id }) => doc(firestore, "emulator_adapter_records", id)
         },
         ownerField: "owner_user_id",
-        serialize: (record) => ({ ...record }),
+        serialize: (record) => {
+          const { ownerUserId, ...rest } = record;
+          return { ...rest, owner_user_id: ownerUserId };
+        },
         deserialize: (snapshot) => ({ id: snapshot.id, ...snapshot.data(), ownerUserId: snapshot.data().owner_user_id })
       });
 
-      const created = await repository.create({ owner_user_id: "synthetic-owner", value: "first" });
+      const created = await repository.create({ ownerUserId: "synthetic-owner", value: "first" });
       assert.equal((await repository.getById(created.id)).value, "first");
       assert.equal((await repository.listByOwnerUserId("synthetic-owner")).length, 1);
       const updated = await repository.updateById(created.id, { value: "updated" }, { ownerUserId: "synthetic-owner" });
@@ -75,7 +78,7 @@ test("Firestore Emulator starts and denies all access until owner Rules are appr
       ]);
       assert.deepEqual(concurrent.map((item) => item.status).sort(), ["CREATED", "EXISTING"]);
 
-      const foreign = await repository.create({ owner_user_id: "other-synthetic-owner", value: "private" });
+      const foreign = await repository.create({ ownerUserId: "other-synthetic-owner", value: "private" });
       assert.equal(await repository.updateById(foreign.id, { value: "hijacked" }, { ownerUserId: "synthetic-owner" }), null);
       assert.equal((await repository.getById(foreign.id)).value, "private");
       assert.equal(await repository.deleteById(foreign.id, { ownerUserId: "synthetic-owner" }), false);
