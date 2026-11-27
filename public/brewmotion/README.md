@@ -99,3 +99,8 @@ Geometry validation coverage includes finite vertex data, primitive bounds/count
 ## Background / Visibility Policy
 
 RendererHost suspends its visual RAF while the document is hidden and resumes rendering when visible. This is strictly a rendering/battery optimization: it does not pause, stop, or mutate BrewSession or Timer Core state. Context loss remains a terminal Renderer Safe-Stop condition.
+
+
+## Renderer Performance Diagnostics
+
+`RendererHost.performanceSnapshot` exposes a read-only rolling window (up to 120 frames) with FPS, last/average/p95 render callback duration, and last frame interval. `StaticSceneRenderer.performanceSnapshot` forwards the snapshot for local diagnostics and future profiling. Metrics reset their FPS sampling window when the document is hidden; no Timer Core state is read or changed by the monitor.
