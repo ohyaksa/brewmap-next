@@ -3,11 +3,11 @@
  * Converts canvas pointer gestures to bed coordinates; emits local practice controls only.
  */
 export class ManualPourInputController {
-  #canvas;#project;#onPosition;#onPouring;#pointerId=null;#disposed=false;#lastPosition=[0,0];
+  #canvas;#eventTarget;#project;#onPosition;#onPouring;#pointerId=null;#disposed=false;#lastPosition=[0,0];
   #handlers;
   constructor({canvas,project,onPosition=()=>{},onPouring=()=>{}}) {
     if(!canvas?.addEventListener||typeof project!=="function")throw new TypeError("Canvas and projection function are required");
-    this.#canvas=canvas;this.#project=project;this.#onPosition=onPosition;this.#onPouring=onPouring;
+    this.#canvas=canvas;this.#eventTarget=canvas.ownerDocument||canvas;this.#project=project;this.#onPosition=onPosition;this.#onPouring=onPouring;
     this.#handlers={
       pointerdown:event=>this.#down(event),
       pointermove:event=>this.#move(event),
@@ -15,14 +15,14 @@ export class ManualPourInputController {
       pointercancel:event=>this.#end(event),
       lostpointercapture:event=>this.#end(event)
     };
-    for(const [name,handler] of Object.entries(this.#handlers))this.#canvas.addEventListener(name,handler,false);
+    for(const [name,handler] of Object.entries(this.#handlers))this.#eventTarget.addEventListener(name,handler,true);
   }
   get position(){return Object.freeze([...this.#lastPosition]);}
   get pouring(){return this.#pointerId!==null;}
   dispose(){
     if(this.#disposed)return false;
     this.#disposed=true;
-    for(const [name,handler] of Object.entries(this.#handlers))this.#canvas.removeEventListener(name,handler,false);
+    for(const [name,handler] of Object.entries(this.#handlers))this.#eventTarget.removeEventListener(name,handler,true);
     const id=this.#pointerId;this.#pointerId=null;
     if(id!==null){try{this.#canvas.releasePointerCapture?.(id);}catch{}this.#onPouring(false);}
     return true;
@@ -35,6 +35,7 @@ export class ManualPourInputController {
   }
   #down(event){
     if(this.#disposed||event.button!==0||this.#pointerId!==null)return;
+    if(this.#eventTarget!==this.#canvas&&!this.#canvas.contains?.(event.target))return;
     this.#pointerId=event.pointerId;this.#update(event);
     try{this.#canvas.setPointerCapture?.(event.pointerId);}catch{}
     this.#onPouring(true);
