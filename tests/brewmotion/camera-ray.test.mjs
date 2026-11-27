@@ -49,3 +49,23 @@ test("screen input projection round-trips to the same bed coordinates across vie
     assert.ok(Math.abs(actual[1]-expected[1])<1e-8,JSON.stringify({rect,actual,expected}));
   }
 });
+
+test("off-canvas and extreme pointer rays stay finite and clamp exactly to the bed boundary",()=>{
+  const rect={left:24,top:36,width:390,height:844};
+  const inputs=[
+    [-1200,rect.top+rect.height/2],
+    [rect.left+rect.width+1200,rect.top+rect.height/2],
+    [rect.left+rect.width/2,-900],
+    [rect.left+rect.width/2,rect.top+rect.height+900]
+  ];
+  for(const [clientX,clientY] of inputs){
+    const point=screenToBedXZ({
+      clientX,clientY,rect,eye:[2.1,3.4,5.2],targetCenter:[0,0.88,0],planeY:1.05,maxRadius:0.355
+    });
+    assert.ok(point.every(Number.isFinite),JSON.stringify({clientX,clientY,point}));
+    const radius=Math.hypot(...point);
+    assert.ok(radius<=0.355+1e-9,JSON.stringify({clientX,clientY,point,radius}));
+    assert.ok(radius===0||Math.abs(radius-0.355)<1e-8,
+      "out-of-bed rays should either miss the forward bed plane or land on the clamped boundary");
+  }
+});
