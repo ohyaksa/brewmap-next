@@ -112,3 +112,23 @@ test("restore writes only when the target explicitly proves it is a demo emulato
   assert.equal(result.writeCount, 2);
   assert.equal(writes.length, 2);
 });
+
+
+test("rejects unsupported or malformed backup manifest metadata", () => {
+  const backup = createBackupPackage({
+    recordsByCollection,
+    createdAt: "2026-11-28T00:00:00.000Z",
+    backupId: "backup-manifest-check"
+  });
+  for (const manifestPatch of [
+    { checksum_algorithm: "SHA-1" },
+    { backup_format: "CSV" },
+    { backup_status: "RESTORED" },
+    { file_checksum: "not-a-sha256" },
+    { created_at: "2026-11-27T00:00:00.000Z" }
+  ]) {
+    const altered = { ...backup, manifest: { ...backup.manifest, ...manifestPatch } };
+    assert.equal(verifyBackupPackage(altered).valid, false);
+    assert.equal(verifyBackupPackage(altered).reason, "BACKUP_MANIFEST_INVALID");
+  }
+});
