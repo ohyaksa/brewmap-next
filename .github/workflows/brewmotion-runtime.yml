@@ -1,0 +1,28 @@
+name: BrewMotion Renderer Runtime
+on:
+  push:
+    branches:
+      - feat/20-brewmotion-renderer-20261127
+    paths:
+      - "public/brewmotion/**"
+      - "tests/brewmotion/**"
+      - ".github/workflows/brewmotion-runtime.yml"
+  pull_request:
+    paths:
+      - "public/brewmotion/**"
+      - "tests/brewmotion/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  renderer-runtime-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run Renderer runtime unit tests
+        run: node --test tests/brewmotion/renderer-runtime.test.mjs
