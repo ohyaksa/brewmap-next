@@ -62,7 +62,7 @@ export function buildDynamicSceneMeshes(input) {
     slurry:bedScene.slurry,
     thermalNorm:thermal.normSlurry,
     stream:streamScene?.mesh||{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
-    pourTrail:isPouring&&input.pourEvent?buildPourTrail({event:input.pourEvent,progress:clamp(finite(input.pourProgress,0.85),0,1),agitation,phaseSec:time,waterRatio,impactStrength:input.impactStrength,dripperType,bedShape,manualTrailPoints:input.manualTrailPoints}):{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
+    pourTrail:Array.isArray(input.manualTrailPoints)&&input.manualTrailPoints.length>1?buildPourTrail({event:input.pourEvent,progress:clamp(finite(input.pourProgress,0.85),0,1),agitation,phaseSec:time,waterRatio,impactStrength:input.impactStrength,dripperType,bedShape,manualTrailPoints:input.manualTrailPoints}):isPouring&&input.pourEvent?buildPourTrail({event:input.pourEvent,progress:clamp(finite(input.pourProgress,0.85),0,1),agitation,phaseSec:time,waterRatio,impactStrength:input.impactStrength,dripperType,bedShape}):{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
     drops:{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
     impact:{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
     kettle:buildGooseneckKettle(spoutTip,{isPouring,flowNorm:clamp(flowRate/12,0,1)}),
