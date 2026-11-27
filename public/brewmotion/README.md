@@ -170,3 +170,15 @@ The dynamic-scene cache key includes frame-derived values such as `timeSec`, so 
 - When the Renderer is stopped or disposed, live committed-buffer counts and bytes report zero.
 - The byte count is the uploaded vertex payload only. It is not a measurement of physical VRAM allocation and excludes driver overhead, command buffers, textures, framebuffer storage, and temporary candidate allocations during output-first replacement.
 - Use `renderer.resourceSnapshot` together with `renderer.performanceSnapshot` when profiling long manual-practice sessions.
+
+## 2026-11-28 Resize / Pointer / Cache / Resource Regression Follow-up
+
+- **ResizeObserver:** an injected observer test changes the canvas CSS rectangle, verifies the backing resolution and WebGL viewport are updated, confirms a render is scheduled, and checks that Safe-Stop disconnects the observer.
+- **Manual Pour boundary:** an invalid or throwing initial projection is rejected before pointer capture or pouring begins. Invalid move projections are ignored so the last valid bed coordinate is retained. Pointer starts require a finite pointer identifier.
+- **Ray boundary:** portrait/mobile-style rectangles with non-zero offsets are covered by round-trip tests. Extreme off-canvas rays are checked for finite coordinates and bed-radius clamping (or a safe no-intersection result).
+- **Dynamic cache invalidation:** disabling dynamic rendering releases its committed buffers; re-enabling builds a fresh scene. The 33 ms refresh guard continues to suppress rebuilds inside the interval.
+- **Candidate upload failure:** the integration test injects failure during the second candidate Buffer upload. It verifies the failed allocation and already-uploaded candidate are released before the previous committed dynamic scene is released by Safe-Stop.
+- **Repeated replacement:** 40 successive dynamic scene replacements verify that committed static/dynamic Buffer counts and payload-byte totals remain bounded, old dynamic buffers are released, and disposal returns live counts/bytes to zero.
+- **Performance diagnostics:** the RendererHost retains at most 120 render-duration samples during long-running sessions.
+- **Automated CI:** run [46074297928](https://github.com/ohyaksa/brewmap-next/actions/runs/46074297928) on commit `ef01165767568bc0e05f85f454f9cac3789a7d08` completed successfully: 98 Node tests passed, 0 failed; Desktop and Mobile Chromium WebGL Smoke Tests passed. Screenshot artifact: [desktop/mobile captures](https://github.com/ohyaksa/brewmap-next/actions/runs/46074297928/artifacts/15234092875).
+- **Device boundary:** these results are hosted Ubuntu/Chromium and mock-WebGL automation. Physical Galaxy GPU memory, thermal behavior, touch latency, and audio output remain unverified.
