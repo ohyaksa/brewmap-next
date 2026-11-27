@@ -53,7 +53,7 @@ export function verifyBackupPackage(backupPackage) {
     const payload = backupPackage.payload;
     if (payload.format !== "BREWMAP_JSON_BACKUP_V1") return Object.freeze({ valid: false, reason: "FORMAT_UNSUPPORTED" });
     if (typeof payload.schema_version !== "string" || !payload.schema_version ||
-        Number.isNaN(Date.parse(payload.created_at))) {
+        typeof payload.created_at !== "string" || Number.isNaN(Date.parse(payload.created_at))) {
       return Object.freeze({ valid: false, reason: "BACKUP_PAYLOAD_METADATA_INVALID" });
     }
     if (typeof manifest.backup_manifest_id !== "string" || !manifest.backup_manifest_id ||
