@@ -34,10 +34,25 @@ test("extracted ratio controls server liquid and drip geometry",()=>{
 
 test("dynamic scene clamps invalid physical ranges and remains finite",()=>{
   const groups=buildDynamicSceneMeshes({timeSec:NaN,visualTimeSec:Infinity,waterRatio:50,extractedRatio:-2,agitation:99,flowRate:500,dropHeightCm:-5,impactPoint:[99,-99]});
-  for(const mesh of Object.values(groups)) checkMesh(mesh);
+  for(const mesh of Object.values(groups)) if(mesh&&typeof mesh==="object"&&"data" in mesh) checkMesh(mesh);
+  assert.ok(Number.isFinite(groups.thermalNorm));
 });
 
 test("dynamic scene rejects invalid top-level frame state",()=>{
   assert.throws(()=>buildDynamicSceneMeshes(null),/frame-state object/);
   assert.throws(()=>buildDynamicSceneMeshes([]),/frame-state object/);
+});
+
+test("dynamic scene uses legacy bed/crust and cutaway percolation geometry",()=>{
+  const groups=buildDynamicSceneMeshes({
+    timeSec:30,visualTimeSec:31,waterRatio:0.42,extractedRatio:0.1,
+    isPouring:true,cutaway:true,dripperType:"kalita",
+    bedShape:{dome:1,crater:0,phase:"POUR"},slurryGrams:32,
+    currentWaterG:126,totalWaterG:300,brewTemperatureC:94,showGuides:true
+  });
+  assert.ok(groups.bed.vertexCount>1000);
+  assert.ok(groups.cutawayParticles.vertexCount>0);
+  assert.ok(groups.guides.vertexCount>0);
+  assert.ok(groups.slurry.vertexCount>0);
+  assert.ok(groups.thermalNorm>0&&groups.thermalNorm<=1);
 });
