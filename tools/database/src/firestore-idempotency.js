@@ -24,7 +24,7 @@ function stable(value, active = new WeakSet()) {
       }
       if (descriptor.enumerable) entries.push([key, stable(descriptor.value, active)]);
     }
-    entries.sort(([left], [right]) => left.localeCompare(right));
+    entries.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
     return Object.fromEntries(entries);
   } finally {
     active.delete(value);
