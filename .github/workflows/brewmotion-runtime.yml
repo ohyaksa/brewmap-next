@@ -43,3 +43,12 @@ jobs:
           exit 1
       - name: Run desktop and mobile WebGL browser smoke tests
         run: node tests/brewmotion/browser-smoke.mjs
+      - name: Upload desktop and mobile renderer screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: brewmotion-browser-smoke-screenshots
+          path: |
+            /tmp/brewmotion-desktop.png
+            /tmp/brewmotion-mobile.png
+          if-no-files-found: warn
