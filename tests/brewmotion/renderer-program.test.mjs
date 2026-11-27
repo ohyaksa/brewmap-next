@@ -45,7 +45,7 @@ test("createBrewMotionProgram compiles, links, caches locations and owns program
 test("createBrewMotionProgram deletes vertex shader if fragment compilation fails",()=>{
   const {gl,calls}=mockGl({failFragment:true});
   assert.throws(()=>createBrewMotionProgram(gl),/shader compile failure/);
-  assert.deepEqual(calls.filter(x=>x[0]==="deleteShader"),[["deleteShader",1]]);
+  assert.deepEqual(calls.filter(x=>x[0]==="deleteShader"),[["deleteShader",2],["deleteShader",1]]);
 });
 
 test("createBrewMotionProgram rejects missing required attribute and releases candidates",()=>{
