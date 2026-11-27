@@ -161,3 +161,12 @@ This does not constitute physical Galaxy/Android device verification.
 ## Dynamic GPU Refresh Rate Enforcement — 2026-11-28
 
 The dynamic-scene cache key includes frame-derived values such as `timeSec`, so the key may change on every animation frame. The refresh gate now enforces the 33 ms minimum interval after an initial scene build even when the key changes continuously. Identical keys are skipped regardless of elapsed time. This keeps expensive CPU geometry generation and GPU buffer replacement to approximately 30 Hz maximum while the Renderer may continue drawing at the display refresh rate. A renderer integration test changes `timeSec` on every frame and verifies GPU buffer creation is skipped inside the interval and resumes after it.
+
+
+## Committed GPU Buffer Diagnostics — 2026-11-28
+
+- `uploadMeshData` reports the uploaded Float32 vertex payload size (`byteLength`) for every owned GPU mesh.
+- `StaticSceneRenderer.resourceSnapshot` provides read-only counts and payload-byte totals for the currently committed static and dynamic mesh buffers, plus a lifetime dynamic-scene build counter.
+- When the Renderer is stopped or disposed, live committed-buffer counts and bytes report zero.
+- The byte count is the uploaded vertex payload only. It is not a measurement of physical VRAM allocation and excludes driver overhead, command buffers, textures, framebuffer storage, and temporary candidate allocations during output-first replacement.
+- Use `renderer.resourceSnapshot` together with `renderer.performanceSnapshot` when profiling long manual-practice sessions.
