@@ -8,6 +8,7 @@ export class RendererHost {
   #canvas; #gl; #renderFrame; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserver;
   #observer = null; #detachContextLoss = null; #safeStop; #running = false; #rafId = 0;
   #lastTimestamp = null; #width = 0; #height = 0; #pixelRatioCap; #onStatus; #visibilityTarget; #onVisibilityChange;
+  #renderSamples=[]; #lastRenderMs=0; #averageRenderMs=0; #p95RenderMs=0; #fps=0; #fpsWindowStart=null; #fpsWindowFrames=0; #lastFrameIntervalMs=0;
 
   constructor({
     canvas, renderFrame, getFrameState = () => null,
@@ -45,6 +46,9 @@ export class RendererHost {
   get gl() { return this.#gl; }
   get running() { return this.#running; }
   get stopped() { return this.#safeStop.stopped; }
+  get performanceSnapshot() {
+    return Object.freeze({fps:this.#fps,lastRenderMs:this.#lastRenderMs,averageRenderMs:this.#averageRenderMs,p95RenderMs:this.#p95RenderMs,lastFrameIntervalMs:this.#lastFrameIntervalMs,sampleCount:this.#renderSamples.length});
+  }
 
   start() {
     if (this.#safeStop.stopped) throw new Error("A stopped RendererHost cannot be restarted");
@@ -90,6 +94,22 @@ export class RendererHost {
     this.#detachContextLoss?.(); this.#detachContextLoss = null;
     this.#visibilityTarget?.removeEventListener?.("visibilitychange",this.#onVisibilityChange);
   }
+  #recordPerformance(timestamp,renderMs) {
+    const value=Math.max(0,Number.isFinite(renderMs)?renderMs:0);
+    this.#lastRenderMs=value;
+    this.#renderSamples.push(value);
+    if(this.#renderSamples.length>120)this.#renderSamples.shift();
+    const sorted=[...this.#renderSamples].sort((a,b)=>a-b);
+    this.#averageRenderMs=sorted.reduce((sum,n)=>sum+n,0)/sorted.length;
+    this.#p95RenderMs=sorted[Math.min(sorted.length-1,Math.floor(sorted.length*0.95))];
+    if(this.#fpsWindowStart===null){this.#fpsWindowStart=timestamp;this.#fpsWindowFrames=1;}
+    else {
+      this.#fpsWindowFrames++;
+      const elapsed=timestamp-this.#fpsWindowStart;
+      if(elapsed>=1000){this.#fps=this.#fpsWindowFrames*1000/elapsed;this.#fpsWindowStart=timestamp;this.#fpsWindowFrames=0;}
+    }
+  }
+
   #handleVisibilityChange() {
     if(this.#safeStop.stopped)return;
     if(this.#visibilityTarget?.hidden===true) {
@@ -114,11 +134,15 @@ export class RendererHost {
     if (this.#visibilityTarget?.hidden===true) { this.#lastTimestamp=null; return; }
     if (isWebGLContextLost(this.#gl)) return this.stop("webgl-context-lost");
     const previous = this.#lastTimestamp; this.#lastTimestamp = timestamp;
+    this.#lastFrameIntervalMs=previous==null?0:Math.max(0,timestamp-previous);
     const deltaSeconds = previous == null ? 0 : Math.min(0.1, Math.max(0, (timestamp - previous) / 1000));
+    const renderStartedAt=globalThis.performance?.now?.()??Date.now();
     try {
       const frameState = this.#getFrameState();
       this.#renderFrame({ gl: this.#gl, width: this.#width, height: this.#height, timestampMs: timestamp, deltaSeconds, frameState });
+      this.#recordPerformance(timestamp,(globalThis.performance?.now?.()??Date.now())-renderStartedAt);
     } catch (error) {
+      this.#recordPerformance(timestamp,(globalThis.performance?.now?.()??Date.now())-renderStartedAt);
       this.#running = false; this.stop("render-frame-error");
       this.#onStatus({ status: "error", error }); return;
     }
