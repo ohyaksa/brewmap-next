@@ -7,15 +7,17 @@ const browser = await chromium.launch({
 });
 
 const pageErrors = [];
+const defaultTimeout = 15000;
 try {
   const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  desktop.setDefaultTimeout(defaultTimeout);
   desktop.on("pageerror", error => pageErrors.push(error.message));
   await desktop.goto("http://127.0.0.1:4173/", { waitUntil: "networkidle" });
-  await desktop.locator('[data-module="brewmotion"]').first().click();
+  await desktop.locator('[data-module="brewmotion"]:visible').first().click();
   await desktop.locator("#brewmotion-canvas").waitFor({ state: "visible" });
   await desktop.waitForFunction(() => {
     const status = document.querySelector("#brewmotion-renderer-status")?.textContent || "";
-    return status.includes("렌더링 중") || status.includes("오류") || status.includes("정지");
+    return status.includes("렌더링 중") || status.includes("오류") || status.includes("정지") || status.includes("실패");
   }, null, { timeout: 15000 });
 
   const desktopState = await desktop.evaluate(() => {
@@ -63,7 +65,9 @@ try {
   // Terminal context loss must stop the Renderer without throwing page errors.
   await desktop.evaluate(() => {
     const canvas = document.querySelector("#brewmotion-canvas");
-    canvas.getContext("webgl").getExtension("WEBGL_lose_context")?.loseContext();
+    const extension = canvas.getContext("webgl").getExtension("WEBGL_lose_context");
+    if (!extension) throw new Error("WEBGL_lose_context extension is unavailable");
+    extension.loseContext();
   });
   await desktop.waitForFunction(() => (document.querySelector("#brewmotion-renderer-status")?.textContent || "").includes("정지"), null, { timeout: 5000 });
 
@@ -73,9 +77,10 @@ try {
     isMobile: true,
     hasTouch: true
   });
+  mobile.setDefaultTimeout(defaultTimeout);
   mobile.on("pageerror", error => pageErrors.push(error.message));
   await mobile.goto("http://127.0.0.1:4173/", { waitUntil: "networkidle" });
-  await mobile.locator('[data-module="brewmotion"]').first().click();
+  await mobile.locator('[data-module="brewmotion"]:visible').first().click();
   await mobile.locator("#brewmotion-canvas").waitFor({ state: "visible" });
   await mobile.waitForFunction(() => (document.querySelector("#brewmotion-renderer-status")?.textContent || "").includes("렌더링 중"), null, { timeout: 15000 });
   const mobileState = await mobile.evaluate(() => {
