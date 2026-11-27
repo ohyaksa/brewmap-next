@@ -37,14 +37,15 @@ export function multiplyMatrices(a,b) {
 }
 
 export class StaticSceneRenderer {
-  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null;
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
   #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
   #disposed=false;
 
-  constructor({canvas,dripper="v60",onStatus=()=>{}}) {
+  constructor({canvas,dripper="v60",onStatus=()=>{},requestFrame,cancelFrame,ResizeObserverClass,pixelRatioCap=2}) {
     if(!canvas) throw new TypeError("canvas is required");
     if(!["v60","blueBottle","kalita"].includes(dripper)) throw new RangeError("Unsupported dripper");
     this.#canvas=canvas; this.#dripper=dripper; this.#onStatus=onStatus;
+    this.#requestFrame=requestFrame; this.#cancelFrame=cancelFrame; this.#ResizeObserverClass=ResizeObserverClass; this.#pixelRatioCap=pixelRatioCap;
   }
 
   get dripper() { return this.#dripper; }
@@ -57,6 +58,10 @@ export class StaticSceneRenderer {
     this.#host=new RendererHost({
       canvas:this.#canvas,
       renderFrame:frame=>this.#render(frame),
+      requestFrame:this.#requestFrame,
+      cancelFrame:this.#cancelFrame,
+      ResizeObserverClass:this.#ResizeObserverClass,
+      pixelRatioCap:this.#pixelRatioCap,
       onStatus:status=>{
         if(status.status==="stopped") this.#resources.dispose();
         this.#onStatus(status);
