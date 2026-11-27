@@ -26,11 +26,17 @@
 - Preview remains ephemeral. A BrewSession and committed BrewInputSnapshot are created only after the user confirms and Host commits Manual Start.
 - BrewSession / BrewLog exact lifecycle relationship and physical storage mapping are not yet approved.
 
-### 2.2 BM-SDB Schema v1.1.0
+### 2.2 BM-SDB Schema v1.1.0 — exact BrewSession structure
 
-- The official schema includes the existing `brew_sessions` data area and a `plan_snapshot.parameters` generic object within BrewSession.
+- The official schema includes the existing `brew_sessions` collection.
+- BrewSession requires `brew_session_id`, `owner_actor_id`, `brew_type`, `device_id`, `plan_snapshot`, `execution_events`, `session_status`, and `created_at`.
+- `owner_actor_id` is the exact existing physical-schema property. It is not the same identifier as logical `owner_user_id` or Firebase Auth UID. Any mapping from USER_ACCOUNT / IdentityCrosswalk to an Actor ID remains UNMAPPED and must not be inferred.
+- `session_status` is declared as a non-empty string; Schema v1.1.0 does not define its enum values. No lifecycle value is invented here.
+- `plan_snapshot` requires both `parameters` (object) and `pour_events` (array). Each pour event has required structure including `event_id`, `sequence`, `event_type`, `label`, `timing`, `water`, `motion`, `agitation`, `trigger_condition`, and `evidence_refs`.
+- `water.added_g` and `water.cumulative_g` are required objects. Their `value` accepts number/integer/string/object/null and their `status` uses the existing schema enum, which includes `unknown`, `not_yet_recorded`, and `not_stated`. A structurally valid unknown value must therefore be preserved with its status/provenance; it must not be coerced to zero or estimated.
 - The official schema does not expose a separately named `brew_input_snapshots` collection or direct `selected_input_payload` / `field_change_summary` fields.
-- The generic `plan_snapshot.parameters` object is only a possible review candidate. It is not automatically equivalent to BrewInputSnapshot and must not be used without explicit semantic and physical mapping approval.
+- The generic `plan_snapshot.parameters` object is only a mapping candidate. It is not automatically equivalent to BrewInputSnapshot and must not be used without explicit semantic and physical mapping approval.
+- Schema v1.1.0 declares top-level `recommendation_snapshots` and `prediction_snapshots` collections. DB Design v2.4's logical nested relationship and this physical collection layout require an explicit approved mapping; neither representation is silently substituted for the other.
 - RecipeVersion uses its existing parameter envelopes and required `pour_events`; no new scalar fields or event aliases are inferred here.
 
 ## 3. Candidate mapping matrix — not approved
