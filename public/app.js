@@ -23,6 +23,7 @@ let rendererInstance = null;
 let renderGeneration = 0;
 let previewPouring = false;
 let previewCutaway = false;
+let previewAudioEnabled = false;
 
 function escapeText(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -33,7 +34,7 @@ function escapeText(value) {
 function shell() {
   const generation = ++renderGeneration;
   if (activeModule !== "brewmotion") { previewPouring = false; previewCutaway = false; }
-  if (rendererInstance) { rendererInstance.dispose(); rendererInstance = null; }
+  if (rendererInstance) { rendererInstance.dispose(); rendererInstance = null; previewAudioEnabled = false; }
   const current = modules.find((item) => item.id === activeModule) || modules[0];
   app.innerHTML = `
     <header class="topbar">
@@ -96,7 +97,7 @@ function renderModule(id) {
       <div class="panel-heading"><div><h2>3D 브루잉 시뮬레이션</h2><p>정적 모델과 커피 베드·물줄기·추출액 시각화 미리보기</p></div><span class="mini-tag">Renderer 연결</span></div>
       <div class="brewmotion-stage"><canvas id="brewmotion-canvas" aria-label="BrewMotion 3D 브루잉 장면"></canvas></div>
       <p id="brewmotion-renderer-status" class="small-note" role="status" aria-live="polite">3D Renderer 초기화 중</p>
-      <div class="brewmotion-preview-controls"><button id="preview-pour-toggle" class="secondary-button" type="button" aria-pressed="false">물줄기 미리보기</button><button id="preview-cutaway-toggle" class="secondary-button" type="button" aria-pressed="false">단면 보기</button></div>
+      <div class="brewmotion-preview-controls"><button id="preview-pour-toggle" class="secondary-button" type="button" aria-pressed="false">물줄기 미리보기</button><button id="preview-cutaway-toggle" class="secondary-button" type="button" aria-pressed="false">단면 보기</button><button id="preview-audio-toggle" class="secondary-button" type="button" aria-pressed="false">ASMR 사운드</button></div>
       <p class="small-note">3D 물·추출액 높이는 아래 데모 타이머의 경과값을 시각화합니다. 물줄기는 별도 미리보기 조작이며 실제 푸어 기록이나 BrewSession을 생성하지 않습니다.</p>
       <div class="brewmotion-drippers" role="group" aria-label="드리퍼 선택">
         <button type="button" class="secondary-button" data-dripper="v60" aria-pressed="true">Hario V60</button>
@@ -180,6 +181,7 @@ function bindModule(id, generation) {
           canvas,
           getFrameState: () => Object.freeze({
             enabled: true,
+            isRunning: timerRunning,
             timeSec: elapsedSeconds,
             waterRatio: Math.min(1.15, elapsedSeconds / 150),
             extractedRatio: Math.min(1, Math.max(0, (elapsedSeconds - 8) / 150)),
@@ -206,6 +208,22 @@ function bindModule(id, generation) {
           previewCutaway = !previewCutaway;
           cutawayToggle.setAttribute("aria-pressed", previewCutaway ? "true" : "false");
           cutawayToggle.textContent = previewCutaway ? "단면 보기 해제" : "단면 보기";
+        });
+        const audioToggle = document.querySelector("#preview-audio-toggle");
+        audioToggle?.addEventListener("click", () => {
+          const nextEnabled = !previewAudioEnabled;
+          try {
+            if (!rendererInstance) throw new Error("3D Renderer가 준비되지 않았습니다.");
+            rendererInstance.setAudioEnabled(nextEnabled);
+            previewAudioEnabled = nextEnabled;
+            audioToggle.setAttribute("aria-pressed", previewAudioEnabled ? "true" : "false");
+            audioToggle.textContent = previewAudioEnabled ? "ASMR 사운드 끄기" : "ASMR 사운드";
+          } catch (error) {
+            previewAudioEnabled = false;
+            audioToggle.setAttribute("aria-pressed", "false");
+            audioToggle.textContent = "ASMR 사운드";
+            if (rendererStatus) rendererStatus.textContent = "오디오 기능을 사용할 수 없습니다: " + (error?.message || "확인되지 않은 오류");
+          }
         });
         document.querySelectorAll("[data-dripper]").forEach((button) => {
           button.addEventListener("click", () => {
