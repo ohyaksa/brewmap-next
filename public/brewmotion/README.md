@@ -1,6 +1,6 @@
 # BrewMotion Renderer Runtime Foundation
 
-Status: **isolated implementation foundation; not yet mounted in the BrewMap Next UI**.
+Status: **mounted in the BrewMap Next BrewMotion screen as an internal 3D preview and local practice module; authoritative Recipe / Timer Core / BrewLog integration remains pending**.
 
 This module is an internal BrewMap Next Renderer support layer. It is not a separate application and it does not own BrewSession or Timer Core state.
 
@@ -104,3 +104,8 @@ RendererHost suspends its visual RAF while the document is hidden and resumes re
 ## Renderer Performance Diagnostics
 
 `RendererHost.performanceSnapshot` exposes a read-only rolling window (up to 120 frames) with FPS, last/average/p95 render callback duration, and last frame interval. `StaticSceneRenderer.performanceSnapshot` forwards the snapshot for local diagnostics and future profiling. Metrics reset their FPS sampling window when the document is hidden; no Timer Core state is read or changed by the monitor.
+
+
+## Practice Scoring Policy
+
+Path and flow/drop-height scores accumulate only while the user is actively pouring during an active recipe event. Idle time during an event does not penalize technique scores. Pouring outside an active recipe event remains penalized. The practice engine remains local-only and does not write BrewSession or BrewLog.
