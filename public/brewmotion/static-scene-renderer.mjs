@@ -71,8 +71,15 @@ export class StaticSceneRenderer {
       cancelFrame:this.#cancelFrame,
       ResizeObserverClass:this.#ResizeObserverClass,
       pixelRatioCap:this.#pixelRatioCap,
+      detachInputs:()=>this.#detachRendererInputs(),
+      stopAudio:()=>this.#audioEngine.stopSources(),
+      disposeTransient:()=>this.#disposeRendererResources(),
       onStatus:status=>{
-        if(status.status==="stopped") { this.#manualInputController?.dispose(); this.#manualInputController=null; this.#manualPourMode=false; this.#practiceEngine?.setPouring(false); this.#cameraController?.dispose(); this.#cameraController=null; this.#audioEngine.stopSources(); this.#dynamicScope.dispose(); this.#dynamicMeshes={}; this.#dynamicThermalNorm=-1; this.#resources.dispose(); }
+        if(status.status==="stopped") {
+          this.#manualPourMode=false;
+          this.#practiceEngine?.setPouring(false);
+          if(this.#canvas?.dataset)this.#canvas.dataset.manualPouring="false";
+        }
         this.#onStatus(status);
       }
     });
@@ -96,7 +103,6 @@ export class StaticSceneRenderer {
       return this;
     } catch(error) {
       this.#host.stop("scene-mount-failed");
-      this.#resources.dispose();
       throw error;
     }
   }
@@ -158,13 +164,13 @@ export class StaticSceneRenderer {
   dispose() {
     if(this.#disposed) return false;
     this.#disposed=true;
-    this.#host?.stop("renderer-unmount");
-    this.#manualInputController?.dispose(); this.#manualInputController=null;
-    this.#practiceEngine?.setPouring(false); this.#manualPourMode=false;
-    this.#cameraController?.dispose(); this.#cameraController=null;
+    if(this.#host) this.#host.stop("renderer-unmount");
+    else {
+      this.#detachRendererInputs();
+      this.#audioEngine.stopSources();
+      this.#disposeRendererResources();
+    }
     this.#audioEngine.dispose();
-    this.#dynamicScope.dispose(); this.#dynamicMeshes={}; this.#dynamicThermalNorm=-1;
-    this.#resources.dispose();
     this.#host=null;
     this.#meshes=null;
     this.#program=null;
@@ -238,6 +244,25 @@ export class StaticSceneRenderer {
       activeDrip:renderState?.extractedRatio>0,
       nowMs:timestampMs
     });
+  }
+
+  #detachRendererInputs() {
+    const errors=[];
+    try{this.#manualInputController?.dispose();}catch(error){errors.push(error);}
+    this.#manualInputController=null;
+    try{this.#practiceEngine?.setPouring(false);}catch(error){errors.push(error);}
+    try{this.#cameraController?.dispose();}catch(error){errors.push(error);}
+    this.#cameraController=null;
+    this.#manualPourMode=false;
+    this.#lastPracticeTimestamp=0;
+    if(errors.length)throw new AggregateError(errors,"Renderer input detachment failed");
+  }
+
+  #disposeRendererResources() {
+    const errors=[...this.#dynamicScope.dispose(),...this.#resources.dispose()];
+    this.#dynamicScope=new ResourceScope();
+    this.#dynamicMeshes={};this.#dynamicStateKey="";this.#dynamicThermalNorm=-1;
+    if(errors.length)throw new AggregateError(errors,"Renderer resource disposal failed");
   }
 
   #screenToBed(clientX,clientY) {
