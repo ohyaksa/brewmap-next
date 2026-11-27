@@ -60,6 +60,10 @@ export class RendererViewAdapter {
     if (sessionKey === null || sessionKey === undefined || sessionKey === "") {
       throw new TypeError("A non-empty Host session key is required");
     }
+    // Duplicate lifecycle delivery for the current session must not erase
+    // an already accepted View or reopen its revision sequence.
+    if (this.#activeSession === sessionKey) return;
+
     this.#activeSession = sessionKey;
     this.#lastAccepted = null;
     this.#acceptedView = null;
@@ -123,6 +127,11 @@ export class RendererViewAdapter {
       } catch (error) {
         return this.#reject("REVISION_COMPARISON_FAILED", { error });
       }
+      // The Host contract comparator is tri-state. Reject every other
+      // value (including NaN, undefined, strings, or magnitudes beyond one).
+      if (order !== -1 && order !== 0 && order !== 1) {
+        return this.#reject("INVALID_REVISION_COMPARISON");
+      }
       if (order === 0) {
         if (digest === this.#lastAccepted.digest) {
           return Object.freeze({
@@ -134,8 +143,7 @@ export class RendererViewAdapter {
         }
         return this.#reject("REVISION_CONFLICT");
       }
-      if (order < 0) return this.#reject("STALE_VIEW");
-      if (order !== 1) return this.#reject("INVALID_REVISION_COMPARISON");
+      if (order === -1) return this.#reject("STALE_VIEW");
     }
 
     let immutableView;
