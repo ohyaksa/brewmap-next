@@ -172,3 +172,91 @@ test("login core can be instantiated before password-change adapters are added",
   assert.deepEqual(user, { uid: "uid-login-only", userId: "user456" });
   assert.deepEqual(calls[0], { virtualEmail: "user456@auth.brewmap.app", password: "legacy" });
 });
+
+
+// ALL-010 internal security-boundary tests. These are not official BMN-TC IDs.
+test("ALL-010 T-01: provider sign-in error messages never escape with password or virtual alias", async () => {
+  const password = "SecretPass-7788";
+  const virtualEmail = "user123@auth.brewmap.app";
+  const h = makeHarness({
+    failSignIn: {
+      code: "auth/internal-error",
+      message: `provider rejected ${password} for ${virtualEmail}`
+    }
+  });
+  const error = await h.service.signInWithPassword({ userId: "User123", password })
+    .then(() => null, value => value);
+  assert.equal(error?.code, "INVALID_CREDENTIALS");
+  assert.equal(error?.message, "INVALID_CREDENTIALS");
+  assert.equal(error.message.includes(password), false);
+  assert.equal(error.message.includes(virtualEmail), false);
+});
+
+test("ALL-010 T-01: provider password-update error messages never escape with secrets", async () => {
+  const password = "NewSecret-8899";
+  const virtualEmail = "user123@auth.brewmap.app";
+  const h = makeHarness({
+    failUpdate: {
+      code: "auth/internal-error",
+      message: `failed for ${password} at ${virtualEmail}`
+    }
+  });
+  const error = await h.service.changeOwnPassword({
+    currentPassword: "CurrentSecret-1122",
+    newPassword: password,
+    confirmNewPassword: password
+  }).then(() => null, value => value);
+  assert.equal(error?.code, "PASSWORD_CHANGE_RESULT_UNKNOWN");
+  assert.equal(error?.message, "PASSWORD_CHANGE_RESULT_UNKNOWN");
+  assert.equal(error.message.includes(password), false);
+  assert.equal(error.message.includes(virtualEmail), false);
+});
+
+test("ALL-010 T-02: missing aliasDomain is rejected at service construction", () => {
+  const auth = {
+    async signInWithEmailAndPassword() { return { uid: "uid-1" }; },
+    async signOut() {}
+  };
+  assert.throws(
+    () => createAuthService({ auth }),
+    error => error?.code === "AUTH_ALIAS_DOMAIN_REQUIRED"
+  );
+});
+
+test("ALL-010 T-02: aliasDomain validation follows the existing identity contract", () => {
+  const auth = {
+    async signInWithEmailAndPassword() { return { uid: "uid-1" }; },
+    async signOut() {}
+  };
+  for (const aliasDomain of ["not a domain", "auth.example.com", "auth.example", "auth..brewmap.app", "@brewmap.app"]) {
+    assert.throws(
+      () => createAuthService({ auth, aliasDomain }),
+      error => error?.code === "AUTH_ALIAS_DOMAIN_INVALID"
+    );
+  }
+  assert.doesNotThrow(() => createAuthService({ auth, aliasDomain: "auth.brewmap.app" }));
+});
+
+test("ALL-010 T-03: Audit-pending result contains no password, virtual alias, or auth token", async () => {
+  const password = "SecretNew-5566";
+  const virtualEmail = "user123@auth.brewmap.app";
+  const authToken = "eyJhbGciOiJIUzI1NiJ9.private.signature";
+  const h = makeHarness({ failAudit: true });
+  const result = await h.service.changeOwnPassword({
+    currentPassword: "SecretCurrent-4455",
+    newPassword: password,
+    confirmNewPassword: password,
+    virtualEmail,
+    idToken: authToken,
+    accessToken: authToken
+  });
+  assert.deepEqual(result, {
+    status: "PASSWORD_CHANGED_AUDIT_PENDING",
+    credentialChanged: true,
+    auditRecorded: false
+  });
+  const serialized = JSON.stringify(result);
+  for (const secret of [password, virtualEmail, authToken, "SecretCurrent-4455"]) {
+    assert.equal(serialized.includes(secret), false);
+  }
+});
