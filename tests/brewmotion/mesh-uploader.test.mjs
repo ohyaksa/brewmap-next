@@ -18,7 +18,7 @@ const cpu=(n)=>({vertexCount:n,strideFloats:10,data:new Float32Array(n*10)});
 
 test("uploadMeshData creates an owned GPU mesh and releases once",()=>{
   const gl=mockGl(), mesh=uploadMeshData(gl,cpu(3));
-  assert.equal(mesh.vertexCount,3);assert.equal(mesh.strideBytes,40);assert.equal(mesh.owned,true);
+  assert.equal(mesh.vertexCount,3);assert.equal(mesh.strideBytes,40);assert.equal(mesh.byteLength,120);assert.equal(mesh.owned,true);
   assert.equal(mesh.release(),true);assert.equal(mesh.release(),false);
   assert.deepEqual(gl.calls,["bind","upload","delete"]);
 });
