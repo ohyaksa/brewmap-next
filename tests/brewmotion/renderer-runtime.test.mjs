@@ -4,7 +4,7 @@ import {
   ResourceScope, createOwnedBuffer, combineMeshesOutputFirst,
   RendererSafeStop, AudioSourceRegistry, observeWebGLContext,
   compileShader, linkProgram
-} from "../public/brewmotion/renderer-runtime.mjs";
+} from "../../public/brewmotion/renderer-runtime.mjs";
 
 test("ResourceScope disposes in reverse order and remains idempotent", () => {
   const calls = [];
