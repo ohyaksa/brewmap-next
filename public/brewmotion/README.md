@@ -36,3 +36,8 @@ These tests exercise ownership and cleanup logic with mocks. They do not constit
 ## Renderer Host
 
 `renderer-host.mjs` provides the browser mount lifecycle, WebGL canvas sizing, ResizeObserver cleanup, RAF scheduling, host-owned frame-state projection, and terminal Safe-Stop on context loss or render exceptions. RAF timestamps are visual-only and never replace BrewTimer/Timer Core elapsed time. Unit tests: `node --test tests/brewmotion/*.test.mjs`.
+
+
+## CPU Geometry Toolkit
+
+`geometry.mjs` provides pure CPU mesh builders for triangle data, guide tubes/cylinders, spheres, Y-axis frusta, disks, rings, tori, and boxes. The shared vertex layout is 10 Float32 values (position 3, normal 3, RGBA 4). Geometry builders do not access WebGL; GPU upload remains the responsibility of an explicitly owned scene/mesh uploader.
