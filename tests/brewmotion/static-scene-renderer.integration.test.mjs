@@ -85,6 +85,9 @@ test("StaticSceneRenderer context loss stops rendering without deleting lost-con
   assert.equal(h.frames.size,0);
   assert.equal(h.calls.includes("deleteBuffer"),false);
   assert.equal(h.calls.includes("deleteProgram"),false);
+  assert.equal(h.renderer.resourceSnapshot.trackedBufferCount,0,
+    "a context-lost Renderer must report no live GPU buffers");
+  assert.equal(h.renderer.resourceSnapshot.trackedGpuBufferPayloadBytes,0);
 });
 
 test("StaticSceneRenderer draws dynamic meshes from the Host frame-state projection",()=>{
