@@ -46,3 +46,6 @@ These tests exercise ownership and cleanup logic with mocks. They do not constit
 ## GPU Mesh Ownership
 
 `mesh-uploader.mjs` converts the CPU 10-float vertex layout to owned WebGL buffers, concatenates CPU meshes without mutating sources, performs output-first GPU mesh replacement, and tracks scene-owned meshes through `MeshOwner`. Borrowed meshes are never released by the combine helper. If output upload fails, source meshes remain intact.
+
+
+Geometry validation coverage includes finite vertex data, primitive bounds/counts, and invalid dimension rejection. GPU upload and source replacement have independent ownership tests.
