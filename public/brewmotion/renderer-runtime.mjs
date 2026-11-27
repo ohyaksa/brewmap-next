@@ -96,6 +96,7 @@ export class RendererSafeStop {
   #stopAudio;
   #disposeTransient;
   #notifyUi;
+  #lastCleanupErrors = [];
 
   constructor({ cancelFrame, detachInputs, stopAudio, disposeTransient, notifyUi } = {}) {
     this.#cancelFrame = cancelFrame;
@@ -106,6 +107,7 @@ export class RendererSafeStop {
   }
 
   get stopped() { return this.#stopped; }
+  get lastCleanupErrors() { return [...this.#lastCleanupErrors]; }
   setAnimationFrame(id) {
     if (this.#stopped) return false;
     this.#rafId = id || 0;
@@ -116,16 +118,18 @@ export class RendererSafeStop {
   stop(reason = "renderer-stop") {
     if (this.#stopped) return false;
     this.#stopped = true;
+    const cleanupErrors = [];
     const runCore = (fn, ...args) => {
       if (typeof fn !== "function") return;
-      try { fn(...args); } catch { /* continue remaining cleanup */ }
+      try { fn(...args); } catch (error) { cleanupErrors.push(error); }
     };
     if (this.#rafId) runCore(this.#cancelFrame, this.#rafId);
     this.#rafId = 0;
     runCore(this.#detachInputs);
     runCore(this.#stopAudio);
     runCore(this.#disposeTransient);
-    try { this.#notifyUi?.(reason); } catch { /* UI failure cannot undo Safe-Stop */ }
+    try { this.#notifyUi?.(reason, [...cleanupErrors]); } catch (error) { cleanupErrors.push(error); }
+    this.#lastCleanupErrors = cleanupErrors;
     return true;
   }
 }
