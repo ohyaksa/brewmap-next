@@ -39,3 +39,27 @@ test("manual pour controller releases capture and stops pouring on dispose",()=>
   assert.ok(canvas.calls.some(x=>x[0]==="release"&&x[1]===7));
   assert.equal(canvas.listeners.size,0);
 });
+
+test("manual pour pointer cancellation releases capture and ends pouring once",()=>{
+  const canvas=makeCanvas(),pouring=[];
+  const input=new ManualPourInputController({canvas,project:()=>[0,0],onPouring:value=>pouring.push(value)});
+  canvas.emit("pointerdown",{button:0,pointerId:11,clientX:1,clientY:1});
+  canvas.emit("pointercancel",{pointerId:11});
+  canvas.emit("lostpointercapture",{pointerId:11});
+  assert.deepEqual(pouring,[true,false]);
+  assert.deepEqual(canvas.calls,[["capture",11],["release",11]]);
+  assert.equal(input.pouring,false);
+  input.dispose();
+});
+
+test("manual pour pointer ignores unrelated pointer release and ends on lost capture",()=>{
+  const canvas=makeCanvas(),pouring=[];
+  const input=new ManualPourInputController({canvas,project:()=>[0,0],onPouring:value=>pouring.push(value)});
+  canvas.emit("pointerdown",{button:0,pointerId:12,clientX:1,clientY:1});
+  canvas.emit("pointerup",{pointerId:99});
+  assert.equal(input.pouring,true);
+  canvas.emit("lostpointercapture",{pointerId:12});
+  assert.deepEqual(pouring,[true,false]);
+  assert.equal(input.pouring,false);
+  input.dispose();
+});
