@@ -109,3 +109,12 @@ RendererHost suspends its visual RAF while the document is hidden and resumes re
 ## Practice Scoring Policy
 
 Path and flow/drop-height scores accumulate only while the user is actively pouring during an active recipe event. Idle time during an event does not penalize technique scores. Pouring outside an active recipe event remains penalized. The practice engine remains local-only and does not write BrewSession or BrewLog.
+
+
+## Manual Pour Pointer Cancellation
+
+The manual input controller ends the active pour on pointerup, pointercancel, or lostpointercapture. Ending is idempotent for a pointer ID: duplicate cancellation/lost-capture notifications do not emit a second stop transition. Renderer disposal releases any active pointer capture and ends local practice input.
+
+## Dynamic Scene Cache Invalidation
+
+The dynamic GPU scene cache key includes manual pour trail points in addition to the current impact position and water state. This ensures a changed path trail invalidates the cached geometry even when the pointer is stationary or water accumulation has reached its cap. Candidate-first GPU replacement remains in place: the previous valid scene is retained until all candidate meshes upload successfully.
