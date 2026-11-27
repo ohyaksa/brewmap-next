@@ -228,7 +228,7 @@ test("ALL-010 T-02: aliasDomain validation follows the existing identity contrac
     async signInWithEmailAndPassword() { return { uid: "uid-1" }; },
     async signOut() {}
   };
-  for (const aliasDomain of ["not a domain", "auth.example.com", "auth.example", "auth..brewmap.app", "@brewmap.app"]) {
+  for (const aliasDomain of ["not a domain", "example.com", "auth.example", "auth..brewmap.app", "@brewmap.app"]) {
     assert.throws(
       () => createAuthService({ auth, aliasDomain }),
       error => error?.code === "AUTH_ALIAS_DOMAIN_INVALID"
