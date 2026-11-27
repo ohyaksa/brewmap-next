@@ -10,6 +10,7 @@ import { uploadMeshData, MeshOwner } from "./mesh-uploader.mjs";
 import { OrbitCameraController } from "./camera-controller.mjs";
 import { buildDynamicSceneMeshes } from "./dynamic-scene.mjs";
 import { ResourceScope } from "./renderer-runtime.mjs";
+import { BrewMotionAudioEngine } from "./audio-engine.mjs";
 
 export function perspective(fovy, aspect, near, far) {
   const f=1/Math.tan(fovy/2), nf=1/(near-far);
@@ -40,15 +41,16 @@ export function multiplyMatrices(a,b) {
 }
 
 export class StaticSceneRenderer {
-  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
   #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
   #disposed=false;
 
-  constructor({canvas,dripper="v60",onStatus=()=>{},requestFrame,cancelFrame,ResizeObserverClass,pixelRatioCap=2,getFrameState=()=>null}) {
+  constructor({canvas,dripper="v60",onStatus=()=>{},requestFrame,cancelFrame,ResizeObserverClass,pixelRatioCap=2,getFrameState=()=>null,AudioContextClass}) {
     if(!canvas) throw new TypeError("canvas is required");
     if(!["v60","blueBottle","kalita"].includes(dripper)) throw new RangeError("Unsupported dripper");
     this.#canvas=canvas; this.#dripper=dripper; this.#onStatus=onStatus;
     this.#requestFrame=requestFrame; this.#cancelFrame=cancelFrame; this.#ResizeObserverClass=ResizeObserverClass; this.#pixelRatioCap=pixelRatioCap; this.#getFrameState=getFrameState;
+    this.#audioEngine=new BrewMotionAudioEngine({AudioContextClass});
   }
 
   get dripper() { return this.#dripper; }
@@ -67,7 +69,7 @@ export class StaticSceneRenderer {
       ResizeObserverClass:this.#ResizeObserverClass,
       pixelRatioCap:this.#pixelRatioCap,
       onStatus:status=>{
-        if(status.status==="stopped") { this.#cameraController?.dispose(); this.#cameraController=null; this.#dynamicScope.dispose(); this.#dynamicMeshes={}; this.#resources.dispose(); }
+        if(status.status==="stopped") { this.#cameraController?.dispose(); this.#cameraController=null; this.#audioEngine.stopSources(); this.#dynamicScope.dispose(); this.#dynamicMeshes={}; this.#resources.dispose(); }
         this.#onStatus(status);
       }
     });
@@ -96,6 +98,11 @@ export class StaticSceneRenderer {
     }
   }
 
+  setAudioEnabled(enabled) {
+    if(this.#disposed) return false;
+    return enabled===true?this.#audioEngine.enable():this.#audioEngine.disable();
+  }
+
   setDripper(type) {
     if(!["v60","blueBottle","kalita"].includes(type)) throw new RangeError("Unsupported dripper");
     if(this.#disposed) return false;
@@ -109,6 +116,7 @@ export class StaticSceneRenderer {
     this.#disposed=true;
     this.#host?.stop("renderer-unmount");
     this.#cameraController?.dispose(); this.#cameraController=null;
+    this.#audioEngine.dispose();
     this.#dynamicScope.dispose(); this.#dynamicMeshes={};
     this.#resources.dispose();
     this.#host=null;
@@ -172,6 +180,14 @@ export class StaticSceneRenderer {
     draw(dynamic.liquid,3,true,false,thermalNorm);
     draw(dynamic.drips,3,true,false,thermalNorm);
     draw(dynamic.steam,0,true,false,-1);
+    this.#audioEngine.update({
+      isPouring:frameState?.isPouring===true,
+      isRunning:frameState?.isRunning===true,
+      flowRate:frameState?.flowRate,
+      dropHeightCm:frameState?.dropHeightCm,
+      activeDrip:frameState?.extractedRatio>0,
+      nowMs:timestampMs
+    });
   }
 
   #refreshDynamicScene(gl,frameState,timestampMs=0) {
