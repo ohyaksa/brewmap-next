@@ -120,3 +120,17 @@ test("RendererHost suspends visual RAF while hidden and resumes without stopping
   h.host.stop("test");
   assert.equal(listeners.size,0);
 });
+
+test("RendererHost exposes bounded rolling frame-time diagnostics",()=>{
+  const h=makeHarness();
+  h.host.start();
+  let [id,frame]=[...h.frames.entries()][0];h.frames.delete(id);frame(100);
+  [id,frame]=[...h.frames.entries()][0];h.frames.delete(id);frame(116);
+  const snapshot=h.host.performanceSnapshot;
+  assert.equal(snapshot.sampleCount,2);
+  assert.equal(snapshot.lastFrameIntervalMs,16);
+  assert.ok(Number.isFinite(snapshot.lastRenderMs)&&snapshot.lastRenderMs>=0);
+  assert.ok(Number.isFinite(snapshot.averageRenderMs)&&snapshot.averageRenderMs>=0);
+  assert.ok(Number.isFinite(snapshot.p95RenderMs)&&snapshot.p95RenderMs>=0);
+  h.host.stop("test");
+});
