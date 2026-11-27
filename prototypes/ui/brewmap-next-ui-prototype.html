@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f3ee">
+  <title>BrewMap Next — UI Prototype</title>
+  <style>
+    :root{color-scheme:light;--ink:#20241f;--muted:#70766e;--line:#e5e3dc;--paper:#fbfaf7;--panel:#fff;--green:#315d49;--green-soft:#eaf1eb;--amber:#9a6a2e;--shadow:0 8px 28px rgba(34,42,34,.07)}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Inter,Pretendard,"Noto Sans KR",system-ui,sans-serif}
+    button,input,select{font:inherit}button{cursor:pointer}a{color:inherit}
+    .app{min-height:100vh;display:grid;grid-template-columns:248px minmax(0,1fr)}
+    aside{position:sticky;top:0;height:100vh;background:#f2f0e9;border-right:1px solid var(--line);padding:24px 16px;display:flex;flex-direction:column;gap:28px}
+    .brand{padding:0 10px}.brand small{display:block;color:var(--muted);font-size:11px;letter-spacing:.16em;text-transform:uppercase}.brand strong{display:block;font-size:22px;letter-spacing:-.04em}
+    .nav-label{padding:0 12px;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+    nav{display:grid;gap:5px}.nav-btn{display:flex;align-items:center;gap:12px;width:100%;border:0;background:transparent;color:#4f554e;padding:11px 12px;border-radius:12px;text-align:left}
+    .nav-btn:hover{background:#e9e7df}.nav-btn[aria-current=page]{background:var(--green);color:white}.nav-icon{width:22px;text-align:center;font-size:17px}
+    .aside-note{margin-top:auto;padding:14px;border:1px solid #dedbd1;border-radius:14px;color:var(--muted);font-size:12px}
+    main{min-width:0;padding:32px clamp(18px,4vw,56px) 72px;max-width:1440px;width:100%;margin:auto}
+    .topline{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:32px}.eyebrow{font-size:11px;color:var(--muted);letter-spacing:.13em;text-transform:uppercase;font-weight:700}
+    h1{font-size:clamp(27px,4vw,38px);line-height:1.15;letter-spacing:-.045em;margin:6px 0 8px}.sub{color:var(--muted);margin:0;max-width:720px}
+    .user-chip{border:1px solid var(--line);background:white;border-radius:999px;padding:8px 12px;color:var(--muted);font-size:12px;white-space:nowrap}
+    .notice{background:#f7f1e6;border:1px solid #eadfc9;border-radius:12px;padding:12px 14px;color:#6d5735;font-size:13px;margin:24px 0}
+    .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:var(--shadow);min-width:0}
+    .span-12{grid-column:span 12}.span-8{grid-column:span 8}.span-6{grid-column:span 6}.span-4{grid-column:span 4}
+    .card h2{font-size:16px;margin:0 0 6px;letter-spacing:-.02em}.muted{color:var(--muted)}.metric{font-size:30px;font-weight:700;letter-spacing:-.05em;margin:10px 0 2px}
+    .card-head{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:16px}.pill{font-size:11px;padding:4px 8px;border-radius:999px;background:var(--green-soft);color:var(--green);font-weight:700}
+    .btn{border:1px solid var(--line);background:white;border-radius:10px;padding:9px 13px;color:var(--ink);font-weight:600}.btn:hover{border-color:#aab8ac}.btn-primary{background:var(--green);border-color:var(--green);color:white}.btn-quiet{background:transparent}
+    .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.list{display:grid;gap:0}.list-row{display:flex;justify-content:space-between;gap:16px;padding:13px 0;border-top:1px solid var(--line);align-items:center}.list-row:first-child{border-top:0}.list-row strong{display:block;font-size:14px}.list-row small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+    .search{width:100%;border:1px solid var(--line);border-radius:10px;padding:11px 12px;background:#fff;outline:none}.search:focus{border-color:var(--green);box-shadow:0 0 0 3px #315d4918}
+    .empty{padding:28px 16px;text-align:center;border:1px dashed #d7d5cd;border-radius:14px;color:var(--muted)}.empty strong{display:block;color:var(--ink);margin-bottom:5px}
+    .step{display:flex;gap:12px;padding:14px 0;border-top:1px solid var(--line)}.step:first-child{border-top:0}.step-num{width:28px;height:28px;display:grid;place-items:center;border-radius:50%;background:var(--green-soft);color:var(--green);font-weight:700;flex:none}
+    .tag{display:inline-block;border:1px solid var(--line);padding:4px 8px;border-radius:8px;font-size:12px;color:var(--muted);margin:3px 4px 0 0}
+    .mobile-nav{display:none}.view{display:none}.view.active{display:block}
+    .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:#202a23;color:white;padding:11px 16px;border-radius:12px;box-shadow:var(--shadow);transition:.2s;z-index:5;max-width:calc(100vw - 32px);font-size:13px}.toast.show{opacity:1;transform:translate(-50%,0)}
+    @media(max-width:900px){.app{grid-template-columns:1fr}aside{display:none}main{padding:24px 18px 100px}.mobile-nav{position:fixed;z-index:4;display:grid;grid-template-columns:repeat(5,1fr);gap:3px;bottom:0;left:0;right:0;padding:8px 6px calc(8px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line)}.mobile-nav .nav-btn{display:grid;justify-items:center;gap:2px;padding:7px 2px;font-size:10px}.mobile-nav .nav-icon{font-size:17px}.span-8,.span-6,.span-4{grid-column:span 12}.topline{margin-bottom:24px}.user-chip{display:none}}
+    @media(min-width:901px) and (max-width:1120px){.span-4{grid-column:span 6}}
+  </style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><small>Personal coffee system</small><strong>BrewMap Next</strong></div>
+    <div><div class="nav-label">Workspace</div><nav id="sideNav">
+      <button class="nav-btn" data-view="home" aria-current="page"><span class="nav-icon">⌂</span>Overview</button>
+      <button class="nav-btn" data-view="beans"><span class="nav-icon">◉</span>Beans</button>
+      <button class="nav-btn" data-view="recipes"><span class="nav-icon">≋</span>Recipes</button>
+      <button class="nav-btn" data-view="brewlog"><span class="nav-icon">▤</span>BrewLog</button>
+      <button class="nav-btn" data-view="brewiq"><span class="nav-icon">◇</span>BrewIQ</button>
+      <button class="nav-btn" data-view="brewlink"><span class="nav-icon">↗</span>BrewLink</button>
+      <button class="nav-btn" data-view="vault"><span class="nav-icon">▣</span>BrewVault</button>
+      <button class="nav-btn" data-view="motion"><span class="nav-icon">◷</span>BrewMotion</button>
+    </nav></div>
+    <div class="aside-note"><strong>UI concept prototype</strong><br>화면 구조와 이동 흐름 확인용입니다. 실제 계정·저장소·Firebase와 연결되지 않습니다.</div>
+  </aside>
+  <main>
+    <div class="topline"><div><div class="eyebrow">BrewMap / Workspace</div><h1 id="pageTitle">오늘의 커피</h1><p class="sub" id="pageSub">원두부터 추출 기록까지, 나의 커피 경험을 한곳에서 관리합니다.</p></div><div class="user-chip">UI Prototype · Demo only</div></div>
+    <div class="notice">시연용 화면입니다. 표시되는 상태와 예시 항목은 실제 저장 데이터가 아니며, 어떤 데이터도 서버에 저장되지 않습니다.</div>
+
+    <section class="view active" id="view-home">
+      <div class="grid">
+        <article class="card span-4"><div class="eyebrow">Beans</div><div class="metric">—</div><div class="muted">등록된 원두</div><div class="actions"><button class="btn" data-go="beans">원두 보기</button><button class="btn btn-primary" data-demo="원두 등록 화면은 데이터 계약 확정 후 연결됩니다.">원두 등록</button></div></article>
+        <article class="card span-4"><div class="eyebrow">Recipes</div><div class="metric">—</div><div class="muted">저장된 레시피</div><div class="actions"><button class="btn" data-go="recipes">레시피 보기</button><button class="btn btn-primary" data-demo="레시피 편집/버전 저장은 실제 저장 계약 연결 후 활성화됩니다.">새 레시피</button></div></article>
+        <article class="card span-4"><div class="eyebrow">BrewLog</div><div class="metric">—</div><div class="muted">누적 추출 기록</div><div class="actions"><button class="btn" data-go="brewlog">기록 보기</button><button class="btn btn-primary" data-go="motion">추출 시작</button></div></article>
+        <article class="card span-8"><div class="card-head"><div><h2>빠른 시작</h2><div class="muted">업무를 선택하면 해당 화면으로 이동합니다.</div></div><span class="pill">Mobile first</span></div><div class="grid"><div class="span-6"><div class="step"><span class="step-num">1</span><div><strong>원두 선택</strong><div class="muted">BeanMaster와 구매 로트 확인</div></div></div></div><div class="span-6"><div class="step"><span class="step-num">2</span><div><strong>레시피 검토</strong><div class="muted">저장된 RecipeVersion 선택</div></div></div></div><div class="span-6"><div class="step"><span class="step-num">3</span><div><strong>계산 확인</strong><div class="muted">필요하면 BrewIQ에서 질량 변환</div></div></div></div><div class="span-6"><div class="step"><span class="step-num">4</span><div><strong>추출 및 기록</strong><div class="muted">BrewMotion 후 BrewLog 작성</div></div></div></div></div></article>
+        <article class="card span-4"><h2>도구 모음</h2><div class="list"><div class="list-row"><div><strong>BrewIQ</strong><small>레시피 질량 변환</small></div><button class="btn" data-go="brewiq">열기</button></div><div class="list-row"><div><strong>BrewLink</strong><small>기록 간 관계 탐색</small></div><button class="btn" data-go="brewlink">열기</button></div><div class="list-row"><div><strong>BrewVault</strong><small>백업과 복구</small></div><button class="btn" data-go="vault">열기</button></div></div></article>
+      </div>
+    </section>
+
+    <section class="view" id="view-beans"><div class="grid">
+      <article class="card span-12"><div class="card-head"><div><h2>Bean Library</h2><div class="muted">원두 마스터와 구매별 로트를 구분해 관리합니다.</div></div><button class="btn btn-primary" data-demo="원두 등록은 BeanMaster 필수 필드/검증 계약 연결 후 활성화됩니다.">+ 원두 등록</button></div><input class="search" id="beanSearch" placeholder="원두명, 국가, 지역 검색" aria-label="원두 검색"><div class="empty" style="margin-top:14px"><strong>표시할 원두 데이터가 없습니다</strong>실제 BeanMaster 데이터 연결 후 원두 목록과 구매 이력이 표시됩니다.</div></article>
+      <article class="card span-6"><h2>BeanMaster</h2><p class="muted">원두 자체의 고유 정보</p><span class="tag">원두명</span><span class="tag">산지</span><span class="tag">농장/생산자</span><span class="tag">품종</span><span class="tag">가공 방식</span></article>
+      <article class="card span-6"><h2>Purchase / CoffeeLot</h2><p class="muted">구매할 때마다 별도 기록</p><span class="tag">구매처/상품</span><span class="tag">구매일</span><span class="tag">로스팅일</span><span class="tag">중량/가격</span><span class="tag">로트번호</span></article>
+    </div></section>
+
+    <section class="view" id="view-recipes"><div class="grid">
+      <article class="card span-12"><div class="card-head"><div><h2>Recipe Library</h2><div class="muted">수동 레시피와 불변 RecipeVersion 이력을 관리합니다.</div></div><button class="btn btn-primary" data-demo="레시피 작성은 확정 Recipe 입력/검증 계약과 저장 기능 연결 후 활성화됩니다.">+ 레시피 작성</button></div><input class="search" placeholder="레시피명 또는 추출 방식 검색" aria-label="레시피 검색"><div class="empty" style="margin-top:14px"><strong>저장된 레시피가 없습니다</strong>실제 Recipe 데이터 연결 후 목록과 버전 이력이 표시됩니다.</div></article>
+      <article class="card span-6"><h2>저장 원칙</h2><p class="muted">저장할 때 새 불변 RecipeVersion을 발행합니다. 기존 버전은 덮어쓰지 않습니다.</p></article>
+      <article class="card span-6"><h2>레시피 항목</h2><p class="muted">추출 방식, 원두량, 접촉수량, 선택적 바이패스 수량 등 승인된 필드만 표시합니다.</p></article>
+    </div></section>
+
+    <section class="view" id="view-brewlog"><div class="grid">
+      <article class="card span-12"><div class="card-head"><div><h2>Brew History</h2><div class="muted">실제 추출 세션과 감각 평가를 기록합니다.</div></div><button class="btn btn-primary" data-go="motion">추출 시작</button></div><div class="empty"><strong>아직 추출 기록이 없습니다</strong>BrewSession 데이터 연결 후 실제 기록이 시간순으로 표시됩니다.</div></article>
+      <article class="card span-6"><h2>실제 측정값</h2><p class="muted">실제로 측정한 값만 실측으로 저장합니다. 미측정 TDS/EY는 임의로 채우지 않습니다.</p></article>
+      <article class="card span-6"><h2>CoffeeNote</h2><p class="muted">아로마, 산미, 단맛, 쓴맛, 바디, 밸런스 및 개인 메모를 기록하고 세션과 연결합니다.</p></article>
+    </div></section>
+
+    <section class="view" id="view-brewiq"><div class="grid">
+      <article class="card span-12"><div class="card-head"><div><h2>Recipe Mass Scaling</h2><div class="muted">현재 저장소에서 확인된 기능: 비례 질량 변환 유틸리티</div></div><span class="pill">Isolated utility</span></div><div class="grid"><div class="span-6"><label class="muted" for="sourceDose">기준 원두량 (g)</label><input class="search" id="sourceDose" type="number" min="0.01" step="0.1" value="15"></div><div class="span-6"><label class="muted" for="targetDose">목표 원두량 (g)</label><input class="search" id="targetDose" type="number" min="0.01" step="0.1" value="30"></div><div class="span-6"><label class="muted" for="contactWater">기준 접촉수량 (g)</label><input class="search" id="contactWater" type="number" min="0.01" step="0.1" value="225"></div><div class="span-6"><label class="muted" for="bypassWater">기준 바이패스 수량 (g, 선택)</label><input class="search" id="bypassWater" type="number" min="0" step="0.1" placeholder="입력하지 않음"></div></div><div class="actions"><button class="btn btn-primary" id="scaleBtn">비례 변환 계산</button><button class="btn" id="scaleReset">초기화</button></div><div id="scaleResult" class="empty" style="margin-top:14px" aria-live="polite"><strong>계산 전</strong>입력값을 확인한 후 계산을 실행하세요.</div></article>
+      <article class="card span-12"><h2>중요한 제한사항</h2><p class="muted">이 계산은 원두량 대비 물 질량의 비례 변환이며, 맛의 동등성이나 추출 성공을 보장하지 않습니다. 시간·온도·분쇄도·푸어 단계는 자동 변경하지 않습니다. TDS/EY 및 향미 예측은 현재 연결되어 있지 않습니다.</p></article>
+    </div></section>
+
+    <section class="view" id="view-brewlink"><div class="grid"><article class="card span-12"><h2>Relationship Explorer</h2><p class="muted">선택한 데이터에서 연결된 원두, 구매 로트, 레시피, 추출 세션, 커피 노트를 탐색합니다.</p><div class="empty"><strong>연결 데이터를 불러올 수 없습니다</strong>실제 관계 데이터와 소유권 확인 기능이 연결되면 이곳에 표시됩니다.</div></article></div></section>
+
+    <section class="view" id="view-vault"><div class="grid"><article class="card span-12"><h2>Personal Data Vault</h2><p class="muted">개인 커피 데이터의 백업 및 복구</p><div class="list"><div class="list-row"><div><strong>데이터 내보내기</strong><small>포함 범위와 파일 검증 정보를 확인한 뒤 생성</small></div><button class="btn" data-demo="백업 파일 생성은 실제 내보내기 기능이 연결되지 않아 실행되지 않습니다.">내보내기</button></div><div class="list-row"><div><strong>백업 가져오기</strong><small>파일 검증과 복구 영향 확인 후 진행</small></div><button class="btn" data-demo="가져오기/복구는 실제 검증·복구 기능이 연결되지 않아 실행되지 않습니다.">가져오기</button></div></div></article></div></section>
+
+    <section class="view" id="view-motion"><div class="grid"><article class="card span-12"><div class="card-head"><div><h2>BrewMotion</h2><div class="muted">추출 실행 화면 구조 시안</div></div><span class="pill">Timer concept</span></div><div class="empty"><strong>실행할 추출 입력이 없습니다</strong>실제 BrewInputSnapshot과 타이머 동작이 연결되기 전에는 추출을 시작할 수 없습니다.</div><div class="actions"><button class="btn" data-go="recipes">레시피 확인</button><button class="btn" data-go="brewiq">BrewIQ 열기</button><button class="btn btn-primary" data-demo="타이머 실행은 실제 BrewInputSnapshot/세션 연결 후 활성화됩니다.">타이머 시작</button></div></article><article class="card span-12"><h2>실행 전 확인 항목</h2><div class="step"><span class="step-num">1</span><div><strong>원두와 구매 로트</strong><div class="muted">선택한 원두/로트 확인</div></div></div><div class="step"><span class="step-num">2</span><div><strong>레시피 또는 수동 입력</strong><div class="muted">사용자가 최종 선택한 입력 확인</div></div></div><div class="step"><span class="step-num">3</span><div><strong>추출 시작 확인</strong><div class="muted">확정된 BrewInputSnapshot을 기준으로 실행</div></div></div></article></div></section>
+  </main>
+</div>
+<nav class="mobile-nav" id="mobileNav" aria-label="주요 메뉴">
+  <button class="nav-btn" data-view="home" aria-current="page"><span class="nav-icon">⌂</span>Home</button>
+  <button class="nav-btn" data-view="beans"><span class="nav-icon">◉</span>Beans</button>
+  <button class="nav-btn" data-view="recipes"><span class="nav-icon">≋</span>Recipes</button>
+  <button class="nav-btn" data-view="brewlog"><span class="nav-icon">▤</span>Log</button>
+  <button class="nav-btn" data-view="motion"><span class="nav-icon">◷</span>Brew</button>
+</nav>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+  const titles={home:["오늘의 커피","원두부터 추출 기록까지, 나의 커피 경험을 한곳에서 관리합니다."],beans:["Beans","원두 마스터와 구매별 로트를 분리해 관리합니다."],recipes:["Recipes","수동 레시피와 불변 버전 이력을 관리합니다."],brewlog:["BrewLog","실제 추출 결과와 커피 노트를 기록합니다."],brewiq:["BrewIQ","계산 입력을 검토하고 질량 변환 결과를 확인합니다."],brewlink:["BrewLink","원두·구매·레시피·추출 기록의 관계를 탐색합니다."],vault:["BrewVault","개인 커피 데이터의 백업과 복구를 관리합니다."],motion:["BrewMotion","확정된 추출 입력을 기준으로 추출을 진행합니다."]};
+  const toastEl=document.getElementById("toast");let toastTimer;
+  function toast(message){toastEl.textContent=message;toastEl.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>toastEl.classList.remove("show"),2600)}
+  function navigate(view){if(!titles[view])return;document.querySelectorAll(".view").forEach(el=>el.classList.toggle("active",el.id==="view-"+view));document.querySelectorAll("[data-view]").forEach(el=>{if(el.dataset.view===view)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current")});document.getElementById("pageTitle").textContent=titles[view][0];document.getElementById("pageSub").textContent=titles[view][1];window.scrollTo({top:0,behavior:"smooth"})}
+  document.addEventListener("click",event=>{const nav=event.target.closest("[data-view]");if(nav)navigate(nav.dataset.view);const go=event.target.closest("[data-go]");if(go)navigate(go.dataset.go);const demo=event.target.closest("[data-demo]");if(demo)toast(demo.dataset.demo)});
+  const beanSearch=document.getElementById("beanSearch");if(beanSearch)beanSearch.addEventListener("input",()=>toast("검색 UI 시안입니다. 실제 원두 데이터와 연결되지 않았습니다."));
+  document.getElementById("scaleBtn").addEventListener("click",()=>{const s=Number(document.getElementById("sourceDose").value),t=Number(document.getElementById("targetDose").value),w=Number(document.getElementById("contactWater").value),b=document.getElementById("bypassWater").value;const out=document.getElementById("scaleResult");if(!Number.isFinite(s)||s<=0||!Number.isFinite(t)||t<=0||!Number.isFinite(w)||w<=0||(b!==""&&(!Number.isFinite(Number(b))||Number(b)<0))){out.innerHTML="<strong>입력값을 확인하세요</strong>원두량과 접촉수량은 0보다 커야 하며, 바이패스 수량은 0 이상이어야 합니다.";return}const f=t/s;const rows=[["목표 원두량",t.toFixed(1)+" g"],["변환 접촉수량",(w*f).toFixed(1)+" g"]];if(b!=="")rows.push(["변환 바이패스 수량",(Number(b)*f).toFixed(1)+" g"]);out.innerHTML="<strong>비례 변환 결과</strong><div style='margin-top:12px;text-align:left'>"+rows.map(r=>"<div class='list-row'><span>"+r[0]+"</span><b>"+r[1]+"</b></div>").join("")+"</div><p class='muted' style='text-align:left;font-size:12px;margin-bottom:0'>시간·온도·분쇄도·푸어 단계는 변경하지 않았습니다. 결과는 검토용이며 저장되지 않습니다.</p>"});
+  document.getElementById("scaleReset").addEventListener("click",()=>{document.getElementById("sourceDose").value="15";document.getElementById("targetDose").value="30";document.getElementById("contactWater").value="225";document.getElementById("bypassWater").value="";document.getElementById("scaleResult").innerHTML="<strong>계산 전</strong>입력값을 확인한 후 계산을 실행하세요."});
+</script>
+</body>
+</html>
