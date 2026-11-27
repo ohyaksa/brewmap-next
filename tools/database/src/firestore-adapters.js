@@ -138,7 +138,7 @@ export function createFirestoreOwnerRepositoryAdapter({ db, sdk, locators, owner
       const snapshot = await sdk.getDocs(q);
       return snapshot.docs.map(deserialize);
     },
-    async updateById(id, patch, { ownerUserId } = {}) {
+    async updateById(id, patch, { ownerUserId, assertMutable } = {}) {
       if (typeof ownerUserId !== "string" || !ownerUserId) {
         throw new Error("OWNER_SCOPE_REQUIRED_FOR_UPDATE");
       }
@@ -151,6 +151,7 @@ export function createFirestoreOwnerRepositoryAdapter({ db, sdk, locators, owner
       const outcome = await sdk.runTransaction(db, async (transaction) => {
         const current = await transaction.get(ref);
         if (!current.exists() || current.data()?.[ownerField] !== ownerUserId) return "NOT_OWNED";
+        if (typeof assertMutable === "function") assertMutable(deserialize(current));
         transaction.update(ref, physicalPatch);
         return "UPDATED";
       });
@@ -161,7 +162,7 @@ export function createFirestoreOwnerRepositoryAdapter({ db, sdk, locators, owner
       if (updated?.ownerUserId !== ownerUserId) throw new Error("OWNER_SCOPE_VIOLATION");
       return updated;
     },
-    async deleteById(id, { ownerUserId } = {}) {
+    async deleteById(id, { ownerUserId, assertDeletable } = {}) {
       if (typeof ownerUserId !== "string" || !ownerUserId) {
         throw new Error("OWNER_SCOPE_REQUIRED_FOR_DELETE");
       }
@@ -169,6 +170,7 @@ export function createFirestoreOwnerRepositoryAdapter({ db, sdk, locators, owner
       return sdk.runTransaction(db, async (transaction) => {
         const current = await transaction.get(ref);
         if (!current.exists() || current.data()?.[ownerField] !== ownerUserId) return false;
+        if (typeof assertDeletable === "function") assertDeletable(deserialize(current));
         transaction.delete(ref);
         return true;
       });
