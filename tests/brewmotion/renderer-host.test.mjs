@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RendererHost } from "../../public/brewmotion/renderer-host.mjs";
 
-function makeHarness({ renderFrame = () => {}, getFrameState = () => null } = {}) {
+function makeHarness({ renderFrame = () => {}, getFrameState = () => null, detachInputs = () => {}, stopAudio = () => {}, disposeTransient = () => {}, onStatus } = {}) {
   const calls = [], listeners = new Map(), frames = new Map();
   let nextId = 1;
   const gl = { viewport: (...args) => calls.push(["viewport", ...args]), isContextLost: () => false };
@@ -14,10 +14,10 @@ function makeHarness({ renderFrame = () => {}, getFrameState = () => null } = {}
     removeEventListener: name => listeners.delete(name)
   };
   const host = new RendererHost({
-    canvas, renderFrame, getFrameState,
+    canvas, renderFrame, getFrameState, detachInputs, stopAudio, disposeTransient,
     requestFrame: fn => { const id = nextId++; frames.set(id, fn); return id; },
     cancelFrame: id => { calls.push(["cancel", id]); frames.delete(id); },
-    onStatus: status => calls.push(["status", status.status])
+    onStatus: onStatus || (status => calls.push(["status", status.status]))
   });
   return { host, calls, listeners, frames, canvas, gl };
 }
@@ -63,4 +63,30 @@ test("RendererHost requestRender schedules only one pending visual frame", () =>
   assert.equal(host.requestRender(), true); assert.equal(frames.size, 1);
   host.requestRender(); assert.equal(frames.size, 1);
   host.stop(); assert.equal(frames.size, 0);
+});
+
+test("RendererHost runs input/audio/resource cleanup before stopped UI notification",()=>{
+  const order=[],statuses=[];
+  const {host}=makeHarness({
+    detachInputs:()=>order.push("detach"),
+    stopAudio:()=>order.push("audio"),
+    disposeTransient:()=>order.push("dispose"),
+    onStatus:status=>{statuses.push(status);if(status.status==="stopped")order.push("ui");}
+  });
+  host.stop("test-stop");
+  assert.deepEqual(order,["detach","audio","dispose","ui"]);
+  assert.equal(statuses.at(-1).reason,"test-stop");
+});
+
+test("RendererHost reports secondary Safe-Stop cleanup errors after attempting all cleanup",()=>{
+  let stoppedStatus;
+  const {host}=makeHarness({
+    detachInputs:()=>{throw new Error("detach failure");},
+    stopAudio:()=>{},
+    disposeTransient:()=>{},
+    onStatus:status=>{if(status.status==="stopped")stoppedStatus=status;}
+  });
+  host.stop("fault");
+  assert.equal(stoppedStatus.cleanupErrors.length,1);
+  assert.match(stoppedStatus.cleanupErrors[0].message,/detach failure/);
 });
