@@ -17,7 +17,7 @@ test("trianglesToMeshData creates position-normal-color vertex layout",()=>{
   const mesh=trianglesToMeshData([[[0,0,0],[1,0,0],[0,1,0],color]]);
   assertMesh(mesh); assert.equal(mesh.vertexCount,3);
   assert.deepEqual([...mesh.data.slice(3,6)],[0,0,1]);
-  assert.deepEqual([...mesh.data.slice(6,10)],color);
+  assert.ok([...mesh.data.slice(6,10)].every((value,index)=>Math.abs(value-color[index])<1e-6));
 });
 
 test("guide tube and cylinder generate finite triangle meshes",()=>{
