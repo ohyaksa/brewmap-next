@@ -3,8 +3,9 @@
  * Render-only CPU geometry. All brew state values are supplied by the Host projection.
  * This module does not calculate authoritative brew time, recipe steps, or BrewSession state.
  */
-import { makeGuideTube, makeSphere, makeDisk, makeTorus } from "./geometry.mjs";
+import { makeSphere, makeTorus } from "./geometry.mjs";
 import { buildLegacyBedScene, calculateThermalState } from "./legacy-bed-model.mjs";
+import { buildGooseneckKettle, buildParabolicStream, buildServerLiquid, buildPourTrail } from "./pour-path.mjs";
 
 const TAU=Math.PI*2;
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
@@ -20,33 +21,6 @@ function merge(meshes) {
   for(const mesh of valid){data.set(mesh.data,offset);offset+=mesh.data.length;}
   return {vertexCount:size/10,strideFloats:10,data};
 }
-function streamMeshes({visualTime,impactPoint,flowRate,dropHeightCm}) {
-  const [x,z]=impactPoint,top=[x+0.18,1.82+dropHeightCm*0.055,z+0.05],bottom=[x,1.105,z];
-  const control=[(top[0]+bottom[0])*0.5,top[1]-0.12,(top[2]+bottom[2])*0.5];
-  const point=t=>{
-    const u=1-t;
-    return [u*u*top[0]+2*u*t*control[0]+t*t*bottom[0],
-      u*u*top[1]+2*u*t*control[1]+t*t*bottom[1],
-      u*u*top[2]+2*u*t*control[2]+t*t*bottom[2]];
-  };
-  const meshes=[],radius=0.006+clamp(flowRate,0,18)*0.00075,col=rgba("#bdefff",0.88);
-  for(let i=0;i<20;i++){
-    const p0=point(i/20),p1=point((i+1)/20);
-    meshes.push(makeGuideTube(p0,p1,radius,radius,col,6));
-  }
-  const drops=[];
-  for(let i=0;i<4;i++){
-    const t=(visualTime*1.7+i*0.23)%1;
-    const p=point(t);
-    drops.push(makeSphere(p,0.012+(i%2)*0.003,rgba("#e3fbff",0.94),6,8));
-  }
-  const impact=[
-    makeTorus([x,1.108,z],0.045+0.018*Math.sin(visualTime*8),0.005,rgba("#a8efff",0.72),24,5),
-    makeTorus([x,1.106,z],0.075+0.02*Math.cos(visualTime*6),0.0035,rgba("#f5d7ab",0.58),24,5)
-  ];
-  return {stream:merge(meshes),drops:merge(drops),impact:merge(impact)};
-}
-
 export function buildDynamicSceneMeshes(input) {
   if(!input||typeof input!=="object"||Array.isArray(input)) throw new TypeError("A frame-state object is required");
   const time=finite(input.timeSec),visualTime=finite(input.visualTimeSec,time);
@@ -77,32 +51,40 @@ export function buildDynamicSceneMeshes(input) {
     totalWaterG:Math.max(1,finite(input.totalWaterG,300)),
     brewTemperatureC:finite(input.brewTemperatureC,94),dropHeightCm,isPouring,dripperType
   });
+  const spoutTip=[impactPoint[0]+0.28,2.0+dropHeightCm*0.055,impactPoint[1]+0.05];
+  const impactEnd=[impactPoint[0],1.105,impactPoint[1]];
+  const flowMin=clamp(finite(input.flowMin,5),0.5,20),flowMax=clamp(finite(input.flowMax,7),0.5,24);
+  const streamScene=isPouring?buildParabolicStream(spoutTip,impactEnd,flowMin,flowMax,visualTime):null;
   const groups={
     bed:bedScene.bed,
     guides:bedScene.guides,
     cutawayParticles:bedScene.cutawayParticles,
     slurry:bedScene.slurry,
     thermalNorm:thermal.normSlurry,
-    stream:{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
+    stream:streamScene?.mesh||{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
+    pourTrail:isPouring&&input.pourEvent?buildPourTrail({event:input.pourEvent,progress:clamp(finite(input.pourProgress,0.85),0,1),agitation,phaseSec:time,waterRatio,impactStrength:input.impactStrength,dripperType,bedShape}):{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
     drops:{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
     impact:{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
-    kettle:merge([
-      makeSphere([0.72,2.05,0.26],0.205,rgba("#9daebc",0.98),12,18),
-      makeGuideTube([0.60,2.08,0.26],[0.43,2.18,0.18],0.105,0.055,rgba("#b5c4d0",0.96),12),
-      makeGuideTube([0.43,2.18,0.18],[0.25,1.99,0.10],0.055,0.018,rgba("#b5c4d0",0.96),10),
-      makeTorus([0.83,2.06,0.26],0.14,0.018,rgba("#8b9ba8",0.98),24,6)
-    ]),
+    kettle:buildGooseneckKettle(spoutTip,{isPouring,flowNorm:clamp(flowRate/12,0,1)}),
     liquid:{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
     drips:{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
     steam:{vertexCount:0,strideFloats:10,data:new Float32Array(0)}
   };
   if(isPouring){
-    const flow=streamMeshes({visualTime,impactPoint,flowRate,dropHeightCm});
-    groups.stream=flow.stream;groups.drops=flow.drops;groups.impact=flow.impact;
+    const pointAt=streamScene.pointAt,drops=[];
+    for(let i=0;i<4;i++){
+      const t=(visualTime*1.7+i*0.23)%1;
+      drops.push(makeSphere(pointAt(t),0.012+(i%2)*0.003,rgba("#e3fbff",0.94),6,8));
+    }
+    groups.drops=merge(drops);
+    groups.impact=merge([
+      makeTorus([impactPoint[0],1.108,impactPoint[1]],0.045+0.018*Math.sin(visualTime*8),0.005,rgba("#a8efff",0.72),24,5),
+      makeTorus([impactPoint[0],1.106,impactPoint[1]],0.075+0.02*Math.cos(visualTime*6),0.0035,rgba("#f5d7ab",0.58),24,5)
+    ]);
   }
   if(extractedRatio>0){
-    const level=-0.405+0.70*extractedRatio,radius=0.555-0.225*extractedRatio;
-    groups.liquid=merge([makeDisk(level,radius,rgba("#6d351b",0.92),48)]);
+    const volumeMl=Math.max(0,finite(input.extractedVolumeMl,extractedRatio*240));
+    groups.liquid=buildServerLiquid(volumeMl,visualTime,true,clamp(finite(input.concentrationRatio,0.4),0,1));
     const dripMeshes=[];
     const span=Math.max(0.08,0.615-level);
     for(let i=0;i<4;i++){
