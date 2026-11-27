@@ -50,10 +50,23 @@ try {
   await audioToggle.click();
   assert.equal(await audioToggle.getAttribute("aria-pressed"), "false");
 
-  // Exercise the explicitly labelled demo timer as a visualization input only.
+  // Exercise the local manual-pour practice input while the demo timer runs.
+  const manualToggle = desktop.locator("#manual-pour-toggle");
+  await manualToggle.click();
+  assert.equal(await manualToggle.getAttribute("aria-pressed"), "true");
   await desktop.locator("#timer-toggle").click();
-  await desktop.waitForTimeout(1100);
+  const canvasBox = await desktop.locator("#brewmotion-canvas").boundingBox();
+  assert.ok(canvasBox);
+  await desktop.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.5);
+  await desktop.mouse.down();
+  await desktop.mouse.move(canvasBox.x + canvasBox.width * 0.56, canvasBox.y + canvasBox.height * 0.55, { steps: 5 });
+  await desktop.waitForTimeout(650);
+  await desktop.mouse.up();
+  const practiceText = await desktop.locator("#manual-pour-status").innerText();
+  assert.match(practiceText, /연습 물량 [1-9]/, "manual pour must accumulate practice water while timer is running");
   await desktop.locator("#timer-toggle").click();
+  await manualToggle.click();
+  assert.equal(await manualToggle.getAttribute("aria-pressed"), "false");
 
   const gl = await desktop.evaluate(() => {
     const canvas = document.querySelector("#brewmotion-canvas");
