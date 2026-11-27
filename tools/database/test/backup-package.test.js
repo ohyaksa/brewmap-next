@@ -48,6 +48,29 @@ test("restore dry-run validates records and never writes", () => {
   assert.equal(result.rejectedRecordCount, 1);
 });
 
+test("restore dry-run requires an explicit validator and rejects invalid validator contracts", () => {
+  const backup = createBackupPackage({ recordsByCollection, createdAt: "2026-11-28T00:00:00.000Z" });
+  assert.throws(
+    () => restoreBackupDryRun({ backupPackage: backup }),
+    /validateRecord must be an explicit function/
+  );
+
+  for (const invalidResult of [undefined, null, true, { valid: true }]) {
+    const result = restoreBackupDryRun({
+      backupPackage: backup,
+      validateRecord: () => invalidResult
+    });
+    assert.equal(result.status, "REJECTED");
+    assert.equal(result.writeCount, 0);
+    assert.equal(result.readyRecordCount, 0);
+    assert.equal(result.rejectedRecordCount, 2);
+    assert.equal(
+      result.issues.every((issue) => issue.errors[0].code === "RESTORE_VALIDATOR_CONTRACT_INVALID"),
+      true
+    );
+  }
+});
+
 test("writes a new backup file without overwriting an existing file", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "brewmap-backup-"));
   const filePath = path.join(directory, "backup.json");
@@ -67,17 +90,24 @@ test("writes a new backup file without overwriting an existing file", async () =
 test("restore writes only when the target explicitly proves it is a demo emulator", async () => {
   const backup = createBackupPackage({ recordsByCollection, createdAt: "2026-11-28T00:00:00.000Z" });
   const writes = [];
+  const validateRecord = () => [];
   await assert.rejects(() => restoreBackupToEmulator({
     backupPackage: backup,
-    target: { projectId: "brewmap-next", assertEmulator: async () => true, writeRecord: async () => {} }
+    target: { projectId: "brewmap-next", assertEmulator: async () => true, writeRecord: async () => {} },
+    validateRecord
   }), /EMULATOR_ONLY_RESTORE_TARGET_REQUIRED/);
+  await assert.rejects(() => restoreBackupToEmulator({
+    backupPackage: backup,
+    target: { projectId: "demo-brewmap-next", assertEmulator: async () => true, writeRecord: async () => {} }
+  }), /validateRecord must be an explicit function/);
   const result = await restoreBackupToEmulator({
     backupPackage: backup,
     target: {
       projectId: "demo-brewmap-next",
       assertEmulator: async () => true,
       writeRecord: async (item) => writes.push(item)
-    }
+    },
+    validateRecord
   });
   assert.equal(result.writeCount, 2);
   assert.equal(writes.length, 2);
