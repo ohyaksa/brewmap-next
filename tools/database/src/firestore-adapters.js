@@ -125,9 +125,19 @@ export function createFirestoreOwnerRepositoryAdapter({ db, sdk, locators, owner
 
   return Object.freeze({
     async create(record) {
-      const ref = await sdk.addDoc(locators.collection({ db }), serialize(record));
+      if (!record || typeof record.ownerUserId !== "string" || !record.ownerUserId) {
+        throw new Error("OWNER_SCOPE_REQUIRED_FOR_CREATE");
+      }
+      const physicalRecord = serialize(record);
+      if (!physicalRecord || typeof physicalRecord !== "object" || Array.isArray(physicalRecord) ||
+          physicalRecord[ownerField] !== record.ownerUserId) {
+        throw new Error("OWNER_FIELD_SERIALIZATION_MISMATCH");
+      }
+      const ref = await sdk.addDoc(locators.collection({ db }), physicalRecord);
       const snapshot = await sdk.getDoc(ref);
-      return deserialize(snapshot);
+      const created = deserialize(snapshot);
+      if (created?.ownerUserId !== record.ownerUserId) throw new Error("OWNER_SCOPE_VIOLATION");
+      return created;
     },
     async getById(id) {
       const snapshot = await sdk.getDoc(locators.document({ db, id }));
