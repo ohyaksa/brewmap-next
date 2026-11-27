@@ -25,4 +25,4 @@ jobs:
         with:
           node-version: 20
       - name: Run Renderer runtime unit tests
-        run: node --test tests/brewmotion/renderer-runtime.test.mjs
+        run: node --test tests/brewmotion/*.test.mjs
