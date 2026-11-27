@@ -10,7 +10,7 @@ const modules = [
   { id: "brewiq", label: "BrewIQ", title: "BrewIQ 질량 변환", description: "기준 레시피의 원두량에 맞춰 명시된 물 질량만 비례 변환합니다." },
   { id: "brewlink", label: "BrewLink", title: "연결 탐색", description: "원두, 구매 로트, 레시피, 추출 기록의 관계를 탐색합니다." },
   { id: "brewvault", label: "BrewVault", title: "백업 및 복구", description: "개인 커피 데이터의 백업·복구 기능을 준비합니다." },
-  { id: "brewmotion", label: "BrewMotion", title: "추출 타이머", description: "일반 경과 시간 타이머입니다. 푸어 단계 자동화는 포함하지 않습니다." },
+  { id: "brewmotion", label: "BrewMotion", title: "3D 브루잉 및 타이머", description: "기존 3D 브루잉 장면을 Next 내부 모듈로 포팅합니다. Timer Core 연결 전 타이머는 별도 데모입니다." },
   { id: "more", label: "More", title: "도구 모음", description: "BrewIQ, BrewLink, BrewVault, BrewMotion 도구로 이동합니다." }
 ];
 
