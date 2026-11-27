@@ -62,11 +62,13 @@ export function buildPourTrail({
   const segments=[],append=(a,b,r0,r1,c)=>segments.push(makeGuideTube(a,b,r0,r1,c,6));
   if(Array.isArray(manualTrailPoints)&&manualTrailPoints.length>1){
     for(let i=0;i<manualTrailPoints.length-1;i++){
-      const u0=i/manualTrailPoints.length,u1=(i+1)/manualTrailPoints.length;
+      const denominator=Math.max(1,manualTrailPoints.length-1);
+      const u0=i/denominator,u1=(i+1)/denominator;
       const p0=manualTrailPoints[i],p1=manualTrailPoints[i+1];
       const y0=calculateBedSurfaceY({radius:Math.hypot(p0[0],p0[1]),angle:Math.atan2(p0[1],p0[0]),agitation,phaseSec,waterRatio,bedShape})+0.014;
       const y1=calculateBedSurfaceY({radius:Math.hypot(p1[0],p1[1]),angle:Math.atan2(p1[1],p1[0]),agitation,phaseSec,waterRatio,bedShape})+0.014;
-      append([p0[0],y0,p0[1]],[p1[0],y1,p1[1]],0.002+0.0065*u0,0.002+0.0065*u1,lerpColor("#2ca388","#7bf5c3",u1,0.25+0.70*u1));
+      // Keep a consistent, visible stroke and lift it slightly above the moving coffee-bed surface.
+      append([p0[0],y0+0.004,p0[1]],[p1[0],y1+0.004,p1[1]],0.0055,0.0055,lerpColor("#2ca388","#7bf5c3",u1,0.42+0.50*u1));
     }
     return merge(segments);
   }
