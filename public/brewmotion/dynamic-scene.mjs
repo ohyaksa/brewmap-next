@@ -3,7 +3,8 @@
  * Render-only CPU geometry. All brew state values are supplied by the Host projection.
  * This module does not calculate authoritative brew time, recipe steps, or BrewSession state.
  */
-import { trianglesToMeshData, makeGuideTube, makeSphere, makeDisk, makeTorus } from "./geometry.mjs";
+import { makeGuideTube, makeSphere, makeDisk, makeTorus } from "./geometry.mjs";
+import { buildLegacyBedScene, calculateThermalState } from "./legacy-bed-model.mjs";
 
 const TAU=Math.PI*2;
 const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
@@ -18,30 +19,6 @@ function merge(meshes) {
   let offset=0;
   for(const mesh of valid){data.set(mesh.data,offset);offset+=mesh.data.length;}
   return {vertexCount:size/10,strideFloats:10,data};
-}
-function bedMesh({time,waterRatio,agitation,impactPoint,isPouring,radialSegments=16,angularSegments=48}) {
-  const triangles=[],radius=0.355,base=rgba("#704126");
-  const point=(r,a)=>{
-    const radial=r/radius;
-    let y=0.925+0.105*(1-radial)+waterRatio*0.018;
-    y+=Math.sin(time*2.4+a*5-r*13)*(0.002+agitation*0.0009)*(0.3+radial);
-    if(isPouring&&impactPoint){
-      const d=Math.hypot(r*Math.cos(a)-impactPoint[0],r*Math.sin(a)-impactPoint[1]);
-      y+=Math.sin(d*48-time*7)*Math.exp(-d*5)*0.018;
-    }
-    return [r*Math.cos(a),y,r*Math.sin(a)];
-  };
-  for(let i=0;i<radialSegments;i++){
-    const r0=radius*i/radialSegments,r1=radius*(i+1)/radialSegments;
-    for(let j=0;j<angularSegments;j++){
-      const a0=TAU*j/angularSegments,a1=TAU*(j+1)/angularSegments;
-      const p00=point(r0,a0),p01=point(r0,a1),p10=point(r1,a0),p11=point(r1,a1);
-      const tone=clamp(0.84-(i/radialSegments)*0.12+(Math.sin(a0*7+time)*0.025),0.65,0.95);
-      const col=[base[0]*tone,base[1]*tone,base[2]*tone,1];
-      triangles.push([p00,p10,p11,col],[p00,p11,p01,col]);
-    }
-  }
-  return trianglesToMeshData(triangles);
 }
 function streamMeshes({visualTime,impactPoint,flowRate,dropHeightCm}) {
   const [x,z]=impactPoint,top=[x+0.18,1.82+dropHeightCm*0.055,z+0.05],bottom=[x,1.105,z];
@@ -82,9 +59,30 @@ export function buildDynamicSceneMeshes(input) {
     ? [clamp(finite(input.impactPoint[0]),-0.34,0.34),clamp(finite(input.impactPoint[1]),-0.34,0.34)]
     : [0,0];
   const isPouring=input.isPouring===true;
+  const dripperType=input.dripperType||"v60";
+  const bedShape=input.bedShape||{
+    dome:isPouring?1:(waterRatio>0?0.55:0),
+    crater:isPouring?0:(waterRatio>0?0.45:1),
+    phase:isPouring?"POUR":waterRatio>0?"DRAIN":"PRE_POUR"
+  };
+  const bedScene=buildLegacyBedScene({
+    timeSec:time,waterRatio,agitation,impactPoint:[impactPoint[0],0,impactPoint[1]],
+    impactStrength:clamp(finite(input.impactStrength,isPouring?0.8:0.15),0,1),
+    isPouring,dripperType,cutaway:input.cutaway===true,showGuides:input.showGuides===true,
+    bedShape,slurryGrams:Math.max(0,finite(input.slurryGrams,waterRatio*55)),
+    grindSize:input.grindSize||"medium"
+  });
+  const thermal=calculateThermalState({
+    timeSec:time,currentWaterG:Math.max(0,finite(input.currentWaterG,waterRatio*300)),
+    totalWaterG:Math.max(1,finite(input.totalWaterG,300)),
+    brewTemperatureC:finite(input.brewTemperatureC,94),dropHeightCm,isPouring,dripperType
+  });
   const groups={
-    bed:bedMesh({time,waterRatio,agitation,impactPoint,isPouring}),
-    slurry:merge([makeDisk(1.075+waterRatio*0.07,0.08+waterRatio*0.19,rgba("#5b2c17",0.82),40)]),
+    bed:bedScene.bed,
+    guides:bedScene.guides,
+    cutawayParticles:bedScene.cutawayParticles,
+    slurry:bedScene.slurry,
+    thermalNorm:thermal.normSlurry,
     stream:{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
     drops:{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
     impact:{vertexCount:0,strideFloats:10,data:new Float32Array(0)},
