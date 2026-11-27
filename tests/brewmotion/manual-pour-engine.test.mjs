@@ -25,7 +25,7 @@ test("manual practice scores position, flow, drop height and water independently
   engine.setFlowRate(6.5);
   engine.setDropHeightCm(4);
   engine.setPouring(true);
-  const state=engine.advance({dt:0.1,elapsedSec:4,playing:true});
+  const state=engine.advance({dt:0.1,elapsedSec:3.75,playing:true});
   assert.ok(state.manualWater>0);
   assert.equal(state.trail.length,1);
   assert.equal(state.scores.path,100);
