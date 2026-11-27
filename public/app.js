@@ -192,6 +192,18 @@ function bindModule(id, generation) {
             agitation: 4,
             cutaway: previewCutaway,
             temperatureNorm: Math.max(0.05, 1 - elapsedSeconds / 240),
+            bedShape: {
+              dome: previewPouring ? 1 : (elapsedSeconds > 0 ? 0.55 : 0),
+              crater: previewPouring ? 0 : (elapsedSeconds > 0 ? 0.45 : 1),
+              phase: previewPouring ? "POUR" : (elapsedSeconds > 0 ? "DRAIN" : "PRE_POUR")
+            },
+            slurryGrams: Math.min(90, elapsedSeconds * 0.5),
+            currentWaterG: Math.min(345, elapsedSeconds / 150 * 300),
+            totalWaterG: 300,
+            brewTemperatureC: 94,
+            grindSize: "medium",
+            impactStrength: previewPouring ? 0.8 : 0.1,
+            showGuides: previewCutaway,
             showSteam: true
           }),
           onStatus: paintRendererStatus
