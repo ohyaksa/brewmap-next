@@ -24,6 +24,7 @@ let renderGeneration = 0;
 let previewPouring = false;
 let previewCutaway = false;
 let previewAudioEnabled = false;
+let previewThermal = false;
 
 function escapeText(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -33,7 +34,7 @@ function escapeText(value) {
 
 function shell() {
   const generation = ++renderGeneration;
-  if (activeModule !== "brewmotion") { previewPouring = false; previewCutaway = false; }
+  if (activeModule !== "brewmotion") { previewPouring = false; previewCutaway = false; previewThermal = false; }
   if (rendererInstance) { rendererInstance.dispose(); rendererInstance = null; previewAudioEnabled = false; }
   const current = modules.find((item) => item.id === activeModule) || modules[0];
   app.innerHTML = `
@@ -97,7 +98,7 @@ function renderModule(id) {
       <div class="panel-heading"><div><h2>3D 브루잉 시뮬레이션</h2><p>정적 모델과 커피 베드·물줄기·추출액 시각화 미리보기</p></div><span class="mini-tag">Renderer 연결</span></div>
       <div class="brewmotion-stage"><canvas id="brewmotion-canvas" aria-label="BrewMotion 3D 브루잉 장면"></canvas></div>
       <p id="brewmotion-renderer-status" class="small-note" role="status" aria-live="polite">3D Renderer 초기화 중</p>
-      <div class="brewmotion-preview-controls"><button id="preview-pour-toggle" class="secondary-button" type="button" aria-pressed="false">물줄기 미리보기</button><button id="preview-cutaway-toggle" class="secondary-button" type="button" aria-pressed="false">단면 보기</button><button id="preview-audio-toggle" class="secondary-button" type="button" aria-pressed="false">ASMR 사운드</button></div>
+      <div class="brewmotion-preview-controls"><button id="preview-pour-toggle" class="secondary-button" type="button" aria-pressed="false">물줄기 미리보기</button><button id="preview-cutaway-toggle" class="secondary-button" type="button" aria-pressed="false">단면 보기</button><button id="preview-audio-toggle" class="secondary-button" type="button" aria-pressed="false">ASMR 사운드</button><button id="preview-thermal-toggle" class="secondary-button" type="button" aria-pressed="false">열화상 보기</button></div>
       <p class="small-note">3D 물·추출액 높이는 아래 데모 타이머의 경과값을 시각화합니다. 물줄기는 별도 미리보기 조작이며 실제 푸어 기록이나 BrewSession을 생성하지 않습니다.</p>
       <div class="brewmotion-drippers" role="group" aria-label="드리퍼 선택">
         <button type="button" class="secondary-button" data-dripper="v60" aria-pressed="true">Hario V60</button>
@@ -192,6 +193,7 @@ function bindModule(id, generation) {
             agitation: 4,
             cutaway: previewCutaway,
             temperatureNorm: Math.max(0.05, 1 - elapsedSeconds / 240),
+            thermalMode: previewThermal,
             bedShape: {
               dome: previewPouring ? 1 : (elapsedSeconds > 0 ? 0.55 : 0),
               crater: previewPouring ? 0 : (elapsedSeconds > 0 ? 0.45 : 1),
@@ -222,6 +224,12 @@ function bindModule(id, generation) {
           cutawayToggle.textContent = previewCutaway ? "단면 보기 해제" : "단면 보기";
         });
         const audioToggle = document.querySelector("#preview-audio-toggle");
+        const thermalToggle = document.querySelector("#preview-thermal-toggle");
+        thermalToggle?.addEventListener("click", () => {
+          previewThermal = !previewThermal;
+          thermalToggle.setAttribute("aria-pressed", previewThermal ? "true" : "false");
+          thermalToggle.textContent = previewThermal ? "열화상 해제" : "열화상 보기";
+        });
         audioToggle?.addEventListener("click", () => {
           const nextEnabled = !previewAudioEnabled;
           try {
@@ -275,6 +283,9 @@ function bindModule(id, generation) {
       elapsedSeconds = 0;
       previewPouring = false;
       previewCutaway = false;
+      previewThermal = false;
+      const thermalToggle = document.querySelector("#preview-thermal-toggle");
+      if (thermalToggle) { thermalToggle.setAttribute("aria-pressed", "false"); thermalToggle.textContent = "열화상 보기"; }
       const pourToggle = document.querySelector("#preview-pour-toggle");
       const cutawayToggle = document.querySelector("#preview-cutaway-toggle");
       if (pourToggle) { pourToggle.setAttribute("aria-pressed", "false"); pourToggle.textContent = "물줄기 미리보기"; }
