@@ -61,3 +61,11 @@ test("disposed camera controller ignores further interaction",()=>{
   element.emit("wheel",{deltaY:500});
   assert.deepEqual(camera.state,initial);
 });
+
+test("disposing during an active drag releases pointer capture",()=>{
+  const element=makeElement(),camera=new OrbitCameraController({element});
+  element.emit("pointerdown",{button:0,pointerId:12,clientX:2,clientY:3});
+  camera.dispose();
+  assert.ok(element.calls.some(x=>x[0]==="release"&&x[1]===12));
+  assert.equal(element.listeners.size,0);
+});
