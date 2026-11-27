@@ -89,3 +89,8 @@ Geometry validation coverage includes finite vertex data, primitive bounds/count
 ## Legacy Pour / Kettle / Server Geometry
 
 `pour-path.mjs` ports the legacy `targetFor` bloom/heavy/standard/reverse paths, event duration calculation, active pour trail, recipe guide path, gooseneck kettle geometry, parabolic stream, and server volume-level geometry. Dynamic preview now uses the volume-derived server liquid surface and the legacy stream/kettle builders. The current UI supplies a labelled standard-pour preview event; actual recipe events must come from the authoritative Recipe/Host projection before production use.
+
+
+## Manual Pour Practice (Local Only)
+
+`manual-pour-engine.mjs` ports a local practice timeline and scoring model for path accuracy, flow/drop-height accuracy, and total water amount. `manual-pour-input.mjs` maps pointer/touch gestures onto the bed plane; in practice mode, orbit pointer dragging is suspended and restored on exit. Flow rate and drop height can be adjusted from the BrewMotion UI. The current practice recipe is a clearly labelled demonstration recipe and all practice values remain in memory; nothing is written to BrewLog or BrewSession.
