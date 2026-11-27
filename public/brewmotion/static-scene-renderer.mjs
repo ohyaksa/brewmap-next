@@ -176,6 +176,7 @@ export class StaticSceneRenderer {
     draw(dynamic.cutawayParticles,3,true,frameState?.cutaway===true,thermalNorm);
     draw(dynamic.slurry,3,true,frameState?.cutaway===true,thermalNorm);
     draw(dynamic.stream,3,true,false,-1);
+    draw(dynamic.pourTrail,3,true,false,-1);
     draw(dynamic.drops,3,true,false,-1);
     draw(dynamic.impact,3,true,false,-1);
     draw(dynamic.kettle,0,false,false,-1);
@@ -204,6 +205,8 @@ export class StaticSceneRenderer {
       timeSec:frameState.timeSec,waterRatio:frameState.waterRatio,extractedRatio:frameState.extractedRatio,
       isPouring:frameState.isPouring,impactPoint:frameState.impactPoint,flowRate:frameState.flowRate,
       dropHeightCm:frameState.dropHeightCm,agitation:frameState.agitation,cutaway:frameState.cutaway,
+      flowMin:frameState.flowMin,flowMax:frameState.flowMax,pourEvent:frameState.pourEvent,pourProgress:frameState.pourProgress,
+      extractedVolumeMl:frameState.extractedVolumeMl,concentrationRatio:frameState.concentrationRatio,
       temperatureNorm:frameState.temperatureNorm,thermalMode:frameState.thermalMode,showSteam:frameState.showSteam,
       bedShape:frameState.bedShape,slurryGrams:frameState.slurryGrams,currentWaterG:frameState.currentWaterG,
       totalWaterG:frameState.totalWaterG,brewTemperatureC:frameState.brewTemperatureC,grindSize:frameState.grindSize,
