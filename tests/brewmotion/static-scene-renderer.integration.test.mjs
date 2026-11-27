@@ -43,12 +43,16 @@ test("StaticSceneRenderer mounts, draws static scene, and releases resources on 
   const h=makeHarness();
   h.renderer.mount();
   assert.equal(h.frames.size,1);
+  assert.ok(h.listeners.has("pointerdown"));
+  assert.ok(h.listeners.has("wheel"));
   let [id,frame]=[...h.frames.entries()][0];h.frames.delete(id);frame(16);
   assert.ok(h.calls.some(x=>Array.isArray(x)&&x[0]==="draw"));
   assert.equal(h.renderer.running,true);
   assert.equal(h.renderer.dispose(),true);
   assert.equal(h.renderer.dispose(),false);
   assert.equal(h.frames.size,0);
+  assert.equal(h.listeners.has("pointerdown"),false);
+  assert.equal(h.listeners.has("wheel"),false);
   assert.ok(h.calls.includes("deleteProgram"));
   assert.ok(h.calls.includes("deleteBuffer"));
 });
