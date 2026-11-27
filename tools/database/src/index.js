@@ -16,6 +16,7 @@ export {
   createFirestorePasswordAuditAdapter,
   createFirestoreOwnerRepositoryAdapter
 } from "./firestore-adapters.js";
+export { createFirestoreIdempotentDocumentWriter } from "./firestore-idempotency.js";
 export { createFirestoreAuthAccountStateAdapter } from "./firestore-auth-service-adapters.js";
 export { createSchemaValidator, validateDatabaseFile } from "./schema-validator.js";
 export {
