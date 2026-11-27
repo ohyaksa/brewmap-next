@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createFirestoreIdempotentDocumentWriter } from "../src/index.js";
+
+function fixture() {
+  const rows = new Map();
+  const sdk = {
+    async runTransaction(_db, callback) {
+      const writes = [];
+      const transaction = {
+        async get(ref) {
+          const data = rows.get(ref.id);
+          return { exists: () => data !== undefined, data: () => data };
+        },
+        set(ref, data) { writes.push([ref.id, data]); }
+      };
+      const result = await callback(transaction);
+      for (const [id, data] of writes) rows.set(id, data);
+      return result;
+    },
+    async getDoc(ref) {
+      const data = rows.get(ref.id);
+      return { id: ref.id, exists: () => data !== undefined, data: () => data };
+    }
+  };
+  const writer = createFirestoreIdempotentDocumentWriter({
+    db: {},
+    sdk,
+    document: ({ id }) => ({ id }),
+    serialize: (record) => ({ owner_user_id: record.ownerUserId, value: record.value }),
+    deserialize: (snapshot) => ({ id: snapshot.id, ...snapshot.data() })
+  });
+  return { writer, rows };
+}
+
+test("idempotent writer creates once and returns the same record for identical retries", async () => {
+  const { writer, rows } = fixture();
+  const first = await writer.createOnce({
+    id: "stable-record-1",
+    record: { ownerUserId: "owner-a", value: "bean" }
+  });
+  const retry = await writer.createOnce({
+    id: "stable-record-1",
+    record: { value: "bean", ownerUserId: "owner-a" }
+  });
+  assert.equal(first.status, "CREATED");
+  assert.equal(retry.status, "EXISTING");
+  assert.equal(rows.size, 1);
+  assert.equal(retry.record.id, "stable-record-1");
+});
+
+test("idempotent writer rejects reuse of an ID with a different payload", async () => {
+  const { writer, rows } = fixture();
+  await writer.createOnce({
+    id: "stable-record-2",
+    record: { ownerUserId: "owner-a", value: "first" }
+  });
+  await assert.rejects(() => writer.createOnce({
+    id: "stable-record-2",
+    record: { ownerUserId: "owner-a", value: "different" }
+  }), /IDEMPOTENCY_CONFLICT/);
+  assert.equal(rows.get("stable-record-2").value, "first");
+});
+
+test("idempotent writer requires explicit stable identity and valid serialization", async () => {
+  const { writer } = fixture();
+  await assert.rejects(() => writer.createOnce({ id: "", record: { value: "x" } }), /stable, caller-approved/);
+  const invalid = createFirestoreIdempotentDocumentWriter({
+    db: {},
+    sdk: { runTransaction: async () => "CREATED", getDoc: async () => ({ exists: () => false }) },
+    document: () => ({}),
+    serialize: () => null,
+    deserialize: () => ({})
+  });
+  await assert.rejects(() => invalid.createOnce({ id: "x", record: { value: "x" } }), /IDEMPOTENCY_SERIALIZER_CONTRACT_INVALID/);
+});
