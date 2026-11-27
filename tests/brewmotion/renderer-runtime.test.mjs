@@ -85,6 +85,8 @@ test("RendererSafeStop latches first and continues all cleanup despite failures"
   assert.equal(stop.stop("again"), false);
   assert.equal(stop.allowsMutation(), false);
   assert.deepEqual(calls, ["raf", "inputs", "audio", "transient", "ui"]);
+  assert.equal(stop.lastCleanupErrors.length,2);
+  assert.match(stop.lastCleanupErrors[0].message,/input/);
 });
 
 test("AudioSourceRegistry stops source/gain pairs without closing AudioContext", () => {
