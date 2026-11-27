@@ -1,0 +1,144 @@
+/**
+ * BrewMotion Static Scene Renderer
+ * First visual scene port: table, glass server, and three dripper choices.
+ * It owns only Renderer GPU resources; no Timer Core or BrewSession mutations.
+ */
+import { RendererHost } from "./renderer-host.mjs";
+import { createBrewMotionProgram } from "./renderer-program.mjs";
+import { buildStaticSceneAssets } from "./static-scene.mjs";
+import { uploadMeshData, MeshOwner } from "./mesh-uploader.mjs";
+
+export function perspective(fovy, aspect, near, far) {
+  const f=1/Math.tan(fovy/2), nf=1/(near-far);
+  return [f/aspect,0,0,0,0,f,0,0,0,0,(far+near)*nf,-1,0,0,2*far*near*nf,0];
+}
+
+export function lookAt(eye, center, up) {
+  let z=[eye[0]-center[0],eye[1]-center[1],eye[2]-center[2]];
+  let zl=Math.hypot(...z)||1; z=z.map(v=>v/zl);
+  let x=[up[1]*z[2]-up[2]*z[1],up[2]*z[0]-up[0]*z[2],up[0]*z[1]-up[1]*z[0]];
+  let xl=Math.hypot(...x)||1; x=x.map(v=>v/xl);
+  const y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]];
+  return [
+    x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,
+    -(x[0]*eye[0]+x[1]*eye[1]+x[2]*eye[2]),
+    -(y[0]*eye[0]+y[1]*eye[1]+y[2]*eye[2]),
+    -(z[0]*eye[0]+z[1]*eye[1]+z[2]*eye[2]),1
+  ];
+}
+
+export function multiplyMatrices(a,b) {
+  if(a?.length!==16||b?.length!==16) throw new TypeError("4x4 matrices are required");
+  const out=new Array(16);
+  for(let c=0;c<4;c++) for(let r=0;r<4;r++) {
+    out[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];
+  }
+  return out;
+}
+
+export class StaticSceneRenderer {
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null;
+  #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
+  #disposed=false;
+
+  constructor({canvas,dripper="v60",onStatus=()=>{}}) {
+    if(!canvas) throw new TypeError("canvas is required");
+    if(!["v60","blueBottle","kalita"].includes(dripper)) throw new RangeError("Unsupported dripper");
+    this.#canvas=canvas; this.#dripper=dripper; this.#onStatus=onStatus;
+  }
+
+  get dripper() { return this.#dripper; }
+  get running() { return this.#host?.running===true; }
+
+  mount() {
+    if(this.#host) throw new Error("StaticSceneRenderer is already mounted");
+    if(this.#disposed) throw new Error("StaticSceneRenderer is disposed");
+    const assets=buildStaticSceneAssets();
+    this.#host=new RendererHost({
+      canvas:this.#canvas,
+      renderFrame:frame=>this.#render(frame),
+      onStatus:status=>{
+        if(status.status==="stopped") this.#resources.dispose();
+        this.#onStatus(status);
+      }
+    });
+    try {
+      this.#program=this.#resources.own(createBrewMotionProgram(this.#host.gl));
+      this.#meshes={
+        opaque:this.#resources.own(uploadMeshData(this.#host.gl,assets.opaqueStatic)),
+        server:this.#resources.own(uploadMeshData(this.#host.gl,assets.serverGlass)),
+        v60:this.#resources.own(uploadMeshData(this.#host.gl,assets.drippers.v60)),
+        blueBottle:this.#resources.own(uploadMeshData(this.#host.gl,assets.drippers.blueBottle)),
+        kalita:this.#resources.own(uploadMeshData(this.#host.gl,assets.drippers.kalita)),
+        v60Paper:this.#resources.own(uploadMeshData(this.#host.gl,assets.papers.v60)),
+        blueBottlePaper:this.#resources.own(uploadMeshData(this.#host.gl,assets.papers.blueBottle)),
+        kalitaPaper:this.#resources.own(uploadMeshData(this.#host.gl,assets.papers.kalita))
+      };
+      this.#host.start();
+      return this;
+    } catch(error) {
+      this.#host.stop("scene-mount-failed");
+      this.#resources.dispose();
+      throw error;
+    }
+  }
+
+  setDripper(type) {
+    if(!["v60","blueBottle","kalita"].includes(type)) throw new RangeError("Unsupported dripper");
+    if(this.#disposed) return false;
+    this.#dripper=type;
+    this.#host?.requestRender();
+    return true;
+  }
+
+  dispose() {
+    if(this.#disposed) return false;
+    this.#disposed=true;
+    this.#host?.stop("renderer-unmount");
+    this.#resources.dispose();
+    this.#host=null;
+    this.#meshes=null;
+    this.#program=null;
+    return true;
+  }
+
+  #render({gl,width,height}) {
+    if(!this.#program||!this.#meshes) throw new Error("Static scene resources are not ready");
+    gl.clearColor(0.035,0.065,0.095,1);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+    gl.useProgram(this.#program.program);
+    const eye=[
+      this.#target[0]+this.#distance*Math.cos(this.#pitch)*Math.sin(this.#yaw),
+      this.#target[1]+this.#distance*Math.sin(this.#pitch),
+      this.#target[2]+this.#distance*Math.cos(this.#pitch)*Math.cos(this.#yaw)
+    ];
+    const vp=multiplyMatrices(perspective(40*Math.PI/180,width/Math.max(1,height),0.1,30),lookAt(eye,this.#target,[0,1,0]));
+    const u=this.#program.uniforms,a=this.#program.attributes;
+    gl.uniformMatrix4fv(u.uVP,false,new Float32Array(vp));
+    gl.uniform3f(u.uLight,-0.55,1.25,0.85);
+    gl.uniform3f(u.uEye,eye[0],eye[1],eye[2]);
+    gl.uniform1i(u.uCutaway,0); gl.uniform1i(u.uThermal,0);
+    gl.uniform1f(u.uTempNorm,-1); gl.uniform3f(u.uImpactPos,0,0,0);
+
+    const draw=(mesh,material,transparent)=>{
+      if(!mesh||!mesh.buffer||mesh.vertexCount===0) return;
+      gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);
+      gl.enableVertexAttribArray(a.aPosition); gl.vertexAttribPointer(a.aPosition,3,gl.FLOAT,false,40,0);
+      gl.enableVertexAttribArray(a.aNormal); gl.vertexAttribPointer(a.aNormal,3,gl.FLOAT,false,40,12);
+      gl.enableVertexAttribArray(a.aColor); gl.vertexAttribPointer(a.aColor,4,gl.FLOAT,false,40,24);
+      gl.uniform1i(u.uMat,material);
+      if(transparent){gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);}
+      else {gl.disable(gl.BLEND);gl.depthMask(true);}
+      gl.drawArrays(gl.TRIANGLES,0,mesh.vertexCount);
+      if(transparent){gl.disable(gl.BLEND);gl.depthMask(true);}
+    };
+
+    draw(this.#meshes.opaque,0,false);
+    draw(this.#meshes.server,2,true);
+    const dripper=this.#dripper==="blueBottle"?"blueBottle":this.#dripper;
+    const material=this.#dripper==="blueBottle"?5:this.#dripper==="kalita"?6:2;
+    draw(this.#meshes[dripper+"Paper"],4,true);
+    draw(this.#meshes[dripper],material,true);
+  }
+}
