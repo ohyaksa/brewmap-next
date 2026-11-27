@@ -24,5 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Check application shell syntax
+        run: node --check public/app.js
       - name: Run Renderer runtime unit tests
         run: node --test tests/brewmotion/*.test.mjs
