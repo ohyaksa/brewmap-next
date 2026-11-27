@@ -4,12 +4,12 @@ on:
     branches:
       - feat/20-brewmotion-renderer-20261127
     paths:
-      - "public/brewmotion/**"
+      - "public/**"
       - "tests/brewmotion/**"
       - ".github/workflows/brewmotion-runtime.yml"
   pull_request:
     paths:
-      - "public/brewmotion/**"
+      - "public/**"
       - "tests/brewmotion/**"
   workflow_dispatch:
 
@@ -28,3 +28,18 @@ jobs:
         run: node --check public/app.js
       - name: Run Renderer runtime unit tests
         run: node --test tests/brewmotion/*.test.mjs
+      - name: Install Playwright
+        run: npm install --no-save --no-package-lock playwright@1.56.0
+      - name: Install Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Start BrewMap Next static server
+        run: |
+          python3 -m http.server 4173 --directory public >/tmp/brewmotion-http.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/brewmotion-http.log
+          exit 1
+      - name: Run desktop and mobile WebGL browser smoke tests
+        run: node tests/brewmotion/browser-smoke.mjs
