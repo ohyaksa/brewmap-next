@@ -362,3 +362,95 @@ The seven decisions in the 00_10 final decision are accepted as implementation c
 
 ---
 Document prepared by 02 DB / Firebase under BM-00-DEC-20261128-TIMER-FREE-001.
+
+
+---
+
+## 9. HostSessionAuthority physical adapter integration addendum — 2026-11-28
+
+### 9.1 Implementation
+
+02 added the physical transaction adapter:
+
+- tools/timer-authority/src/firestore-rest-host-session-persistence.mjs
+- Factory: createFirestoreRestHostSessionPersistence()
+- Create transaction: runCreateBrewSessionTransaction(work)
+- Cancel transaction: runHostCancelTransaction(work)
+- Shared Gate adapter: createFirestoreRestHostSessionGateTransactionPort()
+  - readHostSessionGate()
+  - stageOpenGate()
+  - stageHostCancel()
+
+The adapter binds every transaction-context method to the same Firestore REST transaction object supplied by client.runTransaction().
+
+**Create path**
+1. Resolve authenticated identity and verify the Actor Master document at actors/{actor_id}.
+2. Resolve the logical Session ID to a physical BrewSession document ID through a mandatory injected, proof-bearing locator.
+3. Map and validate the BrewSession record through mandatory injected mapping/Schema validation functions.
+4. Stage brew_sessions/{documentId} with create-only precondition.
+5. Stage the initial OPEN HostSessionGate through the same transaction.
+6. If Gate staging or commit fails, the parent write is rolled back with the transaction.
+7. Exact replay with the same Session ID, same mapped record, and a verified existing Gate returns without duplicate writes.
+
+**Cancel path**
+1. Resolve the authenticated identity and read/verify the BrewSession parent in the transaction.
+2. Verify owner_actor_id against the canonical Actor.
+3. Read the shared HostSessionGate and run the existing 03 evaluator.
+4. Stage CANCEL_COMMITTED and its durable result in the same Gate document and same transaction.
+5. persistHostCancelResult() verifies the result staged by the Gate helper; it does not add a second collection or field.
+6. Exact replay returns the prior durable Gate result without a duplicate write. Timer START contends on this same Gate path.
+
+### 9.2 Cross-branch integration evidence
+
+Pinned 03_4 HostSessionAuthority source:
+- PR #20
+- Branch feat/03-host-session-authority-20261128
+- Commit 44813787647946ad0312b7470f3b47f4f6d9140d
+- File tools/host-session-authority/src/host-session-authority.mjs
+
+02 branch at the CI run:
+- Branch feat/02-timer-authority-physical-proposal-20261128
+- Commit f717d5c44684d36b21a1d6999a407bab99447f6d
+
+GitHub Actions:
+- Timer Authority Worker Run #73: SUCCESS
+  - Unit / adapter suite: 32 PASS / 0 FAIL
+  - Firestore REST Emulator: existing Timer Worker 3 PASS / 0 FAIL
+  - Actual 03_4 HostSessionAuthority → 02 REST adapter Emulator integration: 1 PASS / 0 FAIL
+  - Total Firestore Emulator scenarios in this workflow: 4 PASS / 0 FAIL
+- DB Safety Run #228: SUCCESS
+  - Unit: 82 PASS / 0 FAIL
+  - Auth / Firestore Emulator: 2 PASS / 0 FAIL
+
+Relevant tests:
+- tests/timer-authority/firestore-rest-host-session-persistence.test.mjs
+- tests/timer-authority/host-session-authority-firestore-emulator.test.mjs
+- tests/timer-authority/cloudflare-worker-firestore-emulator.test.mjs
+
+### 9.3 Evidence limits — synthetic integration vs actual persisted identity
+
+The cross-branch HostSessionAuthority test executes the actual 03_4 logical Writer against the 02 Firestore REST transaction adapter and a real local Firestore Emulator. It proves the Host Writer's create/cancel transaction wiring and shared Gate behavior within the test fixture.
+
+It does not prove the real persisted Auth UID → IdentityCrosswalk → owner_user_id → Actor mapping, because the integration test deliberately injects a synthetic resolver with oneToOneVerified: true. It also injects a synthetic Session document locator and a test BrewSession mapper/validator. These are not production mappings.
+
+The adapter therefore requires explicit production injections for:
+- resolveOwnerActorInTransaction
+- resolveBrewSessionDocumentIdInTransaction
+- mapBrewSessionDraft
+- validateBrewSessionRecord
+
+No defaults are supplied for those mappings.
+
+### 9.4 Remaining blockers / official decision request
+
+1. **User Account ↔ Actor physical mapping:** 00_10 approved actors/{actor_id} and the logical 1:1 relationship, but the approved Schema / existing repository evidence still does not identify where owner_user_id → actor_id is physically stored. No new collection or field is invented. See PR #3 comment 7240552457.
+2. **Actor status token:** Schema v1.1.0 defines Actor status as string without an enum. The 03 Host Writer expects ACTIVE; 00_10 must confirm the persisted token or direct a contract adjustment. The Emulator fixture's ACTIVE value is synthetic test data, not a Schema enum approval.
+3. **Session locator:** Production sessionId → BrewSession documentId resolver remains mandatory and unverified. The Emulator test's documentId = sessionId is a synthetic fixture only.
+4. **Stable retry identifiers:** PR #20 README requires caller-held stable sessionId / operationId, but the pinned implementation currently generates these internally. 02 requested API/README alignment in PR #20 comment 7240554169.
+5. **Host Cancel result semantics:** Current adapter persists the result in the approved shared HostSessionGate result field in the same transaction; it does not update BrewSession.session_status or invent a Host event field. Any additional Host state field or separate persisted result requires an explicit existing-schema mapping or 00_10 approval.
+
+Until items 1–3 are resolved, the production resolver and Host/Timer write entry point remain fail-closed. The successful Emulator integration is not a Production integration PASS.
+
+### 9.5 Safety
+
+No DB Design v2.4 or BM-SDB Schema v1.1.0 changes; no Production Firebase access; no Security Rules / Indexes / live data changes; no migration; no PR merge or deployment.
