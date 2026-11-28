@@ -160,7 +160,6 @@ function workerRequest(handler, method, sessionId, body) {
     FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\\nAQIDBA==\\n-----END PRIVATE KEY-----",
     // Synthetic Emulator test only; production must not enable before Host Cancel integration is proven.
     BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED: "true",
-    BM_DEBUG_ERRORS: "true",
   });
 }
 
