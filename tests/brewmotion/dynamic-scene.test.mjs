@@ -108,3 +108,16 @@ test("server liquid includes a contained liquid body and bottom cap",()=>{
   checkMesh(groups.liquid);
   assert.ok(groups.liquid.vertexCount>500,"server liquid should include body and surface geometry");
 });
+
+test("small positive extraction volumes create a shallow server pool without invalid frustum height",()=>{
+  for(const volumeMl of [1.01,1.2,1.6,3,5,8]){
+    const groups=buildDynamicSceneMeshes({
+      timeSec:9,waterRatio:0.02,extractedRatio:volumeMl/240,
+      extractedVolumeMl:volumeMl,activeDrip:true
+    });
+    checkMesh(groups.liquid);
+    assert.ok(groups.liquid.vertexCount>0,`server liquid should remain visible at ${volumeMl} mL`);
+  }
+  const empty=buildDynamicSceneMeshes({timeSec:9,extractedRatio:0.001,extractedVolumeMl:1});
+  assert.equal(empty.liquid.vertexCount,0);
+});
