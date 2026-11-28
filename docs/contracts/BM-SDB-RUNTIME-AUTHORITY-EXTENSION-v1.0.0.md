@@ -243,13 +243,19 @@ The 06_3 test suite must separate:
 
 A local unit test or a green Emulator test alone is not evidence of Cloudflare Free 10 ms CPU compliance.
 
+### Current CI evidence (PR #18 Draft)
+
+- GitHub Actions run [#46143821394](https://github.com/ohyaksa/brewmap-next/actions/runs/46143821394) passed: 17 Mock/Unit tests and 3 Firestore REST Emulator integration tests, 0 failures.
+- GitHub Actions run [#46143821468](https://github.com/ohyaksa/brewmap-next/actions/runs/46143821468) passed the existing DB Safety Core regression workflow.
+- The Emulator Worker test uses a synthetic Firebase token/OAuth fixture, injected 1:1 Owner resolver and test-only Authority Service fixture. It exercises the REST transaction adapter, but is not evidence of production identity mapping, Host Cancel writer integration, or live Cloudflare Worker CPU.
+
 ## 14. Blockers and required joint review
 
 1. 02 must verify the actual physical locators and field mappers for Crosswalk, USER_ACCOUNT, Actor and BrewSession. Until then, Timer writes remain fail-closed.
-2. 03_4 must review the Gate fields and state transitions in §8.2 and confirm how the post-start Host Cancel transition integrates with Host state.
-3. The existing Timer Authority Service's in-memory tests do not prove Firestore REST persistence. A REST transaction adapter and Emulator tests are still required.
+2. 03_4/Host must confirm that Host/BrewSession creation initializes one OPEN Gate and the Host Cancel writer updates the same Gate in the same Firestore transaction. The Timer adapter uses the 03_4 pure Gate evaluator; the production Host writer is not yet proven integrated.
+3. The existing 03_4 Timer Authority Service is injected at the Worker boundary. Current Emulator integration tests use a test-only minimal Authority fixture; end-to-end verification with the unchanged 03_4 service plus the verified real Owner/Actor resolver remains outstanding.
 4. A Firebase service-account key in Cloudflare Secrets is a privileged credential. Its minimum IAM permission and key rotation/revocation procedure must be documented before remote verification.
-5. Cloudflare Workers Free and Firestore Spark quotas are shared; no guaranteed capacity is claimed.
+5. Cloudflare Workers Free and Firestore Spark quotas are shared; no guaranteed capacity is claimed. Actual Cloudflare Free 10 ms CPU, memory and subrequest measurements remain UNVERIFIED.
 
 ## 15. Change control
 
