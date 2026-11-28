@@ -71,7 +71,13 @@ async function emulatorFetch(url, init = {}) {
   }
   const headers = new Headers(init.headers || {});
   headers.set("authorization", "Bearer owner");
-  const response = await fetch(url, { ...init, headers });
+  // Firestore calls in this suite must never reach the production Google API.
+  const parsed = new URL(urlText);
+  if (parsed.origin !== "https://firestore.googleapis.com") {
+    throw new Error("NON_EMULATOR_FIRESTORE_REQUEST_BLOCKED:" + parsed.origin);
+  }
+  const emulatorUrl = EMULATOR_ROOT + parsed.pathname + parsed.search;
+  const response = await fetch(emulatorUrl, { ...init, headers });
   if (!response.ok) {
     console.error("EMULATOR_REST_FAILURE", init.method || "GET", urlText, response.status, await response.clone().text());
   }
