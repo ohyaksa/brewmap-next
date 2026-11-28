@@ -39,8 +39,9 @@ export function lookAt(eye, center, up) {
   ];
 }
 
-export function dynamicSceneCacheKey(frameState,dripperType) {
+export function dynamicSceneCacheKey(frameState,dripperType,visualFrame=0) {
   return JSON.stringify({
+    visualFrame,
     timeSec:frameState.timeSec,waterRatio:frameState.waterRatio,extractedRatio:frameState.extractedRatio,
     isPouring:frameState.isPouring,impactPoint:frameState.impactPoint,flowRate:frameState.flowRate,
     dropHeightCm:frameState.dropHeightCm,agitation:frameState.agitation,cutaway:frameState.cutaway,
@@ -326,12 +327,19 @@ export class StaticSceneRenderer {
     draw(dynamic.liquid,3,true,false,-1);
     draw(dynamic.drips,3,true,false,-1);
     draw(dynamic.steam,0,true,false,-1);
+    const audioImpactX=Array.isArray(renderState?.impactPoint)?renderState.impactPoint[0]:0;
+    const audioEventType=renderState?.pourEvent?.type;
     this.#audioEngine.update({
       isPouring:renderState?.isPouring===true,
       isRunning:renderState?.isRunning===true,
       flowRate:renderState?.flowRate,
       dropHeightCm:renderState?.dropHeightCm,
       activeDrip:renderState?.extractedRatio>0,
+      // Spatial position, server fill and bloom phase are visual/audio cues only.
+      pourPositionX:Math.max(-1,Math.min(1,audioImpactX/0.34)),
+      serverLevel:Math.max(0,Math.min(1,(renderState?.extractedVolumeMl||0)/350)),
+      bloomIntensity:audioEventType==="bloom"&&renderState?.isPouring===true?0.85:
+        Math.max(0,Math.min(0.35,(renderState?.waterRatio||0)*0.2)),
       nowMs:timestampMs
     });
   }
@@ -399,10 +407,11 @@ export class StaticSceneRenderer {
       }
       return;
     }
-    const key=dynamicSceneCacheKey(frameState,this.#dripper);
+    // Rebuild at 15 FPS: enough for visible motion while limiting mobile mesh upload cost.
+    const visualFrame=Math.floor(timestampMs/66);
+    const key=dynamicSceneCacheKey(frameState,this.#dripper,visualFrame);
     if(key===this.#dynamicStateKey)return;
-    // The frame key includes visual time; rate-limit even when it changes every RAF tick.
-    if(this.#dynamicStateKey!==""&&timestampMs-this.#lastDynamicBuild<33)return;
+    if(this.#dynamicStateKey!==""&&timestampMs-this.#lastDynamicBuild<66)return;
     // Candidate-first frame replacement: retain the last valid dynamic scene until every new GPU mesh is uploaded.
     const candidateScope=new ResourceScope();
     const gpuGroups={};
