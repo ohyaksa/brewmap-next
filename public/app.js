@@ -192,10 +192,12 @@ function bindModule(id, generation) {
         if (generation !== renderGeneration || activeModule !== "brewmotion" || !canvas) return;
         const practiceEngine = new ManualPourPracticeEngine({
           events: [
-            { id: "bloom", type: "bloom", start: 0, water: 60, flowMin: 6, flowMax: 8, dropCm: 4 },
-            { id: "main", type: "standard", start: 8, water: 180, flowMin: 5, flowMax: 7, dropCm: 5 }
+            { id: "PE-001", type: "bloom", start: 0, water: 40, flowMin: 3, flowMax: 4, dropCm: 3, agitation: 2 },
+            { id: "PE-002", type: "heavy", start: 40, water: 80, flowMin: 8, flowMax: 12, dropCm: 6, agitation: 5 },
+            { id: "PE-003", type: "standard", start: 75, water: 90, flowMin: 5, flowMax: 7, dropCm: 4, agitation: 4 },
+            { id: "PE-004", type: "reverse", start: 110, water: 90, flowMin: 6, flowMax: 8, dropCm: 4, agitation: 4 }
           ],
-          totalWaterG: 240,
+          totalWaterG: 300,
           flowMode: "min"
         });
         rendererInstance = new StaticSceneRenderer({
