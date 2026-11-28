@@ -48,6 +48,8 @@ Saving requires explicit confirmation of the exact candidate digest. If the cand
 ## 4. DB repository port
 
 ### Required adapter methods
+- `getRecipeVersion({ authUid, recipeId, versionId })`: return one RecipeVersion only when the parent Recipe and version both belong to the resolved owner.
+- `listRecipeVersions({ authUid, recipeId, criteria })`: return the parent-bound RecipeVersion history in strictly increasing logical `versionNumber` order. Duplicate, descending or cross-parent rows are rejected by the Recipe Engine.
 
 \`getRecipe({ authUid, recipeId })\`
 - Owner-scoped lookup.
