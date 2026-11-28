@@ -326,6 +326,20 @@ export function createFirestoreRestHostSessionGateTransactionPort({
 
   return Object.freeze({
     /**
+     * Read and verify the shared Gate using the caller-owned transaction.
+     * This is used only for exact Host/BrewSession create replay; it never writes.
+     */
+    async readHostSessionGate({ transaction, sessionId, sessionDocumentId, ownerScopeId } = {}) {
+      requireTransaction(transaction);
+      requiredText(ownerScopeId, "OWNER_SCOPE_ID_REQUIRED");
+      requiredText(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
+      const document = await transaction.getDocument({
+        documentPath: gatePath(sessionDocumentId),
+      });
+      return mapGate(document, sessionId, ownerScopeId).logical;
+    },
+
+    /**
      * Call inside the same transaction that creates the BrewSession document.
      * This method stages exactly one OPEN Gate and never invents an existing one.
      */
