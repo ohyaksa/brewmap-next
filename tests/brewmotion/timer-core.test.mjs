@@ -1016,3 +1016,127 @@ test("server time regression after an existing event is no-write; equal timestam
   assert.equal(core.getState().status, "PAUSED");
 });
 
+test("Timer Core publishes the exact IF-01 Runtime Projection from the server-confirmed read instant", async () => {
+  const sessionId = "projection-session";
+  const core = createTimerCore({
+    sessionId,
+    authority: {
+      async readLifecycle(request) {
+        assert.equal(request.sessionId, sessionId);
+        return {
+          sessionId,
+          verification: "SERVER_CONFIRMED",
+          serverNowUtcMs: 1500,
+          events: [event(sessionId, "projection-start", 1, "START", 1000)],
+          authoritativeLastSequence: 1,
+        };
+      },
+      async commitTransition() {
+        throw new Error("commit is not part of this projection test");
+      },
+    },
+  });
+
+  const projections = [];
+  const unsubscribe = core.subscribe((projection) => projections.push(projection));
+  assert.equal(projections.length, 0, "no unverified initial projection is published before reconciliation");
+
+  const result = await core.reconcile();
+  assert.equal(result.status, "SERVER_CONFIRMED");
+  assert.equal(projections.length, 1);
+
+  const projection = projections[0];
+  assert.deepEqual(
+    Object.keys(projection).sort(),
+    [
+      "sessionId",
+      "status",
+      "verification",
+      "elapsedMs",
+      "serverConfirmedAtMs",
+      "lastSequence",
+      "runtimeToken",
+    ].sort(),
+  );
+  assert.equal(projection.sessionId, sessionId);
+  assert.equal(projection.status, "RUNNING");
+  assert.equal(projection.verification, "SERVER_CONFIRMED");
+  assert.equal(projection.elapsedMs, 500);
+  assert.equal(
+    projection.serverConfirmedAtMs,
+    1500,
+    "the Projection timestamp is the server read/reference instant, not the START event timestamp",
+  );
+  assert.equal(projection.lastSequence, 1);
+  assert.equal(projection.runtimeToken, 1);
+  assert.equal(Object.isFrozen(projection), true);
+
+  const replayed = [];
+  const unsubscribeReplay = core.subscribe((value) => replayed.push(value));
+  assert.equal(replayed.length, 1, "late subscribers receive the latest Projection");
+  assert.equal(replayed[0], projection);
+  assert.equal(unsubscribeReplay(), true);
+  assert.equal(unsubscribe(), true);
+  core.dispose();
+});
+
+test("a failed authority refresh replaces a prior confirmed Projection with UNVERIFIED immediately", async () => {
+  const sessionId = "projection-fail-closed-session";
+  let readCount = 0;
+  const core = createTimerCore({
+    sessionId,
+    authority: {
+      async readLifecycle() {
+        readCount += 1;
+        if (readCount === 1) {
+          return {
+            sessionId,
+            verification: "SERVER_CONFIRMED",
+            serverNowUtcMs: 2500,
+            events: [event(sessionId, "projection-start", 1, "START", 1000)],
+            authoritativeLastSequence: 1,
+          };
+        }
+        throw new Error("authority unavailable");
+      },
+      async commitTransition() {
+        throw new Error("commit is not part of this projection test");
+      },
+    },
+  });
+
+  const projections = [];
+  const unsubscribe = core.subscribe((projection) => projections.push(projection));
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  assert.equal(projections[0].elapsedMs, 1500);
+
+  const failed = await core.reconcile();
+  assert.equal(failed.status, "UNVERIFIED");
+  assert.equal(projections.length, 2);
+  assert.deepEqual(
+    {
+      sessionId: projections[1].sessionId,
+      status: projections[1].status,
+      verification: projections[1].verification,
+      elapsedMs: projections[1].elapsedMs,
+      serverConfirmedAtMs: projections[1].serverConfirmedAtMs,
+      lastSequence: projections[1].lastSequence,
+      runtimeToken: projections[1].runtimeToken,
+    },
+    {
+      sessionId,
+      status: "UNVERIFIED",
+      verification: "UNVERIFIED",
+      elapsedMs: null,
+      serverConfirmedAtMs: null,
+      lastSequence: 1,
+      runtimeToken: 2,
+    },
+  );
+  assert.equal(core.getState().status, "UNVERIFIED");
+  await assert.rejects(() => core.start("blocked-after-refresh-failure"), /UNVERIFIED/);
+
+  unsubscribe();
+  core.dispose();
+});
+
