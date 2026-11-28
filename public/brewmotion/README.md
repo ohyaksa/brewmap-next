@@ -295,6 +295,24 @@ Until those gates are met, the Renderer remains an independently tested visualiz
 - No durable event_id, authoritative sequence, Confirmed status, BrewSession write, or new persistence path is created by Renderer.
 
 
+## Renderer Observation identity, ordering, and disposal boundary — 2026-11-28
+
+- A Renderer Observation is a transient user-input record scoped to the currently committed Session ID supplied by the Host. It is not a BrewSession execution event, Timer Lifecycle event, or Confirmed Pour Event.
+- The Renderer creates a candidate `observationId` and prevents reusing that ID within the same Session for the lifetime of that Renderer-side adapter instance. This is an in-memory guard only; it is not durable idempotency and does not replace Host-side deduplication.
+- Each accepted gesture sample receives a local `sampleSequence` beginning at 1 and increasing by one. The sequence is scoped to that Observation only; it is not a durable execution sequence and does not establish server ordering.
+- Exact repeated samples with the same bed coordinates and diagnostic client timestamp are not appended. A known client timestamp lower than the preceding accepted sample, or an end timestamp lower than the final accepted sample, is rejected. Unknown client timestamps remain null and are never guessed.
+- If the committed Session changes during a gesture, the Observation is discarded. A missing Session, invalid sample, duplicate Observation ID, sample overflow, or invalid sequence also fails closed.
+- Renderer Safe-Stop permanently disposes the Observation adapter before disposing the pointer controller, because pointer-controller disposal emits a synchronous terminal gesture callback. The incomplete gesture is discarded; no new Host delivery is initiated.
+- Any asynchronous Host callback completion that arrives after Renderer disposal is ignored by the Renderer/UI result callback. This does not cancel a Host operation that had already been invoked before disposal; its result remains the Host's responsibility.
+- Host callback completion (`DELIVERED`) remains distinct from Host approval, durable persistence, or execution confirmation.
+
+### Host dependency status
+
+- The inspected 03_4 `HostSessionAuthority` exposes BrewSession create, Host Cancel, and Timer START authorization. Its 02 persistence adapter supports the shared OPEN/Cancel Gate transaction path.
+- No Host Pour Observation intake/Writer method or Confirmed Pour Event commit contract was found in those interfaces. 20_4 must continue to expose only the injected `onPourObservation` callback boundary and must not invent a Writer, Gate mutation, Firestore path, or confirmation status.
+- Auth UID → Owner/Actor mapping remains an upstream dependency. Renderer does not resolve or synthesize Actor identity.
+
+
 ## Host Integration Facade — 2026-11-28
 
 `integration-facade.mjs` is the stable composition point for the application Host. It exposes the existing Renderer injection points and owns the read-only Timer Projection bridge; it does not become a second authority.
