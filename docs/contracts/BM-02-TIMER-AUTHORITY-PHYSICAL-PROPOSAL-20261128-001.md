@@ -1,12 +1,12 @@
 # BM-02 Timer Authority Physical Mapping & Server Runtime Proposal
 
 - Document ID: BM-02-TIMER-AUTHORITY-PHYSICAL-PROPOSAL-20261128-001
-- Version: v0.1
+- Version: v0.2
 - Owner: 02 DB / Firebase
 - Request: BM-03_4-REQ-20261128-02-TIMER-AUTHORITY-002
 - Related: BM-03 Timer Authority Service Port; DEC-07 / DEC-09 / DEC-10 / DEC-11
 - Repository baseline: `feat/02-database-safety-core-20261128`
-- Status: **DRAFT — 00_10 physical-design and runtime approval required**
+- Status: **00_10 DECISION APPROVED — implementation in progress; extension field contract submitted for joint 03_4 review**
 - Safety: No Schema, DB Design, DEC, Production Firebase, Rules, Indexes, or live data changes are made by this proposal.
 
 ## 1. Executive determination
@@ -155,35 +155,58 @@ Do not store Timer state in:
 
 These mappings either change existing meanings or elevate non-authoritative state.
 
-## 5. Server runtime proposal
+## 5. Server runtime — approved Cloudflare Workers Free boundary
 
-### 5.1 Recommended trusted boundary
+### 5.1 Runtime decision
 
-Preferred implementation candidate: Firebase Cloud Functions 2nd generation callable service with Firebase Admin SDK.
+Firebase Cloud Functions Gen2 and Firebase Admin SDK are **not adopted**. The first implementation target is:
+- Compute: Cloudflare Workers Free;
+- Persistence: existing Cloud Firestore Standard database on Firebase Spark, within its free quota;
+- Protocol: Firestore REST API;
+- Authentication: verify Firebase Auth ID Token in Worker; derive UID only from the verified token;
+- Firestore server access: OAuth 2.0 access token minted from a dedicated service-account key held only as Cloudflare Secrets;
+- Credentials: no service-account private key, OAuth access token, or verification secret in browser code, Git, build artifacts or logs.
 
-Logical request path:
-1. Callable runtime verifies Firebase Authentication and obtains `request.auth.uid`.
-2. Server resolves UID -> IdentityCrosswalk -> owner_user_id -> USER_ACCOUNT.
-3. Server resolves the BrewSession and validates its owner_actor_id through an approved Actor identity mapping.
-4. Server invokes the 03_4 Timer Authority Service.
-5. The persistence adapter executes all required reads and writes in one Admin Firestore transaction.
-6. The server returns only the durable committed result to Timer Core.
+No Cloudflare Paid, Firebase Blaze, Cloud Functions, paid Worker, paid backup, TTL delete, PITR or managed backup is permitted.
 
-This runtime is not present in the repository. Adding Functions configuration, Admin SDK, callable operation contracts, and deployment source is a new server/API boundary and requires 00_10 approval before implementation.
+### 5.2 Worker request path
 
-### 5.2 Server UTC
+1. Reject non-HTTPS, unsupported method, malformed body, missing/invalid bearer token and oversized request.
+2. Verify Firebase ID Token signature and claims: `alg=RS256`, trusted `kid`, `aud`, `iss`, `sub`, `exp`, `iat` and `auth_time`.
+3. Resolve Auth UID through Crosswalk and USER_ACCOUNT; require unique forward/reverse mapping and ACTIVE account.
+4. Resolve the one-to-one Actor mapping. If it is missing, duplicated, inactive or ambiguous, deny all Timer writes.
+5. Start a Firestore REST read-write transaction.
+6. Revalidate Actor and BrewSession ownership inside that transaction.
+7. Read Operation before expectedSequence, then Head, complete Event history and the common HostSessionGate.
+8. Obtain a fresh Worker UTC value inside every transaction attempt; stage Gate + Event + Head + Operation and commit atomically.
+9. Return `SERVER_CONFIRMED` only after a successful Firestore commit. Any ambiguous outcome must be resolved using the same operationId.
 
-Proposed policy:
-- inject a trusted server runtime UTC provider into `readServerUtcMs(tx)`;
-- sample UTC inside the Firestore transaction callback for each successful attempt;
-- do not reuse a timestamp from an aborted transaction attempt;
-- persist the exact numeric UTC value with the lifecycle event, Head and operation result;
-- read back and replay the durable history, checking non-decreasing event UTC and `serverNowUtcMs >= latestEventUtcMs`;
-- never use browser Date.now(), client monotonic time, Renderer RAF time, client timestamps, or pending local writes as authority.
+The Worker must not rely on Firestore Security Rules as the only server authorization boundary: service-account OAuth is a privileged server credential. The Worker must enforce owner scope and approved document locators on every operation.
 
-A Firestore serverTimestamp transform by itself is not sufficient for the current reducer because the reducer needs the exact timestamp before it can calculate the next Head state. It should not be claimed as transaction-time UTC unless a separate design proves the exact read/compute/write semantics.
+### 5.3 Free-tier limits and fail-closed policy
 
-The production trustworthiness of the selected server runtime clock and the Emulator behavior must be tested separately. Emulator success alone does not prove the deployed Cloud Functions clock.
+Cloudflare Workers Free currently documents 100,000 requests/day and 10 ms CPU per HTTP request; Firestore Standard free quota documents 1 GiB stored data, 50,000 document reads/day, 20,000 writes/day, 20,000 deletes/day and 10 GiB/month outbound transfer. These quotas are shared at their respective account/project/database scopes, not reserved for BrewMap. The current free quota does not guarantee BrewMap exclusive capacity.
+
+- Worker route failure mode must be configured **fail closed**, never fail open.
+- Worker CPU exhaustion, daily request limit, unavailable OAuth, Firestore quota/permission errors, timeouts, 429/RESOURCE_EXHAUSTED, 5xx or unknown response must never be converted into a confirmed Timer result.
+- No auto-upgrade, billing activation, paid fallback, queue that silently retries on a paid service, or paid resource is permitted.
+- Firestore quota exhaustion may make the database API reject work; the Worker must propagate a no-write / unverified outcome. The adapter cannot truthfully promise to reserve or pre-detect shared project quota that it does not own.
+- Firestore reads/writes generated by complete-history replay must be measured. If history size or transaction work becomes impractical within free limits, checkpointing or compaction requires a separate 02/03 proposal; no silent history truncation is allowed.
+
+### 5.4 Firestore REST transaction contract
+
+Use Firestore REST `beginTransaction`, transaction-scoped document reads and `runQuery`, then one `commit` containing all Gate / Event / Head / Operation writes. All reads must complete before staged writes. For ABORTED/conflict responses, restart the whole transaction, reread all state and sample a new UTC value; never reuse an aborted attempt timestamp. Limit retries and return unverified on exhaustion.
+
+Service-account OAuth token minting and Firebase ID-token verification use Web Crypto or Cloudflare-supported Node compatibility APIs. Their actual CPU time must be measured on Workers Free; Node unit tests or local emulator tests are not proof of the 10 ms remote CPU limit.
+
+### 5.5 Server UTC
+
+- Sample Worker UTC (`Date.now()` in the trusted Worker runtime) within each transaction attempt, after the transaction reads and before state reduction.
+- Do not accept client `Date.now()`, Renderer time, device monotonic time or pending-write timestamps.
+- Persist the exact integer UTC milliseconds used by the reducer into Event, Head and Operation result.
+- If the timestamp is invalid, regresses behind the last committed Event, or cannot be trusted, abort with no writes and expose `UNVERIFIED`.
+- Do not claim Worker UTC equals Firestore commitTime. Record them as distinct concepts if commitTime is retained for diagnostics.
+- Verify Worker time stability separately in a remote non-Production test environment; Emulator success alone is insufficient.
 
 ## 6. Transaction contract for the Firestore adapter
 
@@ -273,18 +296,24 @@ Required scenarios:
 
 Test reports must distinguish unit mocks, Emulator persistence and deployed runtime verification. Do not describe a mock transaction as Firestore Emulator evidence.
 
-## 10. 00_10 decisions requested
+## 10. 00_10 decision record — BM-00-DEC-20261128-TIMER-FREE-001
 
-| Decision | Requested choice |
-|---|---|
-| Physical Timer storage | Approve or reject the Session-scoped subcollection candidate in §4; otherwise provide another approved mapping |
-| Schema versioning | Keep v1.1.0 immutable and authorize a separately versioned additive Timer extension, or specify another versioning strategy |
-| Server runtime | Approve Firebase Cloud Functions v2 + Firebase Admin as the trusted server boundary, or nominate another runtime |
-| Owner mapping | Identify/approve owner_user_id -> Actor identity mapping and physical locator for BrewSession.owner_actor_id |
-| Common Host Gate | Identify the existing Gate and Cancel writer, or authorize 00_10-led design of one shared Host/Session Gate |
-| Trusted UTC | Approve server runtime UTC sampled inside each transaction attempt and persisted as the confirmed event time |
-| Operation retention | Confirm durable operation retention / Session deletion behavior; no short TTL assumed |
-| Test gate | Authorize Admin-backed Emulator integration after the above contracts are approved |
+The seven decisions in the 00_10 final decision are accepted as implementation constraints:
+
+1. Session-scoped Timer Head / Event / Operation paths in §4 are approved as the physical path family; exact Session document IDs must be read from the existing authoritative BrewSession locator, never inferred.
+2. Cloudflare Workers Free + Firestore REST + Firebase Auth ID Token verification + service-account OAuth is the only approved first runtime. Cloud Functions Gen2, Firebase Admin, Cloudflare Paid and Firebase Blaze are excluded.
+3. Auth UID → IdentityCrosswalk → owner_user_id → owner_actor_id → BrewSession.owner_actor_id is the required 1:1 authorization chain. Timer writes remain blocked until the real Actor physical mapping is verified.
+4. A new shared HostSessionGate is approved; Timer and Host Cancel must contend on the same document and Firestore transaction. Its field/state contract is jointly submitted by 02 and 03_4.
+5. Worker UTC is sampled afresh in each transaction attempt. Clock regression or uncertainty fails closed.
+6. Timer Event / Operation records have no TTL; retain them while the BrewSession exists. Parent deletion must not cascade Timer data. Any delete/archive operation requires separate approval.
+7. The twelve Emulator scenarios in §9 and the remote Worker free-limit checks are mandatory. Mock, Emulator and remote Worker evidence must be reported separately.
+
+### Remaining joint/physical verification items
+
+- 02 will submit Runtime Authority Extension v1.0.0 with exact fields, data types, key encoding, Gate state machine and logical-to-physical mapping.
+- 03_4 must review and co-sign the Gate state/transition contract before the Gate writer is considered integrated.
+- The current checked repository does not yet establish the physical Crosswalk, USER_ACCOUNT, Actor mapping or BrewSession locator/field mapper. Missing evidence keeps Timer writes fail-closed.
+- No Production Firestore Rules, indexes, data or deployment changes are included.
 
 ## 11. Current execution status
 
