@@ -85,3 +85,26 @@ test("animated visual time changes pour and drainage geometry without changing b
   checkMesh(frameA.drops);checkMesh(frameB.drops);
   checkMesh(frameA.drips);checkMesh(frameB.drips);
 });
+
+test("slurry surface stays below the paper rim for high water and slurry loads",()=>{
+  for(const dripperType of ["v60","blueBottle","kalita"]){
+    const groups=buildDynamicSceneMeshes({
+      timeSec:12,waterRatio:1.15,extractedRatio:0.8,slurryGrams:180,
+      currentWaterG:345,totalWaterG:300,dripperType
+    });
+    checkMesh(groups.slurry);
+    const ys=[];
+    for(let i=1;i<groups.slurry.data.length;i+=10) ys.push(groups.slurry.data[i]);
+    assert.ok(ys.length>0);
+    assert.ok(Math.max(...ys)<1.18,"slurry must remain visibly below the paper rim");
+  }
+});
+
+test("server liquid includes a contained liquid body and bottom cap",()=>{
+  const groups=buildDynamicSceneMeshes({
+    timeSec:20,waterRatio:0.7,extractedRatio:0.75,extractedVolumeMl:420,
+    activeDrip:false
+  });
+  checkMesh(groups.liquid);
+  assert.ok(groups.liquid.vertexCount>500,"server liquid should include body and surface geometry");
+});

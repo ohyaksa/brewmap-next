@@ -162,9 +162,11 @@ export function buildServerLiquid(volumeMl,timeSec=0,activeDrip=false,concentrat
   const topColor=lerpColor("#68290f","#b55829",concentrationRatio,0.92);
   const rimColor=lerpColor("#c27a3e","#f0aa65",concentrationRatio,0.82);
   const parts=[
-    makeFrustumY(level.y,SERVER_GEOMETRY.bottomY,level.radius*0.985,SERVER_GEOMETRY.bottomRadius*0.985,bodyColor,64),
-    makeDisk(level.y,level.radius*0.985,topColor,64),
-    makeTorus([0,level.y+0.003,0],level.radius*0.975,0.0085,rimColor,64,6)
+    // The liquid wall follows the server's inner taper; a bottom cap prevents a floating-disc appearance.
+    makeFrustumY(level.y,SERVER_GEOMETRY.bottomY+0.012,level.radius*0.94,SERVER_GEOMETRY.bottomRadius*0.94,[...bodyColor.slice(0,3),0.96],64),
+    makeDisk(SERVER_GEOMETRY.bottomY+0.014,SERVER_GEOMETRY.bottomRadius*0.94,[...bodyColor.slice(0,3),0.96],64),
+    makeDisk(level.y,level.radius*0.94,[...topColor.slice(0,3),0.98],64),
+    makeTorus([0,level.y+0.003,0],level.radius*0.93,0.007,rimColor,64,6)
   ];
   if(activeDrip){
     const rippleRadius=0.03+((timeSec*0.18)%0.20);
