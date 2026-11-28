@@ -141,6 +141,8 @@ function normalizeContext(context) {
  * - create({ entity, operationId, record, ownerContext })
  * - createRelated({ entity, operationId, record, references, ownerContext })
  * - update({ entity, id, patch, ownerContext, assertMutable })
+ * - getVersion({ entity, parentEntity, parentId, id, ownerContext })
+ * - listVersions({ entity, parentEntity, parentId, criteria, ownerContext })
  * - appendVersion({ entity, parentEntity, parentId, operationId, snapshot, provenance, ownerContext })
  * - createWithInitialVersion({ parentEntity, versionEntity, operationId, parentRecord, versionSnapshot, provenance, ownerContext })
  *
@@ -299,6 +301,60 @@ export function createBrewMapRepositoryPorts({
       });
       if (updated == null) return null;
       return assertOwnerResult(updated, context, "update(" + entity + ")");
+    },
+
+    async getVersion({ entity, parentId, id, authUid } = {}) {
+      assertEntity(entity);
+      const parentEntity = VERSION_PARENT[entity];
+      if (!parentEntity) throw fail("BREWMAP_VERSION_ENTITY_UNSUPPORTED", entity + " is not a version stream");
+      requiredString(parentId, "parentId");
+      requiredString(id, "id");
+      const context = await ownerFor(authUid);
+      const parent = await getWithContext(parentEntity, parentId, context);
+      if (!parent) throw fail("BREWMAP_PARENT_NOT_FOUND", parentEntity + " is missing or inaccessible");
+      if (typeof adapter.getVersion !== "function") {
+        throw fail("BREWMAP_VERSION_READ_UNAVAILABLE", "Version-specific read adapter is not configured");
+      }
+      const record = await adapter.getVersion({
+        entity, parentEntity, parentId, id, ownerContext: context
+      });
+      if (record == null) return null;
+      const safe = assertOwnerResult(record, context, "getVersion(" + entity + ")");
+      if (safe.parentId !== parentId || safe.id !== id ||
+          !Number.isSafeInteger(safe.versionNumber) || safe.versionNumber < 1) {
+        throw fail("BREWMAP_VERSION_HISTORY_INVALID", "Version record has invalid parent, identity or sequence");
+      }
+      return safe;
+    },
+
+    async listVersions({ entity, parentId, criteria, authUid } = {}) {
+      assertEntity(entity);
+      const parentEntity = VERSION_PARENT[entity];
+      if (!parentEntity) throw fail("BREWMAP_VERSION_ENTITY_UNSUPPORTED", entity + " is not a version stream");
+      requiredString(parentId, "parentId");
+      const context = await ownerFor(authUid);
+      const parent = await getWithContext(parentEntity, parentId, context);
+      if (!parent) throw fail("BREWMAP_PARENT_NOT_FOUND", parentEntity + " is missing or inaccessible");
+      if (typeof adapter.listVersions !== "function") {
+        throw fail("BREWMAP_VERSION_READ_UNAVAILABLE", "Version-list adapter is not configured");
+      }
+      const safeCriteria = criteria === undefined ? {} : cloneDomainValue(criteria, entity + " version criteria");
+      assertPlainRecord(safeCriteria, "version criteria");
+      const rows = await adapter.listVersions({
+        entity, parentEntity, parentId, criteria:safeCriteria, ownerContext:context
+      });
+      if (!Array.isArray(rows)) throw fail("BREWMAP_REPOSITORY_CONTRACT_INVALID", "listVersions() must return an array");
+      let previous = 0;
+      const versions = rows.map((row) => {
+        const safe = assertOwnerResult(row, context, "listVersions(" + entity + ")");
+        if (safe.parentId !== parentId || typeof safe.id !== "string" ||
+            !Number.isSafeInteger(safe.versionNumber) || safe.versionNumber <= previous) {
+          throw fail("BREWMAP_VERSION_HISTORY_INVALID", "Version list must be parent-bound and strictly increasing");
+        }
+        previous = safe.versionNumber;
+        return safe;
+      });
+      return Object.freeze(versions);
     },
 
     async appendVersion({ entity, parentId, snapshot, operationId, provenance = null, authUid } = {}) {
