@@ -19,6 +19,7 @@ const DEFINITIVE_NO_COMMIT_CODES = new Set([
   "OPERATION_ID_CONFLICT",
   "TIMER_TRANSITION_REJECTED",
   "SESSION_ACCESS_DENIED",
+  "SERVER_TIME_REGRESSION",
 ]);
 
 function nonEmptyString(value, label) {
