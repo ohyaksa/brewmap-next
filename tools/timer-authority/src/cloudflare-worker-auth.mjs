@@ -133,9 +133,9 @@ export function createCloudflareFirebaseAuth({
   let cachedAccessToken = null;
   let accessTokenExpiresAt = 0;
 
-  async function loadCertificates() {
+  async function loadCertificates({ forceRefresh = false } = {}) {
     const current = now();
-    if (cachedCertificates && current < certificatesExpireAt) return cachedCertificates;
+    if (!forceRefresh && cachedCertificates && current < certificatesExpireAt) return cachedCertificates;
     const response = await fetchImpl(certUrl, { method: "GET" });
     if (!response.ok) throw fail("FIREBASE_CERTIFICATE_FETCH_FAILED");
     const certificates = await response.json();
@@ -170,8 +170,14 @@ export function createCloudflareFirebaseAuth({
       throw fail("FIREBASE_ID_TOKEN_CLAIMS_INVALID");
     }
 
-    const certificates = await loadCertificates();
-    const certPem = certificates[header.kid];
+    let certificates = await loadCertificates();
+    let certPem = certificates[header.kid];
+    // Firebase signing keys rotate. A valid cached cert set may not contain a
+    // newly issued kid; refresh once before denying the token.
+    if (typeof certPem !== "string") {
+      certificates = await loadCertificates({ forceRefresh: true });
+      certPem = certificates[header.kid];
+    }
     if (typeof certPem !== "string") throw fail("FIREBASE_ID_TOKEN_KEY_UNKNOWN");
     const spki = extractSubjectPublicKeyInfo(certPem);
     const publicKey = await cryptoImpl.subtle.importKey(
