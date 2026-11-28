@@ -35,18 +35,76 @@ function deepFreeze(value) {
   return Object.freeze(value);
 }
 
+function cloneStrictJsonValue(value, label, path = "$", seen = new Set()) {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw fail("HOST_SESSION_INPUT_INVALID", label + " contains a non-finite number at " + path);
+    return value;
+  }
+  if (typeof value !== "object") {
+    throw fail("HOST_SESSION_INPUT_INVALID", label + " contains a non-JSON value at " + path);
+  }
+  if (seen.has(value)) {
+    throw fail("HOST_SESSION_INPUT_INVALID", label + " contains a circular reference at " + path);
+  }
+  seen.add(value);
+
+  let copy;
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) {
+      throw fail("HOST_SESSION_INPUT_INVALID", label + " contains a non-standard array at " + path);
+    }
+    const ownKeys = Reflect.ownKeys(value);
+    for (const key of ownKeys) {
+      if (key === "length") continue;
+      if (typeof key !== "string" || !/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= value.length) {
+        throw fail("HOST_SESSION_INPUT_INVALID", label + " contains an array property outside JSON indices at " + path);
+      }
+    }
+    copy = [];
+    for (let index = 0; index < value.length; index += 1) {
+      if (!Object.hasOwn(value, index)) {
+        throw fail("HOST_SESSION_INPUT_INVALID", label + " contains a sparse array at " + path);
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+        throw fail("HOST_SESSION_INPUT_INVALID", label + " contains an array accessor or hidden value at " + path);
+      }
+      copy.push(cloneStrictJsonValue(descriptor.value, label, path + "[" + index + "]", seen));
+    }
+  } else {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw fail("HOST_SESSION_INPUT_INVALID", label + " contains a non-plain object at " + path);
+    }
+    copy = {};
+    for (const key of Reflect.ownKeys(value)) {
+      if (typeof key !== "string") {
+        throw fail("HOST_SESSION_INPUT_INVALID", label + " contains a symbol key at " + path);
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+        throw fail("HOST_SESSION_INPUT_INVALID", label + " contains an accessor or hidden property at " + path + "." + key);
+      }
+      Object.defineProperty(copy, key, {
+        value: cloneStrictJsonValue(descriptor.value, label, path + "." + key, seen),
+        enumerable: true,
+        configurable: true,
+        writable: true
+      });
+    }
+  }
+
+  seen.delete(value);
+  return copy;
+}
+
 function plainRecord(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
     throw fail("HOST_SESSION_INPUT_INVALID", label + " must be a plain object");
   }
-  try {
-    const serialized = JSON.stringify(value);
-    if (typeof serialized !== "string") throw new TypeError("not JSON serializable");
-    return deepFreeze(JSON.parse(serialized));
-  } catch {
-    throw fail("HOST_SESSION_INPUT_INVALID", label + " must contain serializable JSON values");
-  }
+  return deepFreeze(cloneStrictJsonValue(value, label));
 }
 
 function cancelFingerprint({ sessionId, operationId, reason }) {
