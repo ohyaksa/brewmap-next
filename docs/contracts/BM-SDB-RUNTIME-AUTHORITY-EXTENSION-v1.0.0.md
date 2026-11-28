@@ -258,15 +258,15 @@ A local unit test or a green Emulator test alone is not evidence of Cloudflare F
 
 ### Current CI evidence (PR #18 Draft)
 
-- GitHub Actions run [#46146819070](https://github.com/ohyaksa/brewmap-next/actions/runs/46146819070) passed on PR #18 head `4bfa048a84bbd631574bf441d58be8ba380b90e5`: 18 Mock/Unit tests and 3 Firestore REST Emulator integration tests, 0 failures.
-- The Unit suite now stages the current 03_4 Timer Authority Service and HostSessionGate source at exact commit `995a174f58c02ded92dfa0b0a34c5798db0e71a2`; it tests START / PAUSE / RESUME / STOP through the actual 03 service and 02 REST adapter.
-- The Worker Emulator suite also uses the actual 03_4 service. It verifies START/readback, concurrent START single-winner behavior, and pre-start Host Cancel rejection.
-- GitHub Actions run [#46146819072](https://github.com/ohyaksa/brewmap-next/actions/runs/46146819072) passed the existing DB Safety Core regression: 82 Unit tests and 2 Auth/Firestore Emulator tests, 0 failures.
-- Test identity resolver, Firebase token/OAuth and Host Gate documents remain synthetic fixtures. These results do not prove production identity mapping, real Host Cancel writer integration, or live Cloudflare Worker CPU.
+- GitHub Actions run [#46147646614](https://github.com/ohyaksa/brewmap-next/actions/runs/46147646614) passed on PR #18 code head `9cfbc5124f09528121e07978922a04049c61f57c`: 26 Mock/Unit tests and 3 Firestore REST Emulator integration tests, 0 failures.
+- The Unit suite stages the current 03_4 Timer Authority Service and HostSessionGate source at exact commit `995a174f58c02ded92dfa0b0a34c5798db0e71a2`; it tests START / PAUSE / RESUME / STOP through the actual 03 service and 02 REST adapter.
+- The Worker Emulator suite uses the actual 03_4 service. It verifies parent BrewSession + initial OPEN Gate creation in one REST transaction, START/readback, competing START single-winner behavior, and Host Cancel helper mutation followed by pre-start Timer START rejection.
+- GitHub Actions run [#46147646600](https://github.com/ohyaksa/brewmap-next/actions/runs/46147646600) passed the existing DB Safety Core regression: 82 Unit tests and 2 Auth/Firestore Emulator tests, 0 failures.
+- Test Auth/OAuth, Owner/Actor resolver and Session locator remain synthetic fixtures. These results do not prove production identity mapping, actual Host service writer integration, or live Cloudflare Worker CPU.
 
 ## 14. Blockers and required joint review
 
-1. 02 must verify the actual physical locators and field mappers for Crosswalk, USER_ACCOUNT, Actor and BrewSession, including the logical Session ID ↔ physical BrewSession document ID relation. The injected locator port is only a fail-closed seam until source-backed mapping evidence exists.
+1. 02 must verify the actual physical locators and field mappers for Crosswalk, USER_ACCOUNT, Actor and BrewSession, including the logical Session ID ↔ physical BrewSession document ID relation. The injected Owner/Actor and Session locator ports are only fail-closed seams until source-backed mapping evidence exists.
 2. 03_4/Host must confirm that Host/BrewSession creation initializes one OPEN Gate and the Host Cancel writer updates the same Gate in the same Firestore transaction. The Timer adapter uses the 03_4 pure Gate evaluator; the production Host writer is not yet proven integrated.
 3. The actual 03_4 Timer Authority Service is now used in the 02 Unit and Worker Emulator suites. End-to-end verification with the verified real Owner/Actor resolver remains outstanding.
 4. A Firebase service-account key in Cloudflare Secrets is a privileged credential. Its minimum IAM permission and key rotation/revocation procedure must be documented before remote verification.
