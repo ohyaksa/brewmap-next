@@ -218,7 +218,7 @@ function serializeGate(nextGate, ownerActorId, sessionId, revision) {
     extension_version: EXTENSION_VERSION,
     brew_session_id: sessionId,
     owner_actor_id: ownerActorId,
-    gate_revision: integer(revision, "HOST_SESSION_GATE_REVISION_INVALID", 1),
+    gate_revision: integer(revision, "HOST_SESSION_GATE_REVISION_INVALID", 0),
     status: nextGate.status,
     winner_kind: nextGate.winnerKind,
     winning_operation_id: nextGate.winningOperationId,
