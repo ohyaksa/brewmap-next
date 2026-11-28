@@ -61,3 +61,49 @@ test("rejects mismatched owners and BrewSession references", () => {
     { code: DATA_ERROR_CODES.RELATIONSHIP_INVALID }
   );
 });
+
+
+test("rejects missing linked record IDs even when both sides are undefined", () => {
+  assert.throws(
+    () => assertBeanLotRelationship({
+      beanMaster: { ownerUserId: "owner-1" },
+      coffeeLot: { ownerUserId: "owner-1", beanId: undefined }
+    }),
+    { code: DATA_ERROR_CODES.RELATIONSHIP_INVALID }
+  );
+
+  assert.throws(
+    () => assertPurchaseLotRelationship({
+      purchaseRecord: { id: "purchase-1", ownerUserId: "owner-1", beanId: undefined, coffeeLotId: undefined },
+      coffeeLot: { id: "lot-1", ownerUserId: "owner-1", beanId: undefined }
+    }),
+    { code: DATA_ERROR_CODES.RELATIONSHIP_INVALID }
+  );
+
+  const incompleteSession = {
+    id: "session-1",
+    ownerUserId: "owner-1",
+    beanId: undefined,
+    recipeVersionId: undefined
+  };
+  assert.throws(
+    () => assertBrewSessionReferences({
+      brewSession: incompleteSession,
+      beanMaster: { ownerUserId: "owner-1" },
+      recipeVersion: { ownerUserId: "owner-1" }
+    }),
+    { code: DATA_ERROR_CODES.RELATIONSHIP_INVALID }
+  );
+});
+
+test("rejects blank and non-string reference identifiers", () => {
+  for (const id of ["", "   ", 42, null]) {
+    assert.throws(
+      () => assertBeanLotRelationship({
+        beanMaster: { id, ownerUserId: "owner-1" },
+        coffeeLot: { id: "lot-1", beanId: id, ownerUserId: "owner-1" }
+      }),
+      { code: DATA_ERROR_CODES.RELATIONSHIP_INVALID }
+    );
+  }
+});
