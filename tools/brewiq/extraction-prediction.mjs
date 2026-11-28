@@ -73,9 +73,6 @@ function validateModel(model, expectedMethod) {
     requiredText(term.unit, "model.terms[" + index + "].unit");
     if (featureNames.has(feature)) throw fail("BREWIQ_MODEL_INVALID", "Model feature terms must be unique");
     featureNames.add(feature);
-    if (feature === "waterRatioGPerG") {
-      // Brew ratio is derived from measured masses and cannot be overridden.
-    }
     return {
       feature,
       unit: term.unit,
