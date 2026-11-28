@@ -1,4 +1,5 @@
 name: BrewMotion Final Pages Preview
+# A fresh workflow run is used for each Pages deployment attempt to avoid duplicate artifacts on job reruns.
 
 on:
   push:
