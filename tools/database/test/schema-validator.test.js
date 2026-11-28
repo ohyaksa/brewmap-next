@@ -154,13 +154,13 @@ test("PourEvent facts keep null Unknown, numeric zero, and absent value distinct
   const measuredZero = validUnknownMass();
   measuredZero.water.added_g = {
     value: 0,
-    status: "measured",
+    status: "source_reported",
     unit: "g",
     raw_text: "0"
   };
   measuredZero.water.cumulative_g = {
     value: 0,
-    status: "measured",
+    status: "source_reported",
     unit: "g",
     raw_text: "0"
   };
