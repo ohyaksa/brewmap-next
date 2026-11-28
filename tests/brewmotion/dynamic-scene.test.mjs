@@ -72,3 +72,11 @@ test("manual pour trail geometry is omitted until at least two points exist",()=
   const groups=buildDynamicSceneMeshes({timeSec:1,isPouring:false,manualTrailPoints:[[0,0]]});
   assert.equal(groups.pourTrail.vertexCount,0);
 });
+
+test("1.95 parity keeps Kalita three-hole server drainage distinct",()=>{
+  const input={timeSec:45,visualTimeSec:46,waterRatio:0.6,extractedRatio:0.7,extractedVolumeMl:280};
+  const v60=buildDynamicSceneMeshes({...input,dripperType:"v60"});
+  const kalita=buildDynamicSceneMeshes({...input,dripperType:"kalita"});
+  assert.ok(kalita.drips.vertexCount>v60.drips.vertexCount);
+  checkMesh(kalita.drips);
+});

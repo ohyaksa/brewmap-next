@@ -3,7 +3,7 @@
  * Render-only CPU geometry. All brew state values are supplied by the Host projection.
  * This module does not calculate authoritative brew time, recipe steps, or BrewSession state.
  */
-import { makeSphere, makeTorus } from "./geometry.mjs";
+import { makeSphere, makeTorus, makeGuideTube } from "./geometry.mjs";
 import { buildLegacyBedScene, calculateThermalState } from "./legacy-bed-model.mjs";
 import { buildGooseneckKettle, buildParabolicStream, buildServerLiquid, buildPourTrail, beakerLevelForVolume } from "./pour-path.mjs";
 
@@ -88,9 +88,29 @@ export function buildDynamicSceneMeshes(input) {
     groups.liquid=buildServerLiquid(volumeMl,visualTime,true,clamp(finite(input.concentrationRatio,0.4),0,1));
     const dripMeshes=[];
     const span=Math.max(0.08,0.615-level);
-    for(let i=0;i<4;i++){
-      const y=0.615-((visualTime*1.2+i*0.25)%1)*span;
-      if(y>level+0.01) dripMeshes.push(makeSphere([0.006*Math.sin(visualTime+i),y,0.006*Math.cos(visualTime+i)],0.012,rgba("#8d4c29",0.94),6,8));
+    // Test 1.95 parity: Kalita's three drainage holes are represented independently.
+    const holes=dripperType==="kalita"
+      ? [[-0.068,0],[0.034,0.058],[0.034,-0.058]]
+      : [[0,0]];
+    for(let h=0;h<holes.length;h++){
+      const [hx,hz]=holes[h],holeScale=holes.length===3?0.72:1;
+      for(let i=0;i<4;i++){
+        const y=0.615-((visualTime*1.15+i*0.25+h*0.33)%1)*span;
+        if(y>level+0.01){
+          dripMeshes.push(makeSphere([
+            hx+0.004*Math.sin(visualTime*3.2+i),
+            y,
+            hz+0.004*Math.cos(visualTime*2.6+i)
+          ],(0.014+(i%2)*0.003)*holeScale,rgba("#8d4c29",0.94),8,10));
+        }
+      }
+      const landingY=Math.max(-0.41,level+0.02);
+      const flowFactor=isPouring?1:0.68;
+      dripMeshes.push(makeGuideTube(
+        [hx,0.615,hz],[hx,Math.min(0.26,landingY+0.04),hz],
+        0.0055*flowFactor*holeScale,0.008*flowFactor*holeScale,
+        rgba("#8d4c29",0.82),8
+      ));
     }
     groups.drips=merge(dripMeshes);
   }
