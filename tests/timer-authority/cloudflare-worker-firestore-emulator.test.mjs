@@ -91,6 +91,26 @@ async function seedSession(sessionId, ownerActorId = "actor-1") {
     body: JSON.stringify({ fields: { owner_actor_id: { stringValue: ownerActorId } } }),
   });
   if (!response.ok) throw new Error("EMULATOR_SEED_FAILED:" + response.status + ":" + await response.text());
+  // Host/BrewSession initialization owns the initial OPEN Gate.
+  const gateUrl = docsRoot + "/brew_sessions/" + encodeURIComponent(sessionId) + "/host_session_gate/current";
+  const gateResponse = await fetch(gateUrl, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", authorization: "Bearer owner" },
+    body: JSON.stringify({ fields: {
+      extension_id: { stringValue: "BM-SDB-RAE" },
+      extension_version: { stringValue: "1.0.0" },
+      brew_session_id: { stringValue: sessionId },
+      owner_actor_id: { stringValue: ownerActorId },
+      gate_revision: { integerValue: "0" },
+      status: { stringValue: "OPEN" },
+      winner_kind: { nullValue: null },
+      winning_operation_id: { nullValue: null },
+      request_fingerprint: { nullValue: null },
+      committed_at_server_utc_ms: { nullValue: null },
+      result: { nullValue: null },
+    } }),
+  });
+  if (!gateResponse.ok) throw new Error("EMULATOR_GATE_SEED_FAILED:" + gateResponse.status + ":" + await gateResponse.text());
 }
 function createHandler() {
   return createCloudflareTimerWorkerHandler({
@@ -119,7 +139,9 @@ function workerRequest(handler, method, sessionId, body) {
     FIREBASE_PROJECT_ID: PROJECT_ID,
     FIRESTORE_DATABASE_ID: DATABASE_ID,
     FIRESTORE_SERVICE_ACCOUNT_EMAIL: "timer-worker@test.iam.gserviceaccount.com",
-    FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\nAQIDBA==\n-----END PRIVATE KEY-----",
+    FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\\nAQIDBA==\\n-----END PRIVATE KEY-----",
+    // Synthetic Emulator test only; production must not enable before Host Cancel integration is proven.
+    BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED: "true",
   });
 }
 
@@ -178,9 +200,15 @@ test("pre-start Host Cancel gate blocks Timer START in the Firestore Emulator", 
       brew_session_id: { stringValue: "worker-session-cancelled" },
       owner_actor_id: { stringValue: "actor-1" },
       gate_revision: { integerValue: "1" },
-      start_cancel_state: { stringValue: "CANCELLED_BEFORE_START" },
-      timer_start_operation_id: { nullValue: null },
-      host_cancel_operation_id: { stringValue: "host-cancel-1" },
+      status: { stringValue: "CANCEL_COMMITTED" },
+      winner_kind: { stringValue: "HOST_CANCEL" },
+      winning_operation_id: { stringValue: "host-cancel-1" },
+      request_fingerprint: { stringValue: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+      committed_at_server_utc_ms: { integerValue: String(nowMs) },
+      result: { mapValue: { fields: {
+        command: { stringValue: "HOST_CANCEL" },
+        operationId: { stringValue: "host-cancel-1" },
+      } } },
     } }),
   });
   assert.equal(response.ok, true, await response.text());
