@@ -414,3 +414,15 @@ test("RecipeVersion reads fail closed on foreign Recipe or malformed history ord
     (error)=>error.code==="BREWIQ_VERSION_HISTORY_INVALID"
   );
 });
+
+test("rejects array or provider-specific Recipe provenance values", () => {
+  const repository=createMemoryRecipeRepository();
+  const engine=createRecipeEngine({repository});
+  assert.throws(
+    ()=>engine.createManualRecipeCandidate({
+      recipeSnapshot:sourceRecipe,
+      provenance:["not","a","record"]
+    }),
+    /plain JSON object or null/
+  );
+});
