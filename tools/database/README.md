@@ -24,7 +24,7 @@ This package adds a provider-independent DB safety core plus Firebase adapter bo
 - Firestore IdentityCrosswalk and USER_ACCOUNT read adapters.
 - Firestore owner-scoped CRUD adapter requiring explicit collection/document locators, physical owner field and serializers.
 - Create validates that the serializer maps canonical `ownerUserId` to the configured physical owner field before any write and verifies the returned owner.
-- Update/delete require the trusted owner identity and re-check the persisted owner field inside a Firestore transaction; caller-supplied patches cannot modify the configured physical owner field. Immutable-record and delete-eligibility policies are re-evaluated against the transaction's current document before mutation. Immutable-record and delete-eligibility policies are also re-evaluated against the transaction's current document before mutation.
+- Update/delete require the trusted owner identity and re-check the persisted owner field inside a Firestore transaction; caller-supplied patches cannot modify the configured physical owner field. Immutable-record and delete-eligibility policies are re-evaluated against the transaction's current document before mutation.
 - Existing Schema v1.1.0 audit_events append adapter for PASSWORD_CHANGED. It requires a physical locator and a mapper that outputs only existing Schema fields. No actor/target namespace is inferred.
 - These adapters are implemented as injectable modules; they are not yet connected to a confirmed production schema or Firebase project.
 
@@ -36,8 +36,10 @@ This package adds a provider-independent DB safety core plus Firebase adapter bo
 
 ### Backup and restore
 - JSON backup package with SHA-256 checksum and per-collection record counts.
+- Backup input is copied into a deterministic JSON-safe snapshot and deeply frozen. Undefined values, non-finite numbers, functions, symbols, accessors, sparse arrays, circular references, Date/Timestamp or other non-plain objects are rejected rather than silently omitted or coerced by JSON serialization. Convert provider-specific values through an explicit, reviewed mapper before packaging.
+- Backup timestamps must be ISO date-time strings with an explicit timezone.
 - Local backup file writer uses restrictive permissions and refuses to overwrite an existing destination.
-- Backup reader verifies SHA-256 payload checksum, manifest metadata, and record counts before returning data. The checksum covers the canonical payload; manifest metadata is structurally validated but is not independently covered by a second signature.
+- Backup reader verifies the exact payload/manifest shape, SHA-256 payload checksum, manifest metadata, and record counts before returning data. The checksum covers the canonical payload; manifest metadata is structurally validated but is not independently covered by a second signature.
 - Restore dry-run requires an explicit caller-supplied record validator. Missing validators and non-array validator results fail closed; no implicit allow-all validator is used.
 - A separate restore helper only accepts a `demo-*` project ID and an explicit emulator attestation callback. It cannot target `brewmap-next` production by design.
 - The manifest shape follows the existing Schema v1.1.0 `backup_manifests` field names. `backup_status: DRY_RUN_ONLY` is a local tool marker and is not written as a DB lifecycle enum.
