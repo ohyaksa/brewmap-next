@@ -196,13 +196,18 @@ export function createFirestoreRestHostSessionPersistence({
   async function runCreateBrewSessionTransaction(work) {
     if (typeof work !== "function") throw new TypeError("HOST_CREATE_TRANSACTION_WORK_REQUIRED");
     const run = await client.runTransaction(async (restTx) => {
+      let transactionIdentity = null;
+      const getTransactionIdentity = async () => {
+        if (!transactionIdentity) transactionIdentity = await resolveActor(restTx);
+        return transactionIdentity;
+      };
       const tx = Object.freeze({
         async resolveOwnerActor() {
-          return resolveActor(restTx);
+          return getTransactionIdentity();
         },
 
         async createBrewSession({ sessionId, ownerActorId, sessionDraft } = {}) {
-          const identity = await resolveActor(restTx);
+          const identity = await getTransactionIdentity();
           if (identity.ownerActorId !== requiredText(ownerActorId, "OWNER_ACTOR_ID_REQUIRED")) {
             throw fail("SESSION_CREATE_OWNER_SCOPE_MISMATCH");
           }
@@ -227,7 +232,7 @@ export function createFirestoreRestHostSessionPersistence({
         },
 
         async stageOpenGate({ sessionId, sessionDocumentId, ownerScopeId } = {}) {
-          const identity = await resolveActor(restTx);
+          const identity = await getTransactionIdentity();
           if (identity.ownerScopeId !== ownerScopeId) throw fail("SESSION_CREATE_GATE_OWNER_MISMATCH");
           const logical = gatePort.stageOpenGate({
             transaction: restTx,
@@ -264,6 +269,7 @@ export function createFirestoreRestHostSessionPersistence({
           }
           verifiedScope = Object.freeze({
             authorized: true,
+            sessionId,
             ownerScopeId: identity.ownerScopeId,
             sessionDocumentId: documentId,
           });
@@ -284,7 +290,7 @@ export function createFirestoreRestHostSessionPersistence({
 
         async persistHostCancelResult({ sessionId, sessionDocumentId, operationId, result } = {}) {
           if (!verifiedScope || !stagedDecision || stagedDecision.replay === true ||
-              sessionId !== verifiedScope.sessionId && sessionId === undefined ||
+              sessionId !== verifiedScope.sessionId ||
               sessionDocumentId !== verifiedScope.sessionDocumentId ||
               !stagedDecision.nextGate ||
               stagedDecision.nextGate.status !== "CANCEL_COMMITTED" ||
