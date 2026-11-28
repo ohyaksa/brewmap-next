@@ -55,6 +55,21 @@ function encodeFields(record) {
   return fields;
 }
 
+function decodeValue(value) {
+  if (Object.hasOwn(value, "stringValue")) return value.stringValue;
+  if (Object.hasOwn(value, "integerValue")) return Number(value.integerValue);
+  if (Object.hasOwn(value, "doubleValue")) return Number(value.doubleValue);
+  if (Object.hasOwn(value, "booleanValue")) return value.booleanValue;
+  if (Object.hasOwn(value, "nullValue")) return null;
+  if (Object.hasOwn(value, "arrayValue")) return (value.arrayValue.values || []).map(decodeValue);
+  if (Object.hasOwn(value, "mapValue")) return decodeFields(value.mapValue.fields || {});
+  throw fail("BREW_SESSION_STORED_VALUE_UNSUPPORTED");
+}
+
+function decodeFields(fields) {
+  return Object.fromEntries(Object.entries(fields || {}).map(([key, value]) => [key, decodeValue(value)]));
+}
+
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
   if (value && typeof value === "object") {
@@ -197,6 +212,8 @@ export function createFirestoreRestHostSessionPersistence({
     if (typeof work !== "function") throw new TypeError("HOST_CREATE_TRANSACTION_WORK_REQUIRED");
     const run = await client.runTransaction(async (restTx) => {
       let transactionIdentity = null;
+      let createReplay = false;
+      let replayGate = null;
       const getTransactionIdentity = async () => {
         if (!transactionIdentity) transactionIdentity = await resolveActor(restTx);
         return transactionIdentity;
@@ -214,13 +231,29 @@ export function createFirestoreRestHostSessionPersistence({
           const documentId = await resolveSessionDocument(restTx, sessionId, identity);
           const path = sessionPath(documentId);
           const existing = await restTx.getDocument({ documentPath: path });
-          if (existing) throw fail("BREW_SESSION_DOCUMENT_ALREADY_EXISTS");
-
           const record = assertMappedBrewSession(
             mapBrewSessionDraft({ sessionId, ownerActorId, sessionDraft }),
             sessionId,
             ownerActorId,
           );
+          if (existing) {
+            const existingFields = decodeFields(existing.fields || {});
+            if (!sameValue(existingFields, record)) throw fail("BREW_SESSION_IDEMPOTENCY_CONFLICT");
+            replayGate = await gatePort.readHostSessionGate({
+              transaction: restTx,
+              sessionId,
+              sessionDocumentId: documentId,
+              ownerScopeId: identity.ownerScopeId,
+            });
+            createReplay = true;
+            return Object.freeze({
+              sessionId,
+              sessionDocumentId: documentId,
+              replay: true,
+              existingGate: replayGate,
+            });
+          }
+
           restTx.stageWrite({
             update: {
               name: firestoreDocumentName(projectId, databaseId, path),
@@ -234,6 +267,13 @@ export function createFirestoreRestHostSessionPersistence({
         async stageOpenGate({ sessionId, sessionDocumentId, ownerScopeId } = {}) {
           const identity = await getTransactionIdentity();
           if (identity.ownerScopeId !== ownerScopeId) throw fail("SESSION_CREATE_GATE_OWNER_MISMATCH");
+          if (createReplay) {
+            if (!replayGate || replayGate.sessionId !== sessionId ||
+                replayGate.ownerScopeId !== ownerScopeId) {
+              throw fail("BREW_SESSION_CREATE_REPLAY_GATE_UNVERIFIED");
+            }
+            return replayGate;
+          }
           const logical = gatePort.stageOpenGate({
             transaction: restTx,
             sessionId,
