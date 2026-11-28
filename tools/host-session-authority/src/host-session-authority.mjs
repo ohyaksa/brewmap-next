@@ -170,7 +170,21 @@ export function createHostSessionAuthority({
     throw new TypeError("Timer Authority service is required");
   }
 
-  async function createBrewSession({ sessionId, operationId, sessionDraft } = {}) {
+  async function createBrewSession(input = {}) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw fail("HOST_SESSION_INPUT_INVALID", "createBrewSession input must be an object");
+    }
+    // Owner identity is exclusively supplied by the trusted persistence adapter.
+    // Reject even a caller-provided Local Actor ID instead of silently accepting it.
+    for (const key of [
+      "owner_actor_id", "ownerActorId", "owner_user_id", "ownerUserId",
+      "owner_scope_id", "ownerScopeId", "actor_id", "actorId", "auth_uid", "authUid"
+    ]) {
+      if (Object.hasOwn(input, key)) {
+        throw fail("HOST_SESSION_OWNER_INJECTION_REJECTED", "Owner identity is resolved only by the trusted persistence adapter");
+      }
+    }
+    const { sessionId, operationId, sessionDraft } = input;
     requiredText(sessionId, "sessionId");
     requiredText(operationId, "operationId");
     const safeDraft = plainRecord(sessionDraft, "sessionDraft");
