@@ -75,32 +75,28 @@ function cancelFingerprint({ sessionId, operationId, reason }) {
 export function createHostSessionAuthority({
   persistence,
   timerAuthority,
-  createSessionId,
-  createOperationId,
   readServerUtcMs
 } = {}) {
   if (typeof persistence?.runCreateBrewSessionTransaction !== "function" ||
       typeof persistence?.runHostCancelTransaction !== "function") {
     throw new TypeError("HostSessionPersistenceAdapter transaction methods are required");
   }
-  if (typeof createSessionId !== "function" ||
-      typeof createOperationId !== "function" ||
-      typeof readServerUtcMs !== "function") {
+  if (typeof readServerUtcMs !== "function") {
     throw new TypeError("Trusted ID and server UTC providers are required");
   }
   if (typeof timerAuthority?.commitTransition !== "function") {
     throw new TypeError("Timer Authority service is required");
   }
 
-  async function createBrewSession({ sessionDraft } = {}) {
+  async function createBrewSession({ sessionId, operationId, sessionDraft } = {}) {
+    requiredText(sessionId, "sessionId");
+    requiredText(operationId, "operationId");
     const safeDraft = plainRecord(sessionDraft, "sessionDraft");
     for (const key of ["owner_actor_id", "ownerActorId", "owner_user_id", "ownerUserId", "authUid"]) {
       if (Object.hasOwn(safeDraft, key)) {
         throw fail("HOST_SESSION_OWNER_INJECTION_REJECTED", "Owner identity is resolved only by the trusted persistence adapter");
       }
     }
-    const sessionId = requiredText(await createSessionId(), "sessionId");
-
     return persistence.runCreateBrewSessionTransaction(async (tx) => {
       if (typeof tx?.resolveOwnerActor !== "function" ||
           typeof tx?.createBrewSession !== "function" ||
@@ -110,12 +106,28 @@ export function createHostSessionAuthority({
       const actor = verifiedActor(await tx.resolveOwnerActor());
       const created = await tx.createBrewSession({
         sessionId,
+        operationId,
         ownerActorId: actor.ownerActorId,
         sessionDraft: safeDraft
       });
       if (!created || created.sessionId !== sessionId ||
           typeof created.sessionDocumentId !== "string" || !created.sessionDocumentId) {
         throw fail("HOST_SESSION_CREATE_RESULT_UNVERIFIED");
+      }
+
+      // On an exact operation retry, the adapter must return the existing
+      // parent and its verified Gate; do not attempt a second create-only Gate.
+      if (created.replay === true) {
+        const gate = created.existingGate;
+        if (!gate || !["OPEN", "START_COMMITTED", "CANCEL_COMMITTED"].includes(gate.status) ||
+            gate.sessionId !== sessionId || gate.ownerScopeId !== actor.ownerScopeId) {
+          throw fail("HOST_SESSION_REPLAY_UNVERIFIED");
+        }
+        return Object.freeze({
+          authority: AUTHORITY, replay: true, sessionId,
+          sessionDocumentId: created.sessionDocumentId,
+          ownerActorId: actor.ownerActorId, gateStatus: gate.status
+        });
       }
 
       // This is deliberately the same tx context as the parent create above.
@@ -138,10 +150,10 @@ export function createHostSessionAuthority({
     });
   }
 
-  async function cancelSession({ sessionId, reason = "USER_CANCELLED" } = {}) {
+  async function cancelSession({ sessionId, operationId, reason = "USER_CANCELLED" } = {}) {
     requiredText(sessionId, "sessionId");
+    requiredText(operationId, "operationId");
     requiredText(reason, "reason");
-    const operationId = requiredText(await createOperationId(), "operationId");
 
     return persistence.runHostCancelTransaction(async (tx) => {
       if (typeof tx?.assertSessionOwner !== "function" ||
