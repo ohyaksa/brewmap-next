@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   createOpenHostSessionGate,
   evaluateHostSessionGate
-} from "../host-session-gate.mjs";
+} from "../../tools/timer-authority/src/host-session-gate.mjs";
 
 const ownerId = "owner-1";
 const sessionId = "session-1";
