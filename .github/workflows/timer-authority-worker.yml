@@ -1,0 +1,41 @@
+name: BrewMap Timer Authority Worker
+
+on:
+  pull_request:
+    paths:
+      - "tools/database/src/firestore-rest-transaction-client.mjs"
+      - "tools/timer-authority/**"
+      - "tests/database/firestore-rest-transaction-client.test.mjs"
+      - "tests/timer-authority/**"
+      - ".github/workflows/timer-authority-worker.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  worker-unit-and-emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: tools/database
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install existing local test tooling
+        run: npm install --no-audit --no-fund
+      - name: Timer REST, Firebase token and persistence unit tests
+        run: >
+          node --test
+          ../../tests/database/firestore-rest-transaction-client.test.mjs
+          ../../tests/timer-authority/cloudflare-worker-auth.test.mjs
+          ../../tests/timer-authority/firestore-rest-timer-persistence.test.mjs
+      - name: Firestore Emulator REST integration tests (demo project only)
+        run: >
+          npx firebase emulators:exec
+          --only firestore
+          --project demo-brewmap-next
+          --config firebase.emulator.json
+          "node --test ../../tests/timer-authority/cloudflare-worker-firestore-emulator.test.mjs"
