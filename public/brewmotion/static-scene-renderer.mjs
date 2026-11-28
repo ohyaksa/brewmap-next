@@ -169,14 +169,20 @@ export class StaticSceneRenderer {
               try{this.#onPourObservationResult(Object.freeze({observationCreated:false,deliveryStatus:result.deliveryStatus,code:result.code}));}catch{}
               return;
             }
-            result.delivery.then(delivery=>{
+            const reportDelivery=(deliveryStatus,delivery=null)=>{
               try{this.#onPourObservationResult(Object.freeze({
                 observationCreated:true,
                 observationId:result.observation.observationId,
-                deliveryStatus:delivery.status,
+                deliveryStatus,
                 delivery
               }));}catch{}
-            });
+            };
+            if(result.deliveryStatus==="PENDING") {
+              reportDelivery("PENDING");
+              result.delivery.then(delivery=>reportDelivery(delivery.status,delivery));
+            } else {
+              reportDelivery(result.deliveryStatus);
+            }
           }
         });
         this.#cameraController?.setPointerEnabled(false);
