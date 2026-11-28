@@ -60,6 +60,9 @@ No generic delete method is exposed by the 03 repository layer.
 
 The port requires both results to be returned under the same owner and the initial version to refer to the newly created parent. The adapter must guarantee all-or-nothing behavior and same Operation replay. A partial parent-only or version-only write is forbidden.
 
+### Version reads and history
+`getVersion` and `listVersions` are owner-scoped and require an accessible parent. A returned version must identify the requested parent and have a positive safe-integer logical `versionNumber`. The list adapter must return strictly increasing version order; 03 rejects duplicate, descending or cross-parent results rather than silently sorting or repairing the history.
+
 ### Append-only version operations
 Logical parent rules:
 - RecipeVersion → Recipe
