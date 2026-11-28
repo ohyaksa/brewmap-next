@@ -1,0 +1,45 @@
+name: BrewMotion Final Pages Preview
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/brewmotion-final-pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: brewmotion-final-pages-preview
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out approved final Renderer commit
+        uses: actions/checkout@v4
+        with:
+          ref: 8cc18dc0acf23b78732896bc37478be642426b00
+      - name: Verify preview files
+        run: |
+          test -f public/index.html
+          test -f public/app.js
+          test -f public/brewmotion/audio-engine.mjs
+          test -f public/brewmotion/dynamic-scene.mjs
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload final static preview
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - name: Deploy final BrewMotion preview
+        id: deployment
+        uses: actions/deploy-pages@v4
