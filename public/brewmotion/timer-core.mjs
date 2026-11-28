@@ -259,8 +259,12 @@ export function createTimerRuntimeChannel(sessionId) {
  * Logical authority contract — not a Firestore path, DTO, or production API.
  *
  * readLifecycle({ sessionId }) resolves to:
- *   { sessionId, verification:"SERVER_CONFIRMED", serverNowUtcMs, events }
- * where events is the complete authoritative history, sequence 1..N.
+ *   { sessionId, verification:"SERVER_CONFIRMED", serverNowUtcMs,
+ *     authoritativeLastSequence, events }
+ * where events is the complete authoritative history, sequence 1..N, and
+ * authoritativeLastSequence is the server-maintained committed watermark
+ * read from the same consistent authority snapshot. Core replay lastSequence
+ * must equal that watermark; empty history is valid only with watermark 0.
  *
  * commitTransition({ sessionId, command, operationId, expectedSequence })
  * resolves to:
