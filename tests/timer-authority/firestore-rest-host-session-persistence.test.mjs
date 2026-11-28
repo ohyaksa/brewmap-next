@@ -157,6 +157,32 @@ test("Host create adapter writes BrewSession and OPEN Gate in one REST transacti
   assert.equal(decodeFields(documents.get("brew_sessions/" + documentId).fields).owner_actor_id, actorId);
 });
 
+test("exact Host create replay verifies existing BrewSession and OPEN Gate without duplicate writes", async () => {
+  const { adapter, committedWrites } = fixture();
+  const runCreate = () => adapter.runCreateBrewSessionTransaction(async (tx) => {
+    const actor = await tx.resolveOwnerActor();
+    const parent = await tx.createBrewSession({
+      sessionId,
+      ownerActorId: actor.ownerActorId,
+      sessionDraft: { brew_type: "POUR_OVER" },
+    });
+    const gate = await tx.stageOpenGate({
+      sessionId,
+      sessionDocumentId: parent.sessionDocumentId,
+      ownerScopeId: actor.ownerScopeId,
+    });
+    return { parent, gate };
+  });
+
+  const first = await runCreate();
+  assert.equal(first.parent.replay, false);
+  const writeCount = committedWrites.length;
+  const replay = await runCreate();
+  assert.equal(replay.parent.replay, true);
+  assert.equal(replay.gate.status, "OPEN");
+  assert.equal(committedWrites.length, writeCount);
+});
+
 test("Host create adapter rolls back parent when OPEN Gate staging fails", async () => {
   const { adapter, documents, committedWrites } = fixture({ failSecondWrite: true });
   await assert.rejects(
