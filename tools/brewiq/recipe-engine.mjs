@@ -172,7 +172,7 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
     requiredString(recipeId, "recipeId");
     requiredString(versionId, "versionId");
     const parent = await repository.getRecipe({ authUid, recipeId });
-    if (!parent) throw fail("BREWIQ_RECIPE_NOT_FOUND", "Recipe is missing or not accessible to this owner");
+    if (!parent) return null;
     if (typeof repository.getRecipeVersion !== "function") {
       throw fail("BREWIQ_VERSION_READ_UNAVAILABLE", "RecipeVersion read capability is not configured");
     }
@@ -191,7 +191,7 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
     requiredString(authUid, "authUid");
     requiredString(recipeId, "recipeId");
     const parent = await repository.getRecipe({ authUid, recipeId });
-    if (!parent) throw fail("BREWIQ_RECIPE_NOT_FOUND", "Recipe is missing or not accessible to this owner");
+    if (!parent) return Object.freeze([]);
     if (typeof repository.listRecipeVersions !== "function") {
       throw fail("BREWIQ_VERSION_READ_UNAVAILABLE", "RecipeVersion list capability is not configured");
     }
