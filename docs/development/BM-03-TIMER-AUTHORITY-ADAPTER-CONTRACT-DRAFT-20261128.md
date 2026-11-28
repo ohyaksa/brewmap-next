@@ -75,6 +75,7 @@ If full-history reread later becomes too expensive, 02 and 03_3 must separately 
 - operationId is a stable client-generated identifier for this one attempted command. It is not a lifecycle event ID.
 - expectedSequence is the last server-confirmed sequence observed by the caller.
 - Session ownership and authenticated owner context are resolved and checked on the server.
+- The canonical idempotency identity is owner-scoped by the authenticated server principal and Session; the caller cannot choose or override the owner scope.
 
 ### Successful result (logical shape only)
 
