@@ -16,7 +16,7 @@ This package adds a provider-independent DB safety core plus Firebase adapter bo
 ### Provider-independent core
 - Fail-closed owner context resolution using a bidirectionally unique IdentityCrosswalk reader and USER_ACCOUNT state reader.
 - Owner-scoped CRUD wrapper, owner injection, client owner-override rejection, foreign read concealment, immutable-record guard and deny-by-default deletion.
-- Logical BeanMaster/CoffeeLot, PurchaseRecord/CoffeeLot and BrewSession relationship checks.
+- Logical BeanMaster/CoffeeLot, PurchaseRecord/CoffeeLot and BrewSession relationship checks require explicit non-empty string IDs and owner identities; whitespace-only or whitespace-padded IDs/owner keys fail closed.
 - Injected immutability policy for RecipeVersion and committed BrewInputSnapshot.
 
 ### Firebase adapters
