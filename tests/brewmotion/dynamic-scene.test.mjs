@@ -72,3 +72,16 @@ test("manual pour trail geometry is omitted until at least two points exist",()=
   const groups=buildDynamicSceneMeshes({timeSec:1,isPouring:false,manualTrailPoints:[[0,0]]});
   assert.equal(groups.pourTrail.vertexCount,0);
 });
+
+
+test("animated visual time changes pour and drainage geometry without changing brew time",()=>{
+  const base={timeSec:24,waterRatio:0.4,extractedRatio:0.6,extractedVolumeMl:190,isPouring:true,
+    impactPoint:[0.08,-0.04],flowRate:7,flowMin:5,flowMax:8,dropHeightCm:5,
+    pourEvent:{type:"bloom"},pourProgress:0.8,dripperType:"kalita"};
+  const frameA=buildDynamicSceneMeshes({...base,visualTimeSec:1.2});
+  const frameB=buildDynamicSceneMeshes({...base,visualTimeSec:1.8});
+  assert.notDeepEqual(frameA.drops.data,frameB.drops.data,"falling droplets must animate");
+  assert.notDeepEqual(frameA.drips.data,frameB.drips.data,"server drainage must animate");
+  checkMesh(frameA.drops);checkMesh(frameB.drops);
+  checkMesh(frameA.drips);checkMesh(frameB.drips);
+});
