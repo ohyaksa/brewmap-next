@@ -380,8 +380,13 @@ export function createBrewMapRepositoryPorts({
         ownerContext: context
       });
       const result = assertOwnerResult(saved, context, "appendVersion(" + entity + ")");
-      if (result.parentId !== undefined && result.parentId !== parentId) {
-        throw fail("BREWMAP_REPOSITORY_CONTRACT_INVALID", "Appended version refers to a different parent");
+      requiredString(result.id, "appended version id");
+      if (result.parentId !== parentId ||
+          !Number.isSafeInteger(result.versionNumber) || result.versionNumber < 1) {
+        throw fail(
+          "BREWMAP_VERSION_HISTORY_INVALID",
+          "Appended version must return its requested parentId and a positive integer versionNumber"
+        );
       }
       return result;
     },
@@ -420,11 +425,12 @@ export function createBrewMapRepositoryPorts({
       const parent = assertOwnerResult(saved.parent, context, "createWithInitialVersion parent");
       const version = assertOwnerResult(saved.version, context, "createWithInitialVersion version");
       requiredString(parent.id, "created parent id");
-      if (version.parentId !== undefined && version.parentId !== parent.id) {
-        throw fail("BREWMAP_REPOSITORY_CONTRACT_INVALID", "Initial version does not refer to its new parent");
-      }
-      if (version.versionNumber !== undefined && version.versionNumber !== 1) {
-        throw fail("BREWMAP_REPOSITORY_CONTRACT_INVALID", "Initial version must be version 1");
+      requiredString(version.id, "created initial version id");
+      if (version.parentId !== parent.id || version.versionNumber !== 1) {
+        throw fail(
+          "BREWMAP_VERSION_HISTORY_INVALID",
+          "Initial version must return the new parentId and versionNumber 1"
+        );
       }
       return deepFreezeDomainValue({ parent, version });
     },
