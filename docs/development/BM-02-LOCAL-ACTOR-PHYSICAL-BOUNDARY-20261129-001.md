@@ -107,6 +107,12 @@ This preserves Local Actor-first identity, but cloud-authoritative BrewSession c
 
 This is a broader cross-room design change and cannot be implemented by 02 alone.
 
+### 02 recommendation
+
+**Option A is the least disruptive path** if the immediate goal is to preserve the current Firebase-backed HostSession and Timer Authority architecture. It allows the Local Actor to be established first and keeps its ID stable, while preventing cloud BrewSession creation until the Actor record and account relationship are verifiably established. This avoids inventing a second offline Timer authority or weakening the current server ownership checks.
+
+Option B should be selected only if offline/local BrewSession creation is an explicit product requirement. It requires coordinated changes across 02, 03_4, 03 Timer Core, 05, and 06_3; it is not a small persistence-only task.
+
 ### Required 00 decisions
 
 - Select Option A, Option B, or explicitly defer Local BrewSession creation.
