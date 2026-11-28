@@ -106,8 +106,7 @@ test("bridge rejects malformed UNVERIFIED projections rather than retaining stal
   bridge.connect({ sessionId: "s-1", timerCore: core, reconciliation: reconciliation("s-1") });
   core.emit(projection("s-1", 1));
   core.emit(projection("s-1", 2, { status: "UNVERIFIED", verification: "UNVERIFIED", elapsedMs: 0, serverConfirmedAtMs: null }));
-  assert.equal(bridge.projection.status, "RUNNING");
-  assert.equal(bridge.projection.elapsedMs, 12500);
+  assert.equal(bridge.projection, null, "malformed same-Session projection must fail closed");
   bridge.dispose();
 });
 
@@ -116,7 +115,6 @@ test("Session switch unsubscribes the old source and ignores its late callbacks"
   const coreB = makeCore();
   const bridge = new RendererTimerRuntimeBridge();
   bridge.connect({ sessionId: "s-1", timerCore: coreA, reconciliation: reconciliation("s-1") });
-  const lateListener = [...coreA.__listeners || []];
   bridge.connect({ sessionId: "s-2", timerCore: coreB, reconciliation: reconciliation("s-2") });
   coreA.emit(projection("s-1", 9));
   coreB.emit(projection("s-2", 1));
