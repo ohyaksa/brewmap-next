@@ -458,6 +458,7 @@ export function createFirestoreRestTimerPersistence({
     });
     if (!locator || locator.mappingVerified !== true ||
         locator.sessionId !== sessionId ||
+        locator.brewSessionId !== sessionId ||
         locator.ownerActorId !== identity.ownerActorId ||
         typeof locator.documentId !== "string" || !locator.documentId ||
         locator.documentId === "." || locator.documentId === ".." ||
