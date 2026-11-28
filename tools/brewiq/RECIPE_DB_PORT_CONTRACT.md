@@ -48,8 +48,8 @@ Saving requires explicit confirmation of the exact candidate digest. If the cand
 ## 4. DB repository port
 
 ### Required adapter methods
-- `getRecipeVersion({ authUid, recipeId, versionId })`: return one RecipeVersion only when the parent Recipe and version both belong to the resolved owner.
-- `listRecipeVersions({ authUid, recipeId, criteria })`: return the parent-bound RecipeVersion history in strictly increasing logical `versionNumber` order. Duplicate, descending or cross-parent rows are rejected by the Recipe Engine.
+- `getRecipeVersion({ authUid, recipeId, versionId })`: return one RecipeVersion only when the parent Recipe and version both belong to the resolved owner. The result must include the exact requested `id`, exact `recipeId`, and a positive safe-integer `versionNumber`.
+- `listRecipeVersions({ authUid, recipeId, criteria })`: return the parent-bound RecipeVersion history in strictly increasing logical `versionNumber` order. Every row must include a non-empty `id` and exact `recipeId`. Duplicate, descending, missing-identity or cross-parent rows are rejected by the Recipe Engine.
 
 \`getRecipe({ authUid, recipeId })\`
 - Owner-scoped lookup.
@@ -61,6 +61,7 @@ Saving requires explicit confirmation of the exact candidate digest. If the cand
 - Allocate the next RecipeVersion sequence atomically; concurrent appends must not receive the same version number.
 - Treat RecipeVersion as immutable; this port has no update/delete method.
 - Same owner + Recipe + operationId + same canonical request returns the exact original result.
+- The append result must include a non-empty version `id`, exact requested `recipeId`, and positive safe-integer `versionNumber`.
 - Same idempotency identity with different request content fails with a conflict and no write.
 - Do not persist fields unless mapped to approved DB v2.4 / Schema v1.1.0 representation by 02.
 
@@ -69,6 +70,7 @@ Optional method:
 \`createRecipeWithInitialVersionAtomically({ authUid, operationId, recipeSnapshot, provenance, recipeDigest })\`
 - Atomically creates a new Recipe and its initial RecipeVersion.
 - Must be owner-scoped and idempotent.
+- Must return both a parent with non-empty `id` and a first version with non-empty `id`, `recipeId` equal to the returned parent ID, and `versionNumber === 1`.
 - Must never leave an orphan Recipe or version if the transaction fails.
 
 ### Explicitly not specified by 03
