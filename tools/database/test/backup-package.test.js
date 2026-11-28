@@ -132,3 +132,92 @@ test("rejects unsupported or malformed backup manifest metadata", () => {
     assert.equal(verifyBackupPackage(altered).reason, "BACKUP_MANIFEST_INVALID");
   }
 });
+
+
+test("backup snapshots are detached from caller mutation and deeply frozen", () => {
+  const source = {
+    bean_masters: [{ bean_id: "bean-snapshot", attributes: { country: "Ethiopia" } }]
+  };
+  const backup = createBackupPackage({
+    recordsByCollection: source,
+    createdAt: "2026-11-28T00:00:00.000Z",
+    backupId: "backup-immutable-test"
+  });
+
+  source.bean_masters[0].attributes.country = "Changed after snapshot";
+  source.bean_masters.push({ bean_id: "bean-late" });
+
+  assert.equal(backup.payload.records_by_collection.bean_masters.length, 1);
+  assert.equal(backup.payload.records_by_collection.bean_masters[0].attributes.country, "Ethiopia");
+  assert.equal(Object.isFrozen(backup.payload.records_by_collection), true);
+  assert.equal(Object.isFrozen(backup.payload.records_by_collection.bean_masters), true);
+  assert.equal(Object.isFrozen(backup.payload.records_by_collection.bean_masters[0].attributes), true);
+  assert.throws(() => {
+    backup.payload.records_by_collection.bean_masters[0].attributes.country = "Tampered";
+  }, TypeError);
+  assert.equal(verifyBackupPackage(backup).valid, true);
+});
+
+test("rejects backup input that JSON would silently omit, coerce, or lose", () => {
+  const invalidValues = [
+    { value: undefined },
+    { value: Number.NaN },
+    { value: Number.POSITIVE_INFINITY },
+    { value: () => "not serializable" },
+    { value: new Date("2026-11-28T00:00:00.000Z") }
+  ];
+  for (const record of invalidValues) {
+    assert.throws(() => createBackupPackage({
+      recordsByCollection: { synthetic: [record] },
+      createdAt: "2026-11-28T00:00:00.000Z"
+    }));
+  }
+
+  const symbolKey = { value: "safe" };
+  symbolKey[Symbol("hidden")] = "must not disappear";
+  assert.throws(() => createBackupPackage({
+    recordsByCollection: { synthetic: [symbolKey] },
+    createdAt: "2026-11-28T00:00:00.000Z"
+  }));
+
+  const accessor = {};
+  Object.defineProperty(accessor, "value", { enumerable: true, get: () => "unstable" });
+  assert.throws(() => createBackupPackage({
+    recordsByCollection: { synthetic: [accessor] },
+    createdAt: "2026-11-28T00:00:00.000Z"
+  }));
+
+  const circular = {};
+  circular.self = circular;
+  assert.throws(() => createBackupPackage({
+    recordsByCollection: { synthetic: [circular] },
+    createdAt: "2026-11-28T00:00:00.000Z"
+  }));
+});
+
+test("requires an ISO date-time with an explicit timezone", () => {
+  for (const createdAt of ["2026-11-28", "2026-11-28T09:00:00", "not-a-date"]) {
+    assert.throws(() => createBackupPackage({
+      recordsByCollection,
+      createdAt
+    }), /createdAt must be an ISO date-time/);
+  }
+});
+
+test("rejects unrecognized payload and manifest properties during verification", () => {
+  const backup = createBackupPackage({
+    recordsByCollection,
+    createdAt: "2026-11-28T00:00:00.000Z",
+    backupId: "backup-exact-shape"
+  });
+  const payloadExtra = {
+    ...backup,
+    payload: { ...backup.payload, unexpected: true }
+  };
+  const manifestExtra = {
+    ...backup,
+    manifest: { ...backup.manifest, unexpected: true }
+  };
+  assert.equal(verifyBackupPackage(payloadExtra).valid, false);
+  assert.equal(verifyBackupPackage(manifestExtra).valid, false);
+});
