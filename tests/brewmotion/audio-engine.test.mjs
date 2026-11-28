@@ -25,7 +25,7 @@ function makeAudioContextClass() {
     createBiquadFilter(){return new Node();}
     createGain(){return new Node();}
     createOscillator(){return new Node();}
-    createStereoPanner(){const node=new Node();node.pan=new Param(0);state.calls.push(["createStereoPanner"]);return node;}
+
     resume(){state.calls.push(["resume"]);return Promise.resolve();}
     close(){state.closed=true;}
   }
@@ -76,18 +76,15 @@ test("AudioEngine rejects enable after disposal and handles unavailable API",()=
 });
 
 
-test("AudioEngine creates separate brown/pink layers and follows spatial audio inputs",()=>{
+test("AudioEngine matches the 1.95 single filtered-noise sound bed and drip cue",()=>{
   const {AudioContextClass,state}=makeAudioContextClass();
   const engine=new BrewMotionAudioEngine({AudioContextClass});
   engine.enable();
   const buffers=state.calls.filter(call=>call[0]==="createBuffer");
-  assert.equal(buffers.length,2,"brown and pink noise must use independent buffers");
-  assert.equal(state.calls.filter(call=>call[0]==="createStereoPanner").length,2,"both noise layers must have stereo panners");
-  engine.update({
-    isPouring:true,isRunning:true,flowRate:9,dropHeightCm:6,activeDrip:true,
-    pourPositionX:0.75,serverLevel:0.8,bloomIntensity:0.9,nowMs:1800
-  });
-  const panCalls=state.calls.filter(call=>call[0]==="target");
-  assert.ok(panCalls.length>=4,"stereo position and layer mix must be updated");
+  assert.equal(buffers.length,1,"1.95 uses one weighted-noise buffer");
+  engine.update({isPouring:true,isRunning:true,flowRate:9,dropHeightCm:6,activeDrip:true,nowMs:1800});
+  assert.ok(state.calls.some(call=>call[0]==="target"),"pouring state must modulate filter and gain");
+  assert.ok(engine.activeSourceCount>=2,"a drip oscillator should be registered with the loop source");
+  assert.equal(engine.playBeep(1046.5,0.15,0.08),true,"event cue tones must be available");
   engine.dispose();
 });
