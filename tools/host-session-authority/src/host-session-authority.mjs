@@ -84,7 +84,7 @@ function verifiedCancelResult(value, { sessionId, operationId, reason }) {
  *
  * Create transaction context:
  * - resolveOwnerActor()
- * - createBrewSession({ sessionId, ownerActorId, sessionDraft })
+ * - createBrewSession({ sessionId, operationId, ownerActorId, sessionDraft })
  * - stageOpenGate({ sessionId, sessionDocumentId, ownerScopeId })
  *
  * Cancel transaction context:
