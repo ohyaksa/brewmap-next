@@ -43,6 +43,8 @@ No field name, collection name, document path, index, enum or physical relations
 ### Generic create/update
 Every write requires an injected entity validator. No permissive default validator exists.
 
+For records with cross-entity references, `createRelated` accepts explicit referenced entity IDs and role labels. 03 resolves the referenced records under the same Owner and invokes an injected logical relationship validator. The 02 adapter must re-read/revalidate those references and their Owner scope inside the same transaction as the create. 03 pre-reads are not a transaction authorization substitute. No physical foreign-key field or join layout is prescribed.
+
 BrewSession and BrewInputSnapshot are not generically created or updated:
 - BrewSession is committed only through the approved Host/Manual Start authority.
 - BrewInputSnapshot is committed only as the final confirmed execution input in that flow.
