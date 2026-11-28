@@ -269,3 +269,25 @@ Until those gates are met, the Renderer remains an independently tested visualiz
 - The observation deliberately contains no durable `event_id`, no authoritative execution `sequence`, no Confirmed status, and no actual added/cumulative water mass. It is only a Renderer input observation.
 - `StaticSceneRenderer` accepts optional `getObservationSessionId` and `onPourObservation` injection points. Without an active committed Session resolver, the existing local practice behavior continues and no observation is delivered.
 - The callback is an integration seam, not a Host implementation. 02 has not verified an existing Host/Session Gate or approved execution-event writer path; no new Gate, API, DTO, persistence path, Schema field, or Firestore operation is introduced.
+
+
+### IF-01 / IF-02 verification and delivery outcome separation — 2026-11-28
+
+**IF-01 exact Timer Core Projection contract**
+- The consumer preserves the seven producer fields without renaming or deriving them: `sessionId`, `status`, `verification`, `elapsedMs`, `serverConfirmedAtMs`, `lastSequence`, and `runtimeToken`.
+- `runtimeToken` is the Timer Runtime Channel's in-memory channel-local ordering token. It is not Host `view_revision`, a BrewSession revision, or a durable sequence.
+- `serverConfirmedAtMs` is the server read/reference instant (`serverNowUtcMs`) used to calculate the published `elapsedMs`. It is not the START event's `serverConfirmedAtMs`.
+- Re-entry requires a successful same-Session `reconcile()` result supplied by the owner before the bridge subscribes. The bridge itself never calls `reconcile()` or Timer lifecycle commands.
+- Session switch invalidates the old generation and detaches the old subscription before the new subscription is installed. Callbacks captured by an old generation cannot update the new Session.
+- `UNVERIFIED` clears the previous elapsed immediately; malformed same-Session projections fail closed. Duplicate and reordered runtime tokens are rejected.
+- The existing StaticSceneRenderer frame-state seam reads the current projection from an injected `getTimerRuntimeProjection` callback. Host `view_revision` remains untouched.
+- The application demo entry point in `public/app.js` still uses its local demonstration timer and does not instantiate a production Timer Core/Host owner. Therefore the Renderer consumer seam is implemented and unit-tested, but end-to-end application wiring remains pending the actual Host owner/Gate path. This is not reported as a live production Timer integration.
+
+**IF-02 Observation creation versus Host delivery**
+- `RendererPourObservationAdapter.end()` returns `observationCreated` separately from `deliveryStatus`.
+- If an Observation is created, the result includes a `delivery` Promise resolving to `{status:"DELIVERED"|"FAILED", ...}`. A Promise-returning Host callback initially reports `deliveryStatus:"PENDING"`; a synchronous throw reports `FAILED` immediately.
+- Missing Host callback is `FAILED / HOST_DELIVERY_NOT_CONFIGURED`; it is never treated as a successful no-op.
+- Synchronous callback throw, asynchronous rejection, and malformed thenable access are converted to explicit failed delivery results. No automatic retry is performed; retry/idempotency remains a Host contract decision.
+- `StaticSceneRenderer` reports the eventual outcome through optional `onPourObservationResult`. This notification does not promote the Candidate to a durable or Confirmed event.
+- The local gesture is cleared before the Host callback runs. Pointer-up/cancel/disposal and Manual Pour Practice completion do not wait for Host delivery; Host failure cannot leave the local practice pointer active.
+- No durable event_id, authoritative sequence, Confirmed status, BrewSession write, or new persistence path is created by Renderer.
