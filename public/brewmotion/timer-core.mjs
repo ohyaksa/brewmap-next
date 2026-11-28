@@ -14,6 +14,12 @@
  */
 const COMMANDS = new Set(["START", "PAUSE", "RESUME", "STOP"]);
 const STATUSES = new Set(["IDLE", "RUNNING", "PAUSED", "STOPPED", "UNVERIFIED"]);
+const DEFINITIVE_NO_COMMIT_CODES = new Set([
+  "EXPECTED_SEQUENCE_CONFLICT",
+  "OPERATION_ID_CONFLICT",
+  "TIMER_TRANSITION_REJECTED",
+  "SESSION_ACCESS_DENIED",
+]);
 
 function nonEmptyString(value, label) {
   if (typeof value !== "string" || value.trim() === "") {
@@ -27,6 +33,12 @@ function confirmedTimestamp(value) {
     throw new TypeError("SERVER_CONFIRMED_UTC_INVALID");
   }
   return value;
+}
+
+function isDefinitiveNoCommitError(error) {
+  // Only trusted adapter error codes that guarantee transaction abort may
+  // clear an unresolved operation. Untyped failures remain ambiguous.
+  return Boolean(error && DEFINITIVE_NO_COMMIT_CODES.has(error.code));
 }
 
 function deepFreeze(value) {
@@ -415,9 +427,10 @@ export function createTimerCore({ sessionId, authority }) {
         rawResult = await authority.commitTransition(request);
       } catch (error) {
         if (disposed) throw new Error("TIMER_CORE_DISPOSED");
+        if (isDefinitiveNoCommitError(error)) pendingOperation = null;
         publishUnknown();
-        // Keep pendingOperation. A different command is blocked until the
-        // caller reconciles and retries this exact operationId/request.
+        // Untyped failures remain ambiguous and retain the exact request.
+        // A definitive no-commit error clears it, but still requires reconcile.
         throw error;
       }
       if (disposed) throw new Error("TIMER_CORE_DISPOSED");
