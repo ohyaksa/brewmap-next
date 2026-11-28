@@ -149,7 +149,7 @@ function createHandler() {
       lifecycleStatus: "ACTIVE", oneToOneVerified: true,
     }),
     resolveBrewSessionDocumentIdInTransaction: async ({ sessionId, ownerActorId }) => ({
-      mappingVerified: true, sessionId, documentId: sessionId, ownerActorId,
+      mappingVerified: true, sessionId, brewSessionId: sessionId, documentId: sessionId, ownerActorId,
     }),
   });
 }
