@@ -115,6 +115,8 @@ export function applyConfirmedTimerEvent(state, rawEvent) {
   if (event.sequence !== state.lastSequence + 1) {
     throw new Error("TIMER_EVENT_SEQUENCE_GAP");
   }
+  // Lifecycle timestamps are non-decreasing across every transition; equal
+  // server timestamps are allowed when the clock has millisecond resolution.
   if (state.lastConfirmedServerUtcMs !== null &&
       event.serverConfirmedAtMs < state.lastConfirmedServerUtcMs) {
     throw new Error("TIMER_SERVER_TIME_REGRESSION");
@@ -252,6 +254,7 @@ export function createTimerRuntimeChannel(sessionId) {
  *   { sessionId, command, operationId, expectedSequence, sequence,
  *     verification:"SERVER_CONFIRMED", serverNowUtcMs, event }
  * and the response must be the durable result associated with operationId.
+ * serverNowUtcMs must be >= event.serverConfirmedAtMs; equality is allowed.
  * Reusing operationId with the same request returns that same result; reusing
  * it with a different request is a conflict. Unknown outcomes are retried only
  * with the same operationId after a successful reconcile.
@@ -353,6 +356,10 @@ export function createTimerCore({ sessionId, authority }) {
       throw new Error("TIMER_AUTHORITY_RESPONSE_MISMATCH");
     }
 
+    if (result.event?.operationId !== undefined &&
+        result.event.operationId !== request.operationId) {
+      throw new Error("TIMER_AUTHORITY_RESPONSE_MISMATCH");
+    }
     const event = normalizeEvent(result.event);
     confirmedTimestamp(result.serverNowUtcMs);
     if (event.sessionId !== sessionId ||
@@ -377,8 +384,11 @@ export function createTimerCore({ sessionId, authority }) {
 
       let request;
       if (pendingOperation) {
-        if (pendingOperation.operationId !== operationId ||
+        if (pendingOperation.operationId === operationId &&
             pendingOperation.command !== type) {
+          throw new Error("TIMER_OPERATION_ID_CONFLICT");
+        }
+        if (pendingOperation.operationId !== operationId) {
           throw new Error("TIMER_OPERATION_RESOLUTION_REQUIRED");
         }
         request = pendingOperation;
