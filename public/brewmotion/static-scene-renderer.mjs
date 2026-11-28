@@ -160,7 +160,7 @@ export class StaticSceneRenderer {
   }
 
   setManualPourMode(enabled) {
-    if(this.#disposed)return false;
+    if(this.#disposed||this.#host?.stopped===true||this.#pourObservationAdapter.disposed)return false;
     if(!this.#practiceEngine)throw new Error("Manual pour practice engine is unavailable");
     const next=enabled===true;
     if(next===this.#manualPourMode)return false;
