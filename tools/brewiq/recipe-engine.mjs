@@ -33,6 +33,7 @@ function candidatePayload(candidate) {
     kind: candidate.kind,
     candidateVersion: candidate.candidateVersion,
     sourceRecipeDigest: candidate.sourceRecipeDigest,
+    sourceRecipeSnapshot: candidate.sourceRecipeSnapshot,
     recipe: candidate.recipe,
     transformation: candidate.transformation,
     requiresManualPourStepReview: candidate.requiresManualPourStepReview,
@@ -54,12 +55,23 @@ function validateCandidate(candidate) {
     throw fail("BREWIQ_CANDIDATE_DIGEST_MISMATCH", "Candidate content does not match its digest");
   }
   if (typeof safe.sourceRecipeDigest !== "string" ||
-      !/^[a-f0-9]{64}$/.test(safe.sourceRecipeDigest)) {
-    throw fail("BREWIQ_CANDIDATE_INVALID", "Source Recipe digest is invalid");
+      !/^[a-f0-9]{64}$/.test(safe.sourceRecipeDigest) ||
+      sha256(canonicalJson(safe.sourceRecipeSnapshot)) !== safe.sourceRecipeDigest) {
+    throw fail("BREWIQ_CANDIDATE_INVALID", "Source Recipe snapshot does not match its digest");
   }
   if (safe.transformation?.kind !== "PROPORTIONAL_MASS_SCALING" ||
       safe.recipe?.dose_g !== safe.transformation.targetDoseG) {
     throw fail("BREWIQ_CANDIDATE_INVALID", "Scaling transformation does not match the candidate Recipe");
+  }
+  const recomputed = scaleRecipeMasses({
+    recipe: safe.sourceRecipeSnapshot,
+    targetDoseG: safe.transformation.targetDoseG
+  });
+  if (canonicalJson(recomputed.recipe) !== canonicalJson(safe.recipe) ||
+      canonicalJson(recomputed.transformation) !== canonicalJson(safe.transformation) ||
+      recomputed.requiresManualPourStepReview !== safe.requiresManualPourStepReview ||
+      recomputed.candidateStatus !== safe.candidateStatus) {
+    throw fail("BREWIQ_CANDIDATE_INVALID", "Candidate is not the deterministic output of the Recipe scaler");
   }
   if (typeof safe.requiresManualPourStepReview !== "boolean" ||
       !["READY_FOR_REVIEW", "REVIEW_REQUIRED"].includes(safe.candidateStatus)) {
@@ -132,6 +144,7 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
       kind: CANDIDATE_KIND,
       candidateVersion: CANDIDATE_VERSION,
       sourceRecipeDigest,
+      sourceRecipeSnapshot: source,
       recipe: scaled.recipe,
       transformation: scaled.transformation,
       requiresManualPourStepReview: scaled.requiresManualPourStepReview === true,
@@ -196,6 +209,9 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
 
   function createManualRecipeCandidate({ recipeSnapshot, provenance = null } = {}) {
     const safeSnapshot = cloneJsonValue(recipeSnapshot, "manual Recipe snapshot");
+    if (!safeSnapshot || typeof safeSnapshot !== "object" || Array.isArray(safeSnapshot)) {
+      throw fail("BREWIQ_INPUT_INVALID", "Manual Recipe snapshot must be a JSON object");
+    }
     const safeProvenance = provenance === null
       ? null
       : cloneJsonValue(provenance, "Recipe provenance");
