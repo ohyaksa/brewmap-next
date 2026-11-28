@@ -24,6 +24,24 @@ export function createBrewIQRepositoryAdapter({ domainRepository } = {}) {
       });
     },
 
+    async getRecipeVersion({ authUid, recipeId, versionId } = {}) {
+      return domainRepository.getVersion({
+        entity: "RecipeVersion",
+        parentId: recipeId,
+        id: versionId,
+        authUid
+      });
+    },
+
+    async listRecipeVersions({ authUid, recipeId, criteria } = {}) {
+      return domainRepository.listVersions({
+        entity: "RecipeVersion",
+        parentId: recipeId,
+        criteria,
+        authUid
+      });
+    },
+
     async appendRecipeVersionAtomically({
       authUid,
       recipeId,
