@@ -27,7 +27,11 @@ jobs:
       - name: Check out approved final Renderer commit
         uses: actions/checkout@v4
         with:
-          ref: 8cc18dc0acf23b78732896bc37478be642426b00
+          ref: f835d509f9db73583e2e455bf00e7940b5c7a83a
+      - name: Stamp demo deployment date and time (Asia/Seoul)
+        run: |
+          DEPLOYED_AT="$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M:%S')"
+          python3 -c 'from pathlib import Path; import sys; p=Path("public/app.js"); s=p.read_text(); token="__BREWMAP_DEPLOYED_AT__"; assert token in s, "deployment timestamp placeholder missing"; p.write_text(s.replace(token, sys.argv[1]))' "$DEPLOYED_AT"
       - name: Verify preview files
         run: |
           test -f public/index.html
