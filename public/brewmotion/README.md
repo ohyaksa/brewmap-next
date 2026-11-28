@@ -279,6 +279,7 @@ Until those gates are met, the Renderer remains an independently tested visualiz
 - `serverConfirmedAtMs` is the server read/reference instant (`serverNowUtcMs`) used to calculate the published `elapsedMs`. It is not the START event's `serverConfirmedAtMs`.
 - Re-entry requires a successful same-Session `reconcile()` result supplied by the owner before the bridge subscribes. The bridge itself never calls `reconcile()` or Timer lifecycle commands.
 - Session switch invalidates the old generation and detaches the old subscription before the new subscription is installed. Callbacks captured by an old generation cannot update the new Session.
+- On Session replacement, the bridge also publishes an explicit `null` projection to external observers before the next Session's first projection. If a synchronous subscription replay is followed by a failed subscription setup, the bridge revokes that externally published projection as well.
 - `UNVERIFIED` clears the previous elapsed immediately; malformed same-Session projections fail closed. Duplicate and reordered runtime tokens are rejected.
 - The existing StaticSceneRenderer frame-state seam reads the current projection from an injected `getTimerRuntimeProjection` callback. Host `view_revision` remains untouched.
 - The application demo entry point in `public/app.js` still uses its local demonstration timer and does not instantiate a production Timer Core/Host owner. Therefore the Renderer consumer seam is implemented and unit-tested, but end-to-end application wiring remains pending the actual Host owner/Gate path. This is not reported as a live production Timer integration.
@@ -288,6 +289,7 @@ Until those gates are met, the Renderer remains an independently tested visualiz
 - If an Observation is created, the result includes a `delivery` Promise resolving to `{status:"DELIVERED"|"FAILED", ...}`. A Promise-returning Host callback initially reports `deliveryStatus:"PENDING"`; a synchronous throw reports `FAILED` immediately.
 - Missing Host callback is `FAILED / HOST_DELIVERY_NOT_CONFIGURED`; it is never treated as a successful no-op.
 - Synchronous callback throw, asynchronous rejection, and malformed thenable access are converted to explicit failed delivery results. No automatic retry is performed; retry/idempotency remains a Host contract decision.
+- A returned thenable's `then` accessor is read once and the captured method is invoked, so stateful/throwing accessors cannot escape the explicit delivery-result boundary. `DELIVERED` still means callback completion only, not Host approval or persistence.
 - `StaticSceneRenderer` reports the eventual outcome through optional `onPourObservationResult`. This notification does not promote the Candidate to a durable or Confirmed event.
 - The local gesture is cleared before the Host callback runs. Pointer-up/cancel/disposal and Manual Pour Practice completion do not wait for Host delivery; Host failure cannot leave the local practice pointer active.
 - No durable event_id, authoritative sequence, Confirmed status, BrewSession write, or new persistence path is created by Renderer.
