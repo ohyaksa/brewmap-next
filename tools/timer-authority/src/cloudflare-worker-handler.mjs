@@ -192,6 +192,7 @@ export function createCloudflareTimerWorkerHandler({
         databaseId: env.FIRESTORE_DATABASE_ID || "(default)",
         getAccessToken: auth.getFirestoreAccessToken,
         fetchImpl,
+        apiRoot: env.FIRESTORE_API_ROOT || undefined,
       });
       const persistence = createFirestoreRestTimerPersistence({
         client,
