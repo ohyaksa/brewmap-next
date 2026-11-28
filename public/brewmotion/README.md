@@ -342,3 +342,14 @@ The names `host.getCommittedSessionId`, `host.deliverPourObservation`, and `host
 - Clear the Timer Session on Host Session switch/end, and dispose the integration facade when the module is permanently unmounted.
 
 Automated facade tests: `node --test tests/brewmotion/integration-facade.test.mjs`.
+
+
+## Timer Core lifecycle domain
+
+`timer-core.mjs` is the pure lifecycle and authoritative elapsed-time domain core. It accepts only an injected authority port (`readLifecycle` and `commitTransition`) and derives elapsed time from server-confirmed UTC. It does not implement authentication, Owner/Session authorization, a Host Start/Cancel Gate, Firebase access, Firestore paths, persistence, API endpoints, or physical Schema mapping.
+
+The Host must first reconcile the same Session successfully, then pass that reconciliation result to `createBrewMotionIntegration().connectTimerCore()`. The integration facade exposes a read-only Runtime Projection to Renderer; it does not expose Timer lifecycle commands. The Host remains the sole caller of Timer Core commands and the owner of reconciliation, authority, and persistence.
+
+`timer-runtime-bridge.mjs` validates the seven-field Runtime Projection, rejects stale runtime tokens and cross-Session callbacks, and clears invalid or UNVERIFIED elapsed values. `integration-facade.mjs` is a composition point for an eventual Application Host; it is not itself the BrewSession Host or a server adapter.
+
+**Current application boundary:** `public/app.js` still uses a clearly labelled local demo timer and does not instantiate Timer Core or the integration facade. This integration branch adds the domain module and executable bridge-level tests; it does not claim live BrewSession, Host Gate, server authority, or persistence integration.

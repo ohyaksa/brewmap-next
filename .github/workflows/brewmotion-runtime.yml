@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feat/20-brewmotion-renderer-20261127
+      - feat/20-brewmotion-interface-stabilization-20261128
     paths:
       - "public/**"
       - "tests/brewmotion/**"
