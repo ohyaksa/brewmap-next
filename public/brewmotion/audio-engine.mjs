@@ -62,7 +62,8 @@ export class BrewMotionAudioEngine {
     }
     if(activeDrip&&isRunning) {
       const interval=isPouring?135:220;
-      if(nowMs-this.#lastDripMs>interval) {
+      // Match the 1.95 procedural droplet cadence, including its natural timing variation.
+      if(nowMs-this.#lastDripMs>interval+Math.random()*90) {
         this.#lastDripMs=nowMs;
         this.#triggerDroplet();
       }
