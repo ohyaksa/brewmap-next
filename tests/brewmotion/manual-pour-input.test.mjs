@@ -158,6 +158,7 @@ test("manual pour disposal reports an incomplete controller-disposed gesture",()
 
 test("Host Observation delivery rejection does not prevent Manual Pour Practice from ending",async()=>{
   const canvas=makeCanvas(),pouring=[],deliveryResults=[];
+  let observationEndResult=null;
   const observationAdapter=new RendererPourObservationAdapter({
     getSessionId:()=>"session-1",
     createObservationId:()=>"obs-practice",
@@ -170,14 +171,14 @@ test("Host Observation delivery rejection does not prevent Manual Pour Practice 
     onGestureStart:gesture=>observationAdapter.begin(gesture),
     onGestureSample:sample=>observationAdapter.update(sample),
     onGestureEnd:gesture=>{
-      const result=observationAdapter.end(gesture);
-      result.delivery.then(delivery=>deliveryResults.push(delivery.status));
+      observationEndResult=observationAdapter.end(gesture);
+      observationEndResult.delivery.then(delivery=>deliveryResults.push(delivery.status));
     }
   });
   canvas.emit("pointerdown",{button:0,pointerId:51,pointerType:"pen",clientX:10,clientY:20,timeStamp:1});
   canvas.emit("pointermove",{pointerId:51,clientX:20,clientY:30,timeStamp:2});
   canvas.emit("pointerup",{pointerId:51,clientX:30,clientY:40,timeStamp:3});
-  await Promise.resolve();
+  await observationEndResult.delivery;
   assert.deepEqual(pouring,[true,false]);
   assert.deepEqual(deliveryResults,["FAILED"]);
   assert.equal(input.pouring,false);
