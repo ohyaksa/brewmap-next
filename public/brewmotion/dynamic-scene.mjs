@@ -38,7 +38,7 @@ export function buildDynamicSceneMeshes(input){
     phase:isPouring?"POUR":waterRatio>0?"DRAIN":"PRE_POUR"
   };
   const bedScene=buildLegacyBedScene({
-    timeSec:time,waterRatio,agitation,impactPoint:[impactPoint[0],0,impactPoint[1]],
+    timeSec:visualTime,waterRatio,agitation,impactPoint:[impactPoint[0],0,impactPoint[1]],
     impactStrength:clamp(finite(input.impactStrength,isPouring?0.8:0.15),0,1),
     isPouring,dripperType,cutaway:input.cutaway===true,showGuides:input.showGuides===true,
     bedShape,slurryGrams:Math.max(0,finite(input.slurryGrams,waterRatio*55)),grindSize:input.grindSize||"medium"
