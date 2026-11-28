@@ -44,11 +44,11 @@ function immutable(value) {
   return Object.freeze(value);
 }
 
-function verifyIdentity(gate, ownerId, sessionId) {
+function verifyIdentity(gate, ownerScopeId, sessionId) {
   if (!gate || typeof gate !== "object" || Array.isArray(gate)) {
     reject("HOST_SESSION_GATE_UNAVAILABLE", "A verified common HostSessionGate is required");
   }
-  if (gate.ownerId !== ownerId || gate.sessionId !== sessionId) {
+  if (gate.ownerScopeId !== ownerScopeId || gate.sessionId !== sessionId) {
     reject("HOST_SESSION_GATE_SCOPE_MISMATCH", "Gate owner or Session does not match the authenticated command");
   }
   if (!GATE_STATES.has(gate.status)) {
@@ -90,11 +90,11 @@ function sameOperation(gate, winnerKind, operationId, requestFingerprint) {
  * Create the logical initial gate value for a Host-created BrewSession.
  * Physical creation and owner/session mapping belong to 02 / Host.
  */
-export function createOpenHostSessionGate({ ownerId, sessionId } = {}) {
-  requiredString(ownerId, "ownerId");
+export function createOpenHostSessionGate({ ownerScopeId, sessionId } = {}) {
+  requiredString(ownerScopeId, "ownerScopeId");
   requiredString(sessionId, "sessionId");
   return immutable({
-    ownerId,
+    ownerScopeId,
     sessionId,
     status: "OPEN",
     winnerKind: null,
@@ -115,7 +115,7 @@ export function createOpenHostSessionGate({ ownerId, sessionId } = {}) {
  */
 export function evaluateHostSessionGate({
   gate,
-  ownerId,
+  ownerScopeId,
   sessionId,
   action,
   operationId,
@@ -123,11 +123,11 @@ export function evaluateHostSessionGate({
   committedAtMs,
   result
 } = {}) {
-  requiredString(ownerId, "ownerId");
+  requiredString(ownerScopeId, "ownerScopeId");
   requiredString(sessionId, "sessionId");
   requiredString(operationId, "operationId");
   validFingerprint(requestFingerprint);
-  verifyIdentity(gate, ownerId, sessionId);
+  verifyIdentity(gate, ownerScopeId, sessionId);
   verifyWinner(gate);
 
   if (action === "TIMER_START") {
@@ -153,7 +153,7 @@ export function evaluateHostSessionGate({
       reject("HOST_START_ALREADY_COMMITTED", "A different Timer START already won this Session gate");
     }
     const nextGate = immutable({
-      ownerId,
+      ownerScopeId,
       sessionId,
       status: "START_COMMITTED",
       winnerKind: "TIMER_START",
@@ -203,7 +203,7 @@ export function evaluateHostSessionGate({
       reject("HOST_CANCEL_ALREADY_COMMITTED", "A different Host Cancel already won this Session gate");
     }
     const nextGate = immutable({
-      ownerId,
+      ownerScopeId,
       sessionId,
       status: "CANCEL_COMMITTED",
       winnerKind: "HOST_CANCEL",
