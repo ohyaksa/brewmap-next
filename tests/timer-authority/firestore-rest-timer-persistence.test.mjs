@@ -181,6 +181,39 @@ test("Timer START atomically stages shared Gate, Event, Head and Operation", asy
   ), true);
 });
 
+test("actual 03_4 Service drives START, PAUSE, RESUME and STOP through one REST transaction adapter", async () => {
+  const { memory, service } = createFixture();
+  const start = await service.commitTransition({
+    sessionId: "session-1", command: "START", operationId: "op-start-sequence", expectedSequence: 0,
+  });
+  const pause = await service.commitTransition({
+    sessionId: "session-1", command: "PAUSE", operationId: "op-pause-sequence", expectedSequence: 1,
+  });
+  const resume = await service.commitTransition({
+    sessionId: "session-1", command: "RESUME", operationId: "op-resume-sequence", expectedSequence: 2,
+  });
+  const stop = await service.commitTransition({
+    sessionId: "session-1", command: "STOP", operationId: "op-stop-sequence", expectedSequence: 3,
+  });
+
+  assert.deepEqual(
+    [start.event.type, pause.event.type, resume.event.type, stop.event.type],
+    ["START", "PAUSE", "RESUME", "STOP"],
+  );
+  assert.deepEqual(
+    [start.sequence, pause.sequence, resume.sequence, stop.sequence],
+    [1, 2, 3, 4],
+  );
+  assert.equal(memory.lastWriteCount, 3, "non-START lifecycle transitions do not rewrite the winning Gate");
+  const gateDoc = memory.documents.get(
+    "projects/p/databases/(default)/documents/brew_sessions/session-1/host_session_gate/current",
+  );
+  assert.equal(fromFields(gateDoc.fields).status, "START_COMMITTED");
+  const lifecycle = await service.readLifecycle({ sessionId: "session-1" });
+  assert.equal(lifecycle.authoritativeLastSequence, 4);
+  assert.deepEqual(lifecycle.events.map((event) => event.type), ["START", "PAUSE", "RESUME", "STOP"]);
+});
+
 test("same Operation ID and same request returns exact original result before sequence comparison", async () => {
   const { memory, service } = createFixture();
   const first = await service.commitTransition({
@@ -260,7 +293,7 @@ test("pre-start Host Cancel winner blocks Timer START with no Timer writes", asy
       operationId: "blocked-start",
       expectedSequence: 0,
     }),
-    (error) => error.code === "TIMER_TRANSITION_REJECTED",
+    (error) => error.code === "HOST_CANCEL_WON",
   );
   assert.equal(memory.lastWriteCount, 0);
   assert.equal(memory.documents.size, 2);
