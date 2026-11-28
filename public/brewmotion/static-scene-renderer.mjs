@@ -15,6 +15,11 @@ import { screenToBedXZ } from "./camera-controller.mjs";
 import { ManualPourInputController } from "./manual-pour-input.mjs";
 import { RendererPourObservationAdapter } from "./pour-observation-adapter.mjs";
 
+export function composeRendererFrameState(frameState, timerRuntimeProjection) {
+  if(frameState===null||frameState===undefined||typeof frameState!=="object"||Array.isArray(frameState))return frameState;
+  return {...frameState,timerRuntimeProjection:timerRuntimeProjection??null};
+}
+
 export function perspective(fovy, aspect, near, far) {
   const f=1/Math.tan(fovy/2), nf=1/(near-far);
   return [f/aspect,0,0,0,0,f,0,0,0,0,(far+near)*nf,-1,0,0,2*far*near*nf,0];
@@ -137,7 +142,7 @@ export class StaticSceneRenderer {
     if(source===this.#lastBaseFrameState&&projection===this.#lastTimerProjection)return this.#lastComposedFrameState;
     this.#lastBaseFrameState=source;
     this.#lastTimerProjection=projection;
-    this.#lastComposedFrameState={...source,timerRuntimeProjection:projection??null};
+    this.#lastComposedFrameState=composeRendererFrameState(source,projection);
     return this.#lastComposedFrameState;
   }
 
