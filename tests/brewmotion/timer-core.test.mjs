@@ -6,7 +6,7 @@ import {
   createTimerCore,
   createTimerLifecycleState,
   createTimerRuntimeChannel,
-} from "../public/brewmotion/timer-core.mjs";
+} from "../../public/brewmotion/timer-core.mjs";
 
 function event(sessionId, eventId, sequence, type, at) {
   return { sessionId, eventId, sequence, type, serverConfirmedAtMs: at, authority: "SERVER_CONFIRMED" };
