@@ -28,6 +28,8 @@ test("dynamic scene cache key changes when manual pour trail changes",()=>{
   const first=dynamicSceneCacheKey(base,"v60");
   const extended=dynamicSceneCacheKey({...base,manualTrailPoints:[[0,0],[0.1,0.1],[0.2,0.15]]},"v60");
   const otherDripper=dynamicSceneCacheKey(base,"kalita");
+  const nextVisualFrame=dynamicSceneCacheKey(base,"v60",4);
   assert.notEqual(first,extended);
   assert.notEqual(first,otherDripper);
+  assert.notEqual(first,nextVisualFrame,"visual animation frames must invalidate the dynamic scene cache");
 });
