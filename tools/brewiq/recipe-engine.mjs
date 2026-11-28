@@ -45,7 +45,13 @@ function candidatePayload(candidate) {
 
 function validateCandidate(candidate) {
   const safe = cloneJsonValue(candidate, "recipe candidate");
+  const expectedKeys = [
+    "candidateDigest", "candidateStatus", "candidateVersion", "kind",
+    "limitations", "recipe", "requiresManualPourStepReview",
+    "sourceRecipeDigest", "sourceRecipeSnapshot", "transformation", "unchangedFields"
+  ];
   if (!safe || typeof safe !== "object" || Array.isArray(safe) ||
+      Object.keys(safe).sort().join("|") !== expectedKeys.sort().join("|") ||
       safe.kind !== CANDIDATE_KIND || safe.candidateVersion !== CANDIDATE_VERSION) {
     throw fail("BREWIQ_CANDIDATE_INVALID", "Unsupported or malformed Recipe candidate");
   }
@@ -91,7 +97,9 @@ function manualCandidatePayload(candidate) {
 
 function validateManualCandidate(candidate) {
   const safe = cloneJsonValue(candidate, "manual Recipe candidate");
+  const expectedKeys = ["candidateVersion", "kind", "provenance", "recipeDigest", "recipeSnapshot"];
   if (!safe || typeof safe !== "object" || Array.isArray(safe) ||
+      Object.keys(safe).sort().join("|") !== expectedKeys.sort().join("|") ||
       safe.kind !== "BREWIQ_MANUAL_RECIPE_CANDIDATE" || safe.candidateVersion !== 1) {
     throw fail("BREWIQ_CANDIDATE_INVALID", "Unsupported manual Recipe candidate");
   }
