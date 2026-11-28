@@ -1,0 +1,181 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHostSessionAuthority } from "../src/host-session-authority.mjs";
+
+function fixture(overrides = {}) {
+  const calls = [];
+  const persistence = {
+    async runCreateBrewSessionTransaction(work) {
+      calls.push("create-tx:begin");
+      const tx = {
+        async resolveOwnerActor() {
+          calls.push("resolve-actor");
+          return { ownerScopeId: "actor-1", ownerActorId: "actor-1", lifecycleStatus: "ACTIVE", oneToOneVerified: true };
+        },
+        async createBrewSession(input) {
+          calls.push("create-parent");
+          assert.equal(input.ownerActorId, "actor-1");
+          return { sessionId: input.sessionId, sessionDocumentId: "doc-1" };
+        },
+        async stageOpenGate(input) {
+          calls.push("stage-open-gate");
+          assert.equal(input.sessionDocumentId, "doc-1");
+          return { ownerScopeId: input.ownerScopeId, sessionId: input.sessionId, status: "OPEN" };
+        }
+      };
+      const result = await work(tx);
+      calls.push("create-tx:commit");
+      return result;
+    },
+    async runHostCancelTransaction(work) {
+      calls.push("cancel-tx:begin");
+      const tx = {
+        async assertSessionOwner() {
+          calls.push("assert-owner");
+          return { authorized: true, ownerScopeId: "actor-1", sessionDocumentId: "doc-1" };
+        },
+        async stageHostCancel(input) {
+          calls.push("stage-cancel-gate");
+          return {
+            allowed: true,
+            replay: false,
+            nextGate: {
+              status: "CANCEL_COMMITTED",
+              sessionId: input.sessionId,
+              ownerScopeId: input.ownerScopeId
+            }
+          };
+        },
+        async persistHostCancelResult() {
+          calls.push("persist-cancel-result");
+        }
+      };
+      const result = await work(tx);
+      calls.push("cancel-tx:commit");
+      return result;
+    },
+    ...overrides.persistence
+  };
+  const timerAuthority = {
+    async commitTransition(input) {
+      calls.push("timer-start");
+      return { accepted: true, ...input };
+    }
+  };
+  const authority = createHostSessionAuthority({
+    persistence,
+    timerAuthority,
+    createSessionId: () => "session-1",
+    createOperationId: () => "cancel-op-1",
+    readServerUtcMs: () => 123456,
+    ...overrides.dependencies
+  });
+  return { authority, calls };
+}
+
+test("createBrewSession creates parent and OPEN Gate in one transaction", async () => {
+  const { authority, calls } = fixture();
+  const result = await authority.createBrewSession({ sessionDraft: { source: "manual" } });
+  assert.equal(result.gateStatus, "OPEN");
+  assert.deepEqual(calls, [
+    "create-tx:begin", "resolve-actor", "create-parent", "stage-open-gate", "create-tx:commit"
+  ]);
+});
+
+test("createBrewSession rejects caller-supplied owner identity", async () => {
+  const { authority, calls } = fixture();
+  await assert.rejects(
+    authority.createBrewSession({ sessionDraft: { owner_actor_id: "forged" } }),
+    { code: "HOST_SESSION_OWNER_INJECTION_REJECTED" }
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("unverified Actor mapping prevents parent creation", async () => {
+  const { authority, calls } = fixture({
+    persistence: {
+      async runCreateBrewSessionTransaction(work) {
+        return work({
+          async resolveOwnerActor() {
+            return { ownerScopeId: "actor-1", ownerActorId: "actor-1", lifecycleStatus: "INACTIVE", oneToOneVerified: true };
+          },
+          async createBrewSession() { calls.push("unexpected-parent-write"); },
+          async stageOpenGate() { calls.push("unexpected-gate-write"); }
+        });
+      }
+    }
+  });
+  await assert.rejects(authority.createBrewSession({ sessionDraft: {} }), { code: "HOST_OWNER_ACTOR_UNVERIFIED" });
+  assert.deepEqual(calls, []);
+});
+
+test("Gate initialization failure rejects the whole create transaction callback", async () => {
+  let committed = false;
+  const { authority } = fixture({
+    persistence: {
+      async runCreateBrewSessionTransaction(work) {
+        const result = await work({
+          async resolveOwnerActor() {
+            return { ownerScopeId: "actor-1", ownerActorId: "actor-1", lifecycleStatus: "ACTIVE", oneToOneVerified: true };
+          },
+          async createBrewSession(input) {
+            return { sessionId: input.sessionId, sessionDocumentId: "doc-1" };
+          },
+          async stageOpenGate() { return null; }
+        });
+        committed = true;
+        return result;
+      }
+    }
+  });
+  await assert.rejects(authority.createBrewSession({ sessionDraft: {} }), { code: "HOST_SESSION_GATE_INITIALIZATION_UNVERIFIED" });
+  assert.equal(committed, false);
+});
+
+test("Host Cancel stages shared Gate and Host result in the same transaction", async () => {
+  const { authority, calls } = fixture();
+  const result = await authority.cancelSession({ sessionId: "session-1", reason: "USER_CANCELLED" });
+  assert.equal(result.replay, false);
+  assert.deepEqual(calls, [
+    "cancel-tx:begin", "assert-owner", "stage-cancel-gate", "persist-cancel-result", "cancel-tx:commit"
+  ]);
+});
+
+test("Host Cancel does not persist a second result on exact replay", async () => {
+  const calls = [];
+  const { authority } = fixture({
+    persistence: {
+      async runHostCancelTransaction(work) {
+        return work({
+          async assertSessionOwner() {
+            return { authorized: true, ownerScopeId: "actor-1", sessionDocumentId: "doc-1" };
+          },
+          async stageHostCancel() {
+            return { allowed: true, replay: true, result: { status: "CANCELLED", operationId: "prior" } };
+          },
+          async persistHostCancelResult() { calls.push("unexpected-write"); }
+        });
+      }
+    }
+  });
+  const result = await authority.cancelSession({ sessionId: "session-1" });
+  assert.equal(result.replay, true);
+  assert.deepEqual(calls, []);
+});
+
+test("Timer START authorization delegates to the existing Timer Authority service", async () => {
+  const { authority, calls } = fixture();
+  const result = await authority.authorizeTimerStart({
+    sessionId: "session-1", operationId: "start-op-1", expectedSequence: 0
+  });
+  assert.equal(result.command, "START");
+  assert.ok(calls.includes("timer-start"));
+});
+
+test("invalid server UTC prevents Host Cancel writes", async () => {
+  const { authority, calls } = fixture({
+    dependencies: { readServerUtcMs: () => Number.NaN }
+  });
+  await assert.rejects(authority.cancelSession({ sessionId: "session-1" }), { code: "HOST_SERVER_TIME_UNVERIFIED" });
+  assert.deepEqual(calls, ["cancel-tx:begin", "assert-owner"]);
+});
