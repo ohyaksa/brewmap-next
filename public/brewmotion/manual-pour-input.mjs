@@ -3,11 +3,13 @@
  * Converts canvas pointer gestures to bed coordinates; emits local practice controls only.
  */
 export class ManualPourInputController {
-  #canvas;#eventTarget;#project;#onPosition;#onPouring;#pointerId=null;#disposed=false;#lastPosition=[0,0];
-  #handlers;
-  constructor({canvas,project,onPosition=()=>{},onPouring=()=>{}}) {
+  #canvas;#eventTarget;#project;#onPosition;#onPouring;#onGestureStart;#onGestureSample;#onGestureEnd;
+  #pointerId=null;#pointerType="unknown";#disposed=false;#lastPosition=[0,0];#handlers;
+  constructor({canvas,project,onPosition=()=>{},onPouring=()=>{},onGestureStart=()=>{},onGestureSample=()=>{},onGestureEnd=()=>{}}) {
     if(!canvas?.addEventListener||typeof project!=="function")throw new TypeError("Canvas and projection function are required");
+    if(typeof onGestureStart!=="function"||typeof onGestureSample!=="function"||typeof onGestureEnd!=="function")throw new TypeError("Gesture observation callbacks must be functions");
     this.#canvas=canvas;this.#eventTarget=canvas.ownerDocument||canvas;this.#project=project;this.#onPosition=onPosition;this.#onPouring=onPouring;
+    this.#onGestureStart=onGestureStart;this.#onGestureSample=onGestureSample;this.#onGestureEnd=onGestureEnd;
     this.#handlers={
       pointerdown:event=>this.#down(event),
       pointermove:event=>this.#move(event),
@@ -24,7 +26,11 @@ export class ManualPourInputController {
     this.#disposed=true;
     for(const [name,handler] of Object.entries(this.#handlers))this.#eventTarget.removeEventListener(name,handler,true);
     const id=this.#pointerId;this.#pointerId=null;
-    if(id!==null){try{this.#canvas.releasePointerCapture?.(id);}catch{}this.#onPouring(false);}
+    if(id!==null){
+      this.#emit(this.#onGestureEnd,{pointerId:id,reason:"controller-disposed",clientObservedAtMs:null});
+      try{this.#canvas.releasePointerCapture?.(id);}catch{}
+      this.#onPouring(false);
+    }
     return true;
   }
   #update(event){
@@ -45,17 +51,27 @@ export class ManualPourInputController {
     }
     if(!this.#update(event))return;
     this.#pointerId=event.pointerId;
+    this.#pointerType=typeof event.pointerType==="string"&&event.pointerType?event.pointerType:"unknown";
     try{this.#canvas.setPointerCapture?.(event.pointerId);}catch{}
+    this.#emit(this.#onGestureStart,{pointerId:event.pointerId,pointerType:this.#pointerType,bedX:this.#lastPosition[0],bedZ:this.#lastPosition[1],clientObservedAtMs:event.timeStamp});
     this.#onPouring(true);
   }
   #move(event){
     if(this.#disposed||this.#pointerId===null||event.pointerId!==this.#pointerId)return;
-    this.#update(event);
+    if(this.#update(event))this.#emit(this.#onGestureSample,{pointerId:this.#pointerId,bedX:this.#lastPosition[0],bedZ:this.#lastPosition[1],clientObservedAtMs:event.timeStamp});
   }
   #end(event){
     if(this.#pointerId===null||event.pointerId!==this.#pointerId)return;
-    const id=this.#pointerId;this.#pointerId=null;
+    const id=this.#pointerId;
+    if(event.type==="pointerup"&&this.#update(event)) {
+      this.#emit(this.#onGestureSample,{pointerId:id,bedX:this.#lastPosition[0],bedZ:this.#lastPosition[1],clientObservedAtMs:event.timeStamp});
+    }
+    this.#pointerId=null;
+    this.#emit(this.#onGestureEnd,{pointerId:id,reason:event.type||"unknown",clientObservedAtMs:event.timeStamp});
     try{this.#canvas.releasePointerCapture?.(id);}catch{}
     this.#onPouring(false);
+  }
+  #emit(callback,payload){
+    try{callback(Object.freeze({...payload}));}catch{/* observation callbacks cannot break local practice */}
   }
 }
