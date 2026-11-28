@@ -6,6 +6,13 @@ function requireRecord(record, label) {
   }
 }
 
+function requireId(value, label) {
+  if (typeof value !== "string" || !value.trim()) {
+    fail(C.RELATIONSHIP_INVALID, `${label}_ID_REQUIRED`);
+  }
+  return value;
+}
+
 function requireSameOwner(namedRecords) {
   const entries = Object.entries(namedRecords);
   for (const [name, record] of entries) requireRecord(record, name.toUpperCase());
@@ -19,7 +26,10 @@ function requireSameOwner(namedRecords) {
 /** Checks canonical logical DTOs; adapters map these to the real schema. */
 export function assertBeanLotRelationship({ beanMaster, coffeeLot } = {}) {
   requireSameOwner({ beanMaster, coffeeLot });
-  if (!beanMaster.id || coffeeLot.beanId !== beanMaster.id) {
+  requireId(beanMaster.id, "BEAN_MASTER");
+  requireId(coffeeLot.id, "COFFEE_LOT");
+  requireId(coffeeLot.beanId, "COFFEE_LOT_BEAN");
+  if (coffeeLot.beanId !== beanMaster.id) {
     fail(C.RELATIONSHIP_INVALID, "COFFEE_LOT_BEAN_MISMATCH");
   }
   return true;
@@ -28,8 +38,12 @@ export function assertBeanLotRelationship({ beanMaster, coffeeLot } = {}) {
 /** Call only when a PurchaseRecord is explicitly linked to this CoffeeLot. */
 export function assertPurchaseLotRelationship({ purchaseRecord, coffeeLot } = {}) {
   requireSameOwner({ purchaseRecord, coffeeLot });
-  if (!purchaseRecord.id || !coffeeLot.id || purchaseRecord.coffeeLotId !== coffeeLot.id ||
-      purchaseRecord.beanId !== coffeeLot.beanId) {
+  requireId(purchaseRecord.id, "PURCHASE_RECORD");
+  requireId(purchaseRecord.beanId, "PURCHASE_RECORD_BEAN");
+  requireId(purchaseRecord.coffeeLotId, "PURCHASE_RECORD_COFFEE_LOT");
+  requireId(coffeeLot.id, "COFFEE_LOT");
+  requireId(coffeeLot.beanId, "COFFEE_LOT_BEAN");
+  if (purchaseRecord.coffeeLotId !== coffeeLot.id || purchaseRecord.beanId !== coffeeLot.beanId) {
     fail(C.RELATIONSHIP_INVALID, "PURCHASE_LOT_BEAN_MISMATCH");
   }
   return true;
@@ -54,13 +68,24 @@ export function assertBrewSessionReferences({
   if (recipeVersion) linked.recipeVersion = recipeVersion;
   requireSameOwner(linked);
 
-  if (!brewSession.id || brewSession.beanId !== beanMaster.id) {
+  requireId(brewSession.id, "BREW_SESSION");
+  requireId(beanMaster.id, "BEAN_MASTER");
+  requireId(brewSession.beanId, "BREW_SESSION_BEAN");
+  if (brewSession.beanId !== beanMaster.id) {
     fail(C.RELATIONSHIP_INVALID, "BREW_SESSION_BEAN_MISMATCH");
   }
-  if (coffeeLot && (brewSession.coffeeLotId !== coffeeLot.id || coffeeLot.beanId !== beanMaster.id)) {
-    fail(C.RELATIONSHIP_INVALID, "BREW_SESSION_LOT_MISMATCH");
+  if (coffeeLot) {
+    requireId(coffeeLot.id, "COFFEE_LOT");
+    requireId(coffeeLot.beanId, "COFFEE_LOT_BEAN");
+    requireId(brewSession.coffeeLotId, "BREW_SESSION_COFFEE_LOT");
+    if (brewSession.coffeeLotId !== coffeeLot.id || coffeeLot.beanId !== beanMaster.id) {
+      fail(C.RELATIONSHIP_INVALID, "BREW_SESSION_LOT_MISMATCH");
+    }
   }
   if (purchaseRecord) {
+    requireId(purchaseRecord.id, "PURCHASE_RECORD");
+    requireId(purchaseRecord.beanId, "PURCHASE_RECORD_BEAN");
+    requireId(brewSession.purchaseRecordId, "BREW_SESSION_PURCHASE_RECORD");
     if (brewSession.purchaseRecordId !== purchaseRecord.id || purchaseRecord.beanId !== beanMaster.id) {
       fail(C.RELATIONSHIP_INVALID, "BREW_SESSION_PURCHASE_MISMATCH");
     }
@@ -68,8 +93,12 @@ export function assertBrewSessionReferences({
       fail(C.RELATIONSHIP_INVALID, "PURCHASE_SESSION_LOT_MISMATCH");
     }
   }
-  if (recipeVersion && brewSession.recipeVersionId !== recipeVersion.id) {
-    fail(C.RELATIONSHIP_INVALID, "BREW_SESSION_RECIPE_VERSION_MISMATCH");
+  if (recipeVersion) {
+    requireId(recipeVersion.id, "RECIPE_VERSION");
+    requireId(brewSession.recipeVersionId, "BREW_SESSION_RECIPE_VERSION");
+    if (brewSession.recipeVersionId !== recipeVersion.id) {
+      fail(C.RELATIONSHIP_INVALID, "BREW_SESSION_RECIPE_VERSION_MISMATCH");
+    }
   }
   return true;
 }
