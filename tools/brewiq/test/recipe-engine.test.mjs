@@ -426,3 +426,82 @@ test("rejects array or provider-specific Recipe provenance values", () => {
     /plain JSON object or null/
   );
 });
+
+
+test("append rejects repository versions missing exact Recipe identity or version sequence", async () => {
+  const base=createMemoryRecipeRepository();
+  const engineForCreate=createRecipeEngine({repository:base});
+  const created=await createManualRecipe(engineForCreate,"uid-1","create-for-malformed",sourceRecipe);
+  const recipeId=created.record.recipe.id;
+  const malformedRepository={
+    ...base,
+    async appendRecipeVersionAtomically(input) {
+      return {
+        id:"version-malformed",
+        recipeId:input.recipeId
+      };
+    }
+  };
+  const engine=createRecipeEngine({repository:malformedRepository});
+  const candidate=engine.createScalingCandidate({recipe:sourceRecipe,targetDoseG:30});
+  await assert.rejects(
+    ()=>engine.appendReviewedCandidate({
+      authUid:"uid-1",recipeId,operationId:"malformed-append",candidate,
+      confirmation:confirmed(candidate,{pourStepsReviewed:true})
+    }),
+    (error)=>error.code==="BREWIQ_VERSION_HISTORY_INVALID"
+  );
+});
+
+test("single and list RecipeVersion reads reject omitted or mismatched identity", async () => {
+  const base=createMemoryRecipeRepository();
+  const engineForCreate=createRecipeEngine({repository:base});
+  const created=await createManualRecipe(engineForCreate,"uid-1","create-for-read",sourceRecipe);
+  const recipeId=created.record.recipe.id;
+
+  const badSingleRepository={
+    ...base,
+    async getRecipeVersion() {
+      return {id:"wrong-version",recipeId:"another-recipe",versionNumber:1};
+    }
+  };
+  const badSingleEngine=createRecipeEngine({repository:badSingleRepository});
+  await assert.rejects(
+    ()=>badSingleEngine.getRecipeVersion({authUid:"uid-1",recipeId,versionId:"expected-version"}),
+    (error)=>error.code==="BREWIQ_VERSION_HISTORY_INVALID"
+  );
+
+  const badListRepository={
+    ...base,
+    async listRecipeVersions() {
+      return [{recipeId,versionNumber:1}];
+    }
+  };
+  const badListEngine=createRecipeEngine({repository:badListRepository});
+  await assert.rejects(
+    ()=>badListEngine.listRecipeVersions({authUid:"uid-1",recipeId}),
+    (error)=>error.code==="BREWIQ_VERSION_HISTORY_INVALID"
+  );
+});
+
+test("manual Recipe creation rejects an initial version attached to another Recipe", async () => {
+  const base=createMemoryRecipeRepository();
+  const malformedRepository={
+    ...base,
+    async createRecipeWithInitialVersionAtomically() {
+      return {
+        recipe:{id:"recipe-new"},
+        version:{id:"version-1",recipeId:"recipe-other",versionNumber:1}
+      };
+    }
+  };
+  const engine=createRecipeEngine({repository:malformedRepository});
+  const candidate=engine.createManualRecipeCandidate({recipeSnapshot:sourceRecipe});
+  await assert.rejects(
+    ()=>engine.createManualRecipeWithInitialVersion({
+      authUid:"uid-1",operationId:"malformed-manual-create",candidate,
+      confirmation:{userConfirmed:true,recipeDigest:candidate.recipeDigest}
+    }),
+    (error)=>error.code==="BREWIQ_VERSION_HISTORY_INVALID"
+  );
+});
