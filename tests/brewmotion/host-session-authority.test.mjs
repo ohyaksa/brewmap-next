@@ -394,3 +394,146 @@ test("createBrewSession rejects lossy JSON values, sparse arrays, accessors and 
   }
   assert.deepEqual(calls, []);
 });
+
+
+function createIdentityGateFixture(resolveOwnerActor) {
+  const calls = [];
+  const persistence = {
+    async runCreateBrewSessionTransaction(work) {
+      calls.push("transaction:begin");
+      const result = await work({
+        async resolveOwnerActor() {
+          calls.push("resolve-owner-actor");
+          return resolveOwnerActor();
+        },
+        async createBrewSession() {
+          calls.push("create-parent-writer");
+          return { sessionId: "session-local-test", sessionDocumentId: "doc-remote-test", replay: false };
+        },
+        async stageOpenGate(input) {
+          calls.push("open-gate-writer");
+          return { ownerScopeId: input.ownerScopeId, sessionId: input.sessionId, status: "OPEN" };
+        }
+      });
+      calls.push("transaction:commit");
+      return result;
+    },
+    async runHostCancelTransaction() {
+      throw new Error("Host Cancel is not used by these create-gate tests");
+    }
+  };
+  const authority = createHostSessionAuthority({
+    persistence,
+    timerAuthority: {
+      async commitTransition(input) { return { accepted: true, ...input }; }
+    },
+    readServerUtcMs: () => 123456
+  });
+  return { authority, calls };
+}
+
+test("Local Actor only: createBrewSession rejects local-only identity before parent and Gate writers", async () => {
+  const { authority, calls } = createIdentityGateFixture(() => ({
+    ownerScopeId: "local-actor-001",
+    ownerActorId: "local-actor-001",
+    lifecycleStatus: "LOCAL",
+    oneToOneVerified: false
+  }));
+
+  await assert.rejects(
+    authority.createBrewSession({
+      sessionId: "session-local-test",
+      operationId: "create-local-001",
+      sessionDraft: { source: "local-only" }
+    }),
+    { code: "HOST_OWNER_ACTOR_UNVERIFIED" }
+  );
+  assert.deepEqual(calls, ["transaction:begin", "resolve-owner-actor"]);
+  assert.equal(calls.includes("create-parent-writer"), false);
+  assert.equal(calls.includes("open-gate-writer"), false);
+  assert.equal(calls.includes("transaction:commit"), false);
+});
+
+test("missing authenticated UID: adapter identity resolution failure prevents parent and Gate writers", async () => {
+  const { authority, calls } = createIdentityGateFixture(() => {
+    const error = new Error("AUTHENTICATED_UID_REQUIRED");
+    error.code = "AUTHENTICATED_UID_REQUIRED";
+    throw error;
+  });
+
+  await assert.rejects(
+    authority.createBrewSession({
+      sessionId: "session-no-auth",
+      operationId: "create-no-auth",
+      sessionDraft: {}
+    }),
+    { code: "AUTHENTICATED_UID_REQUIRED" }
+  );
+  assert.deepEqual(calls, ["transaction:begin", "resolve-owner-actor"]);
+  assert.equal(calls.includes("create-parent-writer"), false);
+  assert.equal(calls.includes("open-gate-writer"), false);
+  assert.equal(calls.includes("transaction:commit"), false);
+});
+
+test("oneToOneVerified false: cloud BrewSession creation is rejected before parent and Gate writers", async () => {
+  const { authority, calls } = createIdentityGateFixture(() => ({
+    ownerScopeId: "cloud-actor-001",
+    ownerActorId: "cloud-actor-001",
+    lifecycleStatus: "ACTIVE",
+    oneToOneVerified: false
+  }));
+
+  await assert.rejects(
+    authority.createBrewSession({
+      sessionId: "session-unverified",
+      operationId: "create-unverified",
+      sessionDraft: {}
+    }),
+    { code: "HOST_OWNER_ACTOR_UNVERIFIED" }
+  );
+  assert.deepEqual(calls, ["transaction:begin", "resolve-owner-actor"]);
+  assert.equal(calls.includes("create-parent-writer"), false);
+  assert.equal(calls.includes("open-gate-writer"), false);
+  assert.equal(calls.includes("transaction:commit"), false);
+});
+
+test("missing oneToOneVerified ownership proof: HostSessionAuthority fails closed before writes", async () => {
+  const { authority, calls } = createIdentityGateFixture(() => ({
+    ownerScopeId: "cloud-actor-001",
+    ownerActorId: "cloud-actor-001",
+    lifecycleStatus: "ACTIVE"
+  }));
+
+  await assert.rejects(
+    authority.createBrewSession({
+      sessionId: "session-proof-missing",
+      operationId: "create-proof-missing",
+      sessionDraft: {}
+    }),
+    { code: "HOST_OWNER_ACTOR_UNVERIFIED" }
+  );
+  assert.deepEqual(calls, ["transaction:begin", "resolve-owner-actor"]);
+  assert.equal(calls.includes("create-parent-writer"), false);
+  assert.equal(calls.includes("open-gate-writer"), false);
+  assert.equal(calls.includes("transaction:commit"), false);
+});
+
+test("caller-supplied Local Actor ID as ownerActorId is rejected before opening persistence transaction", async () => {
+  const { authority, calls } = createIdentityGateFixture(() => ({
+    ownerScopeId: "cloud-actor-verified",
+    ownerActorId: "cloud-actor-verified",
+    lifecycleStatus: "ACTIVE",
+    oneToOneVerified: true
+  }));
+
+  await assert.rejects(
+    authority.createBrewSession({
+      sessionId: "session-client-owner",
+      operationId: "create-client-owner",
+      ownerActorId: "local-actor-001",
+      sessionDraft: {}
+    }),
+    { code: "HOST_SESSION_OWNER_INJECTION_REJECTED" }
+  );
+  assert.deepEqual(calls, []);
+});
