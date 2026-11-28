@@ -148,8 +148,11 @@ No physical gate field, collection, or locator is named here because the approve
 | commitTransition throws, rejects, times out, or response is malformed | UNVERIFIED; commands blocked; retain the unresolved request | reconcile, then retry the exact same command and operationId |
 | same operationId + same canonical request | return the original durable outcome; no second event | treat as duplicate confirmation |
 | same operationId + different request | conflict; no second event | caller must not reuse that operationId |
-| expectedSequence is stale for a new operationId | reject; do not change local state | reconcile, then make a deliberate new command with a new operationId |
+| expectedSequence is stale for a new operationId | definitive no-commit conflict; clear the unresolved request and mark UNVERIFIED | reconcile, then make a deliberate new command with a new operationId |
 | Session/owner or response identity mismatch | UNVERIFIED / reject | re-authenticate or reload authorized Session state |
+
+
+Only a typed server-adapter rejection that guarantees the transaction did not commit may clear an unresolved operation. The current logical error categories are EXPECTED_SEQUENCE_CONFLICT, OPERATION_ID_CONFLICT, TIMER_TRANSITION_REJECTED, and SESSION_ACCESS_DENIED. Untyped exceptions/timeouts remain ambiguous and retain the exact operation request for same-operationId resolution.
 
 A reconcile and all lifecycle commands are serialized by the current Timer Core queue. Dispose closes the Runtime Projection channel immediately; any late authority response is discarded and cannot update state.
 
