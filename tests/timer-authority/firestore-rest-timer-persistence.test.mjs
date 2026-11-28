@@ -101,25 +101,28 @@ function createMemoryFirestoreRestClient() {
   };
 }
 
-function createFixture({ oneToOneVerified = true } = {}) {
+function createFixture({ oneToOneVerified = true, includeGate = true, hostCancelGateIntegrationVerified = true } = {}) {
   const memory = createMemoryFirestoreRestClient();
   memory.seed("brew_sessions/session-1", {
     owner_actor_id: "actor-1",
   });
+  if (includeGate) {
   // Host/BrewSession initialization owns creation of the initial OPEN Gate.
-  memory.seed("brew_sessions/session-1/host_session_gate/current", {
-    extension_id: "BM-SDB-RAE",
-    extension_version: "1.0.0",
-    brew_session_id: "session-1",
-    owner_actor_id: "actor-1",
-    gate_revision: 0,
-    status: "OPEN",
-    winner_kind: null,
-    winning_operation_id: null,
-    request_fingerprint: null,
-    committed_at_server_utc_ms: null,
-    result: null,
-  });
+    memory.seed("brew_sessions/session-1/host_session_gate/current", {
+      extension_id: "BM-SDB-RAE",
+      extension_version: "1.0.0",
+      brew_session_id: "session-1",
+      owner_actor_id: "actor-1",
+      gate_revision: 0,
+      status: "OPEN",
+      winner_kind: null,
+      winning_operation_id: null,
+      request_fingerprint: null,
+      committed_at_server_utc_ms: null,
+      result: null,
+    });
+  
+  }
   const persistence = createFirestoreRestTimerPersistence({
     client: memory.client,
     projectId: "p",
@@ -134,7 +137,7 @@ function createFixture({ oneToOneVerified = true } = {}) {
     }),
     now: () => 1_800_000_000_000,
     // Synthetic unit fixture only; remote Host Cancel writer integration remains unverified.
-    hostCancelGateIntegrationVerified: true,
+    hostCancelGateIntegrationVerified,
   });
   let serverUtc = 1_800_000_000_000;
   let eventCounter = 0;
@@ -258,6 +261,36 @@ test("pre-start Host Cancel winner blocks Timer START with no Timer writes", asy
       expectedSequence: 0,
     }),
     (error) => error.code === "TIMER_TRANSITION_REJECTED",
+  );
+  assert.equal(memory.lastWriteCount, 0);
+  assert.equal(memory.documents.size, 2);
+});
+
+test("missing HostSessionGate fails closed instead of assuming OPEN", async () => {
+  const { memory, service } = createFixture({ includeGate: false });
+  await assert.rejects(
+    service.commitTransition({
+      sessionId: "session-1",
+      command: "START",
+      operationId: "missing-gate-start",
+      expectedSequence: 0,
+    }),
+    (error) => error.code === "HOST_SESSION_GATE_UNAVAILABLE",
+  );
+  assert.equal(memory.lastWriteCount, 0);
+  assert.equal(memory.documents.size, 1);
+});
+
+test("Timer START remains blocked until Host Cancel writer integration is verified", async () => {
+  const { memory, service } = createFixture({ hostCancelGateIntegrationVerified: false });
+  await assert.rejects(
+    service.commitTransition({
+      sessionId: "session-1",
+      command: "START",
+      operationId: "unverified-host-writer-start",
+      expectedSequence: 0,
+    }),
+    (error) => error.code === "HOST_CANCEL_GATE_WRITER_UNVERIFIED",
   );
   assert.equal(memory.lastWriteCount, 0);
   assert.equal(memory.documents.size, 2);
