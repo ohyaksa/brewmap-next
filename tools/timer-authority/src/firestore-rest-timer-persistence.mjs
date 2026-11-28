@@ -2,7 +2,10 @@ import {
   encodeFirestoreOperationKey,
   encodeFirestoreSequenceKey,
 } from "../../database/src/firestore-rest-transaction-client.mjs";
-import { evaluateHostSessionGate } from "./host-session-gate.mjs";
+import {
+  createOpenHostSessionGate,
+  evaluateHostSessionGate,
+} from "./host-session-gate.mjs";
 
 const EXTENSION_ID = "BM-SDB-RAE";
 const EXTENSION_VERSION = "1.0.0";
@@ -270,6 +273,117 @@ function serializeOperation(operation) {
     result: operation.result,
     committed_at_server_utc_ms: integer(operation.result.serverNowUtcMs, "TIMER_OPERATION_COMMIT_TIME_INVALID"),
   };
+}
+
+/**
+ * Transaction-scoped HostSessionGate writer helpers for the BrewSession service.
+ *
+ * These helpers never start their own transaction. The Host/BrewSession service
+ * must pass the exact REST transaction object that also creates BrewSession or
+ * commits its Host Cancel result/event. This keeps OPEN initialization and
+ * Cancel arbitration on the same serialization boundary as Timer START.
+ */
+export function createFirestoreRestHostSessionGateTransactionPort({
+  projectId,
+  databaseId = "(default)",
+} = {}) {
+  requiredText(projectId, "FIRESTORE_PROJECT_ID_REQUIRED");
+  requiredText(databaseId, "FIRESTORE_DATABASE_ID_REQUIRED");
+
+  const gatePath = (sessionId) =>
+    "brew_sessions/" + requiredText(sessionId, "SESSION_ID_REQUIRED") +
+    "/host_session_gate/current";
+
+  function requireTransaction(transaction) {
+    if (typeof transaction?.getDocument !== "function" ||
+        typeof transaction?.stageWrite !== "function") {
+      throw new TypeError("HOST_SESSION_GATE_TRANSACTION_REQUIRED");
+    }
+    return transaction;
+  }
+
+  function stageGate(transaction, sessionId, ownerScopeId, nextGate, revision, previousDocument) {
+    const relativePath = gatePath(sessionId);
+    const name = firestoreDocumentName(projectId, databaseId, relativePath);
+    const data = serializeGate(nextGate, ownerScopeId, sessionId, revision);
+    const write = {
+      update: { name, fields: writeFields(data) },
+      currentDocument: previousDocument
+        ? { updateTime: previousDocument.updateTime }
+        : { exists: false },
+    };
+    if (previousDocument && typeof previousDocument.updateTime !== "string") {
+      throw fail("FIRESTORE_UPDATE_TIME_MISSING");
+    }
+    transaction.stageWrite(write);
+  }
+
+  return Object.freeze({
+    /**
+     * Call inside the same transaction that creates the BrewSession document.
+     * This method stages exactly one OPEN Gate and never invents an existing one.
+     */
+    stageOpenGate({ transaction, sessionId, ownerScopeId } = {}) {
+      requireTransaction(transaction);
+      requiredText(ownerScopeId, "OWNER_SCOPE_ID_REQUIRED");
+      const logical = createOpenHostSessionGate({ ownerScopeId, sessionId });
+      stageGate(transaction, sessionId, ownerScopeId, logical, 0, null);
+      return logical;
+    },
+
+    /**
+     * Call before staging any writes in the Host Cancel transaction. The caller
+     * must use a trusted server UTC and persist its own Host Cancel result/event
+     * in this same transaction. Exact replay returns the stored Gate result
+     * without staging another Gate write.
+     */
+    async stageHostCancel({
+      transaction,
+      sessionId,
+      ownerScopeId,
+      operationId,
+      requestFingerprint,
+      committedAtMs,
+      result,
+    } = {}) {
+      requireTransaction(transaction);
+      requiredText(ownerScopeId, "OWNER_SCOPE_ID_REQUIRED");
+      const document = await transaction.getDocument({
+        documentPath: gatePath(sessionId),
+      });
+      const current = mapGate(document, sessionId, ownerScopeId);
+      const decision = evaluateHostSessionGate({
+        gate: current.logical,
+        ownerScopeId,
+        sessionId,
+        action: "HOST_CANCEL",
+        operationId,
+        requestFingerprint,
+        committedAtMs,
+        result,
+      });
+      if (!decision.allowed) {
+        const error = new Error("HostSessionGate rejected Host Cancel");
+        error.code = decision.winnerKind === "TIMER_START"
+          ? "TIMER_START_WON"
+          : "HOST_CANCEL_REJECTED";
+        throw error;
+      }
+      if (decision.replay) return decision;
+      if (!decision.nextGate || decision.nextGate.status !== "CANCEL_COMMITTED") {
+        throw fail("HOST_SESSION_GATE_CANCEL_TRANSITION_INVALID");
+      }
+      stageGate(
+        transaction,
+        sessionId,
+        ownerScopeId,
+        decision.nextGate,
+        current.revision + 1,
+        document,
+      );
+      return decision;
+    },
+  });
 }
 
 export function createFirestoreRestTimerPersistence({
