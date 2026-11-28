@@ -190,3 +190,60 @@ The dynamic-scene cache key includes frame-derived values such as `timeSec`, so 
 - Verified commit: `c7c74c343b6eee0274bb565980cce2e6d752478a`.
 - Screenshot artifact: [Desktop + Mobile captures](https://github.com/ohyaksa/brewmap-next/actions/runs/46074635730/artifacts/15233798568).
 - This CI run validates the implementation and test changes in that commit. Later changes to the acceptance-map document do not modify runtime source or tests.
+
+## Timer Core / Pour Event Integration Boundary — 2026-11-28
+
+This section records the current 03_3 handoff result and the safe integration seam for the Renderer. It documents boundaries only; it does not define a new API, DTO, field, enum, collection, persistence path, or Schema extension.
+
+### Current implementation status
+
+- No authoritative Timer Core source module, lifecycle export, server-time provider, runtime projection, or subscribe/unsubscribe API has been found in the reviewed repository branches.
+- The `elapsedSeconds` counter in `public/app.js` is a local demonstration timer. Renderer RAF `timestampMs` and `deltaSeconds` are visual-frame values only. Neither is authoritative brew elapsed time.
+- No implemented Confirmed Pour Event creator or Host publication mapper has been found.
+- The 02 Schema-backed PourEvent validator is accepted as the structural validation basis, but it does not establish event identity uniqueness, array ordering, Session eligibility, Timer lifecycle, or Host publication policy.
+
+### Data ownership and meaning
+
+- `RecipeVersion.pour_events` is the versioned brew plan.
+- `BrewSession.plan_snapshot.pour_events` is the plan snapshot selected for that Session.
+- `BrewSession.execution_events` represents actual execution observations. It must not be reconstructed by mutating or relabelling the plan events.
+- “Confirmed” at the current logical handoff means that Host has accepted the committed Session plan for publication. It is not a new PourEvent Schema enum and does not assert that water was physically poured.
+- Actual pour observations remain separate from planned recipe events.
+
+### Renderer input and update channels
+
+- The Renderer may consume only a Host-approved immutable View belonging to the active committed Session.
+- `RendererViewAdapter` remains contract-neutral. The Host must inject the approved view inspection, revision comparison, and digest verification rules; no production field mapper is currently implemented.
+- The immutable Host View publication revision and Timer runtime updates are separate channels. A Timer tick must not increment Host `view_revision`.
+- Calculation Input revision/hash, committed BrewInputSnapshot input_revision/hash, Host view_revision, and any future Timer runtime update token are distinct identity/version axes. They must not be substituted for one another.
+- RendererHost's `getFrameState` callback and RAF loop are rendering mechanisms, not a Timer Core subscription contract.
+
+### Event and fact handling constraints
+
+- Do not sort or rewrite event arrays, synthesize event IDs/sequences, or assume event_id/sequence uniqueness until the Host ordering/idempotency policy is agreed by 02, 03_3 and 20_3.
+- Do not treat Schema-valid structure as proof that an event is eligible for execution or publication.
+- Preview, Candidate, and uncommitted data must not enter a runnable Renderer View.
+- Reject the complete candidate View when required event structure or Host eligibility fails; do not partially publish a malformed event sequence.
+- Preserve `water.added_g` and `water.cumulative_g` as distinct facts. Cumulative mass is not another added-mass amount.
+- Preserve Unknown, null, absent, and numeric zero as distinct states. Never coerce Unknown mass to zero or estimate it.
+- Demo/manual-practice numeric defaults and fallbacks remain limited to the explicitly labelled demo/practice path. They must not be reused to fill missing authoritative Host facts.
+
+### Session teardown and Safe-Stop
+
+- On actual Session end or Session switch, the Host owner must unsubscribe that Session's runtime source, dispose its subscription resources, and clear the Adapter's accepted Session View before accepting another Session.
+- `RendererViewAdapter.clearSession()` clears the active Session, accepted View, and accepted revision. A delivery received with no active Session is rejected; a previous Session's delivery is rejected after a different Session begins.
+- Renderer Safe-Stop remains limited to Renderer-owned RAF, input, observer, audio, and GPU resources. It must not Pause, Stop, Reset, or end Timer Core/BrewSession.
+- Hiding the document may suspend visual RAF only. Timer lifecycle and elapsed time continue to follow the authoritative DEC-10 policy independently.
+- Re-entry/remount must obtain the same BrewSession's latest Host View and Timer runtime projection from their owners; Renderer-local elapsed time must never restart or reconcile authoritative time.
+
+### Integration gates — pending authoritative implementation
+
+The following work stays blocked until the real Timer Core/Host contracts are provided with code paths, types, tests, and revisioned evidence:
+
+1. Timer Core read-only Runtime Projection and subscribe/unsubscribe.
+2. Server-confirmed UTC/elapsed-time binding and background/re-entry reconciliation.
+3. Confirmed plan-publication gate and separate execution-event publication.
+4. Host mapper from the approved Session snapshot to the immutable Renderer View.
+5. Agreed event identity, ordering, idempotency, and all-or-nothing rejection rules.
+
+Until those gates are met, the Renderer remains an independently tested visualization/practice module. No new runtime API is invented, and BM-SDB Schema v1.1.0, DB v2.4, and DEC-07/10/11 remain unchanged.
