@@ -126,8 +126,40 @@ test("Gate initialization failure rejects the whole create transaction callback"
       }
     }
   });
-  await assert.rejects(authority.createBrewSession({ sessionDraft: {} }), { code: "HOST_SESSION_GATE_INITIALIZATION_UNVERIFIED" });
+  await assert.rejects(authority.createBrewSession({ sessionId: "session-1", operationId: "create-op-1", sessionDraft: {} }), { code: "HOST_SESSION_GATE_INITIALIZATION_UNVERIFIED" });
   assert.equal(committed, false);
+});
+
+
+test("exact BrewSession create retry returns the existing verified Gate without a duplicate Gate write", async () => {
+  const calls = [];
+  const { authority } = fixture({
+    persistence: {
+      async runCreateBrewSessionTransaction(work) {
+        return work({
+          async resolveOwnerActor() {
+            return { ownerScopeId: "actor-1", ownerActorId: "actor-1", lifecycleStatus: "ACTIVE", oneToOneVerified: true };
+          },
+          async createBrewSession(input) {
+            calls.push(input.operationId);
+            return {
+              sessionId: input.sessionId,
+              sessionDocumentId: "doc-1",
+              replay: true,
+              existingGate: { ownerScopeId: "actor-1", sessionId: "session-1", status: "OPEN" }
+            };
+          },
+          async stageOpenGate() { calls.push("unexpected-gate-create"); }
+        });
+      }
+    }
+  });
+  const result = await authority.createBrewSession({
+    sessionId: "session-1", operationId: "create-op-1", sessionDraft: {}
+  });
+  assert.equal(result.replay, true);
+  assert.equal(result.gateStatus, "OPEN");
+  assert.deepEqual(calls, ["create-op-1"]);
 });
 
 test("Host Cancel stages shared Gate and Host result in the same transaction", async () => {
@@ -174,6 +206,6 @@ test("invalid server UTC prevents Host Cancel writes", async () => {
   const { authority, calls } = fixture({
     dependencies: { readServerUtcMs: () => Number.NaN }
   });
-  await assert.rejects(authority.cancelSession({ sessionId: "session-1" }), { code: "HOST_SERVER_TIME_UNVERIFIED" });
+  await assert.rejects(authority.cancelSession({ sessionId: "session-1", operationId: "cancel-op-1" }), { code: "HOST_SERVER_TIME_UNVERIFIED" });
   assert.deepEqual(calls, ["cancel-tx:begin", "assert-owner"]);
 });
