@@ -139,11 +139,13 @@ export function createBackupPackage({
 
 export function verifyBackupPackage(backupPackage) {
   try {
-    if (!backupPackage?.manifest || !backupPackage?.payload) {
+    const envelope = stable(backupPackage);
+    assertExactKeys(envelope, ["manifest", "payload"], "BACKUP_PACKAGE_SHAPE_INVALID");
+    if (!envelope.manifest || !envelope.payload) {
       return Object.freeze({ valid: false, reason: "BACKUP_PACKAGE_INVALID" });
     }
-    const manifest = stable(backupPackage.manifest);
-    const payload = stable(backupPackage.payload);
+    const manifest = envelope.manifest;
+    const payload = envelope.payload;
     assertExactKeys(payload, ["format", "schema_version", "created_at", "records_by_collection"], "BACKUP_PAYLOAD_SHAPE_INVALID");
     assertExactKeys(manifest, [
       "backup_manifest_id", "created_at", "backup_format", "checksum_algorithm",
