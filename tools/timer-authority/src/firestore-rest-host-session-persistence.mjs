@@ -223,7 +223,8 @@ export function createFirestoreRestHostSessionPersistence({
           return getTransactionIdentity();
         },
 
-        async createBrewSession({ sessionId, ownerActorId, sessionDraft } = {}) {
+        async createBrewSession({ sessionId, operationId, ownerActorId, sessionDraft } = {}) {
+          requiredText(operationId, "HOST_CREATE_OPERATION_ID_REQUIRED");
           const identity = await getTransactionIdentity();
           if (identity.ownerActorId !== requiredText(ownerActorId, "OWNER_ACTOR_ID_REQUIRED")) {
             throw fail("SESSION_CREATE_OWNER_SCOPE_MISMATCH");
