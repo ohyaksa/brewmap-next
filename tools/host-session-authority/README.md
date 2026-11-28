@@ -8,8 +8,8 @@ Protected baseline: DB Design v2.4 / BM-SDB Schema v1.1.0 / DEC-07, DEC-09, DEC-
 
 This module is the single logical writer/orchestrator for BrewSession creation, Host Cancel, and Timer START authorization.
 
-- `createBrewSession()`: resolves the verified Actor inside the transaction, creates the BrewSession parent, then stages the initial OPEN HostSessionGate using the same transaction context.
-- `cancelSession()`: verifies Session ownership, stages the shared Gate's HOST_CANCEL transition, and persists the Host Cancel result using the same transaction context.
+- `createBrewSession({ sessionId, operationId, sessionDraft })`: requires stable caller-held IDs for retries, resolves the verified Actor inside the transaction, creates the BrewSession parent, then stages the initial OPEN HostSessionGate using the same transaction context. Exact retries must return the existing parent and a transaction-verified Gate without staging a duplicate create-only Gate.
+- `cancelSession({ sessionId, operationId, reason })`: requires the same stable operationId on retry, verifies Session ownership, stages the shared Gate's HOST_CANCEL transition, and persists the Host Cancel result using the same transaction context.
 - `authorizeTimerStart()`: delegates to the existing Timer Authority service. It does not create a second Timer writer or Gate.
 
 ## Physical adapter contract
@@ -20,13 +20,13 @@ The 02 adapter must guarantee that `runCreateBrewSessionTransaction(work)` and `
 
 Create transaction methods:
 - `resolveOwnerActor()`
-- `createBrewSession({ sessionId, ownerActorId, sessionDraft })`
+- `createBrewSession({ sessionId, operationId, ownerActorId, sessionDraft })` — same operationId/sessionId replay must return `{ replay: true, sessionDocumentId, existingGate }` after verifying parent ownership and the existing common Gate in this transaction.
 - `stageOpenGate({ sessionId, sessionDocumentId, ownerScopeId })`
 
 Cancel transaction methods:
 - `assertSessionOwner({ sessionId })`
 - `stageHostCancel({ sessionId, sessionDocumentId, ownerScopeId, operationId, requestFingerprint, committedAtMs, result })`
-- `persistHostCancelResult({ sessionId, sessionDocumentId, operationId, result })`
+- `persistHostCancelResult({ sessionId, sessionDocumentId, operationId, result })` — operationId must be durable/idempotent; changed payload under the same operation identity is a conflict.
 
 The Gate helper must use the same Gate path as Timer START and the 03 pure evaluator. It must not open or commit a separate transaction.
 
