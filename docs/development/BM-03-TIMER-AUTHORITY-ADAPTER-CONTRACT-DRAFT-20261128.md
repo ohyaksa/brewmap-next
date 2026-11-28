@@ -152,7 +152,7 @@ No physical gate field, collection, or locator is named here because the approve
 | Session/owner or response identity mismatch | UNVERIFIED / reject | re-authenticate or reload authorized Session state |
 
 
-Only a typed server-adapter rejection that guarantees the transaction did not commit may clear an unresolved operation. The current logical error categories are EXPECTED_SEQUENCE_CONFLICT, OPERATION_ID_CONFLICT, TIMER_TRANSITION_REJECTED, and SESSION_ACCESS_DENIED. Untyped exceptions/timeouts remain ambiguous and retain the exact operation request for same-operationId resolution.
+Only a typed server-adapter rejection that guarantees the transaction did not commit may clear an unresolved operation. The current logical error categories are EXPECTED_SEQUENCE_CONFLICT, OPERATION_ID_CONFLICT, TIMER_TRANSITION_REJECTED, SESSION_ACCESS_DENIED, and SERVER_TIME_REGRESSION. SERVER_TIME_REGRESSION means trusted server UTC regressed and the transaction aborted with no writes; Timer Core enters UNVERIFIED and requires a successful reconcile before another command. Untyped exceptions/timeouts remain ambiguous and retain the exact operation request for same-operationId resolution.
 
 A reconcile and all lifecycle commands are serialized by the current Timer Core queue. Dispose closes the Runtime Projection channel immediately; any late authority response is discarded and cannot update state.
 
