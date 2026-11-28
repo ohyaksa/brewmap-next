@@ -247,3 +247,15 @@ The following work stays blocked until the real Timer Core/Host contracts are pr
 5. Agreed event identity, ordering, idempotency, and all-or-nothing rejection rules.
 
 Until those gates are met, the Renderer remains an independently tested visualization/practice module. No new runtime API is invented, and BM-SDB Schema v1.1.0, DB v2.4, and DEC-07/10/11 remain unchanged.
+
+
+### Timer Runtime Projection bridge — 2026-11-28
+
+- `RendererTimerRuntimeBridge` is a read-only subscription consumer for the existing Timer Core `subscribe(listener)` projection channel.
+- The Host owner must call Timer Core `reconcile()` before connecting and pass its successful same-Session result. The bridge itself never calls `reconcile()`, `start()`, `pause()`, `resume()`, or `stop()`.
+- The bridge validates Session identity, verification state, elapsed/null semantics, sequence and channel-local `runtimeToken`; duplicate or reordered tokens are ignored.
+- Session replacement invalidates the previous generation, unsubscribes the previous source, clears the previous projection, and rejects callbacks retained by an older generation.
+- An `UNVERIFIED` projection immediately clears the previous elapsed value. A malformed same-Session projection also fails closed; it cannot leave a stale RUNNING value visible.
+- The bridge exposes the last accepted projection for the existing Renderer frame-state callback. It does not increment Host `view_revision` and does not interpolate elapsed time using browser clocks or RAF.
+- The bridge is an integration seam only. The checked repository material still does not identify an implemented Host/Session Start/Cancel Gate or an approved production Host subscription owner. No Timer Core authority adapter, Firestore write, or Execution Event writer is added here.
+- Pour Observation remains a separate input-observation concern. It is not a Timer lifecycle event and is not a Confirmed Execution Event. Actual Host delivery must use an existing Host path confirmed by 02; no persistence path is invented by Renderer.
