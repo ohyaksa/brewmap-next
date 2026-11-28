@@ -67,13 +67,16 @@ function createMemoryAuthority(sessionId = "s1") {
       }
 
       const sequence = request.expectedSequence + 1;
-      const committedEvent = event(
-        sessionId,
-        `server-event-${sequence}`,
-        sequence,
-        request.command,
-        now,
-      );
+      const committedEvent = {
+        ...event(
+          sessionId,
+          `server-event-${sequence}`,
+          sequence,
+          request.command,
+          now,
+        ),
+        operationId: request.operationId,
+      };
       events.push(committedEvent);
       const result = {
         sessionId,
@@ -852,7 +855,10 @@ test("late commit response after dispose cannot mutate Timer Core or publish a n
         commitStarted = true;
         return new Promise((resolve) => {
           finishCommit = () => {
-            const committedEvent = event("s1", "late-start-event", 1, request.command, 1000);
+            const committedEvent = {
+              ...event("s1", "late-start-event", 1, request.command, 1000),
+              operationId: request.operationId,
+            };
             resolve({
               sessionId: "s1",
               command: request.command,
@@ -1140,3 +1146,43 @@ test("a failed authority refresh replaces a prior confirmed Projection with UNVE
   core.dispose();
 });
 
+
+test("confirmed commit Event must carry the exact Operation ID", async () => {
+  const memory = createMemoryAuthority();
+  const badAuthority = {
+    readLifecycle: memory.authority.readLifecycle,
+    async commitTransition(request) {
+      const result = await memory.authority.commitTransition(request);
+      return {
+        ...result,
+        event: { ...result.event, operationId: "different-operation" },
+      };
+    },
+  };
+  const core = createTimerCore({ sessionId: "s1", authority: badAuthority });
+  await core.reconcile();
+  await assert.rejects(
+    () => core.start("expected-operation"),
+    /RESPONSE_MISMATCH/
+  );
+  assert.equal(core.getState().status, "UNVERIFIED");
+});
+
+test("confirmed commit Event cannot omit its Operation ID", async () => {
+  const memory = createMemoryAuthority();
+  const badAuthority = {
+    readLifecycle: memory.authority.readLifecycle,
+    async commitTransition(request) {
+      const result = await memory.authority.commitTransition(request);
+      const { operationId: _ignored, ...eventWithoutOperation } = result.event;
+      return { ...result, event: eventWithoutOperation };
+    },
+  };
+  const core = createTimerCore({ sessionId: "s1", authority: badAuthority });
+  await core.reconcile();
+  await assert.rejects(
+    () => core.start("expected-operation"),
+    /RESPONSE_MISMATCH/
+  );
+  assert.equal(core.getState().status, "UNVERIFIED");
+});
