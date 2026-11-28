@@ -225,3 +225,101 @@ Not implemented:
 - Firestore Emulator integration or production deployment.
 
 **Requested next review:** 02 should review this logical contract, especially the full-history choice, operationId result semantics, atomic transaction ordering, and Start/Cancel gate boundary. Any required physical changes must be submitted separately for 00 approval.
+
+
+## 12. P0-01 — authoritative lifecycle watermark (required)
+
+The `readLifecycle` result must include the server-maintained `authoritativeLastSequence` watermark, read atomically with the returned event history and lifecycle view.
+
+- The watermark is a non-negative safe integer representing the highest lifecycle sequence durably committed for this Session.
+- Timer Core replays the returned events from sequence 1 and computes `rebuilt.lastSequence`.
+- The replayed lastSequence must equal authoritativeLastSequence exactly.
+- Missing, malformed, negative, or non-matching watermark makes the read UNVERIFIED. Commands remain blocked until a later successful reconcile.
+- Empty history is a valid IDLE state only when authoritativeLastSequence is exactly 0.
+- A watermark lower than the replayed sequence, or higher than the replayed sequence, is a fail-closed mismatch.
+- The event list, watermark, and authoritative state must represent one consistent server read/transaction snapshot. Reading them independently without snapshot consistency is not sufficient.
+
+The watermark is a logical response fact, not approval to add a physical field or collection. 02 must identify its physical source only in a separate approved mapping proposal.
+
+## 13. P0-02 — Start/Cancel atomic gate and Host eligibility boundary (required)
+
+Timer Core's `IDLE` state means only that the Timer lifecycle has no confirmed START event. It does **not** mean that the Host BrewSession is eligible to start. Host Session Start eligibility and Timer lifecycle IDLE are separate authorities and must not be conflated.
+
+For a `START` command, the server Authority Adapter must evaluate and update/compare-and-swap the same transactionally protected Start/Cancel gate used by Host/Session cancellation. This is a logical transaction requirement; it does not name a collection, field, enum, API, or physical path.
+
+One successful authoritative transaction must atomically decide and persist all of the following facts:
+
+1. Start/Cancel gate winner outcome.
+2. Timer START lifecycle event.
+3. Next authoritative lifecycle sequence and resulting lifecycle state.
+4. OperationId canonical request identity and durable result.
+
+Rules:
+
+- Cancel committed first: the gate is durably cancelled; later Timer START is rejected with a definitive no-commit result and must not create TimerCoreStarted.
+- Timer START committed first: the gate records TimerCoreStarted as the winner; a later Cancel cannot be interpreted as a pre-start cancellation and cannot erase or reverse the confirmed Timer start.
+- The winner is determined by the first successful transaction commit on the shared gate, never by client click order, request arrival order, network timing, or client timestamp.
+- Concurrent attempts must contend on the same transactionally protected gate and be re-evaluated after transaction retry/conflict.
+- Timer Core does not add CANCEL as a lifecycle command. CANCEL remains in the existing Host/Session authority boundary.
+- The server must not accept START merely because the Timer Core's local state is IDLE; it must independently verify Host Session eligibility and the shared gate.
+
+If the server cannot atomically commit the gate outcome together with lifecycle event, sequence/state, and operation result, it must reject START without partial writes. No split-brain or compensating client-side inference is permitted.
+
+## 14. P0-03 — canonical request fingerprint and operation-result retention (required)
+
+### Idempotency identity
+
+The idempotency lookup key is the server-resolved tuple:
+
+    (authenticatedOwnerId, sessionId, operationId)
+
+- authenticatedOwnerId is derived from the authenticated server principal. It is never accepted from caller input.
+- sessionId is the requested Session, after owner/session authorization succeeds.
+- operationId is the stable opaque identifier supplied for one attempted command.
+- The same operationId may be reused in a different owner or Session scope without colliding, but within the same owner + Session scope it identifies exactly one canonical request.
+
+### Canonical request
+
+The canonical request payload excludes the operationId because operationId is the lookup key. It consists of the exact ordered tuple:
+
+    ["BrewMap.TimerAuthorityRequest", 1, sessionId, command, expectedSequence]
+
+Canonical serialization is compact UTF-8 JSON with array order exactly as shown, no insignificant whitespace, no object-key ordering ambiguity, and no locale-dependent formatting. `expectedSequence` is a base-10 JSON integer. `sessionId` and `command` are exact validated strings; no case folding or silent trimming is permitted after validation.
+
+The canonical request fingerprint is:
+
+    lowercase_hex(SHA-256(UTF8(canonicalSerializedRequest)))
+
+The server must compute the fingerprint independently. A client-supplied fingerprint, if ever present in a transport envelope, is not trusted as authority.
+
+### Required behavior
+
+- Same owner + Session + operationId + same fingerprint: return the exact original durable operation result; do not create another lifecycle event or sequence.
+- Same owner + Session + operationId + different fingerprint: reject with a definitive operation identity conflict and perform no writes.
+- Operation lookup must occur before expectedSequence validation so a retry of an already committed operation returns its original result even when the Session sequence has advanced.
+- Lifecycle event, authoritative sequence/state, Start/Cancel winner outcome, canonical fingerprint, and durable operation result must be committed atomically for START.
+- For PAUSE/RESUME/STOP, lifecycle event, sequence/state, fingerprint, and operation result must likewise be committed atomically.
+
+### Retention
+
+An operation result must not expire while its BrewSession remains active or while any retry/reconciliation of that Session can legitimately occur. After terminal Session closure, the operation result must be retained for at least the same period as the Session's authoritative lifecycle/audit record; it must never be deleted earlier than the event/sequence facts needed to validate or replay it. A shorter TTL is prohibited.
+
+The exact post-terminal retention duration must follow the project's approved Session/audit retention policy. If that policy has not yet been approved, operation results must be retained without TTL until 00_10 approves a retention period. This is a logical retention rule, not a request to create a physical TTL field or index.
+
+## 15. P0-04 — server UTC issuance and clock-regression behavior (required)
+
+- `serverNowUtcMs` and each lifecycle event's `serverConfirmedAtMs` are issued by a trusted server environment. Browser `Date.now()`, `performance.now()`, RAF, device clocks, and client-supplied timestamps are never authoritative.
+- The server must obtain the UTC timestamp inside the trusted transaction/commit boundary and compare it with the last durably committed lifecycle timestamp for the Session.
+- If the trusted server UTC is earlier than the last committed lifecycle timestamp, the transaction must abort with **no writes**. It must not clamp, increment, substitute, or otherwise synthetically repair the timestamp.
+- The adapter returns a typed definitive no-commit error `SERVER_TIME_REGRESSION`. Timer Core marks the projection UNVERIFIED and blocks further commands until successful reconcile. This error may clear the pending operation only because the adapter contract guarantees no commit occurred.
+- On transaction retry, timestamps sampled by aborted attempts are discarded. Only the timestamp sampled by the final successful transaction attempt may be persisted and returned.
+- The committed event timestamp must be non-decreasing across START, PAUSE, RESUME, and STOP. The response `serverNowUtcMs` must be greater than or equal to the committed event timestamp and the latest confirmed lifecycle timestamp.
+- If server time is missing, malformed, or cannot be proven authoritative, the operation must fail closed; no client timestamp fallback is permitted.
+
+## 16. P0 completion evidence and remaining boundary
+
+The current P0-01 implementation requires `authoritativeLastSequence` from every successful `readLifecycle` result and rejects any mismatch against replayed history. This includes the empty-history/watermark-zero rule.
+
+The current Timer Core remains a domain/runtime implementation. It does not implement the server transaction gate, server clock issuance, durable idempotency store, or physical persistence. Those remain Authority Adapter obligations and require the approved logical contract plus a separate physical mapping approved by 00_10.
+
+CI evidence must identify the exact checkout SHA. A run on any ancestor commit, including prior Run #316 or #321, does not satisfy latest-HEAD validation.
