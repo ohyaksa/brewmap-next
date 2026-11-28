@@ -258,9 +258,7 @@ test("foreign/missing Recipe is not appendable", async () => {
 test("candidate tampering is detected before any repository mutation", async () => {
   const repository=createMemoryRecipeRepository();
   const engine=createRecipeEngine({repository});
-  const created=await engine.createManualRecipeWithInitialVersion({
-    authUid:"uid-1",operationId:"create",recipeSnapshot:sourceRecipe
-  });
+  const created=await createManualRecipe(engine,"uid-1","create",sourceRecipe);
   const candidate=engine.createScalingCandidate({
     recipe:{brew_method:"POUR_OVER",dose_g:15,contact_water_g:250},
     targetDoseG:30
