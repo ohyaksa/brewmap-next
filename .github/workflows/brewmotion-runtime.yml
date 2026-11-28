@@ -11,6 +11,7 @@ on:
     paths:
       - "public/**"
       - "tests/brewmotion/**"
+      - ".github/workflows/brewmotion-runtime.yml"
   workflow_dispatch:
 
 permissions:
@@ -48,6 +49,86 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: brewmotion-browser-smoke-screenshots
+          path: |
+            /tmp/brewmotion-desktop.png
+            /tmp/brewmotion-mobile.png
+          if-no-files-found: warn
+
+  timer-core-exact-sha:
+    name: Timer Core Exact-SHA verification
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 12
+    runs-on: ubuntu-24.04
+    steps:
+      # First check out the PR source HEAD so this workflow revision is tied to the PR event.
+      - name: Checkout PR source HEAD
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Record PR source HEAD and checkout requested target SHA
+        id: exact-sha
+        env:
+          PR_SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REQUESTED_SHA: f2927eb33b9a8048e912c79717f2ce215098e326
+          EXPECTED_TREE_SHA: 42d764316304900a06a933247bd873cc5d8ded21
+        run: |
+          set -euo pipefail
+          SOURCE_SHA="$(git rev-parse HEAD)"
+          echo "PR source HEAD SHA: ${PR_SOURCE_HEAD_SHA}"
+          echo "Initial checkout SHA: ${SOURCE_SHA}"
+          test "${SOURCE_SHA}" = "${PR_SOURCE_HEAD_SHA}"
+
+          git fetch --no-tags --depth=1 origin "${REQUESTED_SHA}"
+          git checkout --detach FETCH_HEAD
+
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          ACTUAL_TREE_SHA="$(git rev-parse 'HEAD^{tree}')"
+          echo "Requested SHA: ${REQUESTED_SHA}"
+          echo "Actual Checkout SHA: ${ACTUAL_SHA}"
+          echo "Expected Tree SHA: ${EXPECTED_TREE_SHA}"
+          echo "Actual Git Tree SHA: ${ACTUAL_TREE_SHA}"
+
+          test "${ACTUAL_SHA}" = "${REQUESTED_SHA}"
+          test "${ACTUAL_TREE_SHA}" = "${EXPECTED_TREE_SHA}"
+
+          echo "requested_sha=${REQUESTED_SHA}" >> "$GITHUB_OUTPUT"
+          echo "actual_sha=${ACTUAL_SHA}" >> "$GITHUB_OUTPUT"
+          echo "tree_sha=${ACTUAL_TREE_SHA}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check application shell syntax
+        run: node --check public/app.js
+
+      - name: Run all BrewMotion Node tests (including Timer Core)
+        run: node --test tests/brewmotion/*.test.mjs
+
+      - name: Install Playwright
+        run: npm install --no-save --no-package-lock playwright@1.56.0
+
+      - name: Install Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Start BrewMap Next static server
+        run: |
+          python3 -m http.server 4173 --directory public >/tmp/brewmotion-http.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/brewmotion-http.log
+          exit 1
+
+      - name: Run desktop and mobile WebGL browser smoke tests
+        run: node tests/brewmotion/browser-smoke.mjs
+
+      - name: Upload exact-SHA desktop and mobile renderer screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: timer-core-exact-sha-browser-smoke-screenshots
           path: |
             /tmp/brewmotion-desktop.png
             /tmp/brewmotion-mobile.png
