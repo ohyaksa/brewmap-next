@@ -133,6 +133,7 @@ async function seedSession(sessionId, ownerActorId = "actor-1") {
     hostGatePort.stageOpenGate({
       transaction,
       sessionId,
+      sessionDocumentId: sessionId,
       ownerScopeId: ownerActorId,
     });
   });
@@ -146,6 +147,9 @@ function createHandler() {
     resolveOwnerActorInTransaction: async ({ authUid }) => ({
       authUid, ownerUserId: "user-1", ownerActorId: "actor-1",
       lifecycleStatus: "ACTIVE", oneToOneVerified: true,
+    }),
+    resolveBrewSessionDocumentIdInTransaction: async ({ sessionId, ownerActorId }) => ({
+      mappingVerified: true, sessionId, documentId: sessionId, ownerActorId,
     }),
   });
 }
@@ -221,6 +225,7 @@ test("pre-start Host Cancel gate blocks Timer START in the Firestore Emulator", 
     hostGatePort.stageHostCancel({
       transaction,
       sessionId: "worker-session-cancelled",
+      sessionDocumentId: "worker-session-cancelled",
       ownerScopeId: "actor-1",
       operationId: "host-cancel-1",
       requestFingerprint: "a".repeat(64),
