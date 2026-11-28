@@ -105,6 +105,10 @@ export class RendererTimerRuntimeBridge {
       }
       const next = normalizeProjection(raw, sessionId);
       if (!next) {
+        // A malformed same-Session update cannot leave an old RUNNING value visible.
+        this.#projection = null;
+        try { this.#onProjection(null, Object.freeze({ sessionId, generation, reason: "invalid-projection" })); }
+        catch (error) { this.#reject("PROJECTION_CALLBACK_ERROR", { error }); }
         this.#reject("INVALID_PROJECTION");
         return false;
       }
