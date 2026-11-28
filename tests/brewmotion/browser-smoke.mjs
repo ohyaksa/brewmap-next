@@ -97,7 +97,7 @@ try {
   });
   assert.equal(gl, true, "WebGL must remain healthy after dynamic scene controls and low-volume server liquid");
 
-  await desktop.screenshot({ path: "/tmp/brewmotion-desktop.png" });
+  await desktop.locator("#brewmotion-canvas").screenshot({ path: "/tmp/brewmotion-desktop.png" });
 
   // Terminal context loss must stop the Renderer without throwing page errors.
   await desktop.evaluate(() => {
@@ -128,7 +128,16 @@ try {
   assert.ok(mobileState.width >= mobileState.cssWidth && mobileState.height >= mobileState.cssHeight);
   assert.ok(mobileState.width <= mobileState.cssWidth * 2 + 2, "DPR backing width should be capped at 2x");
   await mobile.locator('[data-dripper="kalita"]').click();
-  await mobile.screenshot({ path: "/tmp/brewmotion-mobile.png" });
+  await mobile.locator("#timer-toggle").click();
+  await mobile.waitForFunction(() => {
+    const text = document.querySelector("#timer-face")?.textContent || "00:00";
+    const [minutes, seconds] = text.split(":").map(Number);
+    return minutes * 60 + seconds >= 9;
+  }, null, { timeout: 12000 });
+  await mobile.locator("#timer-toggle").click();
+  const mobileRendererStatus = await mobile.locator("#brewmotion-renderer-status").innerText();
+  assert.match(mobileRendererStatus, /렌더링 중/, "Mobile Renderer must remain running when shallow server liquid appears: " + mobileRendererStatus);
+  await mobile.locator("#brewmotion-canvas").screenshot({ path: "/tmp/brewmotion-mobile.png" });
 
   assert.deepEqual(pageErrors, [], "browser page must not throw uncaught JavaScript errors");
   console.log(JSON.stringify({ desktopState, mobileState, pageErrors, result: "PASS" }, null, 2));
