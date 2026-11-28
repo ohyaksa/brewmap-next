@@ -3,7 +3,15 @@ import assert from "node:assert/strict";
 import { StaticSceneRenderer } from "../../public/brewmotion/static-scene-renderer.mjs";
 import { ManualPourPracticeEngine } from "../../public/brewmotion/manual-pour-engine.mjs";
 
-function makeHarness({getFrameState=()=>null,practiceEngine=null,onPracticeUpdate=()=>{}}={}) {
+function makeHarness({
+  getFrameState=()=>null,
+  practiceEngine=null,
+  onPracticeUpdate=()=>{},
+  getObservationSessionId=()=>null,
+  onPourObservation=null,
+  onPourObservationResult=()=>{},
+  createObservationId
+}={}) {
   const calls=[],frames=new Map(),listeners=new Map(),createdBuffers=[],deletedBuffers=[];
   let nextFrame=1,nextBuffer=1,nextShader=1,contextLost=false,bufferDataFailureCountdown=null;
   const gl={
@@ -41,6 +49,8 @@ function makeHarness({getFrameState=()=>null,practiceEngine=null,onPracticeUpdat
   };
   const renderer=new StaticSceneRenderer({
     canvas,getFrameState,practiceEngine,onPracticeUpdate,
+    getObservationSessionId,onPourObservation,onPourObservationResult,
+    ...(typeof createObservationId==="function"?{createObservationId}:{}),
     requestFrame:fn=>{const id=nextFrame++;frames.set(id,fn);return id;},
     cancelFrame:id=>frames.delete(id),
     onStatus:status=>calls.push(["status",status.status])
@@ -292,4 +302,60 @@ test("StaticSceneRenderer keeps committed GPU resource counts bounded during rep
   h.renderer.dispose();
   assert.equal(h.renderer.resourceSnapshot.trackedBufferCount,0);
   assert.equal(h.renderer.resourceSnapshot.trackedGpuBufferPayloadBytes,0);
+});
+
+test("Renderer disposal drops an active Observation before disposing the pointer controller", () => {
+  const practiceEngine=new ManualPourPracticeEngine({
+    events:[{id:"bloom",type:"bloom",start:0,water:60,flowMin:6,flowMax:8,dropCm:4}],
+    totalWaterG:60,flowMode:"min"
+  });
+  let hostCalls=0;
+  const deliveryResults=[];
+  const h=makeHarness({
+    practiceEngine,
+    getFrameState:()=>({enabled:true,timeSec:4,isRunning:true,waterRatio:0,extractedRatio:0,agitation:3}),
+    getObservationSessionId:()=>"session-1",
+    createObservationId:()=>"obs-dispose",
+    onPourObservation:()=>{hostCalls+=1;return {accepted:true};},
+    onPourObservationResult:result=>deliveryResults.push(result)
+  });
+  h.renderer.mount();
+  assert.equal(h.renderer.setManualPourMode(true),true);
+  h.canvas.emit("pointerdown",{button:0,pointerId:81,clientX:200,clientY:130,timeStamp:10});
+
+  assert.equal(h.renderer.dispose(),true);
+  assert.equal(hostCalls,0,"dispose must not deliver an unfinished gesture to Host");
+  assert.deepEqual(deliveryResults,[],"no Observation status callback is emitted after dispose");
+  assert.equal(h.listeners.has("pointerdown"),false);
+  assert.equal(h.frames.size,0);
+});
+
+test("late Host Observation delivery completion is ignored after Renderer disposal", async () => {
+  const practiceEngine=new ManualPourPracticeEngine({
+    events:[{id:"bloom",type:"bloom",start:0,water:60,flowMin:6,flowMax:8,dropCm:4}],
+    totalWaterG:60,flowMode:"min"
+  });
+  let resolveHost;
+  const deliveryResults=[];
+  const h=makeHarness({
+    practiceEngine,
+    getFrameState:()=>({enabled:true,timeSec:4,isRunning:true,waterRatio:0,extractedRatio:0,agitation:3}),
+    getObservationSessionId:()=>"session-1",
+    createObservationId:()=>"obs-late",
+    onPourObservation:()=>new Promise(resolve=>{resolveHost=resolve;}),
+    onPourObservationResult:result=>deliveryResults.push(result)
+  });
+  h.renderer.mount();
+  assert.equal(h.renderer.setManualPourMode(true),true);
+  h.canvas.emit("pointerdown",{button:0,pointerId:82,clientX:200,clientY:130,timeStamp:10});
+  h.canvas.emit("pointerup",{pointerId:82,clientX:210,clientY:140,timeStamp:20});
+
+  assert.deepEqual(deliveryResults.map(result=>result.deliveryStatus),["PENDING"]);
+  assert.equal(typeof resolveHost,"function");
+  h.renderer.dispose();
+  resolveHost({persisted:true});
+  await new Promise(resolve=>setImmediate(resolve));
+
+  assert.deepEqual(deliveryResults.map(result=>result.deliveryStatus),["PENDING"],
+    "a Promise completion after dispose must not call Renderer/UI observers");
 });
