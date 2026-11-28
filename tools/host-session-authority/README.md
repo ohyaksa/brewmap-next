@@ -36,7 +36,7 @@ The adapter returns a verified identity only after proving:
 
 `Auth UID → IdentityCrosswalk → owner_user_id → Actor Identity Mapping → actor_id → actors/{actor_id}`
 
-The relationship is 1:1 in both directions. This module accepts only the normalized adapter DTO state `lifecycleStatus: "ACTIVE"` and `oneToOneVerified: true`. `lifecycleStatus` is an adapter result, not a new Actor field or a newly approved Schema enum. The 06_3 Schema v1.1.0 inspection found `Actor.status` is a string without an allowed-token enum; 02 must provide approved source evidence for the actual stored status token before mapping it to canonical `ACTIVE`. Until that evidence exists, 02 must return an unverified identity and Host Session creation fails closed. Caller-supplied owner aliases are rejected by this module. The official Actor path is `actors/{actor_id}`, with `BrewSession.owner_actor_id = actor_id`.
+The relationship is 1:1 in both directions. This module accepts only the normalized adapter DTO state `lifecycleStatus: "ACTIVE"` and `oneToOneVerified: true`. `lifecycleStatus` is an adapter result, not a new Actor field or a newly approved Schema enum. The 06_3 Schema v1.1.0 inspection found `Actor.status` is a string without an allowed-token enum; 02 must provide approved source evidence for the actual stored status token before mapping it to canonical `ACTIVE`. Until that evidence exists, 02 must return an unverified identity and Host Session creation fails closed. Caller-supplied owner aliases are rejected at the create API boundary and inside `sessionDraft`; a client-provided Local Actor ID is never accepted as `ownerActorId`. The official Actor path is `actors/{actor_id}`, with `BrewSession.owner_actor_id = actor_id`.
 
 ## Safety boundary
 
