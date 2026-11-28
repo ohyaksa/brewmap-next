@@ -5,6 +5,7 @@ import {
   createTimerAuthorityService,
   fingerprintTimerAuthorityRequest,
 } from "../../tools/timer-authority/src/timer-authority-service.mjs";
+import { createOpenHostSessionGate } from "../../tools/timer-authority/src/host-session-gate.mjs";
 
 function clone(value) {
   return structuredClone(value);
@@ -12,6 +13,7 @@ function clone(value) {
 
 function createMemoryPersistence({
   ownerId = "owner-1",
+  ownerScopeId = "actor-owner-1",
   sessionId = "session-1",
   gateAvailable = true,
   failCommit = false,
@@ -19,11 +21,12 @@ function createMemoryPersistence({
   let now = 1000;
   let record = {
     ownerId,
+    ownerScopeId,
     sessionId,
     events: [],
     head: null,
     operations: new Map(),
-    gate: { status: "OPEN", operationId: null },
+    gate: createOpenHostSessionGate({ ownerScopeId, sessionId }),
   };
 
   function makeSnapshot(source) {
@@ -55,7 +58,8 @@ function createMemoryPersistence({
       const draft = clone(record);
       const tx = {
         async assertSessionOwner(request) {
-          return request.ownerId === draft.ownerId && request.sessionId === draft.sessionId;
+          const authorized = request.ownerId === draft.ownerId && request.sessionId === draft.sessionId;
+          return { authorized, ownerScopeId: authorized ? draft.ownerScopeId : null };
         },
         async readOperation(request) {
           return clone(draft.operations.get(request.operationId) ?? null);
@@ -63,17 +67,12 @@ function createMemoryPersistence({
         async readConsistentLifecycle() {
           return makeSnapshot(draft);
         },
-        ...(gateAvailable ? {
-          async claimExistingHostStartGate(request) {
-            if (request.ownerId !== draft.ownerId ||
-                request.sessionId !== draft.sessionId ||
-                draft.gate.status !== "OPEN") return false;
-            draft.gate = { status: "STARTED", operationId: request.operationId };
-            return true;
-          },
-        } : {}),
-        async commitLifecycleTransition({ event, head, operation }) {
+        async readHostSessionGate() {
+          return gateAvailable ? clone(draft.gate) : null;
+        },
+        async commitLifecycleTransition({ event, head, operation, gateTransition }) {
           if (failCommit) throw new Error("simulated transaction failure");
+          if (gateTransition?.nextGate) draft.gate = clone(gateTransition.nextGate);
           draft.events.push(clone(event));
           draft.head = clone(head);
           draft.operations.set(operation.operationId, clone(operation));
@@ -160,8 +159,10 @@ test("START stages the existing shared gate and atomically commits Event, Head a
   const saved = memory.inspect();
   assert.equal(result.verification, "SERVER_CONFIRMED");
   assert.equal(result.sequence, 1);
-  assert.equal(saved.gate.status, "STARTED");
-  assert.equal(saved.gate.operationId, "op-start");
+  assert.equal(saved.gate.status, "START_COMMITTED");
+  assert.equal(saved.gate.winnerKind, "TIMER_START");
+  assert.equal(saved.gate.winningOperationId, "op-start");
+  assert.equal(saved.gate.ownerScopeId, "actor-owner-1");
   assert.equal(saved.events.length, 1);
   assert.equal(saved.head.status, "RUNNING");
   assert.equal(saved.head.lastSequence, 1);
@@ -173,15 +174,25 @@ test("START fails closed without the existing Host gate or when it rejects", asy
   const absent = createMemoryPersistence({ gateAvailable: false });
   await assert.rejects(
     () => command(makeService(absent), "START", "op-start", 0),
-    (error) => error.code === "TIMER_TRANSITION_REJECTED",
+    (error) => error.code === "HOST_SESSION_GATE_UNAVAILABLE",
   );
   assertNoWrites(absent);
 
   const rejected = createMemoryPersistence();
-  rejected.corrupt((state) => { state.gate.status = "CANCELLED"; });
+  rejected.corrupt((state) => {
+    state.gate = {
+      ...state.gate,
+      status: "CANCEL_COMMITTED",
+      winnerKind: "HOST_CANCEL",
+      winningOperationId: "host-cancel-1",
+      requestFingerprint: "a".repeat(64),
+      committedAtMs: 900,
+      result: { command: "HOST_CANCEL", operationId: "host-cancel-1" }
+    };
+  });
   await assert.rejects(
     () => command(makeService(rejected), "START", "op-start", 0),
-    (error) => error.code === "TIMER_TRANSITION_REJECTED",
+    (error) => error.code === "HOST_CANCEL_WON",
   );
   assert.equal(rejected.inspect().events.length, 0);
   assert.equal(rejected.inspect().operations.size, 0);
