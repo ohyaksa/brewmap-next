@@ -137,37 +137,43 @@ Path: `brew_sessions/{sessionId}/host_session_gate/current`
 
 The Gate is shared by Host Session actions and Timer START. It is not a Timer-only lock or an independent Timer lock. A Host Cancel writer and Timer START writer MUST read and write this exact document in the same Firestore transaction boundary.
 
-### 8.1 Proposed fields for 03_4 joint approval
+### 8.1 Fields aligned with the 03_4 logical Gate contract
 
 | Field | Type | Required | Rule |
 |---|---|---:|---|
 | `extension_id` | string | yes | `BM-SDB-RAE` |
 | `extension_version` | string | yes | `1.0.0` |
 | `brew_session_id` | string | yes | Exact parent Session ID |
-| `owner_actor_id` | string | yes | Verified Session owner Actor |
-| `gate_revision` | integer | yes | Starts at 1; increments by exactly 1 per committed Gate transition |
-| `start_cancel_state` | string enum | yes | `OPEN`, `START_COMMITTED`, `CANCELLED_BEFORE_START`, `CANCELLED_AFTER_START` |
-| `timer_start_operation_id` | string or null | yes | Present after START wins |
-| `host_cancel_operation_id` | string or null | yes | Present after Host Cancel wins or follows START |
+| `owner_actor_id` | string | yes | Verified Session owner Actor; maps to 03 `ownerScopeId` |
+| `gate_revision` | integer | yes | Initial Host-created OPEN Gate is revision 0; increments exactly 1 per committed winner transition |
+| `status` | string enum | yes | `OPEN`, `START_COMMITTED`, `CANCEL_COMMITTED` |
+| `winner_kind` | string or null | yes | `TIMER_START`, `HOST_CANCEL`, or null while OPEN |
+| `winning_operation_id` | string or null | yes | Winning command's exact operation ID; null while OPEN |
+| `request_fingerprint` | string or null | yes | Lowercase SHA-256 fingerprint; null while OPEN |
+| `committed_at_server_utc_ms` | integer or null | yes | Trusted Worker UTC for the winning action; null while OPEN |
+| `result` | map or null | yes | Exact durable winner result; null while OPEN |
 
-A missing Gate document is a virtual `OPEN` state at revision 0. The first Start or Host Cancel must create the single Gate document using an `exists=false` precondition. Competing first writers therefore contend on the same document; only one first commit can succeed.
+The physical fields map directly to the 03 logical Gate DTO: owner_actor_id → ownerScopeId, brew_session_id → sessionId, status → status, winner_kind → winnerKind, winning_operation_id → winningOperationId, request_fingerprint → requestFingerprint, committed_at_server_utc_ms → committedAtMs, result → result.
 
-### 8.2 Proposed shared state machine — requires 03_4 co-review
+An OPEN Gate MUST be created by the trusted Host/BrewSession creation boundary as part of the Session initialization flow. A missing Gate is NOT an implicit OPEN state and MUST return UNVERIFIED / no-write. Timer START must never create or initialize the Gate. This follows the 03_4 logical contract: missing, unreadable, malformed, wrong-Owner or wrong-Session Gate is unavailable and fails closed.
+
+### 8.2 Shared state machine aligned with 03_4
 
 | Current state | Command | Next state | Result |
 |---|---|---|---|
-| Missing / OPEN | Timer START | START_COMMITTED | Timer START may commit with Head/Event/Operation |
-| Missing / OPEN | Host Cancel | CANCELLED_BEFORE_START | Pre-start cancellation wins; Timer START is rejected |
-| START_COMMITTED | Host Cancel | CANCELLED_AFTER_START | Start remains the winner; Host action is interpreted as post-start interruption/cancellation under Host rules |
-| CANCELLED_BEFORE_START | Timer START | unchanged | Reject; no Timer write |
-| CANCELLED_AFTER_START | Timer START | unchanged | Reject; no second start |
-| START_COMMITTED | Timer PAUSE / RESUME / STOP | unchanged | Timer lifecycle transition may proceed; Gate retains the original race winner |
-| CANCELLED_BEFORE_START | Host Cancel retry | unchanged | Host idempotency must return prior Host result |
-| CANCELLED_AFTER_START | Host Cancel retry | unchanged | Host idempotency must return prior Host result |
+| OPEN | Timer START | START_COMMITTED | Timer START may commit Gate + Head/Event/Operation atomically |
+| OPEN | Host Cancel | CANCEL_COMMITTED | Pre-start Host Cancel wins; Timer START is rejected |
+| START_COMMITTED | Host pre-start Cancel | unchanged | Reject as TIMER_START_WON; a distinct post-start Host interruption is governed by separate Host rules and does not rewrite the Gate winner |
+| CANCEL_COMMITTED | Timer START | unchanged | Reject as HOST_CANCEL_WON; no Timer write |
+| START_COMMITTED | Timer PAUSE / RESUME / STOP | unchanged | Timer lifecycle transition may proceed; Gate retains the original winner |
+| CANCEL_COMMITTED | Host Cancel exact replay | unchanged | Return the original Host Cancel result |
+| CANCEL_COMMITTED | Host Cancel different operation | unchanged | Reject; a different Cancel cannot replace the winner |
+| START_COMMITTED | Timer START exact replay | unchanged | Return the original Timer START result |
+| START_COMMITTED | Timer START different operation | unchanged | Reject; a different START cannot replace the winner |
 
-Only the first successful Firestore Commit wins the initial START/Cancel race. A transaction conflict must restart the whole attempt and reread this Gate. The Host Cancel implementation is not considered integrated until 03_4/Host owner confirms that its actual Cancel writer uses this same transaction and Gate path. If Host Cancel can bypass the Gate, Timer START remains blocked.
+Only the first successful Firestore Commit wins the initial START/Cancel race. A transaction conflict must restart the whole attempt, reread the same Gate, and reevaluate the winner. The Host Cancel implementation is not considered integrated until its actual writer uses this exact Gate document in the same Firestore transaction boundary. If Host Cancel can bypass the Gate, Timer START remains blocked.
 
-Gate transition order is established by the successful Firestore transaction commit, not by comparing duplicated Gate timestamps. Timer event UTC remains authoritative in the Timer Event/Head/Operation records. Host Cancel's own authoritative time remains owned by the Host transition contract. The proposed state names and fields are an implementation contract candidate submitted jointly by 02/03_4; they do not change any existing BrewSession field or Host lifecycle meaning. Any change from the existing Host state model must be represented as a mapping rather than overwriting existing fields.
+Gate transition order is established by successful Firestore transaction commit, not by comparing duplicated Gate timestamps. Timer event UTC remains authoritative in Timer Event/Head/Operation records. Host Cancel's own authoritative time remains owned by the Host transition contract. A post-start Host interruption is not a second Gate transition and must not rewrite START_COMMITTED as CANCEL_COMMITTED.
 
 ## 9. Transaction and consistency requirements
 
