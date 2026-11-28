@@ -28,5 +28,3 @@ export {
   restoreBackupToEmulator
 } from "./backup-package.js";
 export { parseLegacyCsv } from "./csv-import.js";
-export { createFirestoreRestTransactionClient, FirestoreRestError } from "./firestore-rest-transaction.js";
-export { createFirebaseIdTokenVerifier, createServiceAccountOAuthTokenProvider } from "./cloudflare-auth.js";
