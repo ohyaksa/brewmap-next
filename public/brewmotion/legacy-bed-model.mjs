@@ -186,9 +186,13 @@ export function buildLegacyBedScene({
   const retention=(dripperType==="kalita"?1.22:dripperType==="blueBottle"?1.12:1)*(grindSize==="fine"?1.30:grindSize==="coarse"?0.78:1);
   let slurry={vertexCount:0,strideFloats:10,data:new Float32Array(0)};
   if(slurryGrams>3){
-    const yPool=1.038+Math.min(1,wet)*0.028+Math.min(0.28,(slurryGrams/90)*0.18*retention);
-    const rPool=dripperRadiusAtY(yPool,dripperType)-0.030;
-    slurry=merge([makeDisk(yPool,rPool,rgba("#8b4c24",0.56),64),makeTorus([0,yPool+0.003,0],rPool-0.005,0.0085,rgba("#e5b47f",0.76),64,6)]);
+    // Keep the slurry surface below the paper rim and inside the bed's actual top radius.
+    const rimY=1.035+Math.min(1,wet)*0.028;
+    const requestedRise=Math.min(0.28,(slurryGrams/90)*0.18*retention);
+    const yPool=Math.min(rimY-0.075,1.038+Math.min(1,wet)*0.028+requestedRise);
+    const bedRadius=Math.max(0.08,dripperRadiusAtY(yPool,dripperType)-0.055);
+    const rPool=Math.min(bedRadius,rTop*0.92);
+    slurry=merge([makeDisk(yPool,rPool,rgba("#8b4c24",0.48),64),makeTorus([0,yPool+0.003,0],rPool-0.006,0.0065,rgba("#e5b47f",0.66),64,6)]);
   }
   return Object.freeze({bed,guides:guideMesh,cutawayParticles,slurry});
 }
