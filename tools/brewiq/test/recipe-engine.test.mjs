@@ -393,10 +393,13 @@ test("RecipeVersion reads fail closed on foreign Recipe or malformed history ord
   const repository=createMemoryRecipeRepository();
   const engine=createRecipeEngine({repository});
   const created=await createManualRecipe(engine,"uid-1","create",sourceRecipe);
-  await assert.rejects(
-    ()=>engine.listRecipeVersions({authUid:"uid-2",recipeId:created.record.recipe.id}),
-    (error)=>error.code==="BREWIQ_RECIPE_NOT_FOUND"
+  assert.deepEqual(
+    await engine.listRecipeVersions({authUid:"uid-2",recipeId:created.record.recipe.id}),
+    []
   );
+  assert.equal(await engine.getRecipeVersion({
+    authUid:"uid-2",recipeId:created.record.recipe.id,versionId:"hidden-version"
+  }),null);
   const badRepository={
     ...repository,
     async getRecipe(input){return repository.getRecipe(input);},
