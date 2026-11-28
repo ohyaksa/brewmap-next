@@ -200,6 +200,9 @@ export function createCloudflareTimerWorkerHandler({
         getAuthenticatedUid: async () => verified.uid,
         resolveOwnerActorInTransaction,
         now,
+        // Default false in all environments; only a verified Host Cancel writer
+        // integration may enable Timer START.
+        hostCancelGateIntegrationVerified: env.BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED === "true",
       });
       // 03_4 supplies its existing Timer Authority Service factory at the
       // integration boundary. This 02 branch does not vendor or fork 03_4 code.
