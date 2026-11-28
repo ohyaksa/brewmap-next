@@ -44,6 +44,14 @@ This package adds a provider-independent DB safety core plus Firebase adapter bo
 - A separate restore helper only accepts a `demo-*` project ID and an explicit emulator attestation callback. It cannot target `brewmap-next` production by design.
 - The manifest shape follows the existing Schema v1.1.0 `backup_manifests` field names. `backup_status: DRY_RUN_ONLY` is a local tool marker and is not written as a DB lifecycle enum.
 
+### Named schema-definition validation
+
+- `createSchemaDefinitionValidator(schema, definitionName)` compiles an existing named definition from the supplied approved JSON Schema `$defs` (for example `PourEvent`) through its own `$id` and JSON Pointer reference.
+- The validator does not copy, extend, rename, or normalize the source definition. It returns structural validation errors using the same result shape as the root-schema validator.
+- This validates JSON Schema structure only. It does **not** define event ID uniqueness, sequence ordering across an array, whether an event is Candidate/Confirmed/Committed, Timer Core authority, or whether an event may be sent to a running Renderer.
+- In particular, a structurally valid Unknown water fact remains Unknown with its original `value`, `status`, `unit`, and `raw_text`. This validator performs no mass estimation, zero substitution, scaling, or normalization.
+- The actual PourEvent definition must be supplied from the approved BM-SDB Schema v1.1.0 source. A reduced unit-test schema is only a test fixture, not a substitute for the original schema.
+
 ## Firebase Emulator
 
 The files in this directory are intentionally isolated from the root Hosting configuration:
