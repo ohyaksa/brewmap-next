@@ -58,3 +58,45 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     process.exitCode = 2;
   }
 }
+
+
+/**
+ * Compile one named definition from an approved JSON Schema document without
+ * copying or modifying that definition. This keeps entity validation anchored
+ * to the source schema (for example, BM-SDB v1.1.0 $defs.PourEvent).
+ */
+export function createSchemaDefinitionValidator(schema, definitionName, { allErrors = true } = {}) {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
+    throw new TypeError("JSON Schema object is required");
+  }
+  if (typeof schema.$id !== "string" || !schema.$id) {
+    throw new TypeError("JSON Schema $id is required for definition validation");
+  }
+  if (!schema.$defs || typeof schema.$defs !== "object" || Array.isArray(schema.$defs)) {
+    throw new TypeError("JSON Schema $defs object is required");
+  }
+  if (typeof definitionName !== "string" || !definitionName.trim()) {
+    throw new TypeError("A named JSON Schema definition is required");
+  }
+  if (!Object.prototype.hasOwnProperty.call(schema.$defs, definitionName)) {
+    throw new Error(`SCHEMA_DEFINITION_NOT_FOUND:${definitionName}`);
+  }
+
+  const ajv = new Ajv2020({ allErrors, strict: false, validateFormats: true });
+  addFormats(ajv);
+  ajv.addSchema(schema);
+  const pointerToken = definitionName.replace(/~/g, "~0").replace(/\\//g, "~1");
+  const validate = ajv.compile({ $ref: `${schema.$id}#/$defs/${pointerToken}` });
+  return (document) => {
+    const valid = validate(document);
+    return Object.freeze({
+      valid,
+      errors: valid ? [] : (validate.errors || []).map((error) => Object.freeze({
+        instancePath: error.instancePath,
+        schemaPath: error.schemaPath,
+        keyword: error.keyword,
+        message: error.message || "Schema validation failed"
+      }))
+    });
+  };
+}
