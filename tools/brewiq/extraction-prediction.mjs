@@ -206,21 +206,21 @@ function chooseModel(models, brewMethod, beanProfileId, grinderProfileId, featur
   return { model: selected.model, scopeFallback };
 }
 
-function calculateMeasured({ doseG, beverageMassG, measuredTdsPercent }) {
+function calculateMeasured({ doseG, measuredBeverageMassG, measuredTdsPercent }) {
   if (measuredTdsPercent === null || measuredTdsPercent === undefined) return null;
   const tds = finiteNumber(measuredTdsPercent, "measuredTdsPercent", {
     min: 0, max: 100, exclusiveMin: true
   });
-  if (beverageMassG === null) {
+  if (measuredBeverageMassG === null) {
     return deepFreeze({
       source: "MEASURED_TDS",
       tdsPercent: tds,
       eyPercent: null,
       status: "MEASURED_TDS_ONLY",
-      missing: ["beverageMassG"]
+      missing: ["measuredBeverageMassG"]
     });
   }
-  const ey = tds * beverageMassG / doseG;
+  const ey = tds * measuredBeverageMassG / doseG;
   if (!Number.isFinite(ey) || ey <= 0 || ey > 100) {
     throw fail("BREWIQ_MEASUREMENT_INVALID", "Measured TDS and beverage mass imply an invalid extraction yield");
   }
@@ -242,7 +242,7 @@ export function predictExtraction({
   brewMethod,
   doseG,
   waterInputG,
-  beverageMassG = null,
+  measuredBeverageMassG = null,
   measuredTdsPercent = null,
   beanProfileId = null,
   grinderProfileId = null,
@@ -255,9 +255,9 @@ export function predictExtraction({
   }
   const safeDoseG = finiteNumber(doseG, "doseG", { min: 0, exclusiveMin: true });
   const safeWaterG = finiteNumber(waterInputG, "waterInputG", { min: 0, exclusiveMin: true });
-  const safeBeverageG = beverageMassG === null || beverageMassG === undefined
+  const safeBeverageG = measuredBeverageMassG === null || measuredBeverageMassG === undefined
     ? null
-    : finiteNumber(beverageMassG, "beverageMassG", { min: 0, exclusiveMin: true });
+    : finiteNumber(measuredBeverageMassG, "measuredBeverageMassG", { min: 0, exclusiveMin: true });
   const safeBeanProfileId = nullableId(beanProfileId, "beanProfileId");
   const safeGrinderProfileId = nullableId(grinderProfileId, "grinderProfileId");
   const waterRatioGPerG = safeWaterG / safeDoseG;
@@ -265,7 +265,7 @@ export function predictExtraction({
 
   const measured = calculateMeasured({
     doseG: safeDoseG,
-    beverageMassG: safeBeverageG,
+    measuredBeverageMassG: safeBeverageG,
     measuredTdsPercent
   });
 
@@ -273,7 +273,7 @@ export function predictExtraction({
     source: "USER_WEIGHED_MASSES",
     doseG: safeDoseG,
     waterInputG: safeWaterG,
-    beverageMassG: safeBeverageG,
+    measuredBeverageMassG: safeBeverageG,
     waterRatioGPerG,
     waterMinusBeverageMassG: safeBeverageG === null ? null : safeWaterG - safeBeverageG,
     waterMinusBeverageInterpretation: safeBeverageG === null
