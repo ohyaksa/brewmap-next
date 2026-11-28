@@ -228,3 +228,155 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
     }),
   );
 });
+
+
+async function ensureActor(client) {
+  await client.runTransaction(async (tx) => {
+    const existing = await tx.getDocument({ documentPath: "actors/" + ACTOR_ID });
+    if (existing) return;
+    tx.stageWrite({
+      update: {
+        name: "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/actors/" + ACTOR_ID,
+        fields: encodeFields({
+          actor_id: ACTOR_ID,
+          actor_type: "person",
+          display_name: "Synthetic Emulator Actor",
+          status: "ACTIVE",
+          created_at: new Date(NOW_MS).toISOString(),
+        }),
+      },
+      currentDocument: { exists: false },
+    });
+  });
+}
+
+function createAuthorities(client, sessionId, cancelOperationId) {
+  const getAuthenticatedUid = async () => AUTH_UID;
+  const persistence = createFirestoreRestHostSessionPersistence({
+    client,
+    projectId: PROJECT_ID,
+    databaseId: DATABASE_ID,
+    getAuthenticatedUid,
+    resolveOwnerActorInTransaction: identityResolver,
+    resolveBrewSessionDocumentIdInTransaction: sessionLocator,
+    mapBrewSessionDraft,
+    validateBrewSessionRecord,
+  });
+  const timerPersistence = createFirestoreRestTimerPersistence({
+    client,
+    projectId: PROJECT_ID,
+    databaseId: DATABASE_ID,
+    getAuthenticatedUid,
+    resolveOwnerActorInTransaction: identityResolver,
+    resolveBrewSessionDocumentIdInTransaction: sessionLocator,
+    now: () => NOW_MS,
+    hostCancelGateIntegrationVerified: true, // Emulator fixture only.
+  });
+  const timerAuthority = createTimerAuthorityService({
+    getAuthenticatedOwnerId: timerPersistence.resolveAuthenticatedOwnerId,
+    persistence: timerPersistence,
+    readServerUtcMs: async () => NOW_MS,
+    createEventId: async () => randomUUID(),
+  });
+  const hostAuthority = createHostSessionAuthority({
+    persistence,
+    timerAuthority,
+    createSessionId: async () => sessionId,
+    createOperationId: async () => cancelOperationId,
+    readServerUtcMs: async () => NOW_MS,
+  });
+  return { hostAuthority, timerAuthority };
+}
+
+test("actual Host create rolls back BrewSession parent when OPEN Gate create precondition fails", async () => {
+  const client = createClient();
+  await ensureActor(client);
+  const orphanSessionId = "host-session-orphan-gate";
+  const gatePath = "brew_sessions/" + orphanSessionId + "/host_session_gate/current";
+
+  await client.runTransaction(async (tx) => {
+    tx.stageWrite({
+      update: {
+        name: "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/" + gatePath,
+        fields: encodeFields({
+          extension_id: "BM-SDB-RAE",
+          extension_version: "1.0.0",
+          brew_session_id: orphanSessionId,
+          owner_actor_id: ACTOR_ID,
+          gate_revision: 0,
+          status: "OPEN",
+          winner_kind: null,
+          winning_operation_id: null,
+          request_fingerprint: null,
+          committed_at_server_utc_ms: null,
+          result: null,
+        }),
+      },
+      currentDocument: { exists: false },
+    });
+  });
+
+  const { hostAuthority } = createAuthorities(client, orphanSessionId, "cancel-orphan");
+  await assert.rejects(hostAuthority.createBrewSession({
+    sessionDraft: { brew_type: "POUR_OVER" },
+  }));
+
+  const read = await client.runTransaction(async (tx) => ({
+    parent: await tx.getDocument({ documentPath: "brew_sessions/" + orphanSessionId }),
+    gate: await tx.getDocument({ documentPath: gatePath }),
+  }));
+  assert.equal(read.result.parent, null);
+  assert.ok(read.result.gate);
+});
+
+test("actual Host Cancel and Timer START race on one shared Gate and produce exactly one winner", async () => {
+  const client = createClient();
+  await ensureActor(client);
+  const raceSessionId = "host-session-cancel-start-race";
+  const { hostAuthority, timerAuthority } = createAuthorities(
+    client,
+    raceSessionId,
+    "host-cancel-race-operation",
+  );
+
+  await hostAuthority.createBrewSession({
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+
+  const outcomes = await Promise.allSettled([
+    hostAuthority.cancelSession({
+      sessionId: raceSessionId,
+      reason: "USER_CANCELLED",
+    }),
+    timerAuthority.commitTransition({
+      sessionId: raceSessionId,
+      command: "START",
+      operationId: "timer-start-race-operation",
+      expectedSequence: 0,
+    }),
+  ]);
+  assert.equal(outcomes.filter((item) => item.status === "fulfilled").length, 1);
+  assert.equal(outcomes.filter((item) => item.status === "rejected").length, 1);
+
+  const gatePath = "brew_sessions/" + raceSessionId + "/host_session_gate/current";
+  const state = await client.runTransaction(async (tx) => {
+    const gate = await tx.getDocument({ documentPath: gatePath });
+    const events = await tx.runQuery({
+      parentDocumentPath: "brew_sessions/" + raceSessionId,
+      collectionId: "timer_lifecycle_events",
+      structuredQuery: { from: [{ collectionId: "timer_lifecycle_events" }] },
+    });
+    return { gate: decodeFields(gate.fields), eventCount: events.length };
+  });
+
+  if (state.result.gate.winner_kind === "HOST_CANCEL") {
+    assert.equal(state.result.gate.status, "CANCEL_COMMITTED");
+    assert.equal(state.result.gate.result.operationId, "host-cancel-race-operation");
+    assert.equal(state.result.eventCount, 0);
+  } else {
+    assert.equal(state.result.gate.winner_kind, "TIMER_START");
+    assert.equal(state.result.gate.status, "START_COMMITTED");
+    assert.equal(state.result.gate.result.operationId, "timer-start-race-operation");
+    assert.equal(state.result.eventCount, 1);
+  }
+});
