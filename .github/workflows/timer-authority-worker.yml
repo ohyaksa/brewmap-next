@@ -26,6 +26,19 @@ jobs:
           node-version: 20
       - name: Install existing local test tooling
         run: npm install --no-audit --no-fund
+      - name: Checkout pinned 03_4 Timer Authority reference
+        uses: actions/checkout@v4
+        with:
+          repository: ohyaksa/brewmap-next
+          ref: c2dff50c9874e8f9e0b5c95d4c8035f4e6c58ffe
+          path: .deps/03_4
+
+      - name: Stage 03_4 domain modules for cross-branch integration tests
+        run: |
+          mkdir -p ../../tools/timer-authority/src ../../public/brewmotion
+          cp ../../.deps/03_4/tools/timer-authority/src/timer-authority-service.mjs ../../tools/timer-authority/src/
+          cp ../../.deps/03_4/public/brewmotion/timer-core.mjs ../../public/brewmotion/
+
       - name: Timer REST, Firebase token and persistence unit tests
         run: >
           node --test
