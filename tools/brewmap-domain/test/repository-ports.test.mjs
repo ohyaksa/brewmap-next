@@ -68,6 +68,39 @@ function createMemoryAdapter() {
       return structuredClone(updated);
     },
 
+    async createWithInitialVersion({parentEntity,versionEntity,operationId,parentRecord,versionSnapshot,provenance,ownerContext}) {
+      const key = opKey(ownerContext.ownerUserId,parentEntity,operationId);
+      const request = requestFingerprint({parentRecord,versionSnapshot,provenance});
+      if (createOps.has(key)) {
+        const previous = createOps.get(key);
+        if (previous.request !== request) {
+          const error = new Error("initial version operation conflict");
+          error.code = "OPERATION_ID_CONFLICT";
+          throw error;
+        }
+        return structuredClone(previous.result);
+      }
+      const parentId = nextId(parentEntity);
+      const parent = {
+        ...structuredClone(parentRecord),
+        id:parentId,
+        ownerUserId:ownerContext.ownerUserId
+      };
+      const version = {
+        id:nextId(versionEntity),
+        parentId,
+        versionNumber:1,
+        snapshot:structuredClone(versionSnapshot),
+        provenance:structuredClone(provenance),
+        ownerUserId:ownerContext.ownerUserId
+      };
+      data.get(parentEntity).set(parentId,parent);
+      data.get(versionEntity).set(version.id,version);
+      const result = {parent,version};
+      createOps.set(key,{request,result:structuredClone(result)});
+      return structuredClone(result);
+    },
+
     async appendVersion({entity,parentEntity,parentId,operationId,snapshot,provenance,ownerContext}) {
       const parent = data.get(parentEntity).get(parentId);
       if (!parent || parent.ownerUserId !== ownerContext.ownerUserId) {
@@ -414,5 +447,54 @@ test("unknown entity and malformed identifiers are rejected", async () => {
   await assert.rejects(
     ()=>repo.get({entity:"BeanMaster",id:" ",authUid:"uid-a"}),
     (error)=>error.code==="BREWMAP_REPOSITORY_INPUT_INVALID"
+  );
+});
+
+test("creates a Recipe and its first RecipeVersion atomically through one provider port", async () => {
+  const adapter=createMemoryAdapter();
+  const repo=makeRepository(adapter);
+  const result=await repo.createWithInitialVersion({
+    parentEntity:"Recipe",
+    authUid:"uid-a",
+    operationId:"manual-recipe-1",
+    parentRecord:{displayName:"Manual Recipe"},
+    versionSnapshot:{dose_g:15,contact_water_g:250},
+    provenance:{kind:"MANUAL_ENTRY"}
+  });
+  assert.equal(result.parent.ownerUserId,"owner-a");
+  assert.equal(result.version.ownerUserId,"owner-a");
+  assert.equal(result.version.parentId,result.parent.id);
+  assert.equal(result.version.versionNumber,1);
+  assert.equal(adapter.inspect("Recipe").length,1);
+  assert.equal(adapter.inspect("RecipeVersion").length,1);
+});
+
+test("initial Recipe + RecipeVersion creation is idempotent and changed reuse conflicts", async () => {
+  const adapter=createMemoryAdapter();
+  const repo=makeRepository(adapter);
+  const input={
+    parentEntity:"Recipe",authUid:"uid-a",operationId:"same-create",
+    parentRecord:{displayName:"House Recipe"},
+    versionSnapshot:{dose_g:15,contact_water_g:250}
+  };
+  const first=await repo.createWithInitialVersion(input);
+  const replay=await repo.createWithInitialVersion(input);
+  assert.deepEqual(replay,first);
+  assert.equal(adapter.inspect("Recipe").length,1);
+  assert.equal(adapter.inspect("RecipeVersion").length,1);
+  await assert.rejects(
+    ()=>repo.createWithInitialVersion({...input,versionSnapshot:{dose_g:30,contact_water_g:500}}),
+    (error)=>error.code==="OPERATION_ID_CONFLICT"
+  );
+});
+
+test("atomic initial version creation is limited to versioned parent types", async () => {
+  const repo=makeRepository(createMemoryAdapter());
+  await assert.rejects(
+    ()=>repo.createWithInitialVersion({
+      parentEntity:"CoffeeLot",authUid:"uid-a",operationId:"x",
+      parentRecord:{},versionSnapshot:{}
+    }),
+    (error)=>error.code==="BREWMAP_VERSION_PARENT_UNSUPPORTED"
   );
 });
