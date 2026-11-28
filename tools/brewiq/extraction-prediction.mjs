@@ -281,8 +281,14 @@ export function predictExtraction({
       : "COMPOSITE_MASS_DIFFERENCE_NOT_PURE_GROUNDS_RETENTION"
   };
 
+  let safeModels;
+  try {
+    safeModels = cloneJsonValue(models, "prediction models");
+  } catch (error) {
+    throw fail("BREWIQ_PREDICTION_INPUT_INVALID", error.message);
+  }
   const selection = chooseModel(
-    models,
+    safeModels,
     brewMethod,
     safeBeanProfileId,
     safeGrinderProfileId,
