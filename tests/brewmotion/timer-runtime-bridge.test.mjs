@@ -231,3 +231,20 @@ test("runtimeToken advances independently without changing Host view_revision",(
   assert.equal(hostView.view_revision,42);
   bridge.dispose();
 });
+
+
+test("callbacks from an older generation are rejected even when the Session ID is reused",()=>{
+  const coreA=makeCore();
+  const coreB=makeCore();
+  const bridge=new RendererTimerRuntimeBridge();
+  bridge.connect({sessionId:"s-reentry",timerCore:coreA,reconciliation:reconciliation("s-reentry")});
+  const oldGenerationCallback=coreA.lastListener();
+  const oldGeneration=bridge.generation;
+  bridge.connect({sessionId:"s-reentry",timerCore:coreB,reconciliation:reconciliation("s-reentry")});
+  assert.ok(bridge.generation>oldGeneration);
+  oldGenerationCallback(projection("s-reentry",99,{elapsedMs:99999}));
+  assert.equal(bridge.projection,null,"old generation must not populate the new subscription");
+  coreB.emit(projection("s-reentry",1,{elapsedMs:12000}));
+  assert.equal(bridge.projection.elapsedMs,12000);
+  bridge.dispose();
+});
