@@ -42,3 +42,8 @@ Run from this directory (\`tools/brewiq\`). The CI workflow runs both scaling an
 ## Non-scope
 
 No Firebase / Firestore adapter, DB schema changes, API/DTO, UI integration, BrewSession or BrewInputSnapshot write, Timer command, TDS/EY prediction, extraction recommendation or sensory prediction is introduced.
+
+
+## Candidate integrity note
+
+At save time, the engine recomputes the candidate with the same configured scaler used to create it. It verifies the resulting Recipe, transformation, unchanged-field list, limitations, and review state before any repository mutation. A configured scaler is therefore not replaced by the default scaler during save validation.
