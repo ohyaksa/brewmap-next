@@ -139,3 +139,41 @@ test("named schema definition validator requires an existing definition and sche
     /JSON Schema \$id is required/
   );
 });
+
+
+test("PourEvent facts keep null Unknown, numeric zero, and absent value distinct", async () => {
+  const { createSchemaDefinitionValidator } = await import("../src/index.js");
+  const validate = createSchemaDefinitionValidator(schemaWithDefinitions, "PourEvent");
+
+  const unknown = validUnknownMass();
+  const unknownResult = validate(unknown);
+  assert.equal(unknownResult.valid, true);
+  assert.equal(unknown.water.added_g.value, null);
+  assert.equal(unknown.water.added_g.status, "unknown");
+
+  const measuredZero = validUnknownMass();
+  measuredZero.water.added_g = {
+    value: 0,
+    status: "measured",
+    unit: "g",
+    raw_text: "0"
+  };
+  measuredZero.water.cumulative_g = {
+    value: 0,
+    status: "measured",
+    unit: "g",
+    raw_text: "0"
+  };
+  const zeroResult = validate(measuredZero);
+  assert.equal(zeroResult.valid, true);
+  assert.equal(measuredZero.water.added_g.value, 0);
+  assert.equal(measuredZero.water.added_g.status, "measured");
+  assert.equal(measuredZero.water.added_g.raw_text, "0");
+
+  const absentValue = validUnknownMass();
+  delete absentValue.water.added_g.value;
+  const absentResult = validate(absentValue);
+  assert.equal(absentResult.valid, false);
+  assert.equal(absentResult.errors.some((error) => error.keyword === "required"), true);
+  assert.equal(Object.hasOwn(absentValue.water.added_g, "value"), false);
+});
