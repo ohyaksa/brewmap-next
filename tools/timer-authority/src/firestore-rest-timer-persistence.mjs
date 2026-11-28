@@ -290,8 +290,8 @@ export function createFirestoreRestHostSessionGateTransactionPort({
   requiredText(projectId, "FIRESTORE_PROJECT_ID_REQUIRED");
   requiredText(databaseId, "FIRESTORE_DATABASE_ID_REQUIRED");
 
-  const gatePath = (sessionId) =>
-    "brew_sessions/" + requiredText(sessionId, "SESSION_ID_REQUIRED") +
+  const gatePath = (sessionDocumentId) =>
+    "brew_sessions/" + requiredText(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED") +
     "/host_session_gate/current";
 
   function requireTransaction(transaction) {
@@ -302,8 +302,8 @@ export function createFirestoreRestHostSessionGateTransactionPort({
     return transaction;
   }
 
-  function stageGate(transaction, sessionId, ownerScopeId, nextGate, revision, previousDocument) {
-    const relativePath = gatePath(sessionId);
+  function stageGate(transaction, sessionDocumentId, sessionId, ownerScopeId, nextGate, revision, previousDocument) {
+    const relativePath = gatePath(sessionDocumentId);
     const name = firestoreDocumentName(projectId, databaseId, relativePath);
     const data = serializeGate(nextGate, ownerScopeId, sessionId, revision);
     const write = {
@@ -323,11 +323,12 @@ export function createFirestoreRestHostSessionGateTransactionPort({
      * Call inside the same transaction that creates the BrewSession document.
      * This method stages exactly one OPEN Gate and never invents an existing one.
      */
-    stageOpenGate({ transaction, sessionId, ownerScopeId } = {}) {
+    stageOpenGate({ transaction, sessionId, sessionDocumentId, ownerScopeId } = {}) {
       requireTransaction(transaction);
       requiredText(ownerScopeId, "OWNER_SCOPE_ID_REQUIRED");
+      requiredText(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
       const logical = createOpenHostSessionGate({ ownerScopeId, sessionId });
-      stageGate(transaction, sessionId, ownerScopeId, logical, 0, null);
+      stageGate(transaction, sessionDocumentId, sessionId, ownerScopeId, logical, 0, null);
       return logical;
     },
 
@@ -340,6 +341,7 @@ export function createFirestoreRestHostSessionGateTransactionPort({
     async stageHostCancel({
       transaction,
       sessionId,
+      sessionDocumentId,
       ownerScopeId,
       operationId,
       requestFingerprint,
@@ -348,8 +350,9 @@ export function createFirestoreRestHostSessionGateTransactionPort({
     } = {}) {
       requireTransaction(transaction);
       requiredText(ownerScopeId, "OWNER_SCOPE_ID_REQUIRED");
+      requiredText(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
       const document = await transaction.getDocument({
-        documentPath: gatePath(sessionId),
+        documentPath: gatePath(sessionDocumentId),
       });
       const current = mapGate(document, sessionId, ownerScopeId);
       const decision = evaluateHostSessionGate({
@@ -375,6 +378,7 @@ export function createFirestoreRestHostSessionGateTransactionPort({
       }
       stageGate(
         transaction,
+        sessionDocumentId,
         sessionId,
         ownerScopeId,
         decision.nextGate,
@@ -392,6 +396,7 @@ export function createFirestoreRestTimerPersistence({
   databaseId = "(default)",
   getAuthenticatedUid,
   resolveOwnerActorInTransaction,
+  resolveBrewSessionDocumentIdInTransaction,
   now = () => Date.now(),
   hostCancelGateIntegrationVerified = false,
 } = {}) {
@@ -402,19 +407,23 @@ export function createFirestoreRestTimerPersistence({
   if (typeof resolveOwnerActorInTransaction !== "function") {
     throw new TypeError("OWNER_ACTOR_TRANSACTION_RESOLVER_REQUIRED");
   }
+  if (typeof resolveBrewSessionDocumentIdInTransaction !== "function") {
+    throw new TypeError("BREW_SESSION_DOCUMENT_LOCATOR_REQUIRED");
+  }
 
-  const sessionPath = (sessionId) => "brew_sessions/" + requiredText(sessionId, "SESSION_ID_REQUIRED");
-  const headPath = (sessionId) => sessionPath(sessionId) + "/timer_lifecycle/current";
-  const eventCollectionParent = (sessionId) => sessionPath(sessionId);
-  const eventPath = (sessionId, sequence) =>
-    sessionPath(sessionId) + "/timer_lifecycle_events/" + encodeFirestoreSequenceKey(sequence);
-  const operationPath = (sessionId, operationId) =>
-    sessionPath(sessionId) + "/timer_operations/" + encodeFirestoreOperationKey(operationId);
-  const gatePath = (sessionId) => sessionPath(sessionId) + "/host_session_gate/current";
+  const sessionPath = (sessionDocumentId) =>
+    "brew_sessions/" + requiredText(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
+  const headPath = (sessionDocumentId) => sessionPath(sessionDocumentId) + "/timer_lifecycle/current";
+  const eventCollectionParent = (sessionDocumentId) => sessionPath(sessionDocumentId);
+  const eventPath = (sessionDocumentId, sequence) =>
+    sessionPath(sessionDocumentId) + "/timer_lifecycle_events/" + encodeFirestoreSequenceKey(sequence);
+  const operationPath = (sessionDocumentId, operationId) =>
+    sessionPath(sessionDocumentId) + "/timer_operations/" + encodeFirestoreOperationKey(operationId);
+  const gatePath = (sessionDocumentId) => sessionPath(sessionDocumentId) + "/host_session_gate/current";
 
-  function queryEvents(tx, sessionId) {
+  function queryEvents(tx, sessionDocumentId) {
     return tx.runQuery({
-      parentDocumentPath: eventCollectionParent(sessionId),
+      parentDocumentPath: eventCollectionParent(sessionDocumentId),
       collectionId: "timer_lifecycle_events",
       structuredQuery: {
         from: [{ collectionId: "timer_lifecycle_events" }],
@@ -435,7 +444,21 @@ export function createFirestoreRestTimerPersistence({
       throw fail("OWNER_ACTOR_MAPPING_UNVERIFIED");
     }
 
-    const sessionDocument = await tx.getDocument({ documentPath: sessionPath(sessionId) });
+    const locator = await resolveBrewSessionDocumentIdInTransaction({
+      tx,
+      sessionId,
+      ownerUserId: identity.ownerUserId,
+      ownerActorId: identity.ownerActorId,
+    });
+    if (!locator || locator.mappingVerified !== true ||
+        locator.sessionId !== sessionId ||
+        locator.ownerActorId !== identity.ownerActorId ||
+        typeof locator.documentId !== "string" || !locator.documentId) {
+      throw fail("BREW_SESSION_LOCATOR_UNVERIFIED");
+    }
+    const sessionDocument = await tx.getDocument({
+      documentPath: sessionPath(locator.documentId),
+    });
     if (!sessionDocument) throw fail("BREW_SESSION_NOT_FOUND");
     const sessionFields = documentFields(sessionDocument);
     if (sessionFields.owner_actor_id !== identity.ownerActorId) {
@@ -446,12 +469,13 @@ export function createFirestoreRestTimerPersistence({
       ownerUserId: identity.ownerUserId,
       ownerActorId: identity.ownerActorId,
       sessionDocument,
+      sessionDocumentId: locator.documentId,
     });
   }
 
-  async function readSnapshot(tx, sessionId, ownerActorId) {
-    const headDocument = await tx.getDocument({ documentPath: headPath(sessionId) });
-    const eventDocuments = await queryEvents(tx, sessionId);
+  async function readSnapshot(tx, sessionId, sessionDocumentId, ownerActorId) {
+    const headDocument = await tx.getDocument({ documentPath: headPath(sessionDocumentId) });
+    const eventDocuments = await queryEvents(tx, sessionDocumentId);
     const head = mapHead(headDocument, sessionId);
     if (head && head.ownerActorId !== ownerActorId) throw fail("TIMER_HEAD_OWNER_MISMATCH");
     const events = eventDocuments.map((document) => {
@@ -508,7 +532,7 @@ export function createFirestoreRestTimerPersistence({
     requiredText(sessionId, "SESSION_ID_REQUIRED");
     const run = await client.runTransaction(async (restTx) => {
       const owner = await verifyOwnerAndSession(restTx, ownerId, sessionId);
-      return readSnapshot(restTx, sessionId, owner.ownerActorId);
+      return readSnapshot(restTx, sessionId, owner.sessionDocumentId, owner.ownerActorId);
     });
     return run.result;
   }
@@ -543,13 +567,13 @@ export function createFirestoreRestTimerPersistence({
           }
           requiredText(operationId, "TIMER_OPERATION_ID_REQUIRED");
           const document = await restTx.getDocument({
-            documentPath: operationPath(sessionId, operationId),
+            documentPath: operationPath(verifiedOwner.sessionDocumentId, operationId),
           });
           return document ? mapOperation(document, sessionId, ownerId) : null;
         },
         async readConsistentLifecycle() {
           if (!sessionVerified || !verifiedOwner) throw fail("TIMER_TRANSACTION_SCOPE_NOT_VERIFIED");
-          currentSnapshot = await readSnapshot(restTx, sessionId, verifiedOwner.ownerActorId);
+          currentSnapshot = await readSnapshot(restTx, sessionId, verifiedOwner.sessionDocumentId, verifiedOwner.ownerActorId);
           return currentSnapshot;
         },
         async readHostSessionGate() {
@@ -557,7 +581,7 @@ export function createFirestoreRestTimerPersistence({
             throw fail("HOST_SESSION_GATE_SCOPE_NOT_VERIFIED");
           }
           if (!gateState) {
-            gateDocument = await restTx.getDocument({ documentPath: gatePath(sessionId) });
+            gateDocument = await restTx.getDocument({ documentPath: gatePath(verifiedOwner.sessionDocumentId) });
             gateState = mapGate(gateDocument, sessionId, verifiedOwner.ownerActorId);
           }
           return gateState.logical;
@@ -599,14 +623,14 @@ export function createFirestoreRestTimerPersistence({
           if (nextGate) {
             stageSet(
               restTx,
-              gatePath(sessionId),
+              gatePath(verifiedOwner.sessionDocumentId),
               serializeGate(nextGate, verifiedOwner.ownerActorId, sessionId, gateState.revision + 1),
               gateDocument,
             );
           }
-          stageSet(restTx, eventPath(sessionId, event.sequence), serializeEvent(event, verifiedOwner.ownerActorId), null);
-          stageSet(restTx, headPath(sessionId), serializeHead(head, verifiedOwner.ownerActorId), currentSnapshot.headDocument);
-          stageSet(restTx, operationPath(sessionId, operation.operationId), serializeOperation(operation), null);
+          stageSet(restTx, eventPath(verifiedOwner.sessionDocumentId, event.sequence), serializeEvent(event, verifiedOwner.ownerActorId), null);
+          stageSet(restTx, headPath(verifiedOwner.sessionDocumentId), serializeHead(head, verifiedOwner.ownerActorId), currentSnapshot.headDocument);
+          stageSet(restTx, operationPath(verifiedOwner.sessionDocumentId, operation.operationId), serializeOperation(operation), null);
         },
       });
       return work(tx);
