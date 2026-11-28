@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ManualPourInputController } from "../../public/brewmotion/manual-pour-input.mjs";
+import { RendererPourObservationAdapter } from "../../public/brewmotion/pour-observation-adapter.mjs";
 
 function makeCanvas(){
   const listeners=new Map(),calls=[];
@@ -152,4 +153,34 @@ test("manual pour disposal reports an incomplete controller-disposed gesture",()
   canvas.emit("pointerdown",{button:0,pointerId:33,clientX:0,clientY:0});
   input.dispose();
   assert.deepEqual(ends,["controller-disposed"]);
+});
+
+
+test("Host Observation delivery rejection does not prevent Manual Pour Practice from ending",async()=>{
+  const canvas=makeCanvas(),pouring=[],deliveryResults=[];
+  const observationAdapter=new RendererPourObservationAdapter({
+    getSessionId:()=>"session-1",
+    createObservationId:()=>"obs-practice",
+    onObservation:()=>Promise.reject(new Error("host unavailable"))
+  });
+  const input=new ManualPourInputController({
+    canvas,
+    project:(x,y)=>[x/100,y/100],
+    onPouring:value=>pouring.push(value),
+    onGestureStart:gesture=>observationAdapter.begin(gesture),
+    onGestureSample:sample=>observationAdapter.update(sample),
+    onGestureEnd:gesture=>{
+      const result=observationAdapter.end(gesture);
+      result.delivery.then(delivery=>deliveryResults.push(delivery.status));
+    }
+  });
+  canvas.emit("pointerdown",{button:0,pointerId:51,pointerType:"pen",clientX:10,clientY:20,timeStamp:1});
+  canvas.emit("pointermove",{pointerId:51,clientX:20,clientY:30,timeStamp:2});
+  canvas.emit("pointerup",{pointerId:51,clientX:30,clientY:40,timeStamp:3});
+  await Promise.resolve();
+  assert.deepEqual(pouring,[true,false]);
+  assert.deepEqual(deliveryResults,["FAILED"]);
+  assert.equal(input.pouring,false);
+  assert.equal(observationAdapter.active,false);
+  input.dispose();
 });
