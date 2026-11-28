@@ -2,7 +2,7 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createCloudflareTimerWorkerHandler } from "../../tools/timer-authority/src/cloudflare-worker-handler.mjs";
-import { createTestAuthorityService } from "./test-authority-service.mjs";
+import { createTimerAuthorityService } from "../../tools/timer-authority/src/timer-authority-service.mjs";
 
 const PROJECT_ID = "demo-brewmap-next";
 const EMULATOR_ROOT = "http://127.0.0.1:8080";
@@ -131,7 +131,7 @@ async function seedSession(sessionId, ownerActorId = "actor-1") {
 }
 function createHandler() {
   return createCloudflareTimerWorkerHandler({
-    createAuthorityService: createTestAuthorityService,
+    createAuthorityService: createTimerAuthorityService,
     fetchImpl: emulatorFetch,
     cryptoImpl: cryptoMock,
     now: () => nowMs,
