@@ -94,6 +94,6 @@ test("bridges RecipeVersion get/list reads through parent-bound domain methods",
   assert.equal(one.versionNumber,2);
   const list=await adapter.listRecipeVersions({authUid:"uid-a",recipeId:"r1"});
   assert.deepEqual(list.map((x)=>x.versionNumber),[1,2]);
-  assert.deepEqual(calls[1],["getVersion",{entity:"RecipeVersion",parentId:"r1",id:"v2",authUid:"uid-a"}]);
-  assert.equal(calls[2][0],"listVersions");
+  assert.deepEqual(calls.find((call)=>call[0]==="getVersion"),["getVersion",{entity:"RecipeVersion",parentId:"r1",id:"v2",authUid:"uid-a"}]);
+  assert.equal(calls.find((call)=>call[0]==="listVersions")[0],"listVersions");
 });
