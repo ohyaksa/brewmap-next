@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRecipeEngine } from "../recipe-engine.mjs";
+import { scaleRecipeMasses } from "../recipe-scaling.js";
 
 const sourceRecipe = Object.freeze({
   brew_method: "POUR_OVER",
@@ -504,4 +505,70 @@ test("manual Recipe creation rejects an initial version attached to another Reci
     }),
     (error)=>error.code==="BREWIQ_VERSION_HISTORY_INVALID"
   );
+});
+
+
+test("uses the configured scaler consistently during candidate creation and save validation", async () => {
+  const repository=createMemoryRecipeRepository();
+  const customScaler=({recipe,targetDoseG})=>{
+    const scaled=scaleRecipeMasses({recipe,targetDoseG});
+    return {
+      ...scaled,
+      transformation:{...scaled.transformation,scalerRevision:"TEST-REV-1"},
+      limitations:[...scaled.limitations,"Test scaler metadata."]
+    };
+  };
+  const engine=createRecipeEngine({repository,scaler:customScaler});
+  const created=await createManualRecipe(engine,"uid-1","custom-scaler-create",sourceRecipe);
+  const candidate=engine.createScalingCandidate({
+    recipe:{brew_method:"POUR_OVER",dose_g:15,contact_water_g:250},
+    targetDoseG:30
+  });
+  const saved=await engine.appendReviewedCandidate({
+    authUid:"uid-1",
+    recipeId:created.record.recipe.id,
+    operationId:"custom-scaler-append",
+    candidate,
+    confirmation:confirmed(candidate)
+  });
+  assert.equal(saved.status,"APPENDED");
+  assert.equal(saved.record.versionNumber,2);
+  assert.equal(saved.record.transformation.scalerRevision,"TEST-REV-1");
+});
+
+test("candidate validation rejects tampered limitations even when the digest is recomputed", async () => {
+  const {createHash}=await import("node:crypto");
+  const {canonicalJson}=await import("../recipe-value.js");
+  const repository=createMemoryRecipeRepository();
+  const engine=createRecipeEngine({repository});
+  const created=await createManualRecipe(engine,"uid-1","metadata-create",sourceRecipe);
+  const candidate=engine.createScalingCandidate({
+    recipe:{brew_method:"POUR_OVER",dose_g:15,contact_water_g:250},
+    targetDoseG:30
+  });
+  const altered={
+    ...candidate,
+    limitations:[...candidate.limitations,"This extra claim was not produced by the scaler."]
+  };
+  const payload={
+    kind:altered.kind,
+    candidateVersion:altered.candidateVersion,
+    sourceRecipeDigest:altered.sourceRecipeDigest,
+    sourceRecipeSnapshot:altered.sourceRecipeSnapshot,
+    recipe:altered.recipe,
+    transformation:altered.transformation,
+    requiresManualPourStepReview:altered.requiresManualPourStepReview,
+    candidateStatus:altered.candidateStatus,
+    unchangedFields:altered.unchangedFields,
+    limitations:altered.limitations
+  };
+  altered.candidateDigest=createHash("sha256").update(canonicalJson(payload),"utf8").digest("hex");
+  await assert.rejects(
+    ()=>engine.appendReviewedCandidate({
+      authUid:"uid-1",recipeId:created.record.recipe.id,operationId:"metadata-tamper",
+      candidate:altered,confirmation:confirmed(altered)
+    }),
+    (error)=>error.code==="BREWIQ_CANDIDATE_INVALID"
+  );
+  assert.equal(repository.inspect().versions[0][1].length,1);
 });
