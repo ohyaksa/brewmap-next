@@ -36,6 +36,7 @@ function createMemoryFirestoreRestClient() {
   let lastWriteCount = 0;
 
   async function runTransaction(work) {
+    lastWriteCount = 0;
     const writes = [];
     let writesStarted = false;
     const tx = {
