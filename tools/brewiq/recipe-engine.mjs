@@ -43,28 +43,51 @@ function candidatePayload(candidate) {
 }
 
 function validateCandidate(candidate) {
-  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate) ||
-      candidate.kind !== CANDIDATE_KIND || candidate.candidateVersion !== CANDIDATE_VERSION) {
+  const safe = cloneJsonValue(candidate, "recipe candidate");
+  if (!safe || typeof safe !== "object" || Array.isArray(safe) ||
+      safe.kind !== CANDIDATE_KIND || safe.candidateVersion !== CANDIDATE_VERSION) {
     throw fail("BREWIQ_CANDIDATE_INVALID", "Unsupported or malformed Recipe candidate");
   }
-  if (typeof candidate.candidateDigest !== "string" ||
-      !/^[a-f0-9]{64}$/.test(candidate.candidateDigest) ||
-      sha256(canonicalJson(candidatePayload(candidate))) !== candidate.candidateDigest) {
+  if (typeof safe.candidateDigest !== "string" ||
+      !/^[a-f0-9]{64}$/.test(safe.candidateDigest) ||
+      sha256(canonicalJson(candidatePayload(safe))) !== safe.candidateDigest) {
     throw fail("BREWIQ_CANDIDATE_DIGEST_MISMATCH", "Candidate content does not match its digest");
   }
-  if (typeof candidate.sourceRecipeDigest !== "string" ||
-      !/^[a-f0-9]{64}$/.test(candidate.sourceRecipeDigest)) {
+  if (typeof safe.sourceRecipeDigest !== "string" ||
+      !/^[a-f0-9]{64}$/.test(safe.sourceRecipeDigest)) {
     throw fail("BREWIQ_CANDIDATE_INVALID", "Source Recipe digest is invalid");
   }
-  if (candidate.transformation?.kind !== "PROPORTIONAL_MASS_SCALING" ||
-      candidate.recipe?.dose_g !== candidate.transformation.targetDoseG) {
+  if (safe.transformation?.kind !== "PROPORTIONAL_MASS_SCALING" ||
+      safe.recipe?.dose_g !== safe.transformation.targetDoseG) {
     throw fail("BREWIQ_CANDIDATE_INVALID", "Scaling transformation does not match the candidate Recipe");
   }
-  if (typeof candidate.requiresManualPourStepReview !== "boolean" ||
-      !["READY_FOR_REVIEW", "REVIEW_REQUIRED"].includes(candidate.candidateStatus)) {
+  if (typeof safe.requiresManualPourStepReview !== "boolean" ||
+      !["READY_FOR_REVIEW", "REVIEW_REQUIRED"].includes(safe.candidateStatus)) {
     throw fail("BREWIQ_CANDIDATE_INVALID", "Candidate review state is invalid");
   }
-  return deepFreeze(cloneJsonValue(candidate, "recipe candidate"));
+  return deepFreeze(safe);
+}
+
+function manualCandidatePayload(candidate) {
+  return {
+    kind: candidate.kind,
+    candidateVersion: candidate.candidateVersion,
+    recipeSnapshot: candidate.recipeSnapshot,
+    provenance: candidate.provenance
+  };
+}
+
+function validateManualCandidate(candidate) {
+  const safe = cloneJsonValue(candidate, "manual Recipe candidate");
+  if (!safe || typeof safe !== "object" || Array.isArray(safe) ||
+      safe.kind !== "BREWIQ_MANUAL_RECIPE_CANDIDATE" || safe.candidateVersion !== 1) {
+    throw fail("BREWIQ_CANDIDATE_INVALID", "Unsupported manual Recipe candidate");
+  }
+  const digest = sha256(canonicalJson(manualCandidatePayload(safe)));
+  if (safe.recipeDigest !== digest) {
+    throw fail("BREWIQ_CANDIDATE_DIGEST_MISMATCH", "Manual Recipe candidate content does not match its digest");
+  }
+  return deepFreeze(safe);
 }
 
 function assertRepository(repository) {
@@ -171,26 +194,45 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
     });
   }
 
+  function createManualRecipeCandidate({ recipeSnapshot, provenance = null } = {}) {
+    const safeSnapshot = cloneJsonValue(recipeSnapshot, "manual Recipe snapshot");
+    const safeProvenance = provenance === null
+      ? null
+      : cloneJsonValue(provenance, "Recipe provenance");
+    const payload = {
+      kind: "BREWIQ_MANUAL_RECIPE_CANDIDATE",
+      candidateVersion: 1,
+      recipeSnapshot: safeSnapshot,
+      provenance: safeProvenance
+    };
+    return deepFreeze({
+      ...payload,
+      recipeDigest: sha256(canonicalJson(payload))
+    });
+  }
+
   async function createManualRecipeWithInitialVersion({
     authUid,
     operationId,
-    recipeSnapshot,
-    provenance = null
+    candidate,
+    confirmation
   } = {}) {
     requiredString(authUid, "authUid");
     requiredString(operationId, "operationId");
     if (typeof repository.createRecipeWithInitialVersionAtomically !== "function") {
       throw fail("BREWIQ_REPOSITORY_CAPABILITY_MISSING", "Atomic Recipe + initial RecipeVersion creation is not configured");
     }
-    const safeSnapshot = deepFreeze(cloneJsonValue(recipeSnapshot, "manual Recipe snapshot"));
-    const safeProvenance = provenance === null
-      ? null
-      : deepFreeze(cloneJsonValue(provenance, "Recipe provenance"));
+    const safeCandidate = validateManualCandidate(candidate);
+    if (!confirmation || confirmation.userConfirmed !== true ||
+        confirmation.recipeDigest !== safeCandidate.recipeDigest) {
+      throw fail("BREWIQ_USER_CONFIRMATION_REQUIRED", "The exact manual Recipe candidate must be explicitly confirmed");
+    }
     const saved = await repository.createRecipeWithInitialVersionAtomically({
       authUid,
       operationId,
-      recipeSnapshot: safeSnapshot,
-      provenance: safeProvenance
+      recipeSnapshot: safeCandidate.recipeSnapshot,
+      provenance: safeCandidate.provenance,
+      recipeDigest: safeCandidate.recipeDigest
     });
     return deepFreeze({
       status: "CREATED",
@@ -201,6 +243,7 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
   return Object.freeze({
     createScalingCandidate,
     appendReviewedCandidate,
+    createManualRecipeCandidate,
     createManualRecipeWithInitialVersion
   });
 }
