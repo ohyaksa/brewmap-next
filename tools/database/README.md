@@ -25,6 +25,7 @@ This package adds a provider-independent DB safety core plus Firebase adapter bo
 - Firestore owner-scoped CRUD adapter requiring explicit collection/document locators, physical owner field and serializers.
 - Create validates that the serializer maps canonical `ownerUserId` to the configured physical owner field before any write and verifies the returned owner.
 - Update/delete require the trusted owner identity and re-check the persisted owner field inside a Firestore transaction; caller-supplied patches cannot modify the configured physical owner field. Immutable-record and delete-eligibility policies are re-evaluated against the transaction's current document before mutation.
+- Idempotent create helper for an existing caller-approved document locator: stable ID plus canonical payload comparison; retries of the same payload are accepted, reused IDs with different payloads fail closed. It rejects lossy JSON serialization inputs (including sparse/extended arrays, accessors, non-enumerable/symbol properties, cycles and non-finite numbers) before starting a transaction. It creates no operation collection or extra field.
 - Existing Schema v1.1.0 audit_events append adapter for PASSWORD_CHANGED. It requires a physical locator and a mapper that outputs only existing Schema fields. No actor/target namespace is inferred.
 - These adapters are implemented as injectable modules; they are not yet connected to a confirmed production schema or Firebase project.
 
