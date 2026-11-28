@@ -102,6 +102,7 @@ function mapHead(document, sessionId) {
   const fields = documentFields(document);
   const result = {
     sessionId: fields.brew_session_id,
+    ownerActorId: fields.owner_actor_id,
     status: fields.status,
     lastSequence: fields.last_sequence,
     elapsedBeforeCurrentRunMs: fields.elapsed_before_current_run_ms,
@@ -109,7 +110,8 @@ function mapHead(document, sessionId) {
     lastConfirmedServerUtcMs: fields.last_confirmed_server_utc_ms,
   };
   if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== EXTENSION_VERSION ||
-      fields.brew_session_id !== sessionId || fields.authority !== CONFIRMED ||
+      fields.brew_session_id !== sessionId || !result.ownerActorId ||
+      fields.authority !== CONFIRMED ||
       !["IDLE", "RUNNING", "PAUSED", "STOPPED"].includes(result.status)) {
     throw fail("TIMER_HEAD_UNVERIFIED");
   }
@@ -139,6 +141,8 @@ function mapEvent(document, sessionId) {
   requiredText(event.eventId, "TIMER_EVENT_ID_INVALID");
   requiredText(event.operationId, "TIMER_EVENT_OPERATION_ID_INVALID");
   integer(event.sequence, "TIMER_EVENT_SEQUENCE_INVALID", 1);
+  const key = document.name.split("/").at(-1);
+  if (key !== encodeFirestoreSequenceKey(event.sequence)) throw fail("TIMER_EVENT_KEY_SEQUENCE_MISMATCH");
   integer(event.serverConfirmedAtMs, "TIMER_EVENT_TIME_INVALID");
   return event;
 }
@@ -302,6 +306,7 @@ export function createFirestoreRestTimerPersistence({
     const headDocument = await tx.getDocument({ documentPath: headPath(sessionId) });
     const eventDocuments = await queryEvents(tx, sessionId);
     const head = mapHead(headDocument, sessionId);
+    if (head && head.ownerActorId !== ownerActorId) throw fail("TIMER_HEAD_OWNER_MISMATCH");
     const events = eventDocuments.map((document) => {
       const event = mapEvent(document, sessionId);
       const owner = documentFields(document).owner_actor_id;
@@ -312,6 +317,7 @@ export function createFirestoreRestTimerPersistence({
     return Object.freeze({
       sessionId,
       head,
+      headDocument,
       events,
       authoritativeLastSequence: head?.lastSequence ?? 0,
       serverNowUtcMs: integer(now(), "TIMER_SERVER_TIME_INVALID"),
@@ -433,8 +439,7 @@ export function createFirestoreRestTimerPersistence({
           }
 
           stageSet(restTx, eventPath(sessionId, event.sequence), serializeEvent(event, ownerId), null);
-          const headDocument = await restTx.getDocument({ documentPath: headPath(sessionId) });
-          stageSet(restTx, headPath(sessionId), serializeHead(head, ownerId), headDocument);
+          stageSet(restTx, headPath(sessionId), serializeHead(head, ownerId), currentSnapshot.headDocument);
           stageSet(restTx, operationPath(sessionId, operation.operationId), serializeOperation(operation), null);
         },
       });
