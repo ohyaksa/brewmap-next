@@ -885,3 +885,134 @@ test("late commit response after dispose cannot mutate Timer Core or publish a n
   assert.equal(core.getState().lastSequence, 0);
   assert.equal(projections.length, publishedBeforeCommit);
 });
+
+test("recovery rejects duplicate sequence numbers even when event IDs differ", async () => {
+  const core = createTimerCore({
+    sessionId: "s1",
+    authority: {
+      async readLifecycle() {
+        return {
+          sessionId: "s1",
+          verification: "SERVER_CONFIRMED",
+          serverNowUtcMs: 3000,
+          events: [
+            event("s1", "start-event", 1, "START", 1000),
+            event("s1", "pause-event-with-duplicate-sequence", 1, "PAUSE", 2000),
+          ],
+          authoritativeLastSequence: 2,
+        };
+      },
+      async commitTransition() { throw new Error("must not commit"); },
+    },
+  });
+
+  const result = await core.reconcile();
+  assert.equal(result.status, "UNVERIFIED");
+  assert.match(result.error.message, /STALE_OR_OUT_OF_ORDER/);
+  await assert.rejects(() => core.pause("blocked-pause"), /UNVERIFIED/);
+});
+
+test("recovery rejects an internally regressing event timeline even when serverNow is later", async () => {
+  const core = createTimerCore({
+    sessionId: "s1",
+    authority: {
+      async readLifecycle() {
+        return {
+          sessionId: "s1",
+          verification: "SERVER_CONFIRMED",
+          serverNowUtcMs: 3000,
+          events: [
+            event("s1", "start-event", 1, "START", 2000),
+            event("s1", "pause-event", 2, "PAUSE", 1999),
+          ],
+          authoritativeLastSequence: 2,
+        };
+      },
+      async commitTransition() { throw new Error("must not commit"); },
+    },
+  });
+
+  const result = await core.reconcile();
+  assert.equal(result.status, "UNVERIFIED");
+  assert.match(result.error.message, /TIME_REGRESSION/);
+  assert.equal(core.getState().status, "UNVERIFIED");
+});
+
+test("exact operation replay returns the original durable result; changed request conflicts before sequence checks", async () => {
+  const memory = createMemoryAuthority();
+  const request = Object.freeze({
+    sessionId: "s1",
+    command: "START",
+    operationId: "stable-operation",
+    expectedSequence: 0,
+  });
+
+  const original = await memory.authority.commitTransition(request);
+  const replay = await memory.authority.commitTransition({ ...request });
+
+  assert.deepEqual(replay, original);
+  assert.equal(replay.sequence, 1);
+  assert.equal(memory.events.length, 1, "exact replay must not append a second lifecycle event");
+  assert.equal(memory.operations.size, 1);
+
+  // The same operation identity with a different payload must conflict
+  // before current-sequence validation; it must not be treated as a new command.
+  await assert.rejects(
+    () => memory.authority.commitTransition({
+      ...request,
+      command: "PAUSE",
+      expectedSequence: 1,
+    }),
+    (error) => error.code === "OPERATION_ID_CONFLICT",
+  );
+  assert.equal(memory.events.length, 1);
+  assert.equal(memory.operations.size, 1);
+});
+
+test("server time regression after an existing event is no-write; equal timestamp remains valid", async () => {
+  const memory = createMemoryAuthority();
+  let serverNow = 1000;
+  const authority = {
+    readLifecycle: memory.authority.readLifecycle,
+    async commitTransition(request) {
+      const latest = memory.events.at(-1);
+      if (latest && serverNow < latest.serverConfirmedAtMs) {
+        const error = new Error("SERVER_TIME_REGRESSION");
+        error.code = "SERVER_TIME_REGRESSION";
+        throw error;
+      }
+      return memory.authority.commitTransition(request);
+    },
+  };
+  const setServerNow = (value) => {
+    serverNow = value;
+    memory.setNow(value);
+  };
+  const core = createTimerCore({ sessionId: "s1", authority });
+
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  setServerNow(2000);
+  assert.equal((await core.start("first-start")).status, "CONFIRMED");
+  assert.equal(memory.events.length, 1);
+
+  setServerNow(1999);
+  await assert.rejects(
+    () => core.pause("regressed-pause"),
+    (error) => error.code === "SERVER_TIME_REGRESSION",
+  );
+  assert.equal(core.getState().status, "UNVERIFIED");
+  assert.equal(memory.events.length, 1, "time regression must not append a lifecycle event");
+  assert.equal(memory.operations.size, 1, "time regression must not persist an operation outcome");
+
+  // The read itself is still unverified until the trusted clock catches up.
+  assert.equal((await core.reconcile()).status, "UNVERIFIED");
+  setServerNow(2000);
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+
+  // Non-decreasing, equal millisecond timestamps are explicitly accepted.
+  assert.equal((await core.pause("pause-at-equal-time")).status, "CONFIRMED");
+  assert.equal(memory.events.length, 2);
+  assert.equal(memory.events[1].serverConfirmedAtMs, memory.events[0].serverConfirmedAtMs);
+  assert.equal(core.getState().status, "PAUSED");
+});
+
