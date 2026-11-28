@@ -185,7 +185,7 @@ export function createTimerRuntimeChannel(sessionId) {
       }
       runtimeToken += 1;
       latest = deepFreeze({ ...projection, runtimeToken });
-      for (const listener of [...listeners]) listener(latest);
+      for (const listener of [...listeners]) { try { listener(latest); } catch { /* consumer failures cannot roll back authority state */ } }
       return true;
     },
     close() {
@@ -280,9 +280,13 @@ export function createTimerCore({ sessionId, authority }) {
         publish(null, "UNVERIFIED");
         return Object.freeze({ status: "UNVERIFIED" });
       }
+      confirmedTimestamp(result.serverNowUtcMs);
+      if (result.event.type !== type || result.event.sessionId !== sessionId) {
+        publish(null, "UNVERIFIED");
+        throw new Error("TIMER_AUTHORITY_RESPONSE_MISMATCH");
+      }
       const applied = applyConfirmedTimerEvent(state, result.event);
       state = applied.state;
-      confirmedTimestamp(result.serverNowUtcMs);
       publish(result.serverNowUtcMs);
       return Object.freeze({ status: "CONFIRMED", duplicate: applied.duplicate, state });
     };
