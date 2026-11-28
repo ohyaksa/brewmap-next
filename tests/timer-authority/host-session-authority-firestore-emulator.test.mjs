@@ -1,0 +1,230 @@
+import test, { before, after } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createFirestoreRestTransactionClient } from "../../tools/database/src/firestore-rest-transaction-client.mjs";
+import { createFirestoreRestHostSessionPersistence } from "../../tools/timer-authority/src/firestore-rest-host-session-persistence.mjs";
+import { createFirestoreRestTimerPersistence } from "../../tools/timer-authority/src/firestore-rest-timer-persistence.mjs";
+import { createTimerAuthorityService } from "../../tools/timer-authority/src/timer-authority-service.mjs";
+import { createHostSessionAuthority } from "../../.deps/03_4-host/tools/host-session-authority/src/host-session-authority.mjs";
+
+const PROJECT_ID = "demo-brewmap-next";
+const EMULATOR_ROOT = "http://127.0.0.1:8080";
+const DATABASE_ID = "(default)";
+const AUTH_UID = "synthetic-auth-uid-1";
+const OWNER_USER_ID = "synthetic-owner-user-1";
+const ACTOR_ID = "synthetic-actor-1";
+const SESSION_ID = "host-session-emulator-1";
+const CANCEL_OPERATION_ID = "host-cancel-emulator-1";
+const NOW_MS = 1_800_000_000_000;
+
+function encode(value) {
+  if (value === null) return { nullValue: null };
+  if (typeof value === "string") return { stringValue: value };
+  if (typeof value === "boolean") return { booleanValue: value };
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
+  }
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(encode) } };
+  return { mapValue: { fields: Object.fromEntries(Object.entries(value).map(([k, v]) => [k, encode(v)])) } };
+}
+function encodeFields(value) {
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, encode(v)]));
+}
+function decode(value) {
+  if ("nullValue" in value) return null;
+  if ("stringValue" in value) return value.stringValue;
+  if ("integerValue" in value) return Number(value.integerValue);
+  if ("doubleValue" in value) return Number(value.doubleValue);
+  if ("booleanValue" in value) return value.booleanValue;
+  if ("arrayValue" in value) return (value.arrayValue.values || []).map(decode);
+  if ("mapValue" in value) return Object.fromEntries(Object.entries(value.mapValue.fields || {}).map(([k, v]) => [k, decode(v)]));
+  throw new Error("EMULATOR_VALUE_UNSUPPORTED");
+}
+function decodeFields(fields) {
+  return Object.fromEntries(Object.entries(fields || {}).map(([k, v]) => [k, decode(v)]));
+}
+
+async function emulatorFetch(url, init = {}) {
+  const parsed = new URL(String(url));
+  if (parsed.origin !== new URL(EMULATOR_ROOT).origin) {
+    throw new Error("NON_EMULATOR_FIRESTORE_REQUEST_BLOCKED:" + parsed.origin);
+  }
+  const headers = new Headers(init.headers || {});
+  headers.set("authorization", "Bearer owner");
+  return fetch(EMULATOR_ROOT + parsed.pathname + parsed.search, { ...init, headers });
+}
+
+const clearUrl = EMULATOR_ROOT + "/emulator/v1/projects/" + PROJECT_ID +
+  "/databases/" + DATABASE_ID + "/documents";
+
+async function clearDatabase() {
+  const response = await fetch(clearUrl, { method: "DELETE" });
+  if (!response.ok) throw new Error("EMULATOR_CLEAR_FAILED:" + response.status + ":" + await response.text());
+}
+
+function createClient() {
+  return createFirestoreRestTransactionClient({
+    projectId: PROJECT_ID,
+    databaseId: DATABASE_ID,
+    getAccessToken: async () => "owner",
+    fetchImpl: emulatorFetch,
+    apiRoot: EMULATOR_ROOT + "/v1",
+  });
+}
+
+function identityResolver({ tx, authUid }) {
+  if (!tx || authUid !== AUTH_UID) throw new Error("SYNTHETIC_IDENTITY_FIXTURE_MISMATCH");
+  return {
+    authUid,
+    ownerUserId: OWNER_USER_ID,
+    ownerActorId: ACTOR_ID,
+    lifecycleStatus: "ACTIVE",
+    oneToOneVerified: true,
+  };
+}
+
+function sessionLocator({ tx, sessionId, ownerActorId }) {
+  if (!tx || ownerActorId !== ACTOR_ID) throw new Error("SYNTHETIC_SESSION_FIXTURE_MISMATCH");
+  return {
+    mappingVerified: true,
+    sessionId,
+    brewSessionId: sessionId,
+    documentId: sessionId,
+    ownerActorId,
+  };
+}
+
+function mapBrewSessionDraft({ sessionId, ownerActorId, sessionDraft }) {
+  return {
+    brew_session_id: sessionId,
+    owner_actor_id: ownerActorId,
+    brew_type: sessionDraft.brew_type || "POUR_OVER",
+    device_id: null,
+    plan_snapshot: { parameters: {}, pour_events: [] },
+    execution_events: [],
+    session_status: "PLANNED",
+    created_at: new Date(NOW_MS).toISOString(),
+  };
+}
+
+function validateBrewSessionRecord(record) {
+  return {
+    valid: typeof record.brew_session_id === "string" &&
+      typeof record.owner_actor_id === "string" &&
+      typeof record.brew_type === "string" &&
+      Object.hasOwn(record, "device_id") &&
+      record.plan_snapshot && typeof record.plan_snapshot.parameters === "object" &&
+      Array.isArray(record.plan_snapshot.pour_events) &&
+      Array.isArray(record.execution_events) &&
+      typeof record.session_status === "string" &&
+      typeof record.created_at === "string",
+  };
+}
+
+before(async () => { await clearDatabase(); });
+after(async () => { await clearDatabase(); });
+
+test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, cancel, replay and shared Timer Gate", async () => {
+  const client = createClient();
+  await client.runTransaction(async (tx) => {
+    tx.stageWrite({
+      update: {
+        name: "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/actors/" + ACTOR_ID,
+        fields: encodeFields({
+          actor_id: ACTOR_ID,
+          actor_type: "person",
+          display_name: "Synthetic Emulator Actor",
+          status: "ACTIVE",
+          created_at: new Date(NOW_MS).toISOString(),
+        }),
+      },
+      currentDocument: { exists: false },
+    });
+  });
+
+  const getAuthenticatedUid = async () => AUTH_UID;
+  const persistence = createFirestoreRestHostSessionPersistence({
+    client,
+    projectId: PROJECT_ID,
+    databaseId: DATABASE_ID,
+    getAuthenticatedUid,
+    resolveOwnerActorInTransaction: identityResolver,
+    resolveBrewSessionDocumentIdInTransaction: sessionLocator,
+    mapBrewSessionDraft,
+    validateBrewSessionRecord,
+  });
+
+  const timerPersistence = createFirestoreRestTimerPersistence({
+    client,
+    projectId: PROJECT_ID,
+    databaseId: DATABASE_ID,
+    getAuthenticatedUid,
+    resolveOwnerActorInTransaction: identityResolver,
+    resolveBrewSessionDocumentIdInTransaction: sessionLocator,
+    now: () => NOW_MS,
+    hostCancelGateIntegrationVerified: true, // Emulator fixture only.
+  });
+  const timerAuthority = createTimerAuthorityService({
+    getAuthenticatedOwnerId: timerPersistence.resolveAuthenticatedOwnerId,
+    persistence: timerPersistence,
+    readServerUtcMs: async () => NOW_MS,
+    createEventId: async () => randomUUID(),
+  });
+
+  const hostAuthority = createHostSessionAuthority({
+    persistence,
+    timerAuthority,
+    createSessionId: async () => SESSION_ID,
+    createOperationId: async () => CANCEL_OPERATION_ID,
+    readServerUtcMs: async () => NOW_MS,
+  });
+
+  const created = await hostAuthority.createBrewSession({
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+  assert.equal(created.sessionId, SESSION_ID);
+  assert.equal(created.gateStatus, "OPEN");
+
+  const createReplay = await hostAuthority.createBrewSession({
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+  assert.equal(createReplay.sessionId, SESSION_ID);
+  assert.equal(createReplay.gateStatus, "OPEN");
+
+  const cancelled = await hostAuthority.cancelSession({
+    sessionId: SESSION_ID,
+    reason: "USER_CANCELLED",
+  });
+  assert.equal(cancelled.replay, false);
+  assert.equal(cancelled.result.status, "CANCELLED");
+
+  const cancelReplay = await hostAuthority.cancelSession({
+    sessionId: SESSION_ID,
+    reason: "USER_CANCELLED",
+  });
+  assert.equal(cancelReplay.replay, true);
+  assert.equal(cancelReplay.result.operationId, CANCEL_OPERATION_ID);
+
+  const gatePath = "brew_sessions/" + SESSION_ID + "/host_session_gate/current";
+  const verified = await client.runTransaction(async (tx) => {
+    const parent = await tx.getDocument({ documentPath: "brew_sessions/" + SESSION_ID });
+    const gate = await tx.getDocument({ documentPath: gatePath });
+    return {
+      parent: decodeFields(parent.fields),
+      gate: decodeFields(gate.fields),
+    };
+  });
+  assert.equal(verified.result.parent.owner_actor_id, ACTOR_ID);
+  assert.equal(verified.result.gate.status, "CANCEL_COMMITTED");
+  assert.equal(verified.result.gate.result.operationId, CANCEL_OPERATION_ID);
+  assert.equal(verified.result.gate.result.status, "CANCELLED");
+
+  await assert.rejects(
+    timerAuthority.commitTransition({
+      sessionId: SESSION_ID,
+      command: "START",
+      operationId: "timer-start-after-host-cancel",
+      expectedSequence: 0,
+    }),
+  );
+});
