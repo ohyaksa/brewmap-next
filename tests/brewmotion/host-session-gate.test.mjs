@@ -5,7 +5,7 @@ import {
   evaluateHostSessionGate
 } from "../../tools/timer-authority/src/host-session-gate.mjs";
 
-const ownerId = "owner-1";
+const ownerScopeId = "owner-1";
 const sessionId = "session-1";
 const startFingerprint = "a".repeat(64);
 const cancelFingerprint = "b".repeat(64);
@@ -14,7 +14,7 @@ const cancelResult = Object.freeze({command:"HOST_CANCEL",operationId:"cancel-1"
 
 function evaluate(gate,action,extra={}) {
   return evaluateHostSessionGate({
-    gate,ownerId,sessionId,action,
+    gate,ownerScopeId,sessionId,action,
     operationId:action==="TIMER_START"?"start-1":"cancel-1",
     requestFingerprint:action==="TIMER_START"?startFingerprint:cancelFingerprint,
     committedAtMs:1000,
@@ -24,14 +24,14 @@ function evaluate(gate,action,extra={}) {
 }
 
 function startedGate() {
-  return evaluate(createOpenHostSessionGate({ownerId,sessionId}),"TIMER_START").nextGate;
+  return evaluate(createOpenHostSessionGate({ownerScopeId,sessionId}),"TIMER_START").nextGate;
 }
 function cancelledGate() {
-  return evaluate(createOpenHostSessionGate({ownerId,sessionId}),"HOST_CANCEL").nextGate;
+  return evaluate(createOpenHostSessionGate({ownerScopeId,sessionId}),"HOST_CANCEL").nextGate;
 }
 
 test("creates a neutral OPEN Gate with no preselected winner",()=>{
-  const gate=createOpenHostSessionGate({ownerId,sessionId});
+  const gate=createOpenHostSessionGate({ownerScopeId,sessionId});
   assert.equal(gate.status,"OPEN");
   assert.equal(gate.winnerKind,null);
   assert.equal(gate.winningOperationId,null);
@@ -41,7 +41,7 @@ test("creates a neutral OPEN Gate with no preselected winner",()=>{
 test("missing Gate fails closed and is not interpreted as OPEN",()=>{
   assert.throws(
     ()=>evaluateHostSessionGate({
-      gate:null,ownerId,sessionId,action:"TIMER_START",operationId:"start-1",
+      gate:null,ownerScopeId,sessionId,action:"TIMER_START",operationId:"start-1",
       requestFingerprint:startFingerprint,committedAtMs:1000,result:startResult
     }),
     (error)=>error.code==="HOST_SESSION_GATE_UNAVAILABLE"
@@ -49,10 +49,10 @@ test("missing Gate fails closed and is not interpreted as OPEN",()=>{
 });
 
 test("wrong Owner or Session cannot use another Gate",()=>{
-  const gate=createOpenHostSessionGate({ownerId,sessionId});
+  const gate=createOpenHostSessionGate({ownerScopeId,sessionId});
   assert.throws(
     ()=>evaluateHostSessionGate({
-      gate,ownerId:"owner-2",sessionId,action:"TIMER_START",operationId:"start-1",
+      gate,ownerScopeId:"owner-2",sessionId,action:"TIMER_START",operationId:"start-1",
       requestFingerprint:startFingerprint,committedAtMs:1000,result:startResult
     }),
     (error)=>error.code==="HOST_SESSION_GATE_SCOPE_MISMATCH"
@@ -60,7 +60,7 @@ test("wrong Owner or Session cannot use another Gate",()=>{
 });
 
 test("Timer START wins OPEN Gate and produces one immutable staged transition",()=>{
-  const gate=createOpenHostSessionGate({ownerId,sessionId});
+  const gate=createOpenHostSessionGate({ownerScopeId,sessionId});
   const decision=evaluate(gate,"TIMER_START");
   assert.equal(decision.allowed,true);
   assert.equal(decision.replay,false);
@@ -103,7 +103,7 @@ test("changed Timer request reusing the winning Operation ID conflicts",()=>{
   const gate=startedGate();
   assert.throws(
     ()=>evaluateHostSessionGate({
-      gate,ownerId,sessionId,action:"TIMER_START",operationId:"start-1",
+      gate,ownerScopeId,sessionId,action:"TIMER_START",operationId:"start-1",
       requestFingerprint:"c".repeat(64),committedAtMs:2000,result:{command:"START",operationId:"start-1"}
     }),
     (error)=>error.code==="OPERATION_ID_CONFLICT"
@@ -114,7 +114,7 @@ test("different Timer START Operation cannot overwrite an existing winner",()=>{
   const gate=startedGate();
   assert.throws(
     ()=>evaluateHostSessionGate({
-      gate,ownerId,sessionId,action:"TIMER_START",operationId:"start-2",
+      gate,ownerScopeId,sessionId,action:"TIMER_START",operationId:"start-2",
       requestFingerprint:"c".repeat(64),committedAtMs:2000,result:{command:"START",operationId:"start-2"}
     }),
     (error)=>error.code==="HOST_START_ALREADY_COMMITTED"
@@ -133,7 +133,7 @@ test("PAUSE/RESUME/STOP require START_COMMITTED and do not mutate the Gate",()=>
   const gate=startedGate();
   for (const command of ["PAUSE","RESUME","STOP"]) {
     const decision=evaluateHostSessionGate({
-      gate,ownerId,sessionId,action:"TIMER_TRANSITION",
+      gate,ownerScopeId,sessionId,action:"TIMER_TRANSITION",
       operationId:"transition-"+command,requestFingerprint:"d".repeat(64),
       result:{command}
     });
@@ -144,12 +144,12 @@ test("PAUSE/RESUME/STOP require START_COMMITTED and do not mutate the Gate",()=>
 });
 
 test("Timer lifecycle transitions are blocked after Host Cancel or before Start",()=>{
-  const open=createOpenHostSessionGate({ownerId,sessionId});
+  const open=createOpenHostSessionGate({ownerScopeId,sessionId});
   const cancelled=cancelledGate();
   for (const gate of [open,cancelled]) {
     assert.throws(
       ()=>evaluateHostSessionGate({
-        gate,ownerId,sessionId,action:"TIMER_TRANSITION",operationId:"p",
+        gate,ownerScopeId,sessionId,action:"TIMER_TRANSITION",operationId:"p",
         requestFingerprint:"d".repeat(64),result:{command:"PAUSE"}
       }),
       (error)=>["HOST_START_NOT_COMMITTED","HOST_CANCEL_WON"].includes(error.code)
@@ -158,10 +158,10 @@ test("Timer lifecycle transitions are blocked after Host Cancel or before Start"
 });
 
 test("corrupt state, invalid winner tuple, unknown action and invalid time fail closed",()=>{
-  const gate=createOpenHostSessionGate({ownerId,sessionId});
+  const gate=createOpenHostSessionGate({ownerScopeId,sessionId});
   assert.throws(
     ()=>evaluateHostSessionGate({
-      gate:{...gate,status:"START_COMMITTED"},ownerId,sessionId,action:"TIMER_START",
+      gate:{...gate,status:"START_COMMITTED"},ownerScopeId,sessionId,action:"TIMER_START",
       operationId:"start-1",requestFingerprint:startFingerprint,committedAtMs:1000,result:startResult
     }),
     (error)=>error.code==="HOST_SESSION_GATE_STATE_INVALID"
@@ -169,7 +169,7 @@ test("corrupt state, invalid winner tuple, unknown action and invalid time fail 
   assert.throws(()=>evaluate(gate,"UNKNOWN"),(error)=>error.code==="HOST_SESSION_GATE_ACTION_INVALID");
   assert.throws(
     ()=>evaluateHostSessionGate({
-      gate,ownerId,sessionId,action:"TIMER_START",operationId:"start-1",
+      gate,ownerScopeId,sessionId,action:"TIMER_START",operationId:"start-1",
       requestFingerprint:startFingerprint,committedAtMs:-1,result:startResult
     }),
     (error)=>error.code==="HOST_SESSION_GATE_TIME_INVALID"
