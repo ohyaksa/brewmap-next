@@ -27,7 +27,7 @@ The Recipe Engine requires injected repository methods:
 - \`appendRecipeVersionAtomically(...)\`
 - optionally \`createRecipeWithInitialVersionAtomically(...)\`
 
-02 owns the physical DB adapter and authenticated owner mapping. The repository must enforce owner access, atomic sequence allocation, idempotency and immutable RecipeVersion creation. No physical Firestore path or field is selected by this package.
+02 owns the physical DB adapter and authenticated owner mapping. The repository must enforce owner access, atomic sequence allocation, idempotency, immutable RecipeVersion creation, and atomic Recipe + initial RecipeVersion creation. The adapter bridge in this package maps BrewIQ operations to the 03-owned domain repository port; it does not supply Firebase persistence. No physical Firestore path or field is selected by this package.
 
 ## Run tests
 
