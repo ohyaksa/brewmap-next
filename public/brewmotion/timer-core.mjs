@@ -60,6 +60,9 @@ function normalizeEvent(event) {
   }
   if (!COMMANDS.has(event.type)) throw new TypeError("TIMER_EVENT_TYPE_INVALID");
   confirmedTimestamp(event.serverConfirmedAtMs);
+  if (event.operationId !== undefined) {
+    nonEmptyString(event.operationId, "event.operationId");
+  }
   return deepFreeze({
     sessionId: event.sessionId,
     eventId: event.eventId,
@@ -67,6 +70,7 @@ function normalizeEvent(event) {
     type: event.type,
     serverConfirmedAtMs: event.serverConfirmedAtMs,
     authority: "SERVER_CONFIRMED",
+    ...(event.operationId === undefined ? {} : { operationId: event.operationId }),
   });
 }
 
@@ -78,6 +82,7 @@ function stableEvent(event) {
     event.type,
     event.serverConfirmedAtMs,
     event.authority,
+    event.operationId ?? null,
   ]);
 }
 
@@ -384,8 +389,9 @@ export function createTimerCore({ sessionId, authority }) {
       throw new Error("TIMER_AUTHORITY_RESPONSE_MISMATCH");
     }
 
-    if (result.event?.operationId !== undefined &&
-        result.event.operationId !== request.operationId) {
+    // The durable transition event must bind to the exact Operation whose
+    // result is being acknowledged; omission is not treated as a valid replay.
+    if (result.event?.operationId !== request.operationId) {
       throw new Error("TIMER_AUTHORITY_RESPONSE_MISMATCH");
     }
     const event = normalizeEvent(result.event);
