@@ -126,7 +126,7 @@ test("Gate initialization failure rejects the whole create transaction callback"
       }
     }
   });
-  await assert.rejects(authority.createBrewSession({ sessionDraft: {} }), { code: "HOST_SESSION_GATE_INITIALIZATION_UNVERIFIED" });
+  await assert.rejects(authority.createBrewSession({ sessionId: "session-1", operationId: "create-op-1", sessionDraft: {} }), { code: "HOST_SESSION_GATE_INITIALIZATION_UNVERIFIED" });
   assert.equal(committed, false);
 });
 
@@ -174,6 +174,6 @@ test("invalid server UTC prevents Host Cancel writes", async () => {
   const { authority, calls } = fixture({
     dependencies: { readServerUtcMs: () => Number.NaN }
   });
-  await assert.rejects(authority.cancelSession({ sessionId: "session-1" }), { code: "HOST_SERVER_TIME_UNVERIFIED" });
+  await assert.rejects(authority.cancelSession({ sessionId: "session-1", operationId: "cancel-op-1" }), { code: "HOST_SERVER_TIME_UNVERIFIED" });
   assert.deepEqual(calls, ["cancel-tx:begin", "assert-owner"]);
 });
