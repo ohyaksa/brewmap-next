@@ -73,10 +73,17 @@ async function emulatorFetch(url, init = {}) {
   headers.set("authorization", "Bearer owner");
   // Firestore calls in this suite must never reach the production Google API.
   const parsed = new URL(urlText);
-  if (parsed.origin !== "https://firestore.googleapis.com") {
+  let emulatorUrl;
+  if (parsed.origin === new URL(EMULATOR_ROOT).origin) {
+    // The Worker test can target the Emulator directly through apiRoot.
+    emulatorUrl = urlText;
+  } else if (parsed.origin === "https://firestore.googleapis.com") {
+    // If the default production endpoint is used, redirect it into the local
+    // Emulator. No request may leave this test for production Firestore.
+    emulatorUrl = EMULATOR_ROOT + parsed.pathname + parsed.search;
+  } else {
     throw new Error("NON_EMULATOR_FIRESTORE_REQUEST_BLOCKED:" + parsed.origin);
   }
-  const emulatorUrl = EMULATOR_ROOT + parsed.pathname + parsed.search;
   const response = await fetch(emulatorUrl, { ...init, headers });
   if (!response.ok) {
     console.error("EMULATOR_REST_FAILURE", init.method || "GET", urlText, response.status, await response.clone().text());
