@@ -132,8 +132,13 @@ function assertRecipeRepositoryResult(record, recipeId) {
   if (!record || typeof record !== "object" || Array.isArray(record)) {
     throw fail("BREWIQ_REPOSITORY_CONTRACT_INVALID", "Repository returned no RecipeVersion record");
   }
-  if (record.recipeId !== undefined && record.recipeId !== recipeId) {
-    throw fail("BREWIQ_REPOSITORY_CONTRACT_INVALID", "Repository returned a version for another Recipe");
+  if (typeof record.id !== "string" || record.id.trim() === "" ||
+      record.recipeId !== recipeId ||
+      !Number.isSafeInteger(record.versionNumber) || record.versionNumber < 1) {
+    throw fail(
+      "BREWIQ_VERSION_HISTORY_INVALID",
+      "Repository RecipeVersion result must include its ID, exact Recipe ID, and positive integer versionNumber"
+    );
   }
   return deepFreeze(cloneJsonValue(record, "repository RecipeVersion result"));
 }
@@ -188,8 +193,8 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
     const version = await repository.getRecipeVersion({ authUid, recipeId, versionId });
     if (version === null) return null;
     if (!version || typeof version !== "object" || Array.isArray(version) ||
-        (version.recipeId !== undefined && version.recipeId !== recipeId) ||
-        (version.id !== undefined && version.id !== versionId) ||
+        version.recipeId !== recipeId ||
+        version.id !== versionId ||
         !Number.isSafeInteger(version.versionNumber) || version.versionNumber < 1) {
       throw fail("BREWIQ_VERSION_HISTORY_INVALID", "RecipeVersion read result is malformed or belongs to another Recipe");
     }
@@ -213,7 +218,8 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
     let previousVersion = 0;
     const result = rows.map((row) => {
       if (!row || typeof row !== "object" || Array.isArray(row) ||
-          (row.recipeId !== undefined && row.recipeId !== recipeId) ||
+          typeof row.id !== "string" || row.id.trim() === "" ||
+          row.recipeId !== recipeId ||
           !Number.isSafeInteger(row.versionNumber) || row.versionNumber <= previousVersion) {
         throw fail("BREWIQ_VERSION_HISTORY_INVALID", "RecipeVersion history must be parent-bound and strictly increasing");
       }
@@ -316,9 +322,24 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
       provenance: safeCandidate.provenance,
       recipeDigest: safeCandidate.recipeDigest
     });
+    if (!saved || typeof saved !== "object" || Array.isArray(saved) ||
+        !saved.recipe || typeof saved.recipe !== "object" ||
+        !saved.version || typeof saved.version !== "object") {
+      throw fail("BREWIQ_REPOSITORY_CONTRACT_INVALID", "Atomic Recipe create must return both parent and initial version");
+    }
+    const safeSaved = cloneJsonValue(saved, "repository Recipe creation result");
+    requiredString(safeSaved.recipe.id, "created Recipe id");
+    requiredString(safeSaved.version.id, "created initial RecipeVersion id");
+    if (safeSaved.version.recipeId !== safeSaved.recipe.id ||
+        safeSaved.version.versionNumber !== 1) {
+      throw fail(
+        "BREWIQ_VERSION_HISTORY_INVALID",
+        "Initial RecipeVersion must reference the returned Recipe and have versionNumber 1"
+      );
+    }
     return deepFreeze({
       status: "CREATED",
-      record: deepFreeze(cloneJsonValue(saved, "repository Recipe creation result"))
+      record: safeSaved
     });
   }
 
