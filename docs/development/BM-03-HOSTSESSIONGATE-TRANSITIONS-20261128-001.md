@@ -11,6 +11,8 @@
 
 HostSessionGate is the one shared Host / Timer Start-Cancel serialization point for a single committed BrewSession.
 
+The evaluator's `ownerScopeId` is supplied by 02 only after verifying the approved Auth UID → IdentityCrosswalk → owner_user_id → Actor → BrewSession.owner_actor_id chain. It must resolve to the canonical owner scope of the requested BrewSession. It is not inferred from raw Auth UID or owner_user_id, and it is never supplied by the browser caller.
+
 It is not:
 - Timer lifecycle state;
 - BrewSession.session_status;
