@@ -1,7 +1,6 @@
 import { createCloudflareFirebaseAuth } from "./cloudflare-worker-auth.mjs";
 import { createFirestoreRestTransactionClient } from "../../database/src/firestore-rest-transaction-client.mjs";
 import { createFirestoreRestTimerPersistence } from "./firestore-rest-timer-persistence.mjs";
-import { createTimerAuthorityService } from "./timer-authority-service.mjs";
 
 const MAX_BODY_BYTES = 4096;
 const ALLOWED_METHODS = new Set(["GET", "POST", "OPTIONS"]);
@@ -119,11 +118,15 @@ async function readJsonBody(request) {
  * active Worker and Timer writes remain fail-closed.
  */
 export function createCloudflareTimerWorkerHandler({
+  createAuthorityService,
   resolveOwnerActorInTransaction,
   fetchImpl = globalThis.fetch,
   cryptoImpl = globalThis.crypto,
   now = () => Date.now(),
 } = {}) {
+  if (typeof createAuthorityService !== "function") {
+    throw new TypeError("TIMER_AUTHORITY_SERVICE_FACTORY_REQUIRED");
+  }
   if (typeof resolveOwnerActorInTransaction !== "function") {
     throw new TypeError("OWNER_ACTOR_TRANSACTION_RESOLVER_REQUIRED");
   }
@@ -198,7 +201,9 @@ export function createCloudflareTimerWorkerHandler({
         resolveOwnerActorInTransaction,
         now,
       });
-      const service = createTimerAuthorityService({
+      // 03_4 supplies its existing Timer Authority Service factory at the
+      // integration boundary. This 02 branch does not vendor or fork 03_4 code.
+      const service = createAuthorityService({
         getAuthenticatedOwnerId: persistence.resolveAuthenticatedOwnerId,
         persistence,
         readServerUtcMs: async () => now(),
