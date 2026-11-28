@@ -90,6 +90,7 @@ function manualCandidatePayload(candidate) {
   return {
     kind: candidate.kind,
     candidateVersion: candidate.candidateVersion,
+    recipeRecord: candidate.recipeRecord,
     recipeSnapshot: candidate.recipeSnapshot,
     provenance: candidate.provenance
   };
@@ -97,7 +98,7 @@ function manualCandidatePayload(candidate) {
 
 function validateManualCandidate(candidate) {
   const safe = cloneJsonValue(candidate, "manual Recipe candidate");
-  const expectedKeys = ["candidateVersion", "kind", "provenance", "recipeDigest", "recipeSnapshot"];
+  const expectedKeys = ["candidateVersion", "kind", "provenance", "recipeDigest", "recipeRecord", "recipeSnapshot"];
   if (!safe || typeof safe !== "object" || Array.isArray(safe) ||
       Object.keys(safe).sort().join("|") !== expectedKeys.sort().join("|") ||
       safe.kind !== "BREWIQ_MANUAL_RECIPE_CANDIDATE" || safe.candidateVersion !== 1) {
@@ -215,10 +216,12 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
     });
   }
 
-  function createManualRecipeCandidate({ recipeSnapshot, provenance = null } = {}) {
+  function createManualRecipeCandidate({ recipeRecord = {}, recipeSnapshot, provenance = null } = {}) {
+    const safeRecipeRecord = cloneJsonValue(recipeRecord, "manual Recipe parent record");
     const safeSnapshot = cloneJsonValue(recipeSnapshot, "manual Recipe snapshot");
-    if (!safeSnapshot || typeof safeSnapshot !== "object" || Array.isArray(safeSnapshot)) {
-      throw fail("BREWIQ_INPUT_INVALID", "Manual Recipe snapshot must be a JSON object");
+    if (!safeRecipeRecord || typeof safeRecipeRecord !== "object" || Array.isArray(safeRecipeRecord) ||
+        !safeSnapshot || typeof safeSnapshot !== "object" || Array.isArray(safeSnapshot)) {
+      throw fail("BREWIQ_INPUT_INVALID", "Manual Recipe parent record and snapshot must be JSON objects");
     }
     const safeProvenance = provenance === null
       ? null
@@ -226,6 +229,7 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
     const payload = {
       kind: "BREWIQ_MANUAL_RECIPE_CANDIDATE",
       candidateVersion: 1,
+      recipeRecord: safeRecipeRecord,
       recipeSnapshot: safeSnapshot,
       provenance: safeProvenance
     };
@@ -254,6 +258,7 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
     const saved = await repository.createRecipeWithInitialVersionAtomically({
       authUid,
       operationId,
+      parentRecord: safeCandidate.recipeRecord,
       recipeSnapshot: safeCandidate.recipeSnapshot,
       provenance: safeCandidate.provenance,
       recipeDigest: safeCandidate.recipeDigest
