@@ -2,16 +2,84 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile, link } from "node:fs/promises";
 import path from "node:path";
 
-function stable(value) {
-  if (Array.isArray(value)) return value.map(stable);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stable(value[key])]));
+/**
+ * Copy data into a deterministic JSON-safe representation.
+ * Backups must never silently discard undefined values, special objects,
+ * accessors, sparse array holes, non-finite numbers or cyclic references.
+ */
+function stable(value, active = new WeakSet()) {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new TypeError("BACKUP_VALUE_NUMBER_INVALID");
+    return value;
   }
-  return value;
+  if (typeof value !== "object") throw new TypeError("BACKUP_VALUE_NOT_JSON_COMPATIBLE");
+  if (active.has(value)) throw new TypeError("BACKUP_VALUE_CIRCULAR");
+
+  active.add(value);
+  try {
+    if (Array.isArray(value)) {
+      if (Object.getPrototypeOf(value) !== Array.prototype) {
+        throw new TypeError("BACKUP_ARRAY_TYPE_INVALID");
+      }
+      const ownKeys = Reflect.ownKeys(value);
+      if (ownKeys.some((key) => typeof key === "symbol")) {
+        throw new TypeError("BACKUP_VALUE_SYMBOL_KEY");
+      }
+      const keys = ownKeys.filter((key) => key !== "length");
+      if (keys.length !== value.length) throw new TypeError("BACKUP_ARRAY_SPARSE_OR_EXTENDED");
+      const output = [];
+      for (let index = 0; index < value.length; index += 1) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+        if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, "value") || !descriptor.enumerable) {
+          throw new TypeError("BACKUP_ARRAY_ELEMENT_INVALID");
+        }
+        output.push(stable(descriptor.value, active));
+      }
+      return output;
+    }
+
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError("BACKUP_OBJECT_TYPE_INVALID");
+    }
+    const entries = [];
+    for (const key of Reflect.ownKeys(value)) {
+      if (typeof key !== "string") throw new TypeError("BACKUP_VALUE_SYMBOL_KEY");
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+        throw new TypeError("BACKUP_VALUE_ACCESSOR");
+      }
+      if (!descriptor.enumerable) throw new TypeError("BACKUP_VALUE_NON_ENUMERABLE");
+      entries.push([key, stable(descriptor.value, active)]);
+    }
+    entries.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+    return Object.fromEntries(entries);
+  } finally {
+    active.delete(value);
+  }
 }
+
+function deepFreeze(value) {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
+
+function canonicalString(value) {
+  return JSON.stringify(stable(value));
+}
+
 function sha256(value) {
-  return createHash("sha256").update(JSON.stringify(stable(value))).digest("hex");
+  return createHash("sha256").update(canonicalString(value)).digest("hex");
 }
+
+function isIsoDateTime(value) {
+  return typeof value === "string" &&
+    /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(value) &&
+    Number.isFinite(Date.parse(value));
+}
+
 function validateRecordsByCollection(recordsByCollection) {
   if (!recordsByCollection || typeof recordsByCollection !== "object" || Array.isArray(recordsByCollection)) {
     throw new TypeError("recordsByCollection must be an object");
@@ -25,35 +93,69 @@ function validateRecordsByCollection(recordsByCollection) {
     }
   }
 }
-export function createBackupPackage({ recordsByCollection, schemaVersion = "1.1.0", createdAt = new Date().toISOString(), backupId = randomUUID() }) {
-  validateRecordsByCollection(recordsByCollection);
-  if (Number.isNaN(Date.parse(createdAt))) throw new TypeError("createdAt must be an ISO date-time");
-  const payload = Object.freeze({
+
+function assertExactKeys(value, expected, code) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError(code);
+  const keys = Object.keys(value).sort();
+  const allowed = [...expected].sort();
+  if (keys.length !== allowed.length || keys.some((key, index) => key !== allowed[index])) {
+    throw new TypeError(code);
+  }
+}
+
+export function createBackupPackage({
+  recordsByCollection,
+  schemaVersion = "1.1.0",
+  createdAt = new Date().toISOString(),
+  backupId = randomUUID()
+}) {
+  if (typeof schemaVersion !== "string" || !schemaVersion.trim()) {
+    throw new TypeError("schemaVersion must be a non-empty string");
+  }
+  if (typeof backupId !== "string" || !backupId.trim()) {
+    throw new TypeError("backupId must be a non-empty string");
+  }
+  if (!isIsoDateTime(createdAt)) throw new TypeError("createdAt must be an ISO date-time");
+
+  const canonicalRecords = stable(recordsByCollection);
+  validateRecordsByCollection(canonicalRecords);
+  const payload = deepFreeze({
     format: "BREWMAP_JSON_BACKUP_V1",
     schema_version: schemaVersion,
     created_at: createdAt,
-    records_by_collection: stable(recordsByCollection)
+    records_by_collection: canonicalRecords
   });
-  const manifest = Object.freeze({
+  const manifest = deepFreeze({
     backup_manifest_id: backupId,
     created_at: createdAt,
     backup_format: "JSON",
     checksum_algorithm: "SHA-256",
     file_checksum: sha256(payload),
-    record_counts: Object.fromEntries(Object.entries(recordsByCollection).map(([name, records]) => [name, records.length])),
+    record_counts: Object.fromEntries(Object.entries(canonicalRecords).map(([name, records]) => [name, records.length])),
     backup_status: "DRY_RUN_ONLY"
   });
   return Object.freeze({ manifest, payload });
 }
+
 export function verifyBackupPackage(backupPackage) {
   try {
-    if (!backupPackage?.manifest || !backupPackage?.payload) return Object.freeze({ valid: false, reason: "BACKUP_PACKAGE_INVALID" });
-    validateRecordsByCollection(backupPackage.payload.records_by_collection);
-    const manifest = backupPackage.manifest;
-    const payload = backupPackage.payload;
-    if (payload.format !== "BREWMAP_JSON_BACKUP_V1") return Object.freeze({ valid: false, reason: "FORMAT_UNSUPPORTED" });
+    if (!backupPackage?.manifest || !backupPackage?.payload) {
+      return Object.freeze({ valid: false, reason: "BACKUP_PACKAGE_INVALID" });
+    }
+    const manifest = stable(backupPackage.manifest);
+    const payload = stable(backupPackage.payload);
+    assertExactKeys(payload, ["format", "schema_version", "created_at", "records_by_collection"], "BACKUP_PAYLOAD_SHAPE_INVALID");
+    assertExactKeys(manifest, [
+      "backup_manifest_id", "created_at", "backup_format", "checksum_algorithm",
+      "file_checksum", "record_counts", "backup_status"
+    ], "BACKUP_MANIFEST_SHAPE_INVALID");
+    validateRecordsByCollection(payload.records_by_collection);
+
+    if (payload.format !== "BREWMAP_JSON_BACKUP_V1") {
+      return Object.freeze({ valid: false, reason: "FORMAT_UNSUPPORTED" });
+    }
     if (typeof payload.schema_version !== "string" || !payload.schema_version ||
-        typeof payload.created_at !== "string" || Number.isNaN(Date.parse(payload.created_at))) {
+        !isIsoDateTime(payload.created_at)) {
       return Object.freeze({ valid: false, reason: "BACKUP_PAYLOAD_METADATA_INVALID" });
     }
     if (typeof manifest.backup_manifest_id !== "string" || !manifest.backup_manifest_id ||
@@ -67,14 +169,30 @@ export function verifyBackupPackage(backupPackage) {
         manifest.backup_status !== "DRY_RUN_ONLY") {
       return Object.freeze({ valid: false, reason: "BACKUP_MANIFEST_INVALID" });
     }
-    if (sha256(payload) !== manifest.file_checksum) return Object.freeze({ valid: false, reason: "CHECKSUM_MISMATCH" });
-    const counts = Object.fromEntries(Object.entries(backupPackage.payload.records_by_collection).map(([name, records]) => [name, records.length]));
-    if (JSON.stringify(stable(counts)) !== JSON.stringify(stable(backupPackage.manifest.record_counts))) return Object.freeze({ valid: false, reason: "RECORD_COUNT_MISMATCH" });
+    if (sha256(payload) !== manifest.file_checksum) {
+      return Object.freeze({ valid: false, reason: "CHECKSUM_MISMATCH" });
+    }
+    const counts = Object.fromEntries(
+      Object.entries(payload.records_by_collection).map(([name, records]) => [name, records.length])
+    );
+    for (const count of Object.values(manifest.record_counts)) {
+      if (!Number.isSafeInteger(count) || count < 0) {
+        return Object.freeze({ valid: false, reason: "RECORD_COUNT_MISMATCH" });
+      }
+    }
+    if (JSON.stringify(stable(counts)) !== JSON.stringify(stable(manifest.record_counts))) {
+      return Object.freeze({ valid: false, reason: "RECORD_COUNT_MISMATCH" });
+    }
     return Object.freeze({ valid: true, reason: "CHECKSUM_VERIFIED", recordCounts: counts });
   } catch (error) {
-    return Object.freeze({ valid: false, reason: "BACKUP_PACKAGE_INVALID", message: error.message });
+    return Object.freeze({
+      valid: false,
+      reason: "BACKUP_PACKAGE_INVALID",
+      message: error.message
+    });
   }
 }
+
 export async function writeBackupPackageFile({ backupPackage, filePath }) {
   const verification = verifyBackupPackage(backupPackage);
   if (!verification.valid) throw new Error(`BACKUP_NOT_VERIFIED:${verification.reason}`);
@@ -92,6 +210,7 @@ export async function writeBackupPackageFile({ backupPackage, filePath }) {
   }
   return Object.freeze({ filePath: target, bytesWritten: Buffer.byteLength(serialized) });
 }
+
 export async function readBackupPackageFile({ filePath }) {
   if (typeof filePath !== "string" || !filePath) throw new TypeError("filePath is required");
   const backupPackage = JSON.parse(await readFile(path.resolve(filePath), "utf8"));
@@ -99,12 +218,15 @@ export async function readBackupPackageFile({ filePath }) {
   if (!verification.valid) throw new Error(`BACKUP_VERIFICATION_FAILED:${verification.reason}`);
   return Object.freeze({ backupPackage, verification });
 }
+
 export function restoreBackupDryRun({ backupPackage, validateRecord } = {}) {
   if (typeof validateRecord !== "function") {
     throw new TypeError("validateRecord must be an explicit function");
   }
   const verification = verifyBackupPackage(backupPackage);
-  if (!verification.valid) return Object.freeze({ status: "REJECTED", writeCount: 0, reason: verification.reason, readyRecords: [] });
+  if (!verification.valid) {
+    return Object.freeze({ status: "REJECTED", writeCount: 0, reason: verification.reason, readyRecords: [] });
+  }
   const readyRecords = [];
   const issues = [];
   for (const [collection, rows] of Object.entries(backupPackage.payload.records_by_collection)) {
@@ -135,6 +257,7 @@ export function restoreBackupDryRun({ backupPackage, validateRecord } = {}) {
     readyRecords
   });
 }
+
 export async function restoreBackupToEmulator({ backupPackage, target, validateRecord } = {}) {
   const dryRun = restoreBackupDryRun({ backupPackage, validateRecord });
   if (dryRun.status !== "READY_FOR_REVIEW") throw new Error(`RESTORE_DRY_RUN_REJECTED:${dryRun.status}`);
