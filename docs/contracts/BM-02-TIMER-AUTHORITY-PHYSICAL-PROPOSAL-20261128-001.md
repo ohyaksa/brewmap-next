@@ -318,7 +318,7 @@ The seven decisions in the 00_10 final decision are accepted as implementation c
 
 ## 11. Current execution status (after BM-00-DEC-20261128-TIMER-FREE-001)
 
-**Implemented in PR #18 (Draft; not merged; latest fully tested code head: `9cfbc5124f09528121e07978922a04049c61f57c`)**
+**Implemented in PR #18 (Draft; not merged; latest fully tested head: `9c8e4efa14b384dfd8e2b33d4affb15d0ee0b7f9`)**
 - Runtime Authority Extension v1.0.0 remains separate from Schema v1.1.0. HostSessionGate mapping follows the 03_4 logical evaluator contract: OPEN / START_COMMITTED / CANCEL_COMMITTED.
 - Firestore REST transaction client: `tools/database/src/firestore-rest-transaction-client.mjs`. It provides transaction-scoped point reads via REST `documents:batchGet`, collection queries, staged writes, atomic commit, rollback, bounded retry for ABORTED/FAILED_PRECONDITION, and stable Timer key encoders.
 - Worker Firebase Auth / service-account OAuth: `tools/timer-authority/src/cloudflare-worker-auth.mjs`. It verifies Firebase ID-token claims/signature and obtains a Firestore OAuth token; private keys and access tokens remain runtime secrets.
@@ -333,14 +333,14 @@ The seven decisions in the 00_10 final decision are accepted as implementation c
 - Worker-to-Firestore Emulator tests use the actual 03_4 service. They create parent BrewSession + initial OPEN Gate in one REST transaction, test START/readback, concurrent START single-winner behavior, Host Cancel Gate mutation through the helper, and subsequent pre-start Timer START rejection.
 
 **CI evidence — latest fully tested PR #18 code head**
-- Timer Worker workflow run [#46147646614](https://github.com/ohyaksa/brewmap-next/actions/runs/46147646614): **SUCCESS**.
+- Timer Worker workflow run [#46147799653](https://github.com/ohyaksa/brewmap-next/actions/runs/46147799653): **SUCCESS**.
   - Mock/Unit: 26 passed, 0 failed.
   - Firestore Emulator REST integration: 3 passed, 0 failed.
   - Actual 03_4 Service → 02 REST adapter integration: PASS.
   - Host/BrewSession + initial OPEN Gate staging in one REST Transaction: PASS.
   - Host Cancel Gate helper + Timer START rejection: PASS.
   - Competing START transaction conflict/retry resulted in exactly one winner.
-- Existing DB Safety regression workflow run [#46147646600](https://github.com/ohyaksa/brewmap-next/actions/runs/46147646600): **SUCCESS**.
+- Existing DB Safety regression workflow run [#46147799696](https://github.com/ohyaksa/brewmap-next/actions/runs/46147799696): **SUCCESS**.
   - Unit: 82 passed, 0 failed.
   - Auth / Firestore Emulator: 2 passed, 0 failed.
 - These are GitHub Actions + local Emulator results. They do not prove live Owner/Actor mapping, actual Host/BrewSession service writer integration, Worker Free CPU compliance, real Cloudflare isolate behavior or live quota headroom.
