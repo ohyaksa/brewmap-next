@@ -331,24 +331,51 @@ function bindModule(id, generation) {
     const face = document.querySelector("#timer-face");
     const toggle = document.querySelector("#timer-toggle");
     const reset = document.querySelector("#timer-reset");
+    let lastBeepSec=-1;
+    const previewEventStarts=[40,75,110];
+    const playCue=(frequency,duration,gain)=>{
+      if(previewAudioEnabled)rendererInstance?.playAudioCue(frequency,duration,gain);
+    };
+    const checkAudioCues=(previousTime,currentTime)=>{
+      if(!previewAudioEnabled||!timerRunning)return;
+      const sec=Math.floor(currentTime);
+      if(sec===lastBeepSec)return;
+      for(const eventStart of previewEventStarts){
+        const diff=eventStart-sec;
+        if(diff>=1&&diff<=3){
+          lastBeepSec=sec;playCue(660,0.07,0.05);return;
+        }
+        if(sec===eventStart&&previousTime<eventStart){
+          lastBeepSec=sec;playCue(1046.5,0.15,0.08);return;
+        }
+      }
+      if(sec>=150&&previousTime<150){
+        lastBeepSec=sec;playCue(1318.5,0.25,0.09);
+      }
+    };
     const paint = () => {
       face.textContent = `${String(Math.floor(elapsedSeconds / 60)).padStart(2,"0")}:${String(elapsedSeconds % 60).padStart(2,"0")}`;
       toggle.textContent = timerRunning ? "일시정지" : "시작";
     };
     toggle.addEventListener("click", () => {
       timerRunning = !timerRunning;
-      if (timerRunning) timerInterval = window.setInterval(() => {
-        elapsedSeconds += 1;
-        const currentFace = document.querySelector("#timer-face");
-        if (currentFace) currentFace.textContent = `${String(Math.floor(elapsedSeconds / 60)).padStart(2,"0")}:${String(elapsedSeconds % 60).padStart(2,"0")}`;
-      }, 1000);
-      else window.clearInterval(timerInterval);
+      if (timerRunning) {
+        if(elapsedSeconds===0)playCue(1046.5,0.14,0.08);
+        timerInterval = window.setInterval(() => {
+          const previousTime=elapsedSeconds;
+          elapsedSeconds += 1;
+          const currentFace = document.querySelector("#timer-face");
+          if (currentFace) currentFace.textContent = `${String(Math.floor(elapsedSeconds / 60)).padStart(2,"0")}:${String(elapsedSeconds % 60).padStart(2,"0")}`;
+          checkAudioCues(previousTime,elapsedSeconds);
+        }, 1000);
+      } else window.clearInterval(timerInterval);
       paint();
     });
     reset.addEventListener("click", () => {
       timerRunning = false;
       window.clearInterval(timerInterval);
       elapsedSeconds = 0;
+      lastBeepSec=-1;
       if (manualPourMode) rendererInstance?.setManualPourMode(false);
       rendererInstance?.resetPractice();
       previewPouring = false;
