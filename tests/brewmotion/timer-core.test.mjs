@@ -9,47 +9,205 @@ import {
 } from "../../public/brewmotion/timer-core.mjs";
 
 function event(sessionId, eventId, sequence, type, at) {
-  return { sessionId, eventId, sequence, type, serverConfirmedAtMs: at, authority: "SERVER_CONFIRMED" };
+  return {
+    sessionId,
+    eventId,
+    sequence,
+    type,
+    serverConfirmedAtMs: at,
+    authority: "SERVER_CONFIRMED",
+  };
+}
+
+function createMemoryAuthority(sessionId = "s1") {
+  const events = [];
+  const operations = new Map();
+  let now = 1000;
+  let commitCalls = 0;
+
+  const authority = {
+    async readLifecycle(request) {
+      assert.equal(request.sessionId, sessionId);
+      return {
+        sessionId,
+        verification: "SERVER_CONFIRMED",
+        serverNowUtcMs: now,
+        events: [...events],
+      };
+    },
+    async commitTransition(request) {
+      commitCalls += 1;
+      assert.equal(request.sessionId, sessionId);
+      const fingerprint = JSON.stringify([
+        request.sessionId,
+        request.command,
+        request.operationId,
+        request.expectedSequence,
+      ]);
+      const prior = operations.get(request.operationId);
+      if (prior) {
+        if (prior.fingerprint !== fingerprint) {
+          throw new Error("OPERATION_ID_CONFLICT");
+        }
+        return prior.result;
+      }
+      if (request.expectedSequence !== events.length) {
+        throw new Error("EXPECTED_SEQUENCE_CONFLICT");
+      }
+
+      const sequence = request.expectedSequence + 1;
+      const committedEvent = event(
+        sessionId,
+        `server-event-${sequence}`,
+        sequence,
+        request.command,
+        now,
+      );
+      events.push(committedEvent);
+      const result = {
+        sessionId,
+        command: request.command,
+        operationId: request.operationId,
+        expectedSequence: request.expectedSequence,
+        sequence,
+        verification: "SERVER_CONFIRMED",
+        serverNowUtcMs: now,
+        event: committedEvent,
+      };
+      operations.set(request.operationId, { fingerprint, result });
+      return result;
+    },
+  };
+
+  return {
+    authority,
+    events,
+    operations,
+    setNow(value) { now = value; },
+    get commitCalls() { return commitCalls; },
+  };
 }
 
 test("lifecycle computes running and paused intervals only from server-confirmed UTC", () => {
   let state = createTimerLifecycleState("s1");
   state = applyConfirmedTimerEvent(state, event("s1", "e1", 1, "START", 1000)).state;
-  assert.deepEqual(calculateAuthoritativeElapsedMs(state, 61000), { status: "RUNNING", elapsedMs: 60000 });
+  assert.deepEqual(calculateAuthoritativeElapsedMs(state, 61000), {
+    status: "RUNNING",
+    elapsedMs: 60000,
+  });
+
   state = applyConfirmedTimerEvent(state, event("s1", "e2", 2, "PAUSE", 91000)).state;
-  assert.deepEqual(calculateAuthoritativeElapsedMs(state, 500000), { status: "PAUSED", elapsedMs: 90000 });
+  assert.deepEqual(calculateAuthoritativeElapsedMs(state, 500000), {
+    status: "PAUSED",
+    elapsedMs: 90000,
+  });
+
   state = applyConfirmedTimerEvent(state, event("s1", "e3", 3, "RESUME", 200000)).state;
-  assert.deepEqual(calculateAuthoritativeElapsedMs(state, 230000), { status: "RUNNING", elapsedMs: 120000 });
+  assert.deepEqual(calculateAuthoritativeElapsedMs(state, 230000), {
+    status: "RUNNING",
+    elapsedMs: 120000,
+  });
+
   state = applyConfirmedTimerEvent(state, event("s1", "e4", 4, "STOP", 260000)).state;
-  assert.deepEqual(calculateAuthoritativeElapsedMs(state, 999000), { status: "STOPPED", elapsedMs: 150000 });
+  assert.deepEqual(calculateAuthoritativeElapsedMs(state, 999000), {
+    status: "STOPPED",
+    elapsedMs: 150000,
+  });
+  assert.equal(Object.hasOwn(state, "events"), false);
+  assert.equal(state.lastEvent.eventId, "e4");
 });
 
 test("unknown authority and non-server-confirmed events fail closed", () => {
   const unknown = createTimerLifecycleState("s1", "UNVERIFIED");
-  assert.deepEqual(calculateAuthoritativeElapsedMs(unknown, 5000), { status: "UNVERIFIED", elapsedMs: null });
+  assert.deepEqual(calculateAuthoritativeElapsedMs(unknown, 5000), {
+    status: "UNVERIFIED",
+    elapsedMs: null,
+  });
   assert.throws(() => applyConfirmedTimerEvent(createTimerLifecycleState("s1"), {
-    ...event("s1", "e1", 1, "START", 1000), authority: "CLIENT"
+    ...event("s1", "e1", 1, "START", 1000),
+    authority: "CLIENT",
   }), /NOT_SERVER_CONFIRMED/);
 });
 
-test("event retries are idempotent but ID reuse with changed content conflicts", () => {
-  const state = createTimerLifecycleState("s1");
+test("the immediately repeated last event is idempotent; changed content conflicts", () => {
   const first = event("s1", "e1", 1, "START", 1000);
-  const started = applyConfirmedTimerEvent(state, first);
+  const started = applyConfirmedTimerEvent(createTimerLifecycleState("s1"), first);
   assert.equal(applyConfirmedTimerEvent(started.state, first).duplicate, true);
-  assert.throws(() => applyConfirmedTimerEvent(started.state, event("s1", "e1", 1, "START", 2000)), /ID_CONFLICT/);
+  assert.throws(() => applyConfirmedTimerEvent(
+    started.state,
+    event("s1", "e1", 1, "START", 2000),
+  ), /ID_CONFLICT/);
 });
 
 test("stale, out-of-order, cross-session and invalid transitions reject", () => {
-  const state = applyConfirmedTimerEvent(createTimerLifecycleState("s1"), event("s1", "e1", 2, "START", 1000)).state;
-  assert.throws(() => applyConfirmedTimerEvent(state, event("s1", "e0", 1, "PAUSE", 2000)), /STALE_OR_OUT_OF_ORDER/);
-  assert.throws(() => applyConfirmedTimerEvent(state, event("s2", "e2", 3, "PAUSE", 2000)), /SESSION_MISMATCH/);
-  assert.throws(() => applyConfirmedTimerEvent(state, event("s1", "e2", 3, "RESUME", 2000)), /RESUME_NOT_ALLOWED/);
+  const started = applyConfirmedTimerEvent(
+    createTimerLifecycleState("s1"),
+    event("s1", "e1", 1, "START", 1000),
+  ).state;
+
+  assert.throws(() => applyConfirmedTimerEvent(
+    started,
+    event("s1", "e0", 1, "PAUSE", 2000),
+  ), /STALE_OR_OUT_OF_ORDER/);
+  assert.throws(() => applyConfirmedTimerEvent(
+    started,
+    event("s2", "e2", 2, "PAUSE", 2000),
+  ), /SESSION_MISMATCH/);
+  assert.throws(() => applyConfirmedTimerEvent(
+    started,
+    event("s1", "e2", 2, "RESUME", 2000),
+  ), /RESUME_NOT_ALLOWED/);
 });
 
-test("server time regression produces unverified projection", () => {
-  const state = applyConfirmedTimerEvent(createTimerLifecycleState("s1"), event("s1", "e1", 1, "START", 2000)).state;
-  assert.deepEqual(calculateAuthoritativeElapsedMs(state, 1000), { status: "UNVERIFIED", elapsedMs: null });
+test("all lifecycle transitions enforce monotonic server UTC, including RESUME and paused STOP", () => {
+  const started = applyConfirmedTimerEvent(
+    createTimerLifecycleState("s1"),
+    event("s1", "e1", 1, "START", 1000),
+  ).state;
+  const paused = applyConfirmedTimerEvent(
+    started,
+    event("s1", "e2", 2, "PAUSE", 2000),
+  ).state;
+
+  assert.throws(() => applyConfirmedTimerEvent(
+    paused,
+    event("s1", "e3", 3, "RESUME", 1999),
+  ), /TIME_REGRESSION/);
+  assert.throws(() => applyConfirmedTimerEvent(
+    paused,
+    event("s1", "e3", 3, "STOP", 1999),
+  ), /TIME_REGRESSION/);
+  assert.throws(() => applyConfirmedTimerEvent(
+    started,
+    event("s1", "e2", 2, "STOP", 999),
+  ), /TIME_REGRESSION/);
+});
+
+test("sequence must be contiguous; gaps are not accepted as a complete history", () => {
+  assert.throws(() => applyConfirmedTimerEvent(
+    createTimerLifecycleState("s1"),
+    event("s1", "e2", 2, "START", 1000),
+  ), /SEQUENCE_GAP/);
+
+  const started = applyConfirmedTimerEvent(
+    createTimerLifecycleState("s1"),
+    event("s1", "e1", 1, "START", 1000),
+  ).state;
+  assert.throws(() => applyConfirmedTimerEvent(
+    started,
+    event("s1", "e3", 3, "PAUSE", 2000),
+  ), /SEQUENCE_GAP/);
+});
+
+test("server time regression produces an unverified projection", () => {
+  const state = applyConfirmedTimerEvent(
+    createTimerLifecycleState("s1"),
+    event("s1", "e1", 1, "START", 2000),
+  ).state;
+  assert.deepEqual(calculateAuthoritativeElapsedMs(state, 1000), {
+    status: "UNVERIFIED",
+    elapsedMs: null,
+  });
 });
 
 test("runtime channel has independent tokens, immediate replay, unsubscribe and close", () => {
@@ -68,43 +226,246 @@ test("runtime channel has independent tokens, immediate replay, unsubscribe and 
   assert.equal(channel.publish({ sessionId: "s1" }), false);
 });
 
-test("Timer Core serializes commands and consumes only authority-confirmed events", async () => {
-  const rows = [];
-  let now = 1000;
-  const authority = {
-    async readLifecycle({ sessionId }) {
-      return { verification: "SERVER_CONFIRMED", events: rows, serverNowUtcMs: now };
-    },
-    async commitTransition({ sessionId, command, operationId, expectedSequence }) {
-      const sequence = expectedSequence + 1;
-      const eventId = `server-event-${sequence}`;
-      const at = now;
-      rows.push(event(sessionId, eventId, sequence, command, at));
-      return { verification: "SERVER_CONFIRMED", event: rows.at(-1), serverNowUtcMs: at };
-    },
-  };
-  const core = createTimerCore({ sessionId: "s1", authority });
+test("Timer Core serializes commands and consumes only server-confirmed authority results", async () => {
+  const memory = createMemoryAuthority();
+  const core = createTimerCore({ sessionId: "s1", authority: memory.authority });
   const projections = [];
   core.subscribe((projection) => projections.push(projection));
+
   assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
   assert.equal((await core.start("op-1")).status, "CONFIRMED");
-  now = 61000;
+  memory.setNow(61000);
   assert.equal((await core.pause("op-2")).status, "CONFIRMED");
   assert.equal(core.getState().status, "PAUSED");
   assert.equal(projections.at(-1).elapsedMs, 60000);
   assert.equal(projections.at(-1).runtimeToken > 0, true);
+
+  memory.setNow(100000);
+  assert.equal((await core.resume("op-3")).status, "CONFIRMED");
+  memory.setNow(130000);
+  assert.equal((await core.stop("op-4")).status, "CONFIRMED");
+  assert.equal(core.getState().status, "STOPPED");
+  assert.equal(memory.events.length, 4);
+
   assert.equal(core.dispose(), true);
-  await assert.rejects(() => core.start("op-3"), /DISPOSED/);
+  await assert.rejects(() => core.start("op-5"), /DISPOSED/);
 });
 
-test("failed authority read marks Timer Core Unverified and blocks commands", async () => {
+test("failed readLifecycle exception marks Unverified and blocks all commands", async () => {
+  let commitCalls = 0;
   const core = createTimerCore({
     sessionId: "s1",
     authority: {
-      async readLifecycle() { return { verification: "UNVERIFIED" }; },
-      async commitTransition() { throw new Error("must not be called"); },
+      async readLifecycle() { throw new Error("read timeout"); },
+      async commitTransition() { commitCalls += 1; },
     },
   });
+
+  const result = await core.reconcile();
+  assert.equal(result.status, "UNVERIFIED");
+  assert.equal(core.getState().status, "UNVERIFIED");
+  await assert.rejects(() => core.start("op-1"), /UNVERIFIED/);
+  assert.equal(commitCalls, 0);
+});
+
+test("commit timeout with unknown outcome requires reconcile and same operationId retry", async () => {
+  const events = [];
+  const operations = new Map();
+  let now = 1000;
+  let commitCalls = 0;
+
+  const authority = {
+    async readLifecycle({ sessionId }) {
+      return {
+        sessionId,
+        verification: "SERVER_CONFIRMED",
+        serverNowUtcMs: now,
+        events: [...events],
+      };
+    },
+    async commitTransition(request) {
+      commitCalls += 1;
+      const prior = operations.get(request.operationId);
+      if (prior) return prior;
+
+      const sequence = request.expectedSequence + 1;
+      const committedEvent = event(
+        request.sessionId,
+        `server-event-${sequence}`,
+        sequence,
+        request.command,
+        now,
+      );
+      events.push(committedEvent);
+      const response = {
+        sessionId: request.sessionId,
+        command: request.command,
+        operationId: request.operationId,
+        expectedSequence: request.expectedSequence,
+        sequence,
+        verification: "SERVER_CONFIRMED",
+        serverNowUtcMs: now,
+        event: committedEvent,
+      };
+      operations.set(request.operationId, response);
+      throw new Error("response lost after server commit");
+    },
+  };
+
+  const core = createTimerCore({ sessionId: "s1", authority });
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  await assert.rejects(() => core.start("op-start"), /response lost/);
+  assert.equal(core.getState().status, "UNVERIFIED");
+  await assert.rejects(() => core.pause("different-operation"), /UNVERIFIED/);
+  assert.equal(commitCalls, 1);
+
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  assert.equal(core.getState().status, "RUNNING");
+  await assert.rejects(
+    () => core.pause("different-operation"),
+    /OPERATION_RESOLUTION_REQUIRED/,
+  );
+
+  // The same operationId returns the original committed result and is not
+  // applied twice to the already reconciled lifecycle.
+  const retry = await core.start("op-start");
+  assert.equal(retry.status, "CONFIRMED");
+  assert.equal(retry.duplicate, true);
+  assert.equal(core.getState().lastSequence, 1);
+  assert.equal(events.length, 1);
+  assert.equal(commitCalls, 2);
+});
+
+test("commit timeout before server commit can be safely retried with the same operationId", async () => {
+  const memory = createMemoryAuthority();
+  let first = true;
+  const authority = {
+    readLifecycle: memory.authority.readLifecycle,
+    async commitTransition(request) {
+      if (first) {
+        first = false;
+        throw new Error("request did not reach server");
+      }
+      return memory.authority.commitTransition(request);
+    },
+  };
+  const core = createTimerCore({ sessionId: "s1", authority });
+
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  await assert.rejects(() => core.start("stable-op"), /did not reach/);
+  assert.equal(core.getState().status, "UNVERIFIED");
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+
+  const result = await core.start("stable-op");
+  assert.equal(result.status, "CONFIRMED");
+  assert.equal(result.duplicate, false);
+  assert.equal(core.getState().status, "RUNNING");
+  assert.equal(memory.events.length, 1);
+});
+
+test("reconcile and command calls share one queue; command sees the reconciled sequence", async () => {
+  const memory = createMemoryAuthority();
+  let finishRead;
+  let readStarted = false;
+  const authority = {
+    async readLifecycle(request) {
+      readStarted = true;
+      return new Promise((resolve) => {
+        finishRead = () => resolve({
+          sessionId: request.sessionId,
+          verification: "SERVER_CONFIRMED",
+          serverNowUtcMs: 1000,
+          events: [],
+        });
+      });
+    },
+    commitTransition: memory.authority.commitTransition,
+  };
+  const core = createTimerCore({ sessionId: "s1", authority });
+
+  const readPromise = core.reconcile();
+  const startPromise = core.start("queued-start");
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(readStarted, true);
+  assert.equal(memory.commitCalls, 0);
+
+  finishRead();
+  assert.equal((await readPromise).status, "SERVER_CONFIRMED");
+  assert.equal((await startPromise).status, "CONFIRMED");
+  assert.equal(core.getState().lastSequence, 1);
+});
+
+test("a late read response after dispose cannot mutate or publish state", async () => {
+  let finishRead;
+  const core = createTimerCore({
+    sessionId: "s1",
+    authority: {
+      readLifecycle() {
+        return new Promise((resolve) => { finishRead = resolve; });
+      },
+      async commitTransition() {
+        throw new Error("must not run");
+      },
+    },
+  });
+  const projections = [];
+  core.subscribe((value) => projections.push(value));
+
+  const readPromise = core.reconcile();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(core.dispose(), true);
+  finishRead({
+    sessionId: "s1",
+    verification: "SERVER_CONFIRMED",
+    serverNowUtcMs: 1000,
+    events: [],
+  });
+
+  await assert.rejects(() => readPromise, /DISPOSED/);
+  assert.equal(projections.length, 0);
+  assert.equal(core.getState().status, "UNVERIFIED");
+});
+
+test("Authority response must match Session, command, operationId and sequence", async () => {
+  const memory = createMemoryAuthority();
+  const badAuthority = {
+    readLifecycle: memory.authority.readLifecycle,
+    async commitTransition(request) {
+      const result = await memory.authority.commitTransition(request);
+      return { ...result, operationId: "wrong-operation-id" };
+    },
+  };
+  const core = createTimerCore({ sessionId: "s1", authority: badAuthority });
+
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  await assert.rejects(() => core.start("correct-operation-id"), /RESPONSE_MISMATCH/);
+  assert.equal(core.getState().status, "UNVERIFIED");
+});
+
+test("partial or duplicate lifecycle histories fail closed during recovery", async () => {
+  const gapped = [
+    event("s1", "e1", 1, "START", 1000),
+    event("s1", "e3", 3, "PAUSE", 2000),
+  ];
+  const core = createTimerCore({
+    sessionId: "s1",
+    authority: {
+      async readLifecycle() {
+        return {
+          sessionId: "s1",
+          verification: "SERVER_CONFIRMED",
+          serverNowUtcMs: 3000,
+          events: gapped,
+        };
+      },
+      async commitTransition() {
+        throw new Error("must not run after invalid history");
+      },
+    },
+  });
+
   assert.equal((await core.reconcile()).status, "UNVERIFIED");
   await assert.rejects(() => core.start("op-1"), /UNVERIFIED/);
 });
