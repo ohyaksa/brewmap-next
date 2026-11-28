@@ -148,10 +148,7 @@ The Gate is shared by Host Session actions and Timer START. It is not a Timer-on
 | `gate_revision` | integer | yes | Starts at 1; increments by exactly 1 per committed Gate transition |
 | `start_cancel_state` | string enum | yes | `OPEN`, `START_COMMITTED`, `CANCELLED_BEFORE_START`, `CANCELLED_AFTER_START` |
 | `timer_start_operation_id` | string or null | yes | Present after START wins |
-| `timer_started_at_server_utc_ms` | integer or null | yes | Worker UTC of the winning START |
 | `host_cancel_operation_id` | string or null | yes | Present after Host Cancel wins or follows START |
-| `host_cancel_requested_at_server_utc_ms` | integer or null | yes | Worker UTC of Host Cancel |
-| `updated_at_server_utc_ms` | integer | yes | Worker UTC of latest Gate transition |
 
 A missing Gate document is a virtual `OPEN` state at revision 0. The first Start or Host Cancel must create the single Gate document using an `exists=false` precondition. Competing first writers therefore contend on the same document; only one first commit can succeed.
 
@@ -170,7 +167,7 @@ A missing Gate document is a virtual `OPEN` state at revision 0. The first Start
 
 Only the first successful Firestore Commit wins the initial START/Cancel race. A transaction conflict must restart the whole attempt and reread this Gate. The Host Cancel implementation is not considered integrated until 03_4/Host owner confirms that its actual Cancel writer uses this same transaction and Gate path. If Host Cancel can bypass the Gate, Timer START remains blocked.
 
-The proposed state names and fields are an implementation contract candidate submitted jointly by 02/03_4; they do not change any existing BrewSession field or Host lifecycle meaning. Any change from the existing Host state model must be represented as a mapping rather than overwriting existing fields.
+Gate transition order is established by the successful Firestore transaction commit, not by comparing duplicated Gate timestamps. Timer event UTC remains authoritative in the Timer Event/Head/Operation records. Host Cancel's own authoritative time remains owned by the Host transition contract. The proposed state names and fields are an implementation contract candidate submitted jointly by 02/03_4; they do not change any existing BrewSession field or Host lifecycle meaning. Any change from the existing Host state model must be represented as a mapping rather than overwriting existing fields.
 
 ## 9. Transaction and consistency requirements
 
