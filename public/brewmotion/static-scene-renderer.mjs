@@ -20,6 +20,16 @@ export function composeRendererFrameState(frameState, timerRuntimeProjection) {
   return {...frameState,timerRuntimeProjection:timerRuntimeProjection??null};
 }
 
+export function calculateManualBedShape({manualPouring=false,manualWater=0,timeSec=0,lastPourStopTime=null}={}) {
+  if(manualPouring)return Object.freeze({dome:1,crater:0,phase:"POUR"});
+  if(!(Number.isFinite(manualWater)&&manualWater>0))return Object.freeze({dome:0,crater:1,phase:"PRE_POUR"});
+  const elapsed=Number.isFinite(timeSec)&&Number.isFinite(lastPourStopTime)
+    ?Math.max(0,timeSec-lastPourStopTime):0;
+  const progress=Math.max(0,Math.min(1,elapsed/6.5));
+  const settle=progress*progress*(3-2*progress);
+  return Object.freeze({dome:1-settle,crater:settle,phase:settle>=1?"DRAINED":"DRAIN"});
+}
+
 export function perspective(fovy, aspect, near, far) {
   const f=1/Math.tan(fovy/2), nf=1/(near-far);
   return [f/aspect,0,0,0,0,f,0,0,0,0,(far+near)*nf,-1,0,0,2*far*near*nf,0];
@@ -65,7 +75,7 @@ export function multiplyMatrices(a,b) {
 }
 
 export class StaticSceneRenderer {
-  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #lastPracticeUiUpdate=0; #lastPracticeElapsed=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicBuildCount=0; #dynamicThermalNorm=-1; #getFrameState; #getTimerRuntimeProjection; #onPourObservationResult; #lastBaseFrameState=null; #lastTimerProjection=undefined; #lastComposedFrameState=null; #pourObservationAdapter; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #manualLastPourStopTime=null; #wasManualPouring=false; #lastPracticeTimestamp=0; #lastPracticeUiUpdate=0; #lastPracticeElapsed=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicBuildCount=0; #dynamicThermalNorm=-1; #getFrameState; #getTimerRuntimeProjection; #onPourObservationResult; #lastBaseFrameState=null; #lastTimerProjection=undefined; #lastComposedFrameState=null; #pourObservationAdapter; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
   #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
   #disposed=false;
 
@@ -195,6 +205,7 @@ export class StaticSceneRenderer {
       }
       this.#manualInputController=candidateController;
       this.#manualPourMode=true;
+      this.#manualLastPourStopTime=null;this.#wasManualPouring=false;
       this.#lastPracticeTimestamp=0;
     } else {
       this.#manualInputController?.dispose();this.#manualInputController=null;
@@ -203,6 +214,7 @@ export class StaticSceneRenderer {
       try{this.#onPracticeUpdate(this.#practiceSnapshot);}catch{}
       this.#cameraController?.setPointerEnabled(true);
       this.#manualPourMode=false;
+      this.#manualLastPourStopTime=null;this.#wasManualPouring=false;
       this.#lastPracticeTimestamp=0;
     }
     this.#host?.requestRender();
@@ -213,6 +225,7 @@ export class StaticSceneRenderer {
     if(!this.#practiceEngine)return null;
     this.#practiceEngine.setPouring(false);
     this.#practiceSnapshot=this.#practiceEngine.reset(); this.#lastPracticeElapsed=0; this.#lastPracticeTimestamp=0;
+    this.#manualLastPourStopTime=null;this.#wasManualPouring=false;
     this.#onPracticeUpdate(this.#practiceSnapshot);
     this.#host?.requestRender();
     return this.#practiceSnapshot;
@@ -242,6 +255,11 @@ export class StaticSceneRenderer {
   setAudioEnabled(enabled) {
     if(this.#disposed) return false;
     return enabled===true?this.#audioEngine.enable():this.#audioEngine.disable();
+  }
+
+  playAudioCue(frequency=880,duration=0.09,gainValue=0.08) {
+    if(this.#disposed)return false;
+    return this.#audioEngine.playBeep(frequency,duration,gainValue);
   }
 
   setDripper(type) {
@@ -327,19 +345,12 @@ export class StaticSceneRenderer {
     draw(dynamic.liquid,3,true,false,-1);
     draw(dynamic.drips,3,true,false,-1);
     draw(dynamic.steam,0,true,false,-1);
-    const audioImpactX=Array.isArray(renderState?.impactPoint)?renderState.impactPoint[0]:0;
-    const audioEventType=renderState?.pourEvent?.type;
     this.#audioEngine.update({
       isPouring:renderState?.isPouring===true,
       isRunning:renderState?.isRunning===true,
       flowRate:renderState?.flowRate,
       dropHeightCm:renderState?.dropHeightCm,
       activeDrip:renderState?.extractedRatio>0,
-      // Spatial position, server fill and bloom phase are visual/audio cues only.
-      pourPositionX:Math.max(-1,Math.min(1,audioImpactX/0.34)),
-      serverLevel:Math.max(0,Math.min(1,(renderState?.extractedVolumeMl||0)/350)),
-      bloomIntensity:audioEventType==="bloom"&&renderState?.isPouring===true?0.85:
-        Math.max(0,Math.min(0.35,(renderState?.waterRatio||0)*0.2)),
       nowMs:timestampMs
     });
   }
@@ -384,6 +395,19 @@ export class StaticSceneRenderer {
     const total=Math.max(1,practice.totalWaterG);
     const waterRatio=Math.min(1.15,practice.manualWater/total);
     const event=practice.recipe.current;
+    if(practice.manualPouring){
+      this.#wasManualPouring=true;
+      this.#manualLastPourStopTime=null;
+    }else if(this.#wasManualPouring){
+      this.#manualLastPourStopTime=frameState.timeSec;
+      this.#wasManualPouring=false;
+    }
+    const bedShape=calculateManualBedShape({
+      manualPouring:practice.manualPouring,
+      manualWater:practice.manualWater,
+      timeSec:frameState.timeSec,
+      lastPourStopTime:this.#manualLastPourStopTime
+    });
     return {
       ...frameState,
       waterRatio,currentWaterG:practice.manualWater,totalWaterG:total,
@@ -395,7 +419,7 @@ export class StaticSceneRenderer {
       extractedVolumeMl:practice.manualWater*0.68,
       extractedRatio:Math.min(1,practice.manualWater/total),
       impactStrength:practice.manualPouring?0.8:0.1,
-      bedShape:{dome:practice.manualPouring?1:0.45,crater:practice.manualPouring?0:0.4,phase:practice.manualPouring?"POUR":"DRAIN"}
+      bedShape
     };
   }
 
