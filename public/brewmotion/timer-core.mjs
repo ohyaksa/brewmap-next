@@ -333,6 +333,14 @@ export function createTimerCore({ sessionId, authority }) {
         }
         confirmedTimestamp(result.serverNowUtcMs);
 
+        // The event array alone cannot prove completeness: the server must
+        // provide its authoritative committed watermark from the same read.
+        const authoritativeLastSequence = result.authoritativeLastSequence;
+        if (!Number.isSafeInteger(authoritativeLastSequence) ||
+            authoritativeLastSequence < 0) {
+          throw new Error("TIMER_AUTHORITATIVE_WATERMARK_INVALID");
+        }
+
         let rebuilt = createTimerLifecycleState(sessionId);
         const seenEventIds = new Set();
         for (const rawEvent of result.events) {
@@ -342,6 +350,9 @@ export function createTimerCore({ sessionId, authority }) {
           }
           seenEventIds.add(event.eventId);
           rebuilt = applyConfirmedTimerEvent(rebuilt, event).state;
+        }
+        if (rebuilt.lastSequence !== authoritativeLastSequence) {
+          throw new Error("TIMER_AUTHORITATIVE_WATERMARK_MISMATCH");
         }
         if (rebuilt.lastConfirmedServerUtcMs !== null &&
             result.serverNowUtcMs < rebuilt.lastConfirmedServerUtcMs) {
