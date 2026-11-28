@@ -103,3 +103,8 @@ Unit tests:
 The Recipe Engine tests use an in-memory repository adapter and verify append-only version behavior, owner-scoped lookup semantics, exact confirmation, pour-step review, idempotent retry, operation conflict, and concurrent version allocation.
 
 These tests do not constitute Firestore Emulator or production DB verification. The 02-owned physical adapter must run its own integration/Emulator tests after mapping and transaction contracts are approved.
+
+
+## 7. Candidate save-time verification
+
+Candidate validation must use the same configured scaler that generated the candidate. It re-computes and compares the resulting Recipe, transformation, unchanged-field list, limitations, and review state. A caller cannot make a forged metadata claim acceptable merely by recomputing the candidate digest. The digest is an integrity check, not an authorization token.
