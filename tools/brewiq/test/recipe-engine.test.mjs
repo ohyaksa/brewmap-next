@@ -29,6 +29,18 @@ function createMemoryRecipeRepository() {
       return item && item.ownerUid === authUid ? { id: item.id } : null;
     },
 
+    async getRecipeVersion({authUid,recipeId,versionId}) {
+      const parent=recipes.get(recipeId);
+      if (!parent || parent.ownerUid!==authUid) return null;
+      return (versions.get(recipeId) ?? []).find((version)=>version.id===versionId) ?? null;
+    },
+
+    async listRecipeVersions({authUid,recipeId}) {
+      const parent=recipes.get(recipeId);
+      if (!parent || parent.ownerUid!==authUid) return null;
+      return structuredClone(versions.get(recipeId) ?? []);
+    },
+
     async appendRecipeVersionAtomically(input) {
       const parent = recipes.get(input.recipeId);
       if (!parent || parent.ownerUid !== input.authUid) {
@@ -350,4 +362,52 @@ test("manual Recipe create is idempotent and changed operation reuse conflicts",
     (error) => error.code==="OPERATION_ID_CONFLICT"
   );
   assert.equal(repository.inspect().recipes.length,1);
+});
+
+test("reads one owner-scoped RecipeVersion and lists a strictly increasing history", async () => {
+  const repository=createMemoryRecipeRepository();
+  const engine=createRecipeEngine({repository});
+  const created=await createManualRecipe(engine,"uid-1","create",sourceRecipe);
+  const recipeId=created.record.recipe.id;
+  const base={brew_method:"POUR_OVER",dose_g:15,contact_water_g:250};
+  const firstCandidate=engine.createScalingCandidate({recipe:base,targetDoseG:20});
+  const first=await engine.appendReviewedCandidate({
+    authUid:"uid-1",recipeId,operationId:"append-1",candidate:firstCandidate,
+    confirmation:confirmed(firstCandidate)
+  });
+  const secondCandidate=engine.createScalingCandidate({recipe:base,targetDoseG:25});
+  const second=await engine.appendReviewedCandidate({
+    authUid:"uid-1",recipeId,operationId:"append-2",candidate:secondCandidate,
+    confirmation:confirmed(secondCandidate)
+  });
+  const readOne=await engine.getRecipeVersion({
+    authUid:"uid-1",recipeId,versionId:first.record.id
+  });
+  assert.equal(readOne.id,first.record.id);
+  const history=await engine.listRecipeVersions({authUid:"uid-1",recipeId});
+  assert.deepEqual(history.map((v)=>v.versionNumber),[1,2,3]);
+  assert.equal(history[2].id,second.record.id);
+});
+
+test("RecipeVersion reads fail closed on foreign Recipe or malformed history order", async () => {
+  const repository=createMemoryRecipeRepository();
+  const engine=createRecipeEngine({repository});
+  const created=await createManualRecipe(engine,"uid-1","create",sourceRecipe);
+  await assert.rejects(
+    ()=>engine.listRecipeVersions({authUid:"uid-2",recipeId:created.record.recipe.id}),
+    (error)=>error.code==="BREWIQ_RECIPE_NOT_FOUND"
+  );
+  const badRepository={
+    ...repository,
+    async getRecipe(input){return repository.getRecipe(input);},
+    async listRecipeVersions(){return [
+      {id:"v2",recipeId:"r1",versionNumber:2},
+      {id:"v1",recipeId:"r1",versionNumber:1}
+    ];}
+  };
+  const badEngine=createRecipeEngine({repository:badRepository});
+  await assert.rejects(
+    ()=>badEngine.listRecipeVersions({authUid:"uid-1",recipeId:created.record.recipe.id}),
+    (error)=>error.code==="BREWIQ_VERSION_HISTORY_INVALID"
+  );
 });
