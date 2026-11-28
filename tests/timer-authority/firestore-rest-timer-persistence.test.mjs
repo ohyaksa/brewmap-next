@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTestAuthorityService } from "./test-authority-service.mjs";
+import { createTimerAuthorityService } from "../../tools/timer-authority/src/timer-authority-service.mjs";
 import { createFirestoreRestTimerPersistence } from "../../tools/timer-authority/src/firestore-rest-timer-persistence.mjs";
 
 function toValue(value) {
@@ -141,7 +141,7 @@ function createFixture({ oneToOneVerified = true, includeGate = true, hostCancel
   });
   let serverUtc = 1_800_000_000_000;
   let eventCounter = 0;
-  const service = createTestAuthorityService({
+  const service = createTimerAuthorityService({
     getAuthenticatedOwnerId: () => persistence.resolveAuthenticatedOwnerId(),
     persistence,
     readServerUtcMs: async () => serverUtc,
