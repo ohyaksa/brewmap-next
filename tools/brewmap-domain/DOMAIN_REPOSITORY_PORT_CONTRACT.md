@@ -51,6 +51,13 @@ RecipeVersion and BlendProfileVersion are not generically created or updated. Th
 
 No generic delete method is exposed by the 03 repository layer.
 
+### Atomic parent + first version
+`createWithInitialVersion` creates a new versioned parent together with version 1 in a single adapter transaction:
+- Recipe + RecipeVersion;
+- BlendProfileFamily + BlendProfileVersion.
+
+The port requires both results to be returned under the same owner and the initial version to refer to the newly created parent. The adapter must guarantee all-or-nothing behavior and same Operation replay. A partial parent-only or version-only write is forbidden.
+
 ### Append-only version operations
 Logical parent rules:
 - RecipeVersion → Recipe
@@ -79,10 +86,11 @@ Required adapter invariants:
 3. Same Owner + Operation + same canonical request returns the exact prior result.
 4. Same idempotency identity with different content returns a conflict and performs no write.
 5. RecipeVersion / BlendProfileVersion allocation is atomic and strictly monotonic per parent.
-6. Version records are immutable.
-7. BrewSession and BrewInputSnapshot remain on the Host committed-start path.
-8. Relationship links require both records to be accessible under the same Owner.
-9. No new physical Schema property/collection is assumed; incompatible mapping is returned as a change proposal for 00_10.
+6. Parent + initial version creation is one all-or-nothing transaction; version 1 cannot exist without its parent.
+7. Version records are immutable.
+8. BrewSession and BrewInputSnapshot remain on the Host committed-start path.
+9. Relationship links require both records to be accessible under the same Owner.
+10. No new physical Schema property/collection is assumed; incompatible mapping is returned as a change proposal for 00_10.
 
 ## 6. Verification scope
 
