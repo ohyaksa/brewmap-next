@@ -19,6 +19,7 @@ function createMemoryRecipeRepository() {
   const recipes = new Map();
   const versions = new Map();
   const operations = new Map();
+  const createOperations = new Map();
   let nextRecipe = 1;
   let nextVersion = 1;
 
@@ -71,6 +72,21 @@ function createMemoryRecipeRepository() {
     },
 
     async createRecipeWithInitialVersionAtomically(input) {
+      const request = JSON.stringify({
+        recipeSnapshot: input.recipeSnapshot,
+        provenance: input.provenance,
+        recipeDigest: input.recipeDigest
+      });
+      const key = input.authUid + "|" + input.operationId;
+      if (createOperations.has(key)) {
+        const previous = createOperations.get(key);
+        if (previous.request !== request) {
+          const error = new Error("manual create operation conflict");
+          error.code = "OPERATION_ID_CONFLICT";
+          throw error;
+        }
+        return structuredClone(previous.result);
+      }
       const recipeId = "recipe-" + nextRecipe++;
       const version = {
         id: "version-" + nextVersion++,
@@ -81,7 +97,9 @@ function createMemoryRecipeRepository() {
       };
       recipes.set(recipeId, { id: recipeId, ownerUid: input.authUid });
       versions.set(recipeId, [version]);
-      return { recipe: { id: recipeId }, version };
+      const result = { recipe: { id: recipeId }, version };
+      createOperations.set(key, { request, result:structuredClone(result) });
+      return structuredClone(result);
     },
 
     inspect() {
@@ -296,4 +314,32 @@ test("concurrent appends receive sequential RecipeVersion numbers through the at
     })
   ]);
   assert.deepEqual(results.map(x=>x.record.versionNumber).sort((a,b)=>a-b),[2,3]);
+});
+ 
+test("manual Recipe create is idempotent and changed operation reuse conflicts", async () => {
+  const repository=createMemoryRecipeRepository();
+  const engine=createRecipeEngine({repository});
+  const candidate=engine.createManualRecipeCandidate({recipeSnapshot:sourceRecipe});
+  const input={
+    authUid:"uid-1",operationId:"manual-id",
+    candidate,
+    confirmation:{userConfirmed:true,recipeDigest:candidate.recipeDigest}
+  };
+  const first=await engine.createManualRecipeWithInitialVersion(input);
+  const replay=await engine.createManualRecipeWithInitialVersion(input);
+  assert.deepEqual(replay,first);
+  assert.equal(repository.inspect().recipes.length,1);
+
+  const changed=engine.createManualRecipeCandidate({
+    recipeSnapshot:{...sourceRecipe,dose_g:20}
+  });
+  await assert.rejects(
+    () => engine.createManualRecipeWithInitialVersion({
+      ...input,
+      candidate:changed,
+      confirmation:{userConfirmed:true,recipeDigest:changed.recipeDigest}
+    }),
+    (error) => error.code==="OPERATION_ID_CONFLICT"
+  );
+  assert.equal(repository.inspect().recipes.length,1);
 });
