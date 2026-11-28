@@ -1,0 +1,313 @@
+# BM-02 Timer Authority Physical Mapping & Server Runtime Proposal
+
+- Document ID: BM-02-TIMER-AUTHORITY-PHYSICAL-PROPOSAL-20261128-001
+- Version: v0.1
+- Owner: 02 DB / Firebase
+- Request: BM-03_4-REQ-20261128-02-TIMER-AUTHORITY-002
+- Related: BM-03 Timer Authority Service Port; DEC-07 / DEC-09 / DEC-10 / DEC-11
+- Repository baseline: `feat/02-database-safety-core-20261128`
+- Status: **DRAFT — 00_10 physical-design and runtime approval required**
+- Safety: No Schema, DB Design, DEC, Production Firebase, Rules, Indexes, or live data changes are made by this proposal.
+
+## 1. Executive determination
+
+The existing 02 DB Safety Core is reusable for identity resolution, Firestore adapter conventions, canonical idempotency guards, schema validation, and Emulator test structure. It is not yet a server-authoritative Timer persistence implementation.
+
+The 03_4 Timer Authority Service is reusable as the orchestration/domain boundary. It already requires a trusted owner resolver, trusted server UTC provider, event ID generator, transaction runner, consistent lifecycle reader, operation reader, existing Host Start Gate claim, and atomic event/head/operation commit.
+
+A real production-capable Firestore adapter cannot be safely completed from the current approved source because the repository does not contain:
+1. an existing shared Host/Session Start-Cancel Gate implementation or its physical locator;
+2. a server-side Firebase Admin / Functions runtime;
+3. an approved mapping from Auth UID -> owner_user_id -> BrewSession.owner_actor_id;
+4. approved Timer Head / Lifecycle Event / Operation physical locators and field mapping.
+
+The current work therefore advances the design to a concrete proposal, preserves all current contracts, and identifies the exact decisions required before physical adapter code can be safely connected.
+
+## 2. Repository evidence and status
+
+### 2.1 02 reusable components
+
+On `feat/02-database-safety-core-20261128`:
+- `tools/database/src/firebase-auth-adapter.js`: Firebase modular Auth adapter; outward identity is UID only.
+- `tools/database/src/firestore-adapters.js`: injected-locator Firestore IdentityCrosswalk / USER_ACCOUNT readers and owner-scoped CRUD.
+- `tools/database/src/firestore-auth-service-adapters.js`: bridges bidirectional Crosswalk and USER_ACCOUNT reader to the existing Auth account-state contract.
+- `tools/database/src/owner-context.js`: resolves UID -> exactly one Crosswalk -> reverse uniqueness -> USER_ACCOUNT; protected data access is ACTIVE-only.
+- `tools/database/src/firestore-idempotency.js`: atomic idempotent create for an already-approved document locator and stable ID. It does not create an Operation collection.
+- `tools/database/firebase.emulator.json`: Auth and Firestore emulator configuration using `demo-brewmap-next`.
+- `tools/database/firestore.rules`: emulator deny-all safety baseline.
+- `tools/database/firestore.indexes.json`: empty index list pending verified query requirements.
+
+These are implemented adapter patterns, not a confirmed Timer physical mapping. The existing Firestore adapters use the Firebase modular client SDK; they are not a trusted server-side Admin transaction adapter.
+
+### 2.2 03_4 reusable components
+
+On `feat/03-timer-core-20261128`:
+- `tools/timer-authority/src/timer-authority-service.mjs`
+- `tests/brewmotion/timer-authority-service.test.mjs`
+- `docs/development/BM-03-TIMER-AUTHORITY-SERVICE-PORT-20261128-001.md`
+
+The service already enforces:
+- authenticated Owner resolution is injected and caller-supplied owner IDs are not trusted;
+- Session ownership is asserted before operation resolution;
+- operation lookup occurs before expected-sequence validation;
+- the canonical request is versioned and SHA-256 fingerprinted;
+- complete lifecycle history, sequence watermark, and Head are replay-validated;
+- trusted server UTC is mandatory; client clock fallback is absent;
+- START fails closed if the shared existing Host Gate port is absent or rejects;
+- Event + Head + Operation outcome and the staged Gate claim must be committed atomically;
+- exact replay returns the prior durable result; changed request reuse conflicts.
+
+Its twelve current tests use an in-memory transaction adapter. They are not evidence of Firestore transaction or Emulator persistence.
+
+### 2.3 Explicit findings
+
+| Area | Status | Evidence |
+|---|---|---|
+| Host/Session Start-Cancel Gate code | NOT FOUND | No implementation or symbol located in the checked repository branches |
+| Shared Start/Cancel transaction owner | NOT FOUND | No server transaction owner / Gate writer located |
+| Firebase client Auth adapter | FOUND | 02 branch source above |
+| Firebase Admin / Functions runtime | NOT FOUND | No Functions source/runtime dependency; root firebase.json contains Hosting only |
+| Auth UID -> owner_user_id resolver core | FOUND | 02 owner-context and Crosswalk reader |
+| owner_user_id -> BrewSession.owner_actor_id | UNVERIFIED | No approved Actor mapping or physical resolver found |
+| BrewSession schema owner field | FOUND | Schema v1.1.0 requires owner_actor_id; it is not Auth UID or owner_user_id |
+| Timer Head physical path | NOT FOUND | No approved locator |
+| Timer Lifecycle Event physical path | NOT FOUND | No approved locator |
+| Timer Operation physical path | NOT FOUND | No approved locator |
+| Existing execution_events writer | NOT FOUND | No approved Host execution writer in the checked repository |
+
+Repository references:
+- [02 DB Safety PR #3](https://github.com/ohyaksa/brewmap-next/pull/3)
+- [03 Timer Authority PR #12](https://github.com/ohyaksa/brewmap-next/pull/12)
+- [02 Firebase adapter sources](https://github.com/ohyaksa/brewmap-next/tree/feat/02-database-safety-core-20261128/tools/database/src)
+- [03 Timer Authority service](https://github.com/ohyaksa/brewmap-next/blob/feat/03-timer-core-20261128/tools/timer-authority/src/timer-authority-service.mjs)
+
+## 3. Existing Schema and DEC boundaries
+
+1. DB Design v2.4 remains unchanged, including its nine top-level logical areas.
+2. BM-SDB Schema v1.1.0 remains unchanged and is not silently extended by this proposal.
+3. BrewSession retains its existing meaning and required fields.
+4. `BrewSession.session_status` is not a Timer lifecycle store. Its Schema type is string and it has no approved Timer enum.
+5. `BrewSession.execution_events` remains actual extraction execution observation facts. Timer START / PAUSE / RESUME / STOP must never be written there.
+6. TimerLifecycle and TimerLifecycleEvent remain separate from Confirmed Pour Event.
+7. Renderer Pour Observation remains transient until Host/Execution Authority confirms it.
+8. DEC-10 Start/Cancel ordering remains: both commands must contend on one shared server-authoritative gate; the first successful committed transaction wins.
+9. DEC-10 Idempotency remains Owner + Operation scoped; lookup precedes sequence checking; same key/same request returns the exact prior outcome; same key/different request conflicts; no short TTL is assumed.
+10. No Security Rules / Indexes / Production deployment or live user-data operations are included.
+
+## 4. Proposed logical-to-physical mapping — option for 00_10 decision
+
+### 4.1 Recommended candidate: Session-scoped subcollections
+
+Subject to approval, retain the existing top-level `brew_sessions` domain and place the three Timer responsibilities beneath the owning BrewSession document:
+
+| Logical responsibility | Candidate Firestore location | Purpose |
+|---|---|---|
+| TimerLifecycle Head | `brew_sessions/{sessionId}/timer_lifecycle/current` | One current-state serialization record and sequence watermark |
+| TimerLifecycleEvent | `brew_sessions/{sessionId}/timer_lifecycle_events/{sequenceKey}` | Append-only confirmed lifecycle history |
+| TimerOperation | `brew_sessions/{sessionId}/timer_operations/{operationId}` | Durable idempotency request identity and exact result |
+
+These locations are **illustrative proposal paths only**. They are not current paths, approved Schema paths, or permission to create them.
+
+Why this option is preferred:
+- keeps Timer data physically scoped to its BrewSession;
+- avoids a new top-level logical data area;
+- gives each Session its own event and operation namespace;
+- allows the Head document to serialize concurrent state transitions;
+- allows the existing Session document to remain semantically unchanged.
+
+### 4.2 Candidate field responsibilities
+
+**TimerLifecycle Head**
+- Session identity reference;
+- current Timer status;
+- last committed sequence watermark;
+- accumulated elapsed milliseconds for completed RUNNING intervals;
+- running interval start UTC when RUNNING;
+- most recent committed lifecycle UTC.
+
+**TimerLifecycleEvent**
+- Session identity;
+- event identity;
+- contiguous positive sequence;
+- command/type: START / PAUSE / RESUME / STOP;
+- server-confirmed UTC milliseconds;
+- operation identity;
+- server-authority marker/version.
+
+**TimerOperation**
+- operation ID;
+- verified owner scope and Session scope;
+- canonical request and SHA-256 fingerprint;
+- command and expected sequence;
+- exact durable confirmed result, including event identity and sequence;
+- committed server UTC.
+
+No field names above are approved Schema properties. The exact representation must be reviewed against the unchanged Schema baseline and then approved by 00_10 as an additive, versioned extension. The current v1.1.0 artifact must remain immutable.
+
+### 4.3 Rejected mappings
+
+Do not store Timer state in:
+- `BrewSession.session_status`;
+- `BrewSession.execution_events`;
+- `BrewSession.plan_snapshot`;
+- RecipeVersion pour_events;
+- localStorage or client pending writes as authority.
+
+These mappings either change existing meanings or elevate non-authoritative state.
+
+## 5. Server runtime proposal
+
+### 5.1 Recommended trusted boundary
+
+Preferred implementation candidate: Firebase Cloud Functions 2nd generation callable service with Firebase Admin SDK.
+
+Logical request path:
+1. Callable runtime verifies Firebase Authentication and obtains `request.auth.uid`.
+2. Server resolves UID -> IdentityCrosswalk -> owner_user_id -> USER_ACCOUNT.
+3. Server resolves the BrewSession and validates its owner_actor_id through an approved Actor identity mapping.
+4. Server invokes the 03_4 Timer Authority Service.
+5. The persistence adapter executes all required reads and writes in one Admin Firestore transaction.
+6. The server returns only the durable committed result to Timer Core.
+
+This runtime is not present in the repository. Adding Functions configuration, Admin SDK, callable operation contracts, and deployment source is a new server/API boundary and requires 00_10 approval before implementation.
+
+### 5.2 Server UTC
+
+Proposed policy:
+- inject a trusted server runtime UTC provider into `readServerUtcMs(tx)`;
+- sample UTC inside the Firestore transaction callback for each successful attempt;
+- do not reuse a timestamp from an aborted transaction attempt;
+- persist the exact numeric UTC value with the lifecycle event, Head and operation result;
+- read back and replay the durable history, checking non-decreasing event UTC and `serverNowUtcMs >= latestEventUtcMs`;
+- never use browser Date.now(), client monotonic time, Renderer RAF time, client timestamps, or pending local writes as authority.
+
+A Firestore serverTimestamp transform by itself is not sufficient for the current reducer because the reducer needs the exact timestamp before it can calculate the next Head state. It should not be claimed as transaction-time UTC unless a separate design proves the exact read/compute/write semantics.
+
+The production trustworthiness of the selected server runtime clock and the Emulator behavior must be tested separately. Emulator success alone does not prove the deployed Cloud Functions clock.
+
+## 6. Transaction contract for the Firestore adapter
+
+The adapter must implement the existing 03_4 port without changing its public service contract.
+
+### 6.1 Read phase — same transaction snapshot
+
+1. Derive Auth UID from verified server context.
+2. Resolve Crosswalk and USER_ACCOUNT through the existing 02 owner resolution rules.
+3. Resolve and validate the BrewSession owner. Do not assume owner_user_id equals owner_actor_id.
+4. Read the TimerOperation record first.
+5. If the same operation exists, compare its canonical request fingerprint and return the original result; if changed, reject with OPERATION_ID_CONFLICT.
+6. Read the TimerLifecycle Head and complete TimerLifecycleEvent history.
+7. For START, read the existing shared Host/Session Start-Cancel Gate through an injected gate locator and contract.
+8. Validate expected sequence, event ordering, lifecycle transition, Head/history equality and server UTC monotonicity.
+
+### 6.2 Write phase — one atomic transaction
+
+For a new successful operation, atomically:
+- stage/update the existing shared Host/Session Gate for START only;
+- create exactly one TimerLifecycleEvent;
+- update the TimerLifecycle Head and sequence watermark;
+- create exactly one TimerOperation with canonical request, fingerprint and exact result.
+
+The Gate claim must be staged in memory until all transaction reads are complete; the Admin Firestore transaction adapter must issue the gate write and Timer writes as one commit. A query-only precheck is not sufficient.
+
+Firestore transaction retries must re-read the Gate, Head and Operation and re-evaluate the winner. Concurrent requests must not allocate the same sequence. An aborted transaction must leave no Event, Head, Operation or Gate partial write.
+
+The transaction adapter must use the actual existing Gate. If that Gate is not found or cannot be joined atomically, START remains blocked. Do not create a Timer-only parallel Gate.
+
+### 6.3 Read consistency
+
+`readConsistentLifecycle` must read the Session, Head, complete Event history and authoritative watermark from one consistent server-side read boundary. Replay begins at sequence 1 under the current 03_4 contract. Missing history, a gap, duplicate sequence or ID, cross-Session event, Head mismatch, timestamp regression, or unverifiable server time must return UNVERIFIED.
+
+Checkpoint/tail recovery is not part of this proposal.
+
+## 7. Owner / Session authorization gap
+
+The 02 owner core already checks:
+- exactly one Crosswalk match by Auth UID;
+- exactly one reverse match by owner_user_id;
+- the two mappings agree;
+- existing USER_ACCOUNT exists and has a known lifecycle status;
+- protected data access is ACTIVE-only.
+
+The remaining blocker is BrewSession ownership. Schema v1.1.0's `owner_actor_id` is not Firebase Auth UID and is not `owner_user_id`. The exact Actor mapping/lookup is not confirmed in the checked source.
+
+Required before Timer writes:
+- identify the authoritative Actor mapping;
+- identify the approved physical locator and field mapper;
+- require the resolved Actor identity to equal BrewSession.owner_actor_id;
+- reject missing, duplicate, inactive, ambiguous or unreadable owner mappings;
+- perform the owner/session check in the trusted server transaction, not only in client code or Security Rules.
+
+## 8. Host Start-Cancel Gate blocker
+
+No shared Host/Session Gate implementation or physical locator was found in the checked 02 and 03 branches.
+
+Required input:
+- the Host/Session Gate owner and authoritative code location;
+- the physical document/field locator or an approved logical transaction API;
+- the Cancel writer and its transaction owner;
+- proof that Cancel and Timer START update the same gate in the same serialized transaction boundary.
+
+Until that source is delivered or 00_10 approves a shared common Gate design, the Timer Authority START operation must remain fail-closed. PAUSE / RESUME / STOP server persistence also remains blocked until the Owner and Timer physical mappings are approved.
+
+## 9. Emulator acceptance plan
+
+After 00_10 approves the physical mapping and trusted runtime, add a separate Admin-backed Emulator test suite. Existing 02 Emulator tests cover Auth adapter behavior and deny-all Rules; they do not prove Timer persistence.
+
+Required scenarios:
+1. normal START creates one Event, one Head update and one Operation;
+2. exact retry returns the original result and creates no second Event;
+3. same operationId with changed canonical request returns conflict and no write;
+4. concurrent START requests serialize to exactly one winner;
+5. Cancel-first prevents Timer START;
+6. Timer START-first prevents Cancel from rewriting the pre-start outcome;
+7. PAUSE / RESUME / STOP ordering and elapsed intervals;
+8. stale expectedSequence and invalid transitions produce no writes;
+9. cross-owner and cross-Session attempts fail closed;
+10. complete Event history and Head watermark match;
+11. missing event, duplicate ID/sequence, gaps and time regression fail closed;
+12. retry after response loss returns the exact original durable result;
+13. transaction failure leaves Gate / Event / Head / Operation unchanged;
+14. pending client local writes and client timestamps cannot create or confirm lifecycle events;
+15. a valid Renderer Pour Observation cannot create TimerLifecycleEvent or Confirmed Pour Event.
+
+Test reports must distinguish unit mocks, Emulator persistence and deployed runtime verification. Do not describe a mock transaction as Firestore Emulator evidence.
+
+## 10. 00_10 decisions requested
+
+| Decision | Requested choice |
+|---|---|
+| Physical Timer storage | Approve or reject the Session-scoped subcollection candidate in §4; otherwise provide another approved mapping |
+| Schema versioning | Keep v1.1.0 immutable and authorize a separately versioned additive Timer extension, or specify another versioning strategy |
+| Server runtime | Approve Firebase Cloud Functions v2 + Firebase Admin as the trusted server boundary, or nominate another runtime |
+| Owner mapping | Identify/approve owner_user_id -> Actor identity mapping and physical locator for BrewSession.owner_actor_id |
+| Common Host Gate | Identify the existing Gate and Cancel writer, or authorize 00_10-led design of one shared Host/Session Gate |
+| Trusted UTC | Approve server runtime UTC sampled inside each transaction attempt and persisted as the confirmed event time |
+| Operation retention | Confirm durable operation retention / Session deletion behavior; no short TTL assumed |
+| Test gate | Authorize Admin-backed Emulator integration after the above contracts are approved |
+
+## 11. Current execution status
+
+**Completed**
+- 02 and 03 source branches inspected.
+- Existing 02 Firebase/Auth/Core adapters identified for reuse.
+- 03_4 Authority Service and its 12-test in-memory contract reviewed.
+- Host Gate, Actor mapping and Timer physical path gaps confirmed.
+- Physical mapping / runtime proposal prepared in this document.
+
+**Blocked pending 00_10**
+- Writing actual Timer Head/Event/Operation to Firestore.
+- Adding Firebase Admin / Functions runtime and callable endpoint.
+- Joining START to the common Host/Session Gate.
+- Persisting Timer events under any new physical path.
+- Timer Admin-backed Emulator integration tests dependent on those paths.
+
+**Unchanged / not performed**
+- DB Design v2.4 unchanged.
+- BM-SDB Schema v1.1.0 unchanged.
+- DEC-07 / DEC-09 / DEC-10 / DEC-11 unchanged.
+- BrewSession.session_status and execution_events meanings unchanged.
+- No production Firebase, user data, Rules, Indexes, migration, merge or deployment changes.
+
+---
+Document prepared by 02 DB / Firebase for 00_10 decision and 03_4 / 20_4 / 06_3 technical coordination.
