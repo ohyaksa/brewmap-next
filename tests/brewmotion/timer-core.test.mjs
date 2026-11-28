@@ -52,7 +52,9 @@ function createMemoryAuthority(sessionId = "s1") {
         return prior.result;
       }
       if (request.expectedSequence !== events.length) {
-        throw new Error("EXPECTED_SEQUENCE_CONFLICT");
+        const error = new Error("EXPECTED_SEQUENCE_CONFLICT");
+        error.code = "EXPECTED_SEQUENCE_CONFLICT";
+        throw error;
       }
 
       const sequence = request.expectedSequence + 1;
@@ -532,4 +534,33 @@ test("concurrent reconcile requests are serialized so an older read cannot overw
   assert.equal((await second).status, "SERVER_CONFIRMED");
   assert.equal(core.getState().status, "RUNNING");
   assert.equal(core.getState().lastSequence, 1);
+});
+
+
+test("a definitive expectedSequence rejection clears the ambiguous command after reconcile", async () => {
+  const memory = createMemoryAuthority();
+  const core = createTimerCore({ sessionId: "s1", authority: memory.authority });
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+
+  // Simulate another authorized client committing after this Core's read.
+  await memory.authority.commitTransition({
+    sessionId: "s1",
+    command: "START",
+    operationId: "other-client-start",
+    expectedSequence: 0,
+  });
+
+  await assert.rejects(
+    () => core.start("stale-client-start"),
+    (error) => error.code === "EXPECTED_SEQUENCE_CONFLICT",
+  );
+  assert.equal(core.getState().status, "UNVERIFIED");
+
+  // A typed no-commit conflict is not an ambiguous commit. Reconcile the
+  // authoritative state, then allow a deliberate new operationId.
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  assert.equal(core.getState().status, "RUNNING");
+  memory.setNow(2000);
+  assert.equal((await core.pause("fresh-pause-operation")).status, "CONFIRMED");
+  assert.equal(core.getState().status, "PAUSED");
 });
