@@ -25,6 +25,12 @@ function requiredText(value, code) {
   return value;
 }
 
+function requiredDocumentId(value, code = "BREW_SESSION_DOCUMENT_ID_INVALID") {
+  const id = requiredText(value, code);
+  if (id === "." || id === ".." || id.includes("/")) throw fail(code);
+  return id;
+}
+
 function integer(value, code, minimum = 0) {
   if (!Number.isSafeInteger(value) || value < minimum) throw fail(code);
   return value;
@@ -291,7 +297,7 @@ export function createFirestoreRestHostSessionGateTransactionPort({
   requiredText(databaseId, "FIRESTORE_DATABASE_ID_REQUIRED");
 
   const gatePath = (sessionDocumentId) =>
-    "brew_sessions/" + requiredText(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED") +
+    "brew_sessions/" + requiredDocumentId(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED") +
     "/host_session_gate/current";
 
   function requireTransaction(transaction) {
@@ -412,7 +418,7 @@ export function createFirestoreRestTimerPersistence({
   }
 
   const sessionPath = (sessionDocumentId) =>
-    "brew_sessions/" + requiredText(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
+    "brew_sessions/" + requiredDocumentId(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
   const headPath = (sessionDocumentId) => sessionPath(sessionDocumentId) + "/timer_lifecycle/current";
   const eventCollectionParent = (sessionDocumentId) => sessionPath(sessionDocumentId);
   const eventPath = (sessionDocumentId, sequence) =>
@@ -453,7 +459,9 @@ export function createFirestoreRestTimerPersistence({
     if (!locator || locator.mappingVerified !== true ||
         locator.sessionId !== sessionId ||
         locator.ownerActorId !== identity.ownerActorId ||
-        typeof locator.documentId !== "string" || !locator.documentId) {
+        typeof locator.documentId !== "string" || !locator.documentId ||
+        locator.documentId === "." || locator.documentId === ".." ||
+        locator.documentId.includes("/")) {
       throw fail("BREW_SESSION_LOCATOR_UNVERIFIED");
     }
     const sessionDocument = await tx.getDocument({
