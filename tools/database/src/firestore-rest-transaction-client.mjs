@@ -1,5 +1,5 @@
 const DEFAULT_API_ROOT = "https://firestore.googleapis.com/v1";
-const RETRYABLE_TRANSACTION_STATUSES = new Set(["ABORTED"]);
+const RETRYABLE_TRANSACTION_STATUSES = new Set(["ABORTED", "FAILED_PRECONDITION"]);
 const MAX_TRANSACTION_ATTEMPTS = 3;
 
 function requiredText(value, label) {
