@@ -236,5 +236,5 @@ test("pre-start Host Cancel gate blocks Timer START in the Firestore Emulator", 
   });
   const body = await start.json();
   assert.equal(start.status, 409, JSON.stringify(body));
-  assert.equal(body.error, "TIMER_TRANSITION_REJECTED");
+  assert.equal(body.error, "HOST_CANCEL_WON");
 });
