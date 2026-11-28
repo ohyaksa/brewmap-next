@@ -323,9 +323,10 @@ test("verified BrewSession document locator may differ from the logical Session 
   });
 
   assert.equal(result.verification, "SERVER_CONFIRMED");
-  assert.ok(memory.documents.has("brew_sessions/" + physicalDocumentId + "/timer_lifecycle/current"));
-  assert.ok(memory.documents.has("brew_sessions/" + physicalDocumentId + "/host_session_gate/current"));
-  assert.equal(memory.documents.has("brew_sessions/session-1/timer_lifecycle/current"), false);
+  const documentRoot = "projects/p/databases/(default)/documents/";
+  assert.ok(memory.documents.has(documentRoot + "brew_sessions/" + physicalDocumentId + "/timer_lifecycle/current"));
+  assert.ok(memory.documents.has(documentRoot + "brew_sessions/" + physicalDocumentId + "/host_session_gate/current"));
+  assert.equal(memory.documents.has(documentRoot + "brew_sessions/session-1/timer_lifecycle/current"), false);
 });
 
 test("unverified BrewSession document ID relationship fails closed before Timer writes", async () => {
