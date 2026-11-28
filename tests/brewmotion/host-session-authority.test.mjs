@@ -15,7 +15,7 @@ function fixture(overrides = {}) {
         async createBrewSession(input) {
           calls.push("create-parent");
           assert.equal(input.ownerActorId, "actor-1");
-          return { sessionId: input.sessionId, sessionDocumentId: "doc-1" };
+          return { sessionId: input.sessionId, sessionDocumentId: "doc-1", replay: false };
         },
         async stageOpenGate(input) {
           calls.push("stage-open-gate");
@@ -42,7 +42,12 @@ function fixture(overrides = {}) {
             nextGate: {
               status: "CANCEL_COMMITTED",
               sessionId: input.sessionId,
-              ownerScopeId: input.ownerScopeId
+              ownerScopeId: input.ownerScopeId,
+              winnerKind: "HOST_CANCEL",
+              winningOperationId: input.operationId,
+              requestFingerprint: input.requestFingerprint,
+              committedAtMs: input.committedAtMs,
+              result: input.result
             }
           };
         },
@@ -117,7 +122,7 @@ test("Gate initialization failure rejects the whole create transaction callback"
             return { ownerScopeId: "actor-1", ownerActorId: "actor-1", lifecycleStatus: "ACTIVE", oneToOneVerified: true };
           },
           async createBrewSession(input) {
-            return { sessionId: input.sessionId, sessionDocumentId: "doc-1" };
+            return { sessionId: input.sessionId, sessionDocumentId: "doc-1", replay: false };
           },
           async stageOpenGate() { return null; }
         });
@@ -181,7 +186,17 @@ test("Host Cancel does not persist a second result on exact replay", async () =>
             return { authorized: true, ownerScopeId: "actor-1", sessionDocumentId: "doc-1" };
           },
           async stageHostCancel() {
-            return { allowed: true, replay: true, result: { status: "CANCELLED", operationId: "prior" } };
+            return {
+              allowed: true,
+              replay: true,
+              result: {
+                sessionId: "session-1",
+                operationId: "cancel-op-1",
+                status: "CANCELLED",
+                reason: "USER_CANCELLED",
+                committedAtMs: 123455
+              }
+            };
           },
           async persistHostCancelResult() { calls.push("unexpected-write"); }
         });
@@ -208,4 +223,146 @@ test("invalid server UTC prevents Host Cancel writes", async () => {
   });
   await assert.rejects(authority.cancelSession({ sessionId: "session-1", operationId: "cancel-op-1" }), { code: "HOST_SERVER_TIME_UNVERIFIED" });
   assert.deepEqual(calls, ["cancel-tx:begin", "assert-owner"]);
+});
+
+
+test("createBrewSession requires the adapter to classify exact replay explicitly", async () => {
+  let gateWrites = 0;
+  const { authority } = fixture({
+    persistence: {
+      async runCreateBrewSessionTransaction(work) {
+        return work({
+          async resolveOwnerActor() {
+            return { ownerScopeId: "actor-1", ownerActorId: "actor-1", lifecycleStatus: "ACTIVE", oneToOneVerified: true };
+          },
+          async createBrewSession(input) {
+            return { sessionId: input.sessionId, sessionDocumentId: "doc-1" };
+          },
+          async stageOpenGate() { gateWrites += 1; return null; }
+        });
+      }
+    }
+  });
+  await assert.rejects(
+    authority.createBrewSession({ sessionId: "session-1", operationId: "create-op-1", sessionDraft: {} }),
+    { code: "HOST_SESSION_CREATE_RESULT_UNVERIFIED" }
+  );
+  assert.equal(gateWrites, 0);
+});
+
+test("createBrewSession deeply freezes the JSON draft before passing it to persistence", async () => {
+  let checked = false;
+  const { authority } = fixture({
+    persistence: {
+      async runCreateBrewSessionTransaction(work) {
+        return work({
+          async resolveOwnerActor() {
+            return { ownerScopeId: "actor-1", ownerActorId: "actor-1", lifecycleStatus: "ACTIVE", oneToOneVerified: true };
+          },
+          async createBrewSession(input) {
+            assert.equal(Object.isFrozen(input.sessionDraft), true);
+            assert.equal(Object.isFrozen(input.sessionDraft.preferences), true);
+            assert.throws(() => { input.sessionDraft.preferences.grind = 99; }, TypeError);
+            checked = true;
+            return { sessionId: input.sessionId, sessionDocumentId: "doc-1", replay: false };
+          },
+          async stageOpenGate(input) {
+            return { ownerScopeId: input.ownerScopeId, sessionId: input.sessionId, status: "OPEN" };
+          }
+        });
+      }
+    }
+  });
+  await authority.createBrewSession({
+    sessionId: "session-1",
+    operationId: "create-op-1",
+    sessionDraft: { preferences: { grind: 14 } }
+  });
+  assert.equal(checked, true);
+});
+
+test("createBrewSession rejects cyclic or non-JSON draft data before opening a transaction", async () => {
+  const { authority, calls } = fixture();
+  const cyclic = {};
+  cyclic.self = cyclic;
+  await assert.rejects(
+    authority.createBrewSession({ sessionId: "session-1", operationId: "create-op-1", sessionDraft: cyclic }),
+    { code: "HOST_SESSION_INPUT_INVALID" }
+  );
+  await assert.rejects(
+    authority.createBrewSession({ sessionId: "session-1", operationId: "create-op-1", sessionDraft: { value: 1n } }),
+    { code: "HOST_SESSION_INPUT_INVALID" }
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("Host Cancel rejects a replay result that does not match the exact request", async () => {
+  let resultWrites = 0;
+  const { authority } = fixture({
+    persistence: {
+      async runHostCancelTransaction(work) {
+        return work({
+          async assertSessionOwner() {
+            return { authorized: true, ownerScopeId: "actor-1", sessionDocumentId: "doc-1" };
+          },
+          async stageHostCancel() {
+            return {
+              allowed: true,
+              replay: true,
+              result: {
+                sessionId: "session-1",
+                operationId: "cancel-op-1",
+                status: "CANCELLED",
+                reason: "DIFFERENT_REASON",
+                committedAtMs: 123456
+              }
+            };
+          },
+          async persistHostCancelResult() { resultWrites += 1; }
+        });
+      }
+    }
+  });
+  await assert.rejects(
+    authority.cancelSession({ sessionId: "session-1", operationId: "cancel-op-1", reason: "USER_CANCELLED" }),
+    { code: "HOST_CANCEL_RESULT_UNVERIFIED" }
+  );
+  assert.equal(resultWrites, 0);
+});
+
+test("Host Cancel refuses a malformed Gate winner before persisting the Host result", async () => {
+  let resultWrites = 0;
+  const { authority } = fixture({
+    persistence: {
+      async runHostCancelTransaction(work) {
+        return work({
+          async assertSessionOwner() {
+            return { authorized: true, ownerScopeId: "actor-1", sessionDocumentId: "doc-1" };
+          },
+          async stageHostCancel(input) {
+            return {
+              allowed: true,
+              replay: false,
+              nextGate: {
+                status: "CANCEL_COMMITTED",
+                ownerScopeId: input.ownerScopeId,
+                sessionId: input.sessionId,
+                winnerKind: "TIMER_START",
+                winningOperationId: input.operationId,
+                requestFingerprint: input.requestFingerprint,
+                committedAtMs: input.committedAtMs,
+                result: input.result
+              }
+            };
+          },
+          async persistHostCancelResult() { resultWrites += 1; }
+        });
+      }
+    }
+  });
+  await assert.rejects(
+    authority.cancelSession({ sessionId: "session-1", operationId: "cancel-op-1" }),
+    { code: "HOST_CANCEL_GATE_TRANSITION_UNVERIFIED" }
+  );
+  assert.equal(resultWrites, 0);
 });
