@@ -92,7 +92,7 @@ test("Host/BrewSession creation stages OPEN Gate in the caller's exact transacti
     },
     currentDocument: { exists: false },
   });
-  const logical = port.stageOpenGate({ transaction: tx, sessionId, ownerScopeId });
+  const logical = port.stageOpenGate({ transaction: tx, sessionId, sessionDocumentId: sessionId, ownerScopeId });
 
   assert.equal(logical.status, "OPEN");
   assert.equal(tx.writes.length, 2);
@@ -107,6 +107,7 @@ test("Host Cancel stages CANCEL_COMMITTED Gate mutation in caller's transaction"
   const decision = await createPort().stageHostCancel({
     transaction: tx,
     sessionId,
+    sessionDocumentId: sessionId,
     ownerScopeId,
     operationId: "host-cancel-1",
     requestFingerprint: "a".repeat(64),
@@ -184,6 +185,7 @@ test("exact Host Cancel replay returns stored Gate result without another write"
   const decision = await createPort().stageHostCancel({
     transaction: tx,
     sessionId,
+    sessionDocumentId: sessionId,
     ownerScopeId,
     operationId: "host-cancel-replay",
     requestFingerprint: "d".repeat(64),
