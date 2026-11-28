@@ -73,6 +73,7 @@ function createMemoryRecipeRepository() {
 
     async createRecipeWithInitialVersionAtomically(input) {
       const request = JSON.stringify({
+        parentRecord: input.parentRecord,
         recipeSnapshot: input.recipeSnapshot,
         provenance: input.provenance,
         recipeDigest: input.recipeDigest
@@ -95,9 +96,14 @@ function createMemoryRecipeRepository() {
         snapshot: structuredClone(input.recipeSnapshot),
         provenance: structuredClone(input.provenance)
       };
-      recipes.set(recipeId, { id: recipeId, ownerUid: input.authUid });
+      const recipe = {
+        ...structuredClone(input.parentRecord),
+        id: recipeId,
+        ownerUid: input.authUid
+      };
+      recipes.set(recipeId, recipe);
       versions.set(recipeId, [version]);
-      const result = { recipe: { id: recipeId }, version };
+      const result = { recipe, version };
       createOperations.set(key, { request, result:structuredClone(result) });
       return structuredClone(result);
     },
@@ -121,7 +127,10 @@ function confirmed(candidate, extra = {}) {
 }
 
 async function createManualRecipe(engine, authUid, operationId, recipeSnapshot) {
-  const candidate = engine.createManualRecipeCandidate({ recipeSnapshot });
+  const candidate = engine.createManualRecipeCandidate({
+    recipeRecord:{displayName:"Manual " + operationId},
+    recipeSnapshot
+  });
   return engine.createManualRecipeWithInitialVersion({
     authUid,
     operationId,
@@ -180,6 +189,7 @@ test("creates a manual Recipe and its initial immutable RecipeVersion atomically
   const repository=createMemoryRecipeRepository();
   const engine=createRecipeEngine({repository});
   const manualCandidate=engine.createManualRecipeCandidate({
+    recipeRecord:{displayName:"Travel Recipe"},
     recipeSnapshot:sourceRecipe,
     provenance:{kind:"MANUAL_ENTRY"}
   });
