@@ -2,12 +2,12 @@ import {
   encodeFirestoreOperationKey,
   encodeFirestoreSequenceKey,
 } from "../../database/src/firestore-rest-transaction-client.mjs";
+import { evaluateHostSessionGate } from "./host-session-gate.mjs";
 
 const EXTENSION_ID = "BM-SDB-RAE";
 const EXTENSION_VERSION = "1.0.0";
 const CONFIRMED = "SERVER_CONFIRMED";
 const GATE_OPEN = "OPEN";
-const GATE_START_COMMITTED = "START_COMMITTED";
 
 function fail(code, message = code) {
   const error = new Error(message);
