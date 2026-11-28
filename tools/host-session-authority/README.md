@@ -36,7 +36,7 @@ The adapter returns a verified identity only after proving:
 
 `Auth UID → IdentityCrosswalk → owner_user_id → Actor Identity Mapping → actor_id → actors/{actor_id}`
 
-The relationship is 1:1 in both directions; Actor must be ACTIVE. Caller-supplied owner aliases are rejected by this module. The official Actor path is `actors/{actor_id}`, with `BrewSession.owner_actor_id = actor_id`.
+The relationship is 1:1 in both directions. This module accepts only the normalized adapter DTO state `lifecycleStatus: "ACTIVE"` and `oneToOneVerified: true`. `lifecycleStatus` is an adapter result, not a new Actor field or a newly approved Schema enum. The 06_3 Schema v1.1.0 inspection found `Actor.status` is a string without an allowed-token enum; 02 must provide approved source evidence for the actual stored status token before mapping it to canonical `ACTIVE`. Until that evidence exists, 02 must return an unverified identity and Host Session creation fails closed. Caller-supplied owner aliases are rejected by this module. The official Actor path is `actors/{actor_id}`, with `BrewSession.owner_actor_id = actor_id`.
 
 ## Safety boundary
 
@@ -49,7 +49,7 @@ The relationship is 1:1 in both directions; Actor must be ACTIVE. Caller-supplie
 
 ## 03 logical validation added
 
-- JSON-only Session draft cloning with recursive freezing; cyclic and non-serializable values fail before the persistence transaction opens.
+- Strict JSON Session draft cloning with recursive freezing; undefined/function/symbol values, accessors, sparse arrays, cycles, non-finite numbers, and provider-specific objects fail before the persistence transaction opens.
 - Caller-supplied owner aliases are rejected before any write.
 - Create results require an explicit `replay` boolean; retries validate the existing Gate identity and recognized status.
 - Host Cancel validates the full new Gate winner tuple and validates durable replay results against the exact request.
