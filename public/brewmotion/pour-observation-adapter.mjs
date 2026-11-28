@@ -150,19 +150,25 @@ export class RendererPourObservationAdapter {
       });
     }
 
-    let isThenable = false;
-    try { isThenable = hostReturn !== null && hostReturn !== undefined && typeof hostReturn.then === "function"; }
-    catch (error) {
-      const delivery = Promise.resolve(deliveryResult("FAILED", { code: "HOST_CALLBACK_RESULT_INVALID", error }));
-      return Object.freeze({
-        observationCreated: true,
-        observation,
-        deliveryStatus: "FAILED",
-        delivery
-      });
+    let then;
+    if ((typeof hostReturn === "object" && hostReturn !== null) || typeof hostReturn === "function") {
+      try {
+        // Read the accessor once. Promise.resolve(hostReturn) would read a
+        // stateful then getter a second time and could throw outside this
+        // Adapter's explicit delivery-failure boundary.
+        then = hostReturn.then;
+      } catch (error) {
+        const delivery = Promise.resolve(deliveryResult("FAILED", { code: "HOST_CALLBACK_RESULT_INVALID", error }));
+        return Object.freeze({
+          observationCreated: true,
+          observation,
+          deliveryStatus: "FAILED",
+          delivery
+        });
+      }
     }
 
-    if (!isThenable) {
+    if (typeof then !== "function") {
       const delivery = Promise.resolve(deliveryResult("DELIVERED", { hostResult: hostReturn }));
       return Object.freeze({
         observationCreated: true,
@@ -172,7 +178,16 @@ export class RendererPourObservationAdapter {
       });
     }
 
-    const delivery = Promise.resolve(hostReturn).then(
+    // Invoke the captured method instead of passing the original object
+    // through Promise.resolve(), so its then accessor is not re-read.
+    const hostDelivery = new Promise((resolve, reject) => {
+      try {
+        Reflect.apply(then, hostReturn, [resolve, reject]);
+      } catch (error) {
+        reject(error);
+      }
+    });
+    const delivery = hostDelivery.then(
       hostResult => deliveryResult("DELIVERED", { hostResult }),
       error => deliveryResult("FAILED", { code: "HOST_CALLBACK_REJECTED", error })
     );
