@@ -64,18 +64,20 @@ export function multiplyMatrices(a,b) {
 }
 
 export class StaticSceneRenderer {
-  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #lastPracticeUiUpdate=0; #lastPracticeElapsed=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicBuildCount=0; #dynamicThermalNorm=-1; #getFrameState; #getTimerRuntimeProjection; #lastBaseFrameState=null; #lastTimerProjection=undefined; #lastComposedFrameState=null; #pourObservationAdapter; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #lastPracticeUiUpdate=0; #lastPracticeElapsed=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicBuildCount=0; #dynamicThermalNorm=-1; #getFrameState; #getTimerRuntimeProjection; #onPourObservationResult; #lastBaseFrameState=null; #lastTimerProjection=undefined; #lastComposedFrameState=null; #pourObservationAdapter; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
   #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
   #disposed=false;
 
-  constructor({canvas,dripper="v60",onStatus=()=>{},requestFrame,cancelFrame,ResizeObserverClass,pixelRatioCap=2,getFrameState=()=>null,getTimerRuntimeProjection=()=>null,AudioContextClass,practiceEngine=null,onPracticeUpdate=()=>{},getObservationSessionId=()=>null,onPourObservation=()=>{},createObservationId}) {
+  constructor({canvas,dripper="v60",onStatus=()=>{},requestFrame,cancelFrame,ResizeObserverClass,pixelRatioCap=2,getFrameState=()=>null,getTimerRuntimeProjection=()=>null,AudioContextClass,practiceEngine=null,onPracticeUpdate=()=>{},getObservationSessionId=()=>null,onPourObservation=null,onPourObservationResult=()=>{},createObservationId}) {
     if(!canvas) throw new TypeError("canvas is required");
     if(typeof getFrameState!=="function"||typeof getTimerRuntimeProjection!=="function") throw new TypeError("Frame-state providers must be functions");
+    if(typeof onPourObservationResult!=="function") throw new TypeError("onPourObservationResult must be a function");
     if(!["v60","blueBottle","kalita"].includes(dripper)) throw new RangeError("Unsupported dripper");
     this.#canvas=canvas; this.#dripper=dripper; this.#onStatus=onStatus;
     this.#requestFrame=requestFrame; this.#cancelFrame=cancelFrame; this.#ResizeObserverClass=ResizeObserverClass; this.#pixelRatioCap=pixelRatioCap; this.#getFrameState=getFrameState; this.#getTimerRuntimeProjection=getTimerRuntimeProjection;
     this.#audioEngine=new BrewMotionAudioEngine({AudioContextClass});
     this.#practiceEngine=practiceEngine;this.#onPracticeUpdate=onPracticeUpdate;
+    this.#onPourObservationResult=onPourObservationResult;
     this.#pourObservationAdapter=new RendererPourObservationAdapter({
       getSessionId:getObservationSessionId,
       onObservation:onPourObservation,
@@ -161,7 +163,21 @@ export class StaticSceneRenderer {
           onPouring:value=>{this.#practiceEngine.setPouring(value);this.#canvas.dataset.manualPouring=String(value);},
           onGestureStart:gesture=>this.#pourObservationAdapter.begin(gesture),
           onGestureSample:sample=>this.#pourObservationAdapter.update(sample),
-          onGestureEnd:gesture=>this.#pourObservationAdapter.end(gesture)
+          onGestureEnd:gesture=>{
+            const result=this.#pourObservationAdapter.end(gesture);
+            if(!result.observationCreated) {
+              try{this.#onPourObservationResult(Object.freeze({observationCreated:false,deliveryStatus:result.deliveryStatus,code:result.code}));}catch{}
+              return;
+            }
+            result.delivery.then(delivery=>{
+              try{this.#onPourObservationResult(Object.freeze({
+                observationCreated:true,
+                observationId:result.observation.observationId,
+                deliveryStatus:delivery.status,
+                delivery
+              }));}catch{}
+            });
+          }
         });
         this.#cameraController?.setPointerEnabled(false);
       } catch(error) {
