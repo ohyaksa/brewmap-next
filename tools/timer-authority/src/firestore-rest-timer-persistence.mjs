@@ -162,12 +162,17 @@ function mapOperation(document, sessionId, ownerActorId) {
     throw fail("TIMER_OPERATION_UNVERIFIED");
   }
   requiredText(operation.operationId, "TIMER_OPERATION_ID_INVALID");
+  if (document.name.split("/").at(-1) !== encodeFirestoreOperationKey(operation.operationId)) {
+    throw fail("TIMER_OPERATION_KEY_MISMATCH");
+  }
   requiredText(operation.canonicalRequest, "TIMER_OPERATION_CANONICAL_INVALID");
   if (typeof operation.requestFingerprint !== "string" ||
       !/^[a-f0-9]{64}$/.test(operation.requestFingerprint)) {
     throw fail("TIMER_OPERATION_FINGERPRINT_INVALID");
   }
-  if (!operation.result || typeof operation.result !== "object") {
+  if (!operation.result || typeof operation.result !== "object" ||
+      fields.command !== operation.result.command ||
+      fields.expected_sequence !== operation.result.expectedSequence) {
     throw fail("TIMER_OPERATION_RESULT_INVALID");
   }
   return operation;
