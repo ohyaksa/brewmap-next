@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { perspective, lookAt, multiplyMatrices, dynamicSceneCacheKey } from "../../public/brewmotion/static-scene-renderer.mjs";
+import { perspective, lookAt, multiplyMatrices, dynamicSceneCacheKey, calculateManualBedShape } from "../../public/brewmotion/static-scene-renderer.mjs";
 
 test("perspective returns a finite 4x4 projection matrix",()=>{
   const matrix=perspective(40*Math.PI/180,16/9,0.1,30);
@@ -28,6 +28,21 @@ test("dynamic scene cache key changes when manual pour trail changes",()=>{
   const first=dynamicSceneCacheKey(base,"v60");
   const extended=dynamicSceneCacheKey({...base,manualTrailPoints:[[0,0],[0.1,0.1],[0.2,0.15]]},"v60");
   const otherDripper=dynamicSceneCacheKey(base,"kalita");
+  const nextVisualFrame=dynamicSceneCacheKey(base,"v60",4);
   assert.notEqual(first,extended);
   assert.notEqual(first,otherDripper);
+  assert.notEqual(first,nextVisualFrame,"visual animation frames must invalidate the dynamic scene cache");
+});
+
+
+test("manual coffee bed settles smoothly to DRAINED over the 1.95 6.5-second interval",()=>{
+  assert.deepEqual(calculateManualBedShape({manualWater:0,timeSec:1}),{dome:0,crater:1,phase:"PRE_POUR"});
+  assert.deepEqual(calculateManualBedShape({manualPouring:true,manualWater:12,timeSec:2}),{dome:1,crater:0,phase:"POUR"});
+  const start=calculateManualBedShape({manualWater:12,timeSec:10,lastPourStopTime:10});
+  const middle=calculateManualBedShape({manualWater:12,timeSec:13.25,lastPourStopTime:10});
+  const drained=calculateManualBedShape({manualWater:12,timeSec:16.5,lastPourStopTime:10});
+  assert.deepEqual(start,{dome:1,crater:0,phase:"DRAIN"});
+  assert.equal(middle.dome,0.5);
+  assert.equal(middle.crater,0.5);
+  assert.deepEqual(drained,{dome:0,crater:1,phase:"DRAINED"});
 });

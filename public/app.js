@@ -192,10 +192,12 @@ function bindModule(id, generation) {
         if (generation !== renderGeneration || activeModule !== "brewmotion" || !canvas) return;
         const practiceEngine = new ManualPourPracticeEngine({
           events: [
-            { id: "bloom", type: "bloom", start: 0, water: 60, flowMin: 6, flowMax: 8, dropCm: 4 },
-            { id: "main", type: "standard", start: 8, water: 180, flowMin: 5, flowMax: 7, dropCm: 5 }
+            { id: "PE-001", type: "bloom", start: 0, water: 40, flowMin: 3, flowMax: 4, dropCm: 3, agitation: 2 },
+            { id: "PE-002", type: "heavy", start: 40, water: 80, flowMin: 8, flowMax: 12, dropCm: 6, agitation: 5 },
+            { id: "PE-003", type: "standard", start: 75, water: 90, flowMin: 5, flowMax: 7, dropCm: 4, agitation: 4 },
+            { id: "PE-004", type: "reverse", start: 110, water: 90, flowMin: 6, flowMax: 8, dropCm: 4, agitation: 4 }
           ],
-          totalWaterG: 240,
+          totalWaterG: 300,
           flowMode: "min"
         });
         rendererInstance = new StaticSceneRenderer({
@@ -331,24 +333,51 @@ function bindModule(id, generation) {
     const face = document.querySelector("#timer-face");
     const toggle = document.querySelector("#timer-toggle");
     const reset = document.querySelector("#timer-reset");
+    let lastBeepSec=-1;
+    const previewEventStarts=[40,75,110];
+    const playCue=(frequency,duration,gain)=>{
+      if(previewAudioEnabled)rendererInstance?.playAudioCue(frequency,duration,gain);
+    };
+    const checkAudioCues=(previousTime,currentTime)=>{
+      if(!previewAudioEnabled||!timerRunning)return;
+      const sec=Math.floor(currentTime);
+      if(sec===lastBeepSec)return;
+      for(const eventStart of previewEventStarts){
+        const diff=eventStart-sec;
+        if(diff>=1&&diff<=3){
+          lastBeepSec=sec;playCue(660,0.07,0.05);return;
+        }
+        if(sec===eventStart&&previousTime<eventStart){
+          lastBeepSec=sec;playCue(1046.5,0.15,0.08);return;
+        }
+      }
+      if(sec>=150&&previousTime<150){
+        lastBeepSec=sec;playCue(1318.5,0.25,0.09);
+      }
+    };
     const paint = () => {
       face.textContent = `${String(Math.floor(elapsedSeconds / 60)).padStart(2,"0")}:${String(elapsedSeconds % 60).padStart(2,"0")}`;
       toggle.textContent = timerRunning ? "일시정지" : "시작";
     };
     toggle.addEventListener("click", () => {
       timerRunning = !timerRunning;
-      if (timerRunning) timerInterval = window.setInterval(() => {
-        elapsedSeconds += 1;
-        const currentFace = document.querySelector("#timer-face");
-        if (currentFace) currentFace.textContent = `${String(Math.floor(elapsedSeconds / 60)).padStart(2,"0")}:${String(elapsedSeconds % 60).padStart(2,"0")}`;
-      }, 1000);
-      else window.clearInterval(timerInterval);
+      if (timerRunning) {
+        if(elapsedSeconds===0)playCue(1046.5,0.14,0.08);
+        timerInterval = window.setInterval(() => {
+          const previousTime=elapsedSeconds;
+          elapsedSeconds += 1;
+          const currentFace = document.querySelector("#timer-face");
+          if (currentFace) currentFace.textContent = `${String(Math.floor(elapsedSeconds / 60)).padStart(2,"0")}:${String(elapsedSeconds % 60).padStart(2,"0")}`;
+          checkAudioCues(previousTime,elapsedSeconds);
+        }, 1000);
+      } else window.clearInterval(timerInterval);
       paint();
     });
     reset.addEventListener("click", () => {
       timerRunning = false;
       window.clearInterval(timerInterval);
       elapsedSeconds = 0;
+      lastBeepSec=-1;
       if (manualPourMode) rendererInstance?.setManualPourMode(false);
       rendererInstance?.resetPractice();
       previewPouring = false;

@@ -20,11 +20,12 @@ function makeAudioContextClass() {
   }
   class Context {
     constructor(){this.currentTime=1;this.sampleRate=8000;this.state="running";this.destination={};}
-    createBuffer(channels,length,rate){return {getChannelData:()=>new Float32Array(length)};}
+    createBuffer(channels,length,rate){state.calls.push(["createBuffer",channels,length,rate]);return {getChannelData:()=>new Float32Array(length)};}
     createBufferSource(){return new Node();}
     createBiquadFilter(){return new Node();}
     createGain(){return new Node();}
     createOscillator(){return new Node();}
+
     resume(){state.calls.push(["resume"]);return Promise.resolve();}
     close(){state.closed=true;}
   }
@@ -72,4 +73,18 @@ test("AudioEngine rejects enable after disposal and handles unavailable API",()=
   const engine=new BrewMotionAudioEngine({AudioContextClass});
   engine.dispose();
   assert.throws(()=>engine.enable(),/disposed/);
+});
+
+
+test("AudioEngine matches the 1.95 single filtered-noise sound bed and drip cue",()=>{
+  const {AudioContextClass,state}=makeAudioContextClass();
+  const engine=new BrewMotionAudioEngine({AudioContextClass});
+  engine.enable();
+  const buffers=state.calls.filter(call=>call[0]==="createBuffer");
+  assert.equal(buffers.length,1,"1.95 uses one weighted-noise buffer");
+  engine.update({isPouring:true,isRunning:true,flowRate:9,dropHeightCm:6,activeDrip:true,nowMs:1800});
+  assert.ok(state.calls.some(call=>call[0]==="target"),"pouring state must modulate filter and gain");
+  assert.ok(engine.activeSourceCount>=2,"a drip oscillator should be registered with the loop source");
+  assert.equal(engine.playBeep(1046.5,0.15,0.08),true,"event cue tones must be available");
+  engine.dispose();
 });
