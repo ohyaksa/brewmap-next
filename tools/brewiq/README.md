@@ -47,3 +47,15 @@ No Firebase / Firestore adapter, DB schema changes, API/DTO, UI integration, Bre
 ## Candidate integrity note
 
 At save time, the engine recomputes the candidate with the same configured scaler used to create it. It verifies the resulting Recipe, transformation, unchanged-field list, limitations, and review state before any repository mutation. A configured scaler is therefore not replaced by the default scaler during save validation.
+
+
+## Extraction prediction engine v0.1
+
+- `extraction-prediction.mjs`: separates measured TDS/EY from mass-balance observations and calibrated predictions.
+- Quantitative EY/TDS prediction requires a `VALIDATED` method-specific model, compatible scope, required features and in-domain values.
+- Supported model families: `POUR_OVER`, `AEROPRESS`, `MOKA_POT`. No cross-method coefficients or hard-coded grounds-retention constants are applied.
+- When no calibrated model is supplied, the engine returns `UNAVAILABLE / MODEL_NOT_CALIBRATED` rather than inventing an estimate.
+- With a measured refractometer TDS and beverage mass, measured EY is calculated as TDS (%) × beverage mass (g) ÷ dry dose (g).
+- Without TDS, scale-only input produces brew ratio and a clearly labelled composite mass difference; it does not claim measured TDS/EY.
+
+See [EXTRACTION_PREDICTION_ENGINE_CONTRACT.md](./EXTRACTION_PREDICTION_ENGINE_CONTRACT.md) for model, calibration and measurement requirements.

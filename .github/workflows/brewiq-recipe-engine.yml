@@ -29,6 +29,7 @@ jobs:
           node --check recipe-value.js
           node --check recipe-scaling.js
           node --check recipe-engine.mjs
+          node --check extraction-prediction.mjs
       - name: Run BrewIQ unit tests
         working-directory: tools/brewiq
         run: npm test
