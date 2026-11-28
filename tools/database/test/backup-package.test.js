@@ -221,3 +221,25 @@ test("rejects unrecognized payload and manifest properties during verification",
   assert.equal(verifyBackupPackage(payloadExtra).valid, false);
   assert.equal(verifyBackupPackage(manifestExtra).valid, false);
 });
+
+
+test("rejects unexpected backup envelope properties and unsafe envelope accessors", () => {
+  const backup = createBackupPackage({
+    recordsByCollection,
+    createdAt: "2026-11-28T00:00:00.000Z",
+    backupId: "backup-envelope-shape"
+  });
+  const extraEnvelope = { ...backup, status: "trusted" };
+  assert.equal(verifyBackupPackage(extraEnvelope).valid, false);
+
+  const accessorEnvelope = {};
+  Object.defineProperty(accessorEnvelope, "manifest", {
+    enumerable: true,
+    get() { throw new Error("envelope getter must not execute"); }
+  });
+  Object.defineProperty(accessorEnvelope, "payload", {
+    enumerable: true,
+    value: backup.payload
+  });
+  assert.equal(verifyBackupPackage(accessorEnvelope).valid, false);
+});
