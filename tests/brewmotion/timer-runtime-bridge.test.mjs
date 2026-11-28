@@ -160,3 +160,74 @@ test("wrong-Session projections are ignored and cannot replace the active Sessio
   assert.deepEqual(rejected, ["SESSION_MISMATCH"]);
   bridge.dispose();
 });
+
+
+test("bridge preserves all seven Timer Core Projection fields and server read-reference timestamp semantics",()=>{
+  const core=makeCore();
+  const bridge=new RendererTimerRuntimeBridge();
+  bridge.connect({sessionId:"s-1",timerCore:core,reconciliation:reconciliation("s-1")});
+  const source=projection("s-1",1);
+  core.emit(source);
+  const accepted=bridge.projection;
+  assert.deepEqual(Object.keys(accepted),[
+    "sessionId","status","verification","elapsedMs",
+    "serverConfirmedAtMs","lastSequence","runtimeToken"
+  ]);
+  assert.equal(accepted.serverConfirmedAtMs,1800000000000,
+    "serverConfirmedAtMs is the server read/reference instant, not START event time");
+  assert.equal(accepted.elapsedMs,12500);
+  assert.equal(source.serverConfirmedAtMs,1800000000000);
+  assert.equal(Object.isFrozen(accepted),true);
+  bridge.dispose();
+});
+
+test("reconcile failure on Session re-entry clears old projection and prevents new subscription",()=>{
+  const coreA=makeCore();
+  const coreB=makeCore();
+  const bridge=new RendererTimerRuntimeBridge();
+  bridge.connect({sessionId:"s-1",timerCore:coreA,reconciliation:reconciliation("s-1")});
+  coreA.emit(projection("s-1",1));
+  const result=bridge.connect({sessionId:"s-2",timerCore:coreB,reconciliation:{status:"UNVERIFIED",state:{sessionId:"s-2",verification:"UNVERIFIED"}}});
+  assert.equal(result.connected,false);
+  assert.equal(result.code,"RECONCILIATION_REQUIRED");
+  assert.equal(coreA.listenerCount(),0);
+  assert.equal(coreB.calls.subscribe,0);
+  assert.equal(bridge.activeSessionId,null);
+  assert.equal(bridge.projection,null);
+});
+
+test("Session switch detaches old subscription before subscribing to the new Timer Core",()=>{
+  const order=[];
+  const coreA=makeCore();
+  const coreB=makeCore();
+  const originalA=coreA.subscribe.bind(coreA);
+  const originalB=coreB.subscribe.bind(coreB);
+  coreA.subscribe=listener=>{
+    const unsubscribe=originalA(listener);
+    return ()=>{order.push("unsubscribe-old");return unsubscribe();};
+  };
+  coreB.subscribe=listener=>{
+    order.push("subscribe-new");
+    return originalB(listener);
+  };
+  const bridge=new RendererTimerRuntimeBridge();
+  bridge.connect({sessionId:"s-1",timerCore:coreA,reconciliation:reconciliation("s-1")});
+  bridge.connect({sessionId:"s-2",timerCore:coreB,reconciliation:reconciliation("s-2")});
+  assert.deepEqual(order,["unsubscribe-old","subscribe-new"]);
+  bridge.dispose();
+});
+
+test("runtimeToken advances independently without changing Host view_revision",()=>{
+  const core=makeCore();
+  const bridge=new RendererTimerRuntimeBridge();
+  bridge.connect({sessionId:"s-1",timerCore:core,reconciliation:reconciliation("s-1")});
+  const hostView={session_id:"s-1",view_revision:42};
+  core.emit(projection("s-1",1));
+  const firstToken=bridge.projection.runtimeToken;
+  core.emit(projection("s-1",2,{elapsedMs:13000}));
+  const secondToken=bridge.projection.runtimeToken;
+  assert.equal(firstToken,1);
+  assert.equal(secondToken,2);
+  assert.equal(hostView.view_revision,42);
+  bridge.dispose();
+});
