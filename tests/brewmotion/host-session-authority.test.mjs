@@ -65,8 +65,6 @@ function fixture(overrides = {}) {
   const authority = createHostSessionAuthority({
     persistence,
     timerAuthority,
-    createSessionId: () => "session-1",
-    createOperationId: () => "cancel-op-1",
     readServerUtcMs: () => 123456,
     ...overrides.dependencies
   });
@@ -75,7 +73,7 @@ function fixture(overrides = {}) {
 
 test("createBrewSession creates parent and OPEN Gate in one transaction", async () => {
   const { authority, calls } = fixture();
-  const result = await authority.createBrewSession({ sessionDraft: { source: "manual" } });
+  const result = await authority.createBrewSession({ sessionId: "session-1", operationId: "create-op-1", sessionDraft: { source: "manual" } });
   assert.equal(result.gateStatus, "OPEN");
   assert.deepEqual(calls, [
     "create-tx:begin", "resolve-actor", "create-parent", "stage-open-gate", "create-tx:commit"
@@ -85,7 +83,7 @@ test("createBrewSession creates parent and OPEN Gate in one transaction", async 
 test("createBrewSession rejects caller-supplied owner identity", async () => {
   const { authority, calls } = fixture();
   await assert.rejects(
-    authority.createBrewSession({ sessionDraft: { owner_actor_id: "forged" } }),
+    authority.createBrewSession({ sessionId: "session-1", operationId: "create-op-1", sessionDraft: { owner_actor_id: "forged" } }),
     { code: "HOST_SESSION_OWNER_INJECTION_REJECTED" }
   );
   assert.deepEqual(calls, []);
@@ -105,7 +103,7 @@ test("unverified Actor mapping prevents parent creation", async () => {
       }
     }
   });
-  await assert.rejects(authority.createBrewSession({ sessionDraft: {} }), { code: "HOST_OWNER_ACTOR_UNVERIFIED" });
+  await assert.rejects(authority.createBrewSession({ sessionId: "session-1", operationId: "create-op-1", sessionDraft: {} }), { code: "HOST_OWNER_ACTOR_UNVERIFIED" });
   assert.deepEqual(calls, []);
 });
 
@@ -134,7 +132,7 @@ test("Gate initialization failure rejects the whole create transaction callback"
 
 test("Host Cancel stages shared Gate and Host result in the same transaction", async () => {
   const { authority, calls } = fixture();
-  const result = await authority.cancelSession({ sessionId: "session-1", reason: "USER_CANCELLED" });
+  const result = await authority.cancelSession({ sessionId: "session-1", operationId: "cancel-op-1", reason: "USER_CANCELLED" });
   assert.equal(result.replay, false);
   assert.deepEqual(calls, [
     "cancel-tx:begin", "assert-owner", "stage-cancel-gate", "persist-cancel-result", "cancel-tx:commit"
@@ -158,7 +156,7 @@ test("Host Cancel does not persist a second result on exact replay", async () =>
       }
     }
   });
-  const result = await authority.cancelSession({ sessionId: "session-1" });
+  const result = await authority.cancelSession({ sessionId: "session-1", operationId: "cancel-op-1" });
   assert.equal(result.replay, true);
   assert.deepEqual(calls, []);
 });
