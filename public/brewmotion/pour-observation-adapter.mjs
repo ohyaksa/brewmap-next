@@ -29,8 +29,7 @@ export class RendererPourObservationAdapter {
   #maxSamples;
   #active = null;
   #disposed = false;
-  #trackedSessionId = null;
-  #issuedObservationIds = new Set();
+  #issuedObservationIdsBySession = new Map();
 
   constructor({
     getSessionId = () => null,
@@ -68,9 +67,10 @@ export class RendererPourObservationAdapter {
     if (typeof sessionId !== "string" || sessionId.trim() === "") {
       return Object.freeze({ accepted: false, code: "NO_ACTIVE_COMMITTED_SESSION" });
     }
-    if (this.#trackedSessionId !== sessionId) {
-      this.#trackedSessionId = sessionId;
-      this.#issuedObservationIds.clear();
+    let issuedIds = this.#issuedObservationIdsBySession.get(sessionId);
+    if (!issuedIds) {
+      issuedIds = new Set();
+      this.#issuedObservationIdsBySession.set(sessionId, issuedIds);
     }
     let observationId;
     try { observationId = this.#createObservationId(); }
@@ -78,10 +78,10 @@ export class RendererPourObservationAdapter {
     if (typeof observationId !== "string" || observationId.trim() === "") {
       return Object.freeze({ accepted: false, code: "OBSERVATION_ID_UNAVAILABLE" });
     }
-    if (this.#issuedObservationIds.has(observationId)) {
+    if (issuedIds.has(observationId)) {
       return Object.freeze({ accepted: false, code: "OBSERVATION_ID_DUPLICATE" });
     }
-    this.#issuedObservationIds.add(observationId);
+    issuedIds.add(observationId);
     const sample = Object.freeze({
       sampleSequence: 1,
       bedX,
@@ -265,8 +265,7 @@ export class RendererPourObservationAdapter {
     if (this.#disposed) return false;
     this.#disposed = true;
     this.#active = null;
-    this.#issuedObservationIds.clear();
-    this.#trackedSessionId = null;
+    this.#issuedObservationIdsBySession.clear();
     return true;
   }
 }
