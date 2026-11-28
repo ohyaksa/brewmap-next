@@ -229,16 +229,6 @@ export function createCloudflareTimerWorkerHandler({
       return jsonResponse(result, 200, corsHeaders);
     } catch (error) {
       const response = errorResponse(error);
-      if (env?.BREWMAP_DEBUG_ERRORS === "true") {
-        const mapped = await response.json();
-        return jsonResponse({
-          ...mapped,
-          diagnostic: {
-            code: error?.code || null,
-            message: String(error?.message || "unknown").slice(0, 300),
-          },
-        }, response.status);
-      }
       return new Response(response.body, {
         status: response.status,
         headers: new Headers([
