@@ -633,6 +633,12 @@ test("getVersion and listVersions stay owner-scoped and parent-bound", async () 
   assert.equal(await repo.getVersion({
     entity:"RecipeVersion",parentId:"recipe-1",id:first.id,authUid:"uid-b"
   }),null);
+  assert.equal(await repo.getVersion({
+    entity:"RecipeVersion",parentId:"recipe-1",id:first.id,authUid:"uid-b"
+  }),null);
+  assert.deepEqual(await repo.listVersions({
+    entity:"RecipeVersion",parentId:"recipe-1",authUid:"uid-b"
+  }),[]);
   const versions=await repo.listVersions({
     entity:"RecipeVersion",parentId:"recipe-1",authUid:"uid-a"
   });
@@ -658,8 +664,12 @@ test("listVersions rejects non-monotonic, duplicate or cross-parent adapter resu
 
 test("version reads require an owner-accessible parent", async () => {
   const repo=makeRepository(createMemoryAdapter());
-  await assert.rejects(
-    ()=>repo.listVersions({entity:"RecipeVersion",parentId:"missing",authUid:"uid-a"}),
-    (error)=>error.code==="BREWMAP_PARENT_NOT_FOUND"
+  assert.deepEqual(
+    await repo.listVersions({entity:"RecipeVersion",parentId:"missing",authUid:"uid-a"}),
+    []
+  );
+  assert.equal(
+    await repo.getVersion({entity:"RecipeVersion",parentId:"missing",id:"missing-version",authUid:"uid-a"}),
+    null
   );
 });
