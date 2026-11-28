@@ -106,6 +106,20 @@ function createFixture({ oneToOneVerified = true } = {}) {
   memory.seed("brew_sessions/session-1", {
     owner_actor_id: "actor-1",
   });
+  // Host/BrewSession initialization owns creation of the initial OPEN Gate.
+  memory.seed("brew_sessions/session-1/host_session_gate/current", {
+    extension_id: "BM-SDB-RAE",
+    extension_version: "1.0.0",
+    brew_session_id: "session-1",
+    owner_actor_id: "actor-1",
+    gate_revision: 0,
+    status: "OPEN",
+    winner_kind: null,
+    winning_operation_id: null,
+    request_fingerprint: null,
+    committed_at_server_utc_ms: null,
+    result: null,
+  });
   const persistence = createFirestoreRestTimerPersistence({
     client: memory.client,
     projectId: "p",
@@ -119,6 +133,8 @@ function createFixture({ oneToOneVerified = true } = {}) {
       oneToOneVerified,
     }),
     now: () => 1_800_000_000_000,
+    // Synthetic unit fixture only; remote Host Cancel writer integration remains unverified.
+    hostCancelGateIntegrationVerified: true,
   });
   let serverUtc = 1_800_000_000_000;
   let eventCounter = 0;
@@ -226,9 +242,12 @@ test("pre-start Host Cancel winner blocks Timer START with no Timer writes", asy
     brew_session_id: "session-1",
     owner_actor_id: "actor-1",
     gate_revision: 1,
-    start_cancel_state: "CANCELLED_BEFORE_START",
-    timer_start_operation_id: null,
-    host_cancel_operation_id: "host-cancel-1",
+    status: "CANCEL_COMMITTED",
+    winner_kind: "HOST_CANCEL",
+    winning_operation_id: "host-cancel-1",
+    request_fingerprint: "a".repeat(64),
+    committed_at_server_utc_ms: 1_800_000_000_000,
+    result: { command: "HOST_CANCEL", operationId: "host-cancel-1" },
   });
 
   await assert.rejects(
