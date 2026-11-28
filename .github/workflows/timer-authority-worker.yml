@@ -62,4 +62,4 @@ jobs:
           --only firestore
           --project demo-brewmap-next
           --config firebase.emulator.json
-          "node --test ../../tests/timer-authority/cloudflare-worker-firestore-emulator.test.mjs ../../tests/timer-authority/host-session-authority-firestore-emulator.test.mjs"
+          "node --test ../../tests/timer-authority/cloudflare-worker-firestore-emulator.test.mjs && node --test ../../tests/timer-authority/host-session-authority-firestore-emulator.test.mjs"
