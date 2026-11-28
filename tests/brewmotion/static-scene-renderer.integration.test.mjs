@@ -359,3 +359,33 @@ test("late Host Observation delivery completion is ignored after Renderer dispos
   assert.deepEqual(deliveryResults.map(result=>result.deliveryStatus),["PENDING"],
     "a Promise completion after dispose must not call Renderer/UI observers");
 });
+
+test("Renderer Safe-Stop drops active Observation and permanently blocks Manual Pour re-entry", () => {
+  const practiceEngine=new ManualPourPracticeEngine({
+    events:[{id:"bloom",type:"bloom",start:0,water:60,flowMin:6,flowMax:8,dropCm:4}],
+    totalWaterG:60,flowMode:"min"
+  });
+  let hostCalls=0;
+  const deliveryResults=[];
+  const h=makeHarness({
+    practiceEngine,
+    getFrameState:()=>({enabled:true,timeSec:4,isRunning:true,waterRatio:0,extractedRatio:0,agitation:3}),
+    getObservationSessionId:()=>"session-1",
+    createObservationId:()=>"obs-safe-stop",
+    onPourObservation:()=>{hostCalls+=1;return {accepted:true};},
+    onPourObservationResult:result=>deliveryResults.push(result)
+  });
+  h.renderer.mount();
+  assert.equal(h.renderer.setManualPourMode(true),true);
+  h.canvas.emit("pointerdown",{button:0,pointerId:83,clientX:200,clientY:130,timeStamp:10});
+
+  h.setContextLost();
+  h.canvas.emit("webglcontextlost",{});
+  assert.equal(h.renderer.running,false);
+  assert.equal(hostCalls,0,"Safe-Stop must not deliver the unfinished gesture");
+  assert.deepEqual(deliveryResults,[]);
+  assert.equal(h.renderer.setManualPourMode(true),false,
+    "a terminally stopped Renderer cannot reattach Manual Pour input");
+  assert.equal(h.listeners.has("pointerdown"),false);
+  h.renderer.dispose();
+});
