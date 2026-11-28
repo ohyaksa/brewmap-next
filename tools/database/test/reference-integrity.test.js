@@ -107,3 +107,21 @@ test("rejects blank and non-string reference identifiers", () => {
     );
   }
 });
+
+
+test("rejects whitespace-padded logical identifiers and owner keys", () => {
+  assert.throws(
+    () => assertBeanLotRelationship({
+      beanMaster: { id: " bean-1 ", ownerUserId: "owner-1" },
+      coffeeLot: { id: "lot-1", beanId: " bean-1 ", ownerUserId: "owner-1" }
+    }),
+    { code: DATA_ERROR_CODES.RELATIONSHIP_INVALID }
+  );
+  assert.throws(
+    () => assertBeanLotRelationship({
+      beanMaster: { id: "bean-1", ownerUserId: " owner-1 " },
+      coffeeLot: { id: "lot-1", beanId: "bean-1", ownerUserId: " owner-1 " }
+    }),
+    { code: DATA_ERROR_CODES.RELATIONSHIP_INVALID }
+  );
+});
