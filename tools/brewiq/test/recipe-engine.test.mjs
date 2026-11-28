@@ -1,0 +1,258 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRecipeEngine } from "../recipe-engine.mjs";
+
+const sourceRecipe = Object.freeze({
+  brew_method: "POUR_OVER",
+  dose_g: 15,
+  contact_water_g: 250,
+  water_temp_c: 93,
+  brew_time_s: 150,
+  grinder_setting: "Model-X / 18",
+  pour_steps: Object.freeze([
+    Object.freeze({ label: "Bloom", amount_g: 45 }),
+    Object.freeze({ label: "Main", amount_g: 205 })
+  ])
+});
+
+function createMemoryRecipeRepository() {
+  const recipes = new Map();
+  const versions = new Map();
+  const operations = new Map();
+  let nextRecipe = 1;
+  let nextVersion = 1;
+
+  return {
+    async getRecipe({ authUid, recipeId }) {
+      const item = recipes.get(recipeId);
+      return item && item.ownerUid === authUid ? { id: item.id } : null;
+    },
+
+    async appendRecipeVersionAtomically(input) {
+      const parent = recipes.get(input.recipeId);
+      if (!parent || parent.ownerUid !== input.authUid) {
+        const error = new Error("Recipe not found");
+        error.code = "BREWIQ_RECIPE_NOT_FOUND";
+        throw error;
+      }
+
+      const request = JSON.stringify({
+        recipeId: input.recipeId,
+        recipeSnapshot: input.recipeSnapshot,
+        transformation: input.transformation,
+        sourceRecipeDigest: input.sourceRecipeDigest,
+        candidateDigest: input.candidateDigest,
+        provenance: input.provenance
+      });
+      const key = input.authUid + "|" + input.recipeId + "|" + input.operationId;
+      if (operations.has(key)) {
+        const previous = operations.get(key);
+        if (previous.request !== request) {
+          const error = new Error("operation conflict");
+          error.code = "OPERATION_ID_CONFLICT";
+          throw error;
+        }
+        return structuredClone(previous.result);
+      }
+
+      const prior = versions.get(input.recipeId) ?? [];
+      const record = {
+        id: "version-" + nextVersion++,
+        recipeId: input.recipeId,
+        versionNumber: prior.length + 1,
+        snapshot: structuredClone(input.recipeSnapshot),
+        transformation: structuredClone(input.transformation),
+        provenance: structuredClone(input.provenance)
+      };
+      prior.push(record);
+      versions.set(input.recipeId, prior);
+      operations.set(key, { request, result: structuredClone(record) });
+      return structuredClone(record);
+    },
+
+    async createRecipeWithInitialVersionAtomically(input) {
+      const recipeId = "recipe-" + nextRecipe++;
+      const version = {
+        id: "version-" + nextVersion++,
+        recipeId,
+        versionNumber: 1,
+        snapshot: structuredClone(input.recipeSnapshot),
+        provenance: structuredClone(input.provenance)
+      };
+      recipes.set(recipeId, { id: recipeId, ownerUid: input.authUid });
+      versions.set(recipeId, [version]);
+      return { recipe: { id: recipeId }, version };
+    },
+
+    inspect() {
+      return structuredClone({
+        recipes: [...recipes.values()],
+        versions: [...versions.entries()],
+        operations: [...operations.entries()]
+      });
+    }
+  };
+}
+
+function confirmed(candidate, extra = {}) {
+  return {
+    userConfirmed: true,
+    candidateDigest: candidate.candidateDigest,
+    ...extra
+  };
+}
+
+test("creates a deterministic, immutable scaling candidate with content digest", () => {
+  const engine = createRecipeEngine({ repository:createMemoryRecipeRepository() });
+  const candidate = engine.createScalingCandidate({ recipe:sourceRecipe, targetDoseG:30 });
+  assert.equal(candidate.recipe.dose_g,30);
+  assert.equal(candidate.recipe.contact_water_g,500);
+  assert.equal(candidate.sourceRecipeDigest.length,64);
+  assert.equal(candidate.candidateDigest.length,64);
+  assert.equal(candidate.candidateStatus,"REVIEW_REQUIRED");
+  assert.equal(Object.isFrozen(candidate.recipe.pour_steps[0]),true);
+  assert.notEqual(candidate.recipe.pour_steps,sourceRecipe.pour_steps);
+});
+
+test("requires explicit confirmation of the exact candidate before appending", async () => {
+  const repository=createMemoryRecipeRepository();
+  const engine=createRecipeEngine({repository});
+  const candidate=engine.createScalingCandidate({recipe:sourceRecipe,targetDoseG:30});
+  await assert.rejects(
+    () => engine.appendReviewedCandidate({
+      authUid:"uid-1",recipeId:"recipe-1",operationId:"op-1",candidate,
+      confirmation:{userConfirmed:true,candidateDigest:"0".repeat(64),pourStepsReviewed:true}
+    }),
+    (error) => error.code==="BREWIQ_USER_CONFIRMATION_REQUIRED"
+  );
+});
+
+test("requires explicit review of unchanged pour_steps before version save", async () => {
+  const repository=createMemoryRecipeRepository();
+  const engine=createRecipeEngine({repository});
+  const created=await engine.createManualRecipeWithInitialVersion({
+    authUid:"uid-1",operationId:"create-1",recipeSnapshot:sourceRecipe
+  });
+  const recipeId=created.record.recipe.id;
+  const candidate=engine.createScalingCandidate({recipe:sourceRecipe,targetDoseG:30});
+  await assert.rejects(
+    () => engine.appendReviewedCandidate({
+      authUid:"uid-1",recipeId,operationId:"append-1",candidate,
+      confirmation:confirmed(candidate)
+    }),
+    (error) => error.code==="BREWIQ_POUR_STEPS_REVIEW_REQUIRED"
+  );
+  const saved=await engine.appendReviewedCandidate({
+    authUid:"uid-1",recipeId,operationId:"append-1",candidate,
+    confirmation:confirmed(candidate,{pourStepsReviewed:true})
+  });
+  assert.equal(saved.status,"APPENDED");
+  assert.equal(saved.record.versionNumber,2);
+});
+
+test("creates a manual Recipe and its initial immutable RecipeVersion atomically through the DB port", async () => {
+  const repository=createMemoryRecipeRepository();
+  const engine=createRecipeEngine({repository});
+  const created=await engine.createManualRecipeWithInitialVersion({
+    authUid:"uid-7",operationId:"manual-create-1",
+    recipeSnapshot:sourceRecipe,
+    provenance:{kind:"MANUAL_ENTRY"}
+  });
+  assert.equal(created.status,"CREATED");
+  assert.equal(created.record.version.recipeId,created.record.recipe.id);
+  assert.equal(created.record.version.versionNumber,1);
+  assert.equal(Object.isFrozen(created.record.version.snapshot.pour_steps[0]),true);
+});
+
+test("appends new versions without exposing update/delete methods", async () => {
+  const repository=createMemoryRecipeRepository();
+  const engine=createRecipeEngine({repository});
+  const created=await engine.createManualRecipeWithInitialVersion({
+    authUid:"uid-1",operationId:"create",recipeSnapshot:sourceRecipe
+  });
+  const recipeId=created.record.recipe.id;
+  const candidate=engine.createScalingCandidate({
+    recipe:{brew_method:"POUR_OVER",dose_g:15,contact_water_g:250},
+    targetDoseG:30
+  });
+  const saved=await engine.appendReviewedCandidate({
+    authUid:"uid-1",recipeId,operationId:"append-2",candidate,
+    confirmation:confirmed(candidate)
+  });
+  assert.equal(saved.record.versionNumber,2);
+  assert.equal(typeof engine.updateRecipeVersion,"undefined");
+  assert.equal(typeof engine.deleteRecipeVersion,"undefined");
+});
+
+test("operation replay returns the original version result; changed reuse conflicts", async () => {
+  const repository=createMemoryRecipeRepository();
+  const engine=createRecipeEngine({repository});
+  const created=await engine.createManualRecipeWithInitialVersion({
+    authUid:"uid-1",operationId:"create",recipeSnapshot:sourceRecipe
+  });
+  const recipeId=created.record.recipe.id;
+  const candidate=engine.createScalingCandidate({
+    recipe:{brew_method:"POUR_OVER",dose_g:15,contact_water_g:250},
+    targetDoseG:30
+  });
+  const input={
+    authUid:"uid-1",recipeId,operationId:"stable-op",candidate,
+    confirmation:confirmed(candidate)
+  };
+  const first=await engine.appendReviewedCandidate(input);
+  const replay=await engine.appendReviewedCandidate(input);
+  assert.deepEqual(replay,first);
+  assert.equal(repository.inspect().versions[0][1].length,2);
+
+  const other=engine.createScalingCandidate({
+    recipe:{brew_method:"POUR_OVER",dose_g:15,contact_water_g:300},
+    targetDoseG:30
+  });
+  await assert.rejects(
+    () => engine.appendReviewedCandidate({...input,candidate:other,confirmation:confirmed(other)}),
+    (error) => error.code==="OPERATION_ID_CONFLICT"
+  );
+});
+
+test("foreign/missing Recipe is not appendable", async () => {
+  const engine=createRecipeEngine({repository:createMemoryRecipeRepository()});
+  const candidate=engine.createScalingCandidate({
+    recipe:{brew_method:"POUR_OVER",dose_g:15,contact_water_g:250},
+    targetDoseG:30
+  });
+  await assert.rejects(
+    () => engine.appendReviewedCandidate({
+      authUid:"uid-foreign",recipeId:"unknown",operationId:"op",candidate,
+      confirmation:confirmed(candidate)
+    }),
+    (error) => error.code==="BREWIQ_RECIPE_NOT_FOUND"
+  );
+});
+
+test("candidate tampering is detected before any repository mutation", async () => {
+  const repository=createMemoryRecipeRepository();
+  const engine=createRecipeEngine({repository});
+  const created=await engine.createManualRecipeWithInitialVersion({
+    authUid:"uid-1",operationId:"create",recipeSnapshot:sourceRecipe
+  });
+  const candidate=engine.createScalingCandidate({
+    recipe:{brew_method:"POUR_OVER",dose_g:15,contact_water_g:250},
+    targetDoseG:30
+  });
+  const altered={
+    ...candidate,
+    recipe:{...candidate.recipe,contact_water_g:999}
+  };
+  await assert.rejects(
+    () => engine.appendReviewedCandidate({
+      authUid:"uid-1",recipeId:created.record.recipe.id,operationId:"op",candidate:altered,
+      confirmation:confirmed(altered)
+    }),
+    (error) => error.code==="BREWIQ_CANDIDATE_DIGEST_MISMATCH"
+  );
+  assert.equal(repository.inspect().versions[0][1].length,1);
+});
+
+test("rejects incomplete persistence ports at construction", () => {
+  assert.throws(() => createRecipeEngine({repository:{}}), TypeError);
+});
