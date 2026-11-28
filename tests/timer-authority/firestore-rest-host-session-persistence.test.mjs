@@ -137,6 +137,7 @@ test("Host create adapter writes BrewSession and OPEN Gate in one REST transacti
     const actor = await tx.resolveOwnerActor();
     const parent = await tx.createBrewSession({
       sessionId,
+      operationId: "create-operation-1",
       ownerActorId: actor.ownerActorId,
       sessionDraft: { brew_type: "POUR_OVER" },
     });
@@ -163,6 +164,7 @@ test("exact Host create replay verifies existing BrewSession and OPEN Gate witho
     const actor = await tx.resolveOwnerActor();
     const parent = await tx.createBrewSession({
       sessionId,
+      operationId: "create-operation-1",
       ownerActorId: actor.ownerActorId,
       sessionDraft: { brew_type: "POUR_OVER" },
     });
@@ -190,6 +192,7 @@ test("Host create adapter rolls back parent when OPEN Gate staging fails", async
       const actor = await tx.resolveOwnerActor();
       const parent = await tx.createBrewSession({
         sessionId,
+        operationId: "create-operation-1",
         ownerActorId: actor.ownerActorId,
         sessionDraft: {},
       });
@@ -211,7 +214,7 @@ test("Actor not ACTIVE or non-unique mapping fails before BrewSession writes", a
     await assert.rejects(
       adapter.runCreateBrewSessionTransaction(async (tx) => {
         const actor = await tx.resolveOwnerActor();
-        return tx.createBrewSession({ sessionId, ownerActorId: actor.ownerActorId, sessionDraft: {} });
+        return tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: {} });
       }),
     );
     assert.equal(documents.has("brew_sessions/" + documentId), false);
@@ -223,7 +226,7 @@ test("Host Cancel writes durable result to the same shared Gate transaction", as
   const { adapter, documents, committedWrites } = fixture();
   await adapter.runCreateBrewSessionTransaction(async (tx) => {
     const actor = await tx.resolveOwnerActor();
-    const parent = await tx.createBrewSession({ sessionId, ownerActorId: actor.ownerActorId, sessionDraft: {} });
+    const parent = await tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: {} });
     await tx.stageOpenGate({ sessionId, sessionDocumentId: parent.sessionDocumentId, ownerScopeId: actor.ownerScopeId });
   });
   committedWrites.length = 0;
@@ -267,7 +270,7 @@ test("Host Cancel cannot commit after Timer START has won the shared Gate", asyn
   const { adapter, committedWrites } = fixture();
   await adapter.runCreateBrewSessionTransaction(async (tx) => {
     const actor = await tx.resolveOwnerActor();
-    const parent = await tx.createBrewSession({ sessionId, ownerActorId: actor.ownerActorId, sessionDraft: {} });
+    const parent = await tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: {} });
     await tx.stageOpenGate({ sessionId, sessionDocumentId: parent.sessionDocumentId, ownerScopeId: actor.ownerScopeId });
   });
   const gatePath = "brew_sessions/" + documentId + "/host_session_gate/current";
