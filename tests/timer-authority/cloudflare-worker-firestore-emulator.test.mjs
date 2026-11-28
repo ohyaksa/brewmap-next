@@ -71,7 +71,11 @@ async function emulatorFetch(url, init = {}) {
   }
   const headers = new Headers(init.headers || {});
   headers.set("authorization", "Bearer owner");
-  return fetch(url, { ...init, headers });
+  const response = await fetch(url, { ...init, headers });
+  if (!response.ok) {
+    console.error("EMULATOR_REST_FAILURE", init.method || "GET", urlText, response.status, await response.clone().text());
+  }
+  return response;
 }
 
 const docsRoot = EMULATOR_ROOT + "/v1/projects/" + PROJECT_ID +
@@ -155,7 +159,7 @@ test("Worker handler commits Timer START through Firestore REST Emulator and rea
     command: "START", operationId: "worker-start-1", expectedSequence: 0,
   });
   const startBody = await start.json();
-  assert.equal(start.status, 200);
+  assert.equal(start.status, 200, JSON.stringify(startBody));
   assert.equal(startBody.verification, "SERVER_CONFIRMED");
   assert.equal(startBody.sequence, 1);
   assert.equal(startBody.event.type, "START");
@@ -217,6 +221,6 @@ test("pre-start Host Cancel gate blocks Timer START in the Firestore Emulator", 
     command: "START", operationId: "after-cancel-start", expectedSequence: 0,
   });
   const body = await start.json();
-  assert.equal(start.status, 409);
+  assert.equal(start.status, 409, JSON.stringify(body));
   assert.equal(body.error, "TIMER_TRANSITION_REJECTED");
 });
