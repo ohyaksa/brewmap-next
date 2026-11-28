@@ -328,10 +328,11 @@ The seven decisions in the 00_10 final decision are accepted as implementation c
 - Worker Firestore Emulator tests are present and use synthetic Auth/OAuth and Host fixtures. They do not prove production identity mapping or Host Cancel writer integration.
 
 **CI evidence**
-- Timer Worker unit suite passed on workflow run #19 (the Firestore REST/Auth/Timer adapter unit step completed successfully).
-- The Firestore Emulator integration step failed on run #19: Worker requests returned HTTP 403. The exact emulator REST denial is being diagnosed; no Emulator integration pass is claimed.
-- Earlier run #16 had unit tests passing after the Gate contract changes but the Emulator step still failed. Subsequent diagnostic run #20/#21 is pending or in progress; final results must be reported separately.
-- DB Safety Core CI has separate runs and must not be conflated with Timer Worker Emulator evidence.
+- Timer Worker unit suite passed on runs #19, #20, #21, #24 and #26; this covers Mock/Unit behavior only.
+- Emulator runs #19/#20/#21 failed because the Worker test used the default Google Firestore API root rather than the local Emulator endpoint. The handler now accepts FIRESTORE_API_ROOT and the test explicitly points it to the Emulator.
+- Emulator run #26 reached the Emulator endpoint but returned the generic UNVERIFIED / AUTHORITY_UNAVAILABLE response. An opt-in diagnostic log has been added for the next run (#28) to identify the underlying adapter error. No Emulator integration pass is claimed.
+- Run #24's Emulator step remained in progress at the last status check; run #28 is the diagnostic follow-up.
+- DB Safety Core CI is independent and must not be conflated with Timer Worker Emulator evidence.
 
 **Blocked / fail-closed**
 - The actual physical locator/field mapping for IdentityCrosswalk, USER_ACCOUNT, Actor and BrewSession is still not proven. The Worker requires an injected resolver; no production resolver is enabled.
