@@ -139,6 +139,7 @@ function normalizeContext(context) {
  * - get({ entity, id, ownerContext })
  * - list({ entity, criteria, ownerContext })
  * - create({ entity, operationId, record, ownerContext })
+ * - createRelated({ entity, operationId, record, references, ownerContext })
  * - update({ entity, id, patch, ownerContext, assertMutable })
  * - appendVersion({ entity, parentEntity, parentId, operationId, snapshot, provenance, ownerContext })
  * - createWithInitialVersion({ parentEntity, versionEntity, operationId, parentRecord, versionSnapshot, provenance, ownerContext })
@@ -157,11 +158,15 @@ export function createBrewMapRepositoryPorts({
   adapter,
   validators,
   isImmutable = () => false,
-  assertCoffeeNoteSessionLink
+  assertCoffeeNoteSessionLink,
+  assertEntityReferences
 } = {}) {
   if (typeof resolveOwnerContext !== "function") throw new TypeError("resolveOwnerContext is required");
   assertAdapter(adapter);
   if (typeof isImmutable !== "function") throw new TypeError("isImmutable must be a function");
+  if (assertEntityReferences !== undefined && typeof assertEntityReferences !== "function") {
+    throw new TypeError("assertEntityReferences must be a function");
+  }
 
   async function ownerFor(authUid) {
     requiredString(authUid, "authUid");
@@ -210,6 +215,59 @@ export function createBrewMapRepositoryPorts({
         ownerContext: context
       });
       return assertOwnerResult(created, context, "create(" + entity + ")");
+    },
+
+    async createRelated({
+      entity, record, references, operationId, authUid
+    } = {}) {
+      assertEntity(entity);
+      assertMutableEntity(entity);
+      requiredString(operationId, "operationId");
+      const context = await ownerFor(authUid);
+      assertPlainRecord(record, entity + " record");
+      assertNoOwnerOverride(record, entity + " record");
+      if (!Array.isArray(references) || references.length === 0) {
+        throw fail("BREWMAP_RELATIONSHIP_INPUT_INVALID", "At least one explicit reference is required");
+      }
+      if (typeof assertEntityReferences !== "function" ||
+          typeof adapter.createRelated !== "function") {
+        throw fail("BREWMAP_RELATIONSHIP_ADAPTER_UNAVAILABLE", "Related create requires both a domain validator and transaction adapter");
+      }
+      const safeRecord = cloneDomainValue(record, entity + " record");
+      const resolvedReferences = [];
+      const seen = new Set();
+      for (const reference of references) {
+        assertPlainRecord(reference, "relationship reference");
+        assertEntity(reference.entity);
+        requiredString(reference.id, "reference id");
+        requiredString(reference.role, "reference role");
+        const referenceKey = reference.entity + "|" + reference.id + "|" + reference.role;
+        if (seen.has(referenceKey)) throw fail("BREWMAP_RELATIONSHIP_INPUT_INVALID", "Duplicate relationship reference");
+        seen.add(referenceKey);
+        const target = await getWithContext(reference.entity, reference.id, context);
+        if (!target) throw fail("BREWMAP_RELATIONSHIP_TARGET_NOT_FOUND", "Reference target is missing or inaccessible");
+        resolvedReferences.push({
+          entity: reference.entity,
+          id: reference.id,
+          role: reference.role,
+          record: target
+        });
+      }
+      assertValidator(validators, entity, "createRelated", safeRecord, context);
+      assertEntityReferences({
+        entity,
+        record: deepFreezeDomainValue(cloneDomainValue(safeRecord, entity + " related record")),
+        references: deepFreezeDomainValue(cloneDomainValue(resolvedReferences, "resolved references")),
+        ownerContext: context
+      });
+      const saved = await adapter.createRelated({
+        entity,
+        operationId,
+        record: deepFreezeDomainValue(safeRecord),
+        references: deepFreezeDomainValue(resolvedReferences.map(({entity: refEntity,id,role})=>({entity:refEntity,id,role}))),
+        ownerContext: context
+      });
+      return assertOwnerResult(saved, context, "createRelated(" + entity + ")");
     },
 
     async update({ entity, id, patch, authUid } = {}) {
