@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHostSessionAuthority } from "../src/host-session-authority.mjs";
+import { createHostSessionAuthority } from "../../tools/host-session-authority/src/host-session-authority.mjs";
 
 function fixture(overrides = {}) {
   const calls = [];
