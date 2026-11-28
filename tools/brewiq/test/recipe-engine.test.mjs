@@ -197,9 +197,7 @@ test("appends new versions without exposing update/delete methods", async () => 
 test("operation replay returns the original version result; changed reuse conflicts", async () => {
   const repository=createMemoryRecipeRepository();
   const engine=createRecipeEngine({repository});
-  const created=await engine.createManualRecipeWithInitialVersion({
-    authUid:"uid-1",operationId:"create",recipeSnapshot:sourceRecipe
-  });
+  const created=await createManualRecipe(engine,"uid-1","create",sourceRecipe);
   const recipeId=created.record.recipe.id;
   const candidate=engine.createScalingCandidate({
     recipe:{brew_method:"POUR_OVER",dose_g:15,contact_water_g:250},
@@ -279,4 +277,23 @@ test("manual Recipe candidate requires explicit confirmation of its exact digest
     (error) => error.code==="BREWIQ_USER_CONFIRMATION_REQUIRED"
   );
   assert.equal(repository.inspect().recipes.length,0);
+});
+
+test("concurrent appends receive sequential RecipeVersion numbers through the atomic repository port", async () => {
+  const repository=createMemoryRecipeRepository();
+  const engine=createRecipeEngine({repository});
+  const created=await createManualRecipe(engine,"uid-1","create",sourceRecipe);
+  const recipeId=created.record.recipe.id;
+  const base={brew_method:"POUR_OVER",dose_g:15,contact_water_g:250};
+  const first=engine.createScalingCandidate({recipe:base,targetDoseG:20});
+  const second=engine.createScalingCandidate({recipe:base,targetDoseG:25});
+  const results=await Promise.all([
+    engine.appendReviewedCandidate({
+      authUid:"uid-1",recipeId,operationId:"parallel-a",candidate:first,confirmation:confirmed(first)
+    }),
+    engine.appendReviewedCandidate({
+      authUid:"uid-1",recipeId,operationId:"parallel-b",candidate:second,confirmation:confirmed(second)
+    })
+  ]);
+  assert.deepEqual(results.map(x=>x.record.versionNumber).sort((a,b)=>a-b),[2,3]);
 });
