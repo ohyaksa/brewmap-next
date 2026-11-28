@@ -3,6 +3,7 @@ import {
   applyConfirmedTimerEvent,
   createTimerLifecycleState,
 } from "../../../public/brewmotion/timer-core.mjs";
+import { evaluateHostSessionGate } from "./host-session-gate.mjs";
 
 const COMMANDS = new Set(["START", "PAUSE", "RESUME", "STOP"]);
 const AUTHORITY = "SERVER_CONFIRMED";
@@ -202,12 +203,18 @@ export function createTimerAuthorityService({
         if (typeof tx?.assertSessionOwner !== "function" ||
             typeof tx?.readOperation !== "function" ||
             typeof tx?.readConsistentLifecycle !== "function" ||
+            typeof tx?.readHostSessionGate !== "function" ||
             typeof tx?.commitLifecycleTransition !== "function") {
           throw fail("TIMER_AUTHORITY_PORT_INCOMPLETE");
         }
-        if (await tx.assertSessionOwner({ ownerId: trustedOwnerId, sessionId }) === false) {
+        const sessionAccess = await tx.assertSessionOwner({ ownerId: trustedOwnerId, sessionId });
+        if (!sessionAccess || sessionAccess.authorized !== true) {
           throw fail("SESSION_ACCESS_DENIED", "Authenticated owner does not own this BrewSession");
         }
+        // 02 resolves the approved UID → owner_user_id → Actor → BrewSession
+        // chain. Gate scope is the resulting canonical Session owner scope,
+        // never a raw caller-supplied owner ID or an assumed Auth UID.
+        const ownerScopeId = requiredString(sessionAccess.ownerScopeId, "ownerScopeId");
 
         // Resolve an existing durable operation before comparing sequence.
         const existing = await tx.readOperation({ ownerId: trustedOwnerId, sessionId, operationId });
@@ -255,19 +262,7 @@ export function createTimerAuthorityService({
           throw fail("TIMER_TRANSITION_REJECTED", "Lifecycle transition rejected: " + error.message);
         }
 
-        if (command === "START") {
-          if (typeof tx.claimExistingHostStartGate !== "function") {
-            throw fail("TIMER_TRANSITION_REJECTED", "Existing shared Host/Session Gate is not configured; START is blocked");
-          }
-          if (await tx.claimExistingHostStartGate({
-            ownerId: trustedOwnerId,
-            sessionId,
-            operationId,
-          }) === false) {
-            throw fail("TIMER_TRANSITION_REJECTED", "Existing Host/Session Gate rejected START");
-          }
-        }
-
+        const gate = await tx.readHostSessionGate();
         const result = freezeDeep({
           sessionId,
           command,
@@ -278,8 +273,31 @@ export function createTimerAuthorityService({
           serverNowUtcMs,
           event: { ...event },
         });
+        let gateTransition;
+        try {
+          gateTransition = evaluateHostSessionGate({
+            gate,
+            ownerScopeId,
+            sessionId,
+            action: command === "START" ? "TIMER_START" : "TIMER_TRANSITION",
+            operationId,
+            requestFingerprint,
+            committedAtMs: serverNowUtcMs,
+            result: command === "START" ? result : { command }
+          });
+        } catch (error) {
+          throw fail(error?.code || "HOST_SESSION_GATE_REJECTED", error?.message || "HostSessionGate rejected Timer command");
+        }
+        if (command === "START" && gateTransition.replay) {
+          // The operation lookup above found no TimerOperation. An already
+          // committed matching Gate with no operation record violates the
+          // required atomic-write invariant; do not synthesize a repair.
+          throw fail("TIMER_AUTHORITY_READ_UNVERIFIED", "HostSessionGate winner has no matching TimerOperation record");
+        }
+
         const operation = freezeDeep({
           ownerId: trustedOwnerId,
+          ownerScopeId,
           sessionId,
           operationId,
           canonicalRequest,
@@ -287,12 +305,15 @@ export function createTimerAuthorityService({
           result,
         });
 
-        // Adapter contract: one transaction commits event + Head + Operation
-        // and any staged existing Host Gate claim together, with no partial writes.
+        // Adapter contract: the Gate was read in this transaction. The single
+        // commit must apply gateTransition.nextGate (when non-null), Event,
+        // Head/watermark and Operation result atomically. For PAUSE/RESUME/STOP,
+        // gateTransition.nextGate is null and the existing winner is unchanged.
         await tx.commitLifecycleTransition({
           event,
           head: makeHead(nextState),
           operation,
+          gateTransition,
         });
         return result;
       },
