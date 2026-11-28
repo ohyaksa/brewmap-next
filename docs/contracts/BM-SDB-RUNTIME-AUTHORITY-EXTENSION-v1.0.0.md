@@ -179,10 +179,11 @@ Gate transition order is established by successful Firestore transaction commit,
 
 02 provides `createFirestoreRestHostSessionGateTransactionPort()` in `tools/timer-authority/src/firestore-rest-timer-persistence.mjs` for the BrewSession service to consume.
 
-- `stageOpenGate({ transaction, sessionId, ownerScopeId })`: stages the initial OPEN Gate with revision 0 and create-only precondition. The caller MUST pass the exact transaction that also creates the BrewSession document.
-- `stageHostCancel({ transaction, sessionId, ownerScopeId, operationId, requestFingerprint, committedAtMs, result })`: reads the Gate in the caller's transaction, invokes the 03_4 pure Gate evaluator, and stages CANCEL_COMMITTED only when Host Cancel wins.
+- `stageOpenGate({ transaction, sessionId, sessionDocumentId, ownerScopeId })`: stages the initial OPEN Gate with revision 0 and create-only precondition. The caller MUST pass the exact transaction that also creates the BrewSession document and the verified physical document ID.
+- `stageHostCancel({ transaction, sessionId, sessionDocumentId, ownerScopeId, operationId, requestFingerprint, committedAtMs, result })`: reads the Gate under the verified physical BrewSession document ID in the caller's transaction, invokes the 03_4 pure Gate evaluator using the logical Session ID, and stages CANCEL_COMMITTED only when Host Cancel wins.
 - Exact Host Cancel replay returns the stored Gate result without another Gate write. If Timer START won, Host Cancel is rejected as TIMER_START_WON.
 - Both helpers require a caller-owned transaction and never start or commit a separate transaction. Host Cancel's own domain event/result and any related Host state must be committed by the caller in this same transaction.
+- The Timer adapter separately requires `resolveBrewSessionDocumentIdInTransaction()` to return `{ mappingVerified: true, sessionId, brewSessionId, documentId, ownerActorId }`. The physical document ID is used for Firestore paths; the logical Session ID is retained in the 03_4 service and Gate DTO. The adapter does not assume these IDs are identical.
 - Missing Gate, wrong scope, malformed Gate, invalid operation or time fails closed. Timer START remains disabled until the actual Host/BrewSession writer integration is verified.
 
 These helpers are a reusable persistence capability, **not evidence that the production Host/BrewSession writer is already connected**. The responsible Host service owner and actual writer integration remain outstanding.
@@ -193,7 +194,7 @@ Every Timer command uses one Firestore REST read-write transaction:
 
 1. Verify Firebase ID Token and resolve trusted Auth UID.
 2. Resolve unique Crosswalk forward/reverse mapping, ACTIVE USER_ACCOUNT and one-to-one Actor identity. If these mappings cannot be proven, stop before Timer write.
-3. Revalidate identity mapping and exact `BrewSession.owner_actor_id` inside the same Firestore transaction used for the lifecycle write.
+3. Resolve the logical Session ID to the actual BrewSession document ID using an injected, transaction-scoped locator; require explicit proof of the `sessionId` ↔ `brewSessionId` relation and revalidate exact `BrewSession.owner_actor_id` in the same Firestore transaction. Never assume the logical Session ID is the Firestore document ID.
 4. Read TimerOperation before validating expectedSequence.
 5. Read Head, complete Event history and HostSessionGate from the transaction snapshot.
 6. Check full history, watermark, owner/session scope, Gate state and lifecycle transition.
@@ -265,7 +266,7 @@ A local unit test or a green Emulator test alone is not evidence of Cloudflare F
 
 ## 14. Blockers and required joint review
 
-1. 02 must verify the actual physical locators and field mappers for Crosswalk, USER_ACCOUNT, Actor and BrewSession. Until then, Timer writes remain fail-closed.
+1. 02 must verify the actual physical locators and field mappers for Crosswalk, USER_ACCOUNT, Actor and BrewSession, including the logical Session ID ↔ physical BrewSession document ID relation. The injected locator port is only a fail-closed seam until source-backed mapping evidence exists.
 2. 03_4/Host must confirm that Host/BrewSession creation initializes one OPEN Gate and the Host Cancel writer updates the same Gate in the same Firestore transaction. The Timer adapter uses the 03_4 pure Gate evaluator; the production Host writer is not yet proven integrated.
 3. The actual 03_4 Timer Authority Service is now used in the 02 Unit and Worker Emulator suites. End-to-end verification with the verified real Owner/Actor resolver remains outstanding.
 4. A Firebase service-account key in Cloudflare Secrets is a privileged credential. Its minimum IAM permission and key rotation/revocation procedure must be documented before remote verification.
