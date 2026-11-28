@@ -175,6 +175,18 @@ Only the first successful Firestore Commit wins the initial START/Cancel race. A
 
 Gate transition order is established by successful Firestore transaction commit, not by comparing duplicated Gate timestamps. Timer event UTC remains authoritative in Timer Event/Head/Operation records. Host Cancel's own authoritative time remains owned by the Host transition contract. A post-start Host interruption is not a second Gate transition and must not rewrite START_COMMITTED as CANCEL_COMMITTED.
 
+### 8.3 02 HostSessionGate transaction helper
+
+02 provides `createFirestoreRestHostSessionGateTransactionPort()` in `tools/timer-authority/src/firestore-rest-timer-persistence.mjs` for the BrewSession service to consume.
+
+- `stageOpenGate({ transaction, sessionId, ownerScopeId })`: stages the initial OPEN Gate with revision 0 and create-only precondition. The caller MUST pass the exact transaction that also creates the BrewSession document.
+- `stageHostCancel({ transaction, sessionId, ownerScopeId, operationId, requestFingerprint, committedAtMs, result })`: reads the Gate in the caller's transaction, invokes the 03_4 pure Gate evaluator, and stages CANCEL_COMMITTED only when Host Cancel wins.
+- Exact Host Cancel replay returns the stored Gate result without another Gate write. If Timer START won, Host Cancel is rejected as TIMER_START_WON.
+- Both helpers require a caller-owned transaction and never start or commit a separate transaction. Host Cancel's own domain event/result and any related Host state must be committed by the caller in this same transaction.
+- Missing Gate, wrong scope, malformed Gate, invalid operation or time fails closed. Timer START remains disabled until the actual Host/BrewSession writer integration is verified.
+
+These helpers are a reusable persistence capability, **not evidence that the production Host/BrewSession writer is already connected**. The responsible Host service owner and actual writer integration remain outstanding.
+
 ## 9. Transaction and consistency requirements
 
 Every Timer command uses one Firestore REST read-write transaction:
