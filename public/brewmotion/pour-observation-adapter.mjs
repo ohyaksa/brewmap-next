@@ -28,6 +28,9 @@ export class RendererPourObservationAdapter {
   #createObservationId;
   #maxSamples;
   #active = null;
+  #disposed = false;
+  #trackedSessionId = null;
+  #issuedObservationIds = new Set();
 
   constructor({
     getSessionId = () => null,
@@ -50,21 +53,35 @@ export class RendererPourObservationAdapter {
   }
 
   get active() { return this.#active !== null; }
+  get disposed() { return this.#disposed; }
 
   begin({ pointerId, pointerType = "unknown", bedX, bedZ, clientObservedAtMs } = {}) {
+    if (this.#disposed) return Object.freeze({ accepted: false, code: "ADAPTER_DISPOSED" });
     if (this.#active) return Object.freeze({ accepted: false, code: "GESTURE_ALREADY_ACTIVE" });
     if (!Number.isFinite(pointerId)) return Object.freeze({ accepted: false, code: "POINTER_ID_INVALID" });
     if (!Number.isFinite(bedX) || !Number.isFinite(bedZ)) {
       return Object.freeze({ accepted: false, code: "INITIAL_SAMPLE_INVALID" });
     }
-    const sessionId = this.#getSessionId();
+    let sessionId;
+    try { sessionId = this.#getSessionId(); }
+    catch { return Object.freeze({ accepted: false, code: "SESSION_LOOKUP_FAILED" }); }
     if (typeof sessionId !== "string" || sessionId.trim() === "") {
       return Object.freeze({ accepted: false, code: "NO_ACTIVE_COMMITTED_SESSION" });
     }
-    const observationId = this.#createObservationId();
+    if (this.#trackedSessionId !== sessionId) {
+      this.#trackedSessionId = sessionId;
+      this.#issuedObservationIds.clear();
+    }
+    let observationId;
+    try { observationId = this.#createObservationId(); }
+    catch { return Object.freeze({ accepted: false, code: "OBSERVATION_ID_UNAVAILABLE" }); }
     if (typeof observationId !== "string" || observationId.trim() === "") {
       return Object.freeze({ accepted: false, code: "OBSERVATION_ID_UNAVAILABLE" });
     }
+    if (this.#issuedObservationIds.has(observationId)) {
+      return Object.freeze({ accepted: false, code: "OBSERVATION_ID_DUPLICATE" });
+    }
+    this.#issuedObservationIds.add(observationId);
     const sample = Object.freeze({
       sampleSequence: 1,
       bedX,
@@ -84,26 +101,43 @@ export class RendererPourObservationAdapter {
   }
 
   update({ pointerId, bedX, bedZ, clientObservedAtMs } = {}) {
+    if (this.#disposed) return Object.freeze({ accepted: false, code: "ADAPTER_DISPOSED" });
     const active = this.#active;
     if (!active) return Object.freeze({ accepted: false, code: "NO_ACTIVE_GESTURE" });
     if (pointerId !== active.pointerId) return Object.freeze({ accepted: false, code: "POINTER_ID_MISMATCH" });
     if (!Number.isFinite(bedX) || !Number.isFinite(bedZ)) {
       return Object.freeze({ accepted: false, code: "SAMPLE_COORDINATE_INVALID" });
     }
+    const normalizedTime = clientTime(clientObservedAtMs);
+    const previous = active.samples[active.samples.length - 1];
+    if (normalizedTime !== null && previous.clientObservedAtMs !== null &&
+        normalizedTime < previous.clientObservedAtMs) {
+      return Object.freeze({ accepted: false, code: "CLIENT_TIMESTAMP_REGRESSION" });
+    }
+    if (previous.bedX === bedX && previous.bedZ === bedZ &&
+        previous.clientObservedAtMs === normalizedTime) {
+      return Object.freeze({ accepted: false, code: "DUPLICATE_SAMPLE" });
+    }
     if (active.samples.length >= this.#maxSamples) {
       active.overflow = true;
       return Object.freeze({ accepted: false, code: "SAMPLE_LIMIT_EXCEEDED" });
     }
+    const sampleSequence = active.samples.length + 1;
+    if (!Number.isSafeInteger(sampleSequence) || sampleSequence < 2) {
+      active.overflow = true;
+      return Object.freeze({ accepted: false, code: "SAMPLE_SEQUENCE_INVALID" });
+    }
     active.samples.push(Object.freeze({
-      sampleSequence: active.samples.length + 1,
+      sampleSequence,
       bedX,
       bedZ,
-      clientObservedAtMs: clientTime(clientObservedAtMs)
+      clientObservedAtMs: normalizedTime
     }));
-    return Object.freeze({ accepted: true, sampleSequence: active.samples.length });
+    return Object.freeze({ accepted: true, sampleSequence });
   }
 
   end({ pointerId, reason = "unknown", clientObservedAtMs } = {}) {
+    if (this.#disposed) return noObservation("ADAPTER_DISPOSED");
     const active = this.#active;
     if (!active) return noObservation("NO_ACTIVE_GESTURE");
     if (pointerId !== active.pointerId) return noObservation("POINTER_ID_MISMATCH");
@@ -112,9 +146,22 @@ export class RendererPourObservationAdapter {
     this.#active = null;
 
     if (active.overflow) return noObservation("SAMPLE_LIMIT_EXCEEDED");
-    const currentSessionId = this.#getSessionId();
+    let currentSessionId;
+    try { currentSessionId = this.#getSessionId(); }
+    catch { return noObservation("SESSION_LOOKUP_FAILED"); }
     if (currentSessionId !== active.sessionId) {
       return noObservation("SESSION_CHANGED_DURING_GESTURE");
+    }
+    for (let index = 0; index < active.samples.length; index += 1) {
+      if (active.samples[index].sampleSequence !== index + 1) {
+        return noObservation("SAMPLE_SEQUENCE_INVALID");
+      }
+    }
+    const endedAtClientMs = clientTime(clientObservedAtMs);
+    const lastSample = active.samples[active.samples.length - 1];
+    if (endedAtClientMs !== null && lastSample.clientObservedAtMs !== null &&
+        endedAtClientMs < lastSample.clientObservedAtMs) {
+      return noObservation("CLIENT_TIMESTAMP_REGRESSION");
     }
 
     const observation = Object.freeze({
@@ -124,7 +171,7 @@ export class RendererPourObservationAdapter {
       startedAtClientMs: active.startedAtClientMs,
       samples: Object.freeze([...active.samples]),
       endReason: typeof reason === "string" && reason ? reason : "unknown",
-      endedAtClientMs: clientTime(clientObservedAtMs)
+      endedAtClientMs
     });
 
     if (typeof this.#onObservation !== "function") {
@@ -200,6 +247,7 @@ export class RendererPourObservationAdapter {
   }
 
   cancel(reason = "cancelled") {
+    if (this.#disposed) return noObservation("ADAPTER_DISPOSED");
     const active = this.#active;
     if (!active) return noObservation("NO_ACTIVE_GESTURE");
     return this.end({
@@ -207,5 +255,18 @@ export class RendererPourObservationAdapter {
       reason,
       clientObservedAtMs: null
     });
+  }
+
+  /**
+   * Permanently closes the Renderer-side collector. It drops any incomplete
+   * gesture without invoking the Host callback; late input callbacks are inert.
+   */
+  dispose() {
+    if (this.#disposed) return false;
+    this.#disposed = true;
+    this.#active = null;
+    this.#issuedObservationIds.clear();
+    this.#trackedSessionId = null;
+    return true;
   }
 }
