@@ -14,6 +14,10 @@ const rgba=(hex,alpha=1)=>{
   const h=hex.replace("#","");
   return [parseInt(h.slice(0,2),16)/255,parseInt(h.slice(2,4),16)/255,parseInt(h.slice(4,6),16)/255,alpha];
 };
+const mixColor=(from,to,t,alpha=1)=>{
+  const a=rgba(from),b=rgba(to),v=clamp(finite(t),0,1);
+  return [a[0]+(b[0]-a[0])*v,a[1]+(b[1]-a[1])*v,a[2]+(b[2]-a[2])*v,alpha];
+};
 function merge(meshes){
   const valid=meshes.filter(m=>m?.vertexCount>0);
   const size=valid.reduce((sum,m)=>sum+m.data.length,0),data=new Float32Array(size);
@@ -64,58 +68,57 @@ export function buildDynamicSceneMeshes(input){
 
   if(isPouring){
     const pointAt=streamScene.pointAt,drops=[],spray=[];
-    for(let i=0;i<7;i++){
-      const t=(visualTime*1.55+i*0.137)%1;
-      const p=pointAt(t);
-      drops.push(makeSphere(p,0.009+(i%3)*0.0025,rgba("#e3fbff",0.96),7,9));
+    for(let i=0;i<4;i++){
+      const t=0.14+((visualTime*2.2+i*0.24)%1)*0.78;
+      drops.push(makeSphere(pointAt(t),0.013*(streamScene.flowFactor||1),rgba("#d6fcff",0.95),7,10));
     }
-    const turbulence=clamp(agitation/10,0.15,1);
-    for(let i=0;i<5;i++){
-      const phase=visualTime*4.2+i*TAU/5;
-      const radius=(0.018+((visualTime*0.7+i*0.19)%0.045))*turbulence;
-      const center=[impactPoint[0]+Math.cos(phase)*radius,1.112+(i%2)*0.006,impactPoint[1]+Math.sin(phase)*radius];
-      spray.push(makeSphere(center,0.006+(i%2)*0.002,rgba("#bcefff",0.72),6,8));
-    }
-    groups.drops=merge([...drops,...spray]);
+    groups.drops=merge(drops);
     groups.impact=merge([
-      makeTorus([impactPoint[0],1.108,impactPoint[1]],0.045+0.018*Math.sin(visualTime*8),0.005,rgba("#a8efff",0.72),28,6),
-      makeTorus([impactPoint[0],1.106,impactPoint[1]],0.075+0.02*Math.cos(visualTime*6),0.0035,rgba("#f5d7ab",0.58),28,5)
+      makeTorus([impactPoint[0],1.11,impactPoint[1]],0.042+0.025*Math.sin(visualTime*10),0.0065,rgba("#9bf4ff",0.82),24,6),
+      makeTorus([impactPoint[0],1.108,impactPoint[1]],0.075+0.03*Math.cos(visualTime*8),0.0042,rgba("#f5d7ab",0.65),24,5)
     ]);
   }
 
   if(extractedRatio>0){
     const volumeMl=Math.max(0,finite(input.extractedVolumeMl,extractedRatio*240));
     const level=beakerLevelForVolume(volumeMl).y;
-    groups.liquid=buildServerLiquid(volumeMl,visualTime,true,clamp(finite(input.concentrationRatio,0.4),0,1));
-    const dripMeshes=[],span=Math.max(0.08,0.615-level);
-    const holes=dripperType==="kalita"?[[-0.068,0],[0.034,0.058],[0.034,-0.058]]:[[0,0]];
-    for(let h=0;h<holes.length;h++){
-      const [hx,hz]=holes[h],scale=holes.length===3?0.76:1;
-      const phase=(h/holes.length)*0.31;
-      for(let i=0;i<5;i++){
-        const progress=(visualTime*(isPouring?1.35:0.82)+i*0.205+phase)%1;
-        const y=0.615-progress*span;
-        if(y>level+0.008){
-          const wobble=0.0035*Math.sin(visualTime*3.1+i*1.7+h);
-          dripMeshes.push(makeSphere([hx+wobble,y,hz+0.003*Math.cos(visualTime*2.7+i)],(0.010+(i%2)*0.003)*scale,rgba("#8d4c29",0.96),8,10));
+    const concentration=clamp(finite(input.concentrationRatio,0.4),0,1);
+    const activeDrip=input.activeDrip!==false;
+    groups.liquid=buildServerLiquid(volumeMl,visualTime,activeDrip,concentration);
+    if(activeDrip){
+      const landingY=Math.max(-0.41,level+0.02);
+      const span=Math.max(0.08,0.615-landingY);
+      const dripColor=mixColor("#6e2c11","#c8763b",extractedRatio,0.92);
+      const holes=dripperType==="kalita"?[[-0.068,0],[0.034,0.058],[0.034,-0.058]]:[[0,0]];
+      const dripMeshes=[],flowFactor=isPouring?1:0.68;
+      for(let h=0;h<holes.length;h++){
+        const [hx,hz]=holes[h],holeScale=holes.length===3?0.72:1;
+        for(let i=0;i<4;i++){
+          const y=0.615-((visualTime*(isPouring?1.85:1.15)+i*0.25+h*0.33)%1)*span;
+          if(y>=landingY-0.015){
+            dripMeshes.push(makeSphere(
+              [hx+0.004*Math.sin(visualTime*3.2+i),y,hz+0.004*Math.cos(visualTime*2.6+i)],
+              (0.014+(i%2)*0.003)*holeScale,dripColor,8,12
+            ));
+          }
         }
+        dripMeshes.push(makeGuideTube(
+          [hx,0.62,hz],[hx,Math.min(0.26,landingY+0.04),hz],
+          0.0055*flowFactor*holeScale,0.008*flowFactor*holeScale,dripColor,8
+        ));
       }
-      const endpoint=Math.max(level+0.025,-0.41);
-      const tail=makeGuideTube([hx,0.615,hz],[hx,Math.min(0.26,endpoint+0.04),hz],
-        0.0045*scale,0.0065*scale,rgba("#a86437",0.68),8);
-      dripMeshes.push(tail);
+      groups.drips=merge(dripMeshes);
     }
-    groups.drips=merge(dripMeshes);
   }
 
-  if(input.showSteam!==false&&waterRatio>0.02){
+  const currentWaterG=Math.max(0,finite(input.currentWaterG,waterRatio*finite(input.totalWaterG,300)));
+  if(input.showSteam!==false&&currentWaterG>2){
     const steam=[];
-    for(let i=0;i<7;i++){
-      const cycle=(visualTime*0.22+i*0.143)%1,angle=i*1.7+visualTime*0.35;
-      const radius=0.045+0.14*((i%4)/3)+cycle*0.035;
-      const alpha=Math.sin(cycle*Math.PI)*0.15;
-      steam.push(makeTorus([radius*Math.cos(angle),1.17+cycle*0.68,radius*Math.sin(angle)],
-        0.025+cycle*0.07,0.006,rgba("#d9eef7",alpha),14,5));
+    for(let i=0;i<5;i++){
+      const cycle=(visualTime*0.32+i*0.20)%1,angle=i*2.1+visualTime*0.45;
+      const radius=0.06+0.14*((i%3)/2);
+      steam.push(makeTorus([radius*Math.cos(angle),1.18+cycle*0.78,radius*Math.sin(angle)],
+        0.045+cycle*0.08,0.012,rgba("#d9eef7",Math.sin(cycle*Math.PI)*0.15),16,5));
     }
     groups.steam=merge(steam);
   }
