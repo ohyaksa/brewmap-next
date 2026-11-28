@@ -10,7 +10,29 @@ function stable(value, active = new WeakSet()) {
   if (active.has(value)) throw new TypeError("IDEMPOTENCY_PAYLOAD_CIRCULAR");
   active.add(value);
   try {
-    if (Array.isArray(value)) return value.map((item) => stable(item, active));
+    if (Array.isArray(value)) {
+      if (Object.getPrototypeOf(value) !== Array.prototype) {
+        throw new TypeError("IDEMPOTENCY_PAYLOAD_ARRAY_NOT_PLAIN");
+      }
+      const ownKeys = Reflect.ownKeys(value);
+      if (ownKeys.some((key) => typeof key === "symbol")) {
+        throw new TypeError("IDEMPOTENCY_PAYLOAD_SYMBOL_KEY");
+      }
+      const elementKeys = ownKeys.filter((key) => key !== "length");
+      if (elementKeys.length !== value.length) {
+        throw new TypeError("IDEMPOTENCY_PAYLOAD_ARRAY_SPARSE_OR_EXTENDED");
+      }
+      const output = [];
+      for (let index = 0; index < value.length; index += 1) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+        if (!descriptor || !descriptor.enumerable ||
+            !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+          throw new TypeError("IDEMPOTENCY_PAYLOAD_ARRAY_ELEMENT_INVALID");
+        }
+        output.push(stable(descriptor.value, active));
+      }
+      return output;
+    }
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) {
       throw new TypeError("IDEMPOTENCY_PAYLOAD_OBJECT_NOT_PLAIN");
@@ -22,7 +44,8 @@ function stable(value, active = new WeakSet()) {
       if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
         throw new TypeError("IDEMPOTENCY_PAYLOAD_ACCESSOR");
       }
-      if (descriptor.enumerable) entries.push([key, stable(descriptor.value, active)]);
+      if (!descriptor.enumerable) throw new TypeError("IDEMPOTENCY_PAYLOAD_NON_ENUMERABLE");
+      entries.push([key, stable(descriptor.value, active)]);
     }
     entries.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
     return Object.fromEntries(entries);
