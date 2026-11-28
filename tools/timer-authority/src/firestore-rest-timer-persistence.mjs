@@ -1,0 +1,452 @@
+import {
+  encodeFirestoreOperationKey,
+  encodeFirestoreSequenceKey,
+} from "../../database/src/firestore-rest-transaction-client.mjs";
+
+const EXTENSION_ID = "BM-SDB-RAE";
+const EXTENSION_VERSION = "1.0.0";
+const CONFIRMED = "SERVER_CONFIRMED";
+const GATE_OPEN = "OPEN";
+const GATE_START_COMMITTED = "START_COMMITTED";
+
+function fail(code, message = code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function requiredText(value, code) {
+  if (typeof value !== "string" || !value.trim() || value.trim() !== value) {
+    throw fail(code);
+  }
+  return value;
+}
+
+function integer(value, code, minimum = 0) {
+  if (!Number.isSafeInteger(value) || value < minimum) throw fail(code);
+  return value;
+}
+
+function readValue(value) {
+  if (!value || typeof value !== "object") throw fail("FIRESTORE_VALUE_INVALID");
+  if (Object.hasOwn(value, "stringValue")) return value.stringValue;
+  if (Object.hasOwn(value, "integerValue")) {
+    const result = Number(value.integerValue);
+    if (!Number.isSafeInteger(result)) throw fail("FIRESTORE_INTEGER_UNSAFE");
+    return result;
+  }
+  if (Object.hasOwn(value, "doubleValue")) {
+    const result = Number(value.doubleValue);
+    if (!Number.isFinite(result)) throw fail("FIRESTORE_DOUBLE_INVALID");
+    return result;
+  }
+  if (Object.hasOwn(value, "booleanValue")) return value.booleanValue;
+  if (Object.hasOwn(value, "nullValue")) return null;
+  if (Object.hasOwn(value, "mapValue")) return readFields(value.mapValue?.fields || {});
+  if (Object.hasOwn(value, "arrayValue")) {
+    return (value.arrayValue?.values || []).map(readValue);
+  }
+  if (Object.hasOwn(value, "timestampValue")) return value.timestampValue;
+  throw fail("FIRESTORE_VALUE_TYPE_UNSUPPORTED");
+}
+
+function readFields(fields) {
+  if (!fields || typeof fields !== "object" || Array.isArray(fields)) {
+    throw fail("FIRESTORE_FIELDS_INVALID");
+  }
+  return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, readValue(value)]));
+}
+
+function writeValue(value) {
+  if (value === null) return { nullValue: null };
+  if (typeof value === "string") return { stringValue: value };
+  if (typeof value === "boolean") return { booleanValue: value };
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw fail("FIRESTORE_WRITE_NUMBER_INVALID");
+    if (Number.isSafeInteger(value)) return { integerValue: String(value) };
+    return { doubleValue: value };
+  }
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(writeValue) } };
+  if (value && typeof value === "object") return { mapValue: { fields: writeFields(value) } };
+  throw fail("FIRESTORE_WRITE_VALUE_INVALID");
+}
+
+function writeFields(record) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    throw fail("FIRESTORE_WRITE_FIELDS_INVALID");
+  }
+  return Object.fromEntries(Object.entries(record).map(([key, value]) => [key, writeValue(value)]));
+}
+
+function documentFields(document) {
+  if (!document || typeof document !== "object" || typeof document.name !== "string") {
+    throw fail("FIRESTORE_DOCUMENT_INVALID");
+  }
+  return readFields(document.fields || {});
+}
+
+function firestoreDocumentName(projectId, databaseId, relativePath) {
+  requiredText(projectId, "FIRESTORE_PROJECT_ID_REQUIRED");
+  requiredText(databaseId, "FIRESTORE_DATABASE_ID_REQUIRED");
+  requiredText(relativePath, "FIRESTORE_DOCUMENT_PATH_REQUIRED");
+  const segments = relativePath.split("/");
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    throw fail("FIRESTORE_DOCUMENT_PATH_INVALID");
+  }
+  return "projects/" + projectId + "/databases/" + databaseId +
+    "/documents/" + segments.join("/");
+}
+
+function mapHead(document, sessionId) {
+  if (!document) return null;
+  const fields = documentFields(document);
+  const result = {
+    sessionId: fields.brew_session_id,
+    status: fields.status,
+    lastSequence: fields.last_sequence,
+    elapsedBeforeCurrentRunMs: fields.elapsed_before_current_run_ms,
+    runningSinceServerUtcMs: fields.running_since_server_utc_ms,
+    lastConfirmedServerUtcMs: fields.last_confirmed_server_utc_ms,
+  };
+  if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== EXTENSION_VERSION ||
+      fields.brew_session_id !== sessionId || fields.authority !== CONFIRMED ||
+      !["IDLE", "RUNNING", "PAUSED", "STOPPED"].includes(result.status)) {
+    throw fail("TIMER_HEAD_UNVERIFIED");
+  }
+  integer(result.lastSequence, "TIMER_HEAD_SEQUENCE_INVALID");
+  integer(result.elapsedBeforeCurrentRunMs, "TIMER_HEAD_ELAPSED_INVALID");
+  if (result.runningSinceServerUtcMs !== null) integer(result.runningSinceServerUtcMs, "TIMER_HEAD_RUNNING_TIME_INVALID");
+  if (result.lastConfirmedServerUtcMs !== null) integer(result.lastConfirmedServerUtcMs, "TIMER_HEAD_CONFIRMED_TIME_INVALID");
+  return result;
+}
+
+function mapEvent(document, sessionId) {
+  const fields = documentFields(document);
+  const event = {
+    sessionId: fields.brew_session_id,
+    eventId: fields.event_id,
+    sequence: fields.sequence,
+    type: fields.event_type,
+    serverConfirmedAtMs: fields.server_confirmed_at_utc_ms,
+    authority: fields.authority,
+    operationId: fields.operation_id,
+  };
+  if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== EXTENSION_VERSION ||
+      event.sessionId !== sessionId || event.authority !== CONFIRMED ||
+      !["START", "PAUSE", "RESUME", "STOP"].includes(event.type)) {
+    throw fail("TIMER_EVENT_UNVERIFIED");
+  }
+  requiredText(event.eventId, "TIMER_EVENT_ID_INVALID");
+  requiredText(event.operationId, "TIMER_EVENT_OPERATION_ID_INVALID");
+  integer(event.sequence, "TIMER_EVENT_SEQUENCE_INVALID", 1);
+  integer(event.serverConfirmedAtMs, "TIMER_EVENT_TIME_INVALID");
+  return event;
+}
+
+function mapOperation(document, sessionId, ownerActorId) {
+  const fields = documentFields(document);
+  const operation = {
+    ownerId: ownerActorId,
+    sessionId: fields.brew_session_id,
+    operationId: fields.operation_id,
+    canonicalRequest: fields.canonical_request,
+    requestFingerprint: fields.request_fingerprint,
+    result: fields.result,
+  };
+  if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== EXTENSION_VERSION ||
+      operation.sessionId !== sessionId || fields.owner_actor_id !== ownerActorId) {
+    throw fail("TIMER_OPERATION_UNVERIFIED");
+  }
+  requiredText(operation.operationId, "TIMER_OPERATION_ID_INVALID");
+  requiredText(operation.canonicalRequest, "TIMER_OPERATION_CANONICAL_INVALID");
+  if (typeof operation.requestFingerprint !== "string" ||
+      !/^[a-f0-9]{64}$/.test(operation.requestFingerprint)) {
+    throw fail("TIMER_OPERATION_FINGERPRINT_INVALID");
+  }
+  if (!operation.result || typeof operation.result !== "object") {
+    throw fail("TIMER_OPERATION_RESULT_INVALID");
+  }
+  return operation;
+}
+
+function mapGate(document, sessionId, ownerActorId) {
+  if (!document) return { exists: false, state: GATE_OPEN, revision: 0, updateTime: null };
+  const fields = documentFields(document);
+  if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== EXTENSION_VERSION ||
+      fields.brew_session_id !== sessionId || fields.owner_actor_id !== ownerActorId) {
+    throw fail("HOST_SESSION_GATE_UNVERIFIED");
+  }
+  if (!["OPEN", "START_COMMITTED", "CANCELLED_BEFORE_START", "CANCELLED_AFTER_START"].includes(fields.start_cancel_state)) {
+    throw fail("HOST_SESSION_GATE_STATE_INVALID");
+  }
+  integer(fields.gate_revision, "HOST_SESSION_GATE_REVISION_INVALID", 1);
+  return {
+    exists: true,
+    state: fields.start_cancel_state,
+    revision: fields.gate_revision,
+    updateTime: document.updateTime,
+    fields,
+  };
+}
+
+function serializeHead(head, ownerActorId) {
+  return {
+    extension_id: EXTENSION_ID,
+    extension_version: EXTENSION_VERSION,
+    brew_session_id: head.sessionId,
+    owner_actor_id: ownerActorId,
+    authority: CONFIRMED,
+    status: head.status,
+    last_sequence: integer(head.lastSequence, "TIMER_HEAD_SEQUENCE_INVALID"),
+    elapsed_before_current_run_ms: integer(head.elapsedBeforeCurrentRunMs, "TIMER_HEAD_ELAPSED_INVALID"),
+    running_since_server_utc_ms: head.runningSinceServerUtcMs,
+    last_confirmed_server_utc_ms: head.lastConfirmedServerUtcMs,
+    updated_at_server_utc_ms: integer(head.lastConfirmedServerUtcMs ?? 0, "TIMER_HEAD_UPDATED_TIME_INVALID"),
+  };
+}
+
+function serializeEvent(event, ownerActorId) {
+  return {
+    extension_id: EXTENSION_ID,
+    extension_version: EXTENSION_VERSION,
+    brew_session_id: event.sessionId,
+    owner_actor_id: ownerActorId,
+    event_id: event.eventId,
+    sequence: integer(event.sequence, "TIMER_EVENT_SEQUENCE_INVALID", 1),
+    event_type: event.type,
+    server_confirmed_at_utc_ms: integer(event.serverConfirmedAtMs, "TIMER_EVENT_TIME_INVALID"),
+    authority: CONFIRMED,
+    operation_id: event.operationId,
+  };
+}
+
+function serializeOperation(operation) {
+  return {
+    extension_id: EXTENSION_ID,
+    extension_version: EXTENSION_VERSION,
+    brew_session_id: operation.sessionId,
+    owner_actor_id: operation.ownerId,
+    operation_id: operation.operationId,
+    canonical_request: operation.canonicalRequest,
+    request_fingerprint: operation.requestFingerprint,
+    command: operation.result.command,
+    expected_sequence: operation.result.expectedSequence,
+    result: operation.result,
+    committed_at_server_utc_ms: integer(operation.result.serverNowUtcMs, "TIMER_OPERATION_COMMIT_TIME_INVALID"),
+  };
+}
+
+export function createFirestoreRestTimerPersistence({
+  client,
+  projectId,
+  databaseId = "(default)",
+  getAuthenticatedUid,
+  resolveOwnerActorInTransaction,
+  now = () => Date.now(),
+} = {}) {
+  if (typeof client?.runTransaction !== "function") throw new TypeError("FIRESTORE_REST_TRANSACTION_CLIENT_REQUIRED");
+  requiredText(projectId, "FIRESTORE_PROJECT_ID_REQUIRED");
+  requiredText(databaseId, "FIRESTORE_DATABASE_ID_REQUIRED");
+  if (typeof getAuthenticatedUid !== "function") throw new TypeError("VERIFIED_FIREBASE_UID_PROVIDER_REQUIRED");
+  if (typeof resolveOwnerActorInTransaction !== "function") {
+    throw new TypeError("OWNER_ACTOR_TRANSACTION_RESOLVER_REQUIRED");
+  }
+
+  const sessionPath = (sessionId) => "brew_sessions/" + requiredText(sessionId, "SESSION_ID_REQUIRED");
+  const headPath = (sessionId) => sessionPath(sessionId) + "/timer_lifecycle/current";
+  const eventCollectionParent = (sessionId) => sessionPath(sessionId);
+  const eventPath = (sessionId, sequence) =>
+    sessionPath(sessionId) + "/timer_lifecycle_events/" + encodeFirestoreSequenceKey(sequence);
+  const operationPath = (sessionId, operationId) =>
+    sessionPath(sessionId) + "/timer_operations/" + encodeFirestoreOperationKey(operationId);
+  const gatePath = (sessionId) => sessionPath(sessionId) + "/host_session_gate/current";
+
+  function queryEvents(tx, sessionId) {
+    return tx.runQuery({
+      parentDocumentPath: eventCollectionParent(sessionId),
+      collectionId: "timer_lifecycle_events",
+      structuredQuery: {
+        from: [{ collectionId: "timer_lifecycle_events" }],
+        orderBy: [{ field: { fieldPath: "sequence" }, direction: "ASCENDING" }],
+      },
+    });
+  }
+
+  async function verifyOwnerAndSession(tx, ownerId, sessionId) {
+    const authUid = requiredText(await getAuthenticatedUid(), "AUTHENTICATED_UID_REQUIRED");
+    const identity = await resolveOwnerActorInTransaction({ tx, authUid });
+    if (!identity || identity.authUid !== authUid ||
+        typeof identity.ownerUserId !== "string" || !identity.ownerUserId ||
+        typeof identity.ownerActorId !== "string" || !identity.ownerActorId ||
+        identity.ownerActorId !== ownerId ||
+        identity.lifecycleStatus !== "ACTIVE" ||
+        identity.oneToOneVerified !== true) {
+      throw fail("OWNER_ACTOR_MAPPING_UNVERIFIED");
+    }
+
+    const sessionDocument = await tx.getDocument({ documentPath: sessionPath(sessionId) });
+    if (!sessionDocument) throw fail("BREW_SESSION_NOT_FOUND");
+    const sessionFields = documentFields(sessionDocument);
+    if (sessionFields.owner_actor_id !== identity.ownerActorId) {
+      throw fail("SESSION_ACCESS_DENIED");
+    }
+    return Object.freeze({
+      authUid,
+      ownerUserId: identity.ownerUserId,
+      ownerActorId: identity.ownerActorId,
+      sessionDocument,
+    });
+  }
+
+  async function readSnapshot(tx, sessionId, ownerActorId) {
+    const headDocument = await tx.getDocument({ documentPath: headPath(sessionId) });
+    const eventDocuments = await queryEvents(tx, sessionId);
+    const head = mapHead(headDocument, sessionId);
+    const events = eventDocuments.map((document) => {
+      const event = mapEvent(document, sessionId);
+      const owner = documentFields(document).owner_actor_id;
+      if (owner !== ownerActorId) throw fail("TIMER_EVENT_OWNER_MISMATCH");
+      return event;
+    });
+    events.sort((left, right) => left.sequence - right.sequence);
+    return Object.freeze({
+      sessionId,
+      head,
+      events,
+      authoritativeLastSequence: head?.lastSequence ?? 0,
+      serverNowUtcMs: integer(now(), "TIMER_SERVER_TIME_INVALID"),
+    });
+  }
+
+  function stageSet(tx, relativePath, data, previousDocument) {
+    const name = firestoreDocumentName(projectId, databaseId, relativePath);
+    const write = {
+      update: { name, fields: writeFields(data) },
+      currentDocument: previousDocument
+        ? { updateTime: previousDocument.updateTime }
+        : { exists: false },
+    };
+    if (previousDocument && typeof previousDocument.updateTime !== "string") {
+      throw fail("FIRESTORE_UPDATE_TIME_MISSING");
+    }
+    tx.stageWrite(write);
+  }
+
+  async function resolveAuthenticatedOwnerId() {
+    const authUid = requiredText(await getAuthenticatedUid(), "AUTHENTICATED_UID_REQUIRED");
+    const run = await client.runTransaction(async (restTx) => {
+      const identity = await resolveOwnerActorInTransaction({
+        tx: restTx,
+        authUid,
+      });
+      if (!identity || identity.authUid !== authUid ||
+          typeof identity.ownerUserId !== "string" || !identity.ownerUserId ||
+          typeof identity.ownerActorId !== "string" || !identity.ownerActorId ||
+          identity.lifecycleStatus !== "ACTIVE" || identity.oneToOneVerified !== true) {
+        throw fail("OWNER_ACTOR_MAPPING_UNVERIFIED");
+      }
+      return identity.ownerActorId;
+    });
+    return requiredText(run.result, "OWNER_ACTOR_ID_REQUIRED");
+  }
+
+  async function readConsistentLifecycle({ ownerId, sessionId } = {}) {
+    requiredText(ownerId, "OWNER_ACTOR_ID_REQUIRED");
+    requiredText(sessionId, "SESSION_ID_REQUIRED");
+    const run = await client.runTransaction(async (restTx) => {
+      const owner = await verifyOwnerAndSession(restTx, ownerId, sessionId);
+      return readSnapshot(restTx, sessionId, owner.ownerActorId);
+    });
+    return run.result;
+  }
+
+  async function runLifecycleTransaction(scope, work) {
+    const ownerId = requiredText(scope?.ownerId, "OWNER_ACTOR_ID_REQUIRED");
+    const sessionId = requiredText(scope?.sessionId, "SESSION_ID_REQUIRED");
+    if (typeof work !== "function") throw new TypeError("LIFECYCLE_TRANSACTION_WORK_REQUIRED");
+
+    const run = await client.runTransaction(async (restTx) => {
+      let verifiedOwner = null;
+      let sessionVerified = false;
+      let currentSnapshot = null;
+      let gateDocument = null;
+      let gateState = null;
+      let gateStaged = false;
+
+      const tx = Object.freeze({
+        async assertSessionOwner({ ownerId: requestedOwnerId, sessionId: requestedSessionId }) {
+          if (requestedOwnerId !== ownerId || requestedSessionId !== sessionId) {
+            throw fail("SESSION_ACCESS_DENIED");
+          }
+          verifiedOwner = await verifyOwnerAndSession(restTx, ownerId, sessionId);
+          sessionVerified = true;
+          return true;
+        },
+        async readOperation({ ownerId: requestedOwnerId, sessionId: requestedSessionId, operationId }) {
+          if (!sessionVerified || requestedOwnerId !== ownerId || requestedSessionId !== sessionId) {
+            throw fail("TIMER_TRANSACTION_SCOPE_NOT_VERIFIED");
+          }
+          requiredText(operationId, "TIMER_OPERATION_ID_REQUIRED");
+          const document = await restTx.getDocument({
+            documentPath: operationPath(sessionId, operationId),
+          });
+          return document ? mapOperation(document, sessionId, ownerId) : null;
+        },
+        async readConsistentLifecycle() {
+          if (!sessionVerified || !verifiedOwner) throw fail("TIMER_TRANSACTION_SCOPE_NOT_VERIFIED");
+          currentSnapshot = await readSnapshot(restTx, sessionId, verifiedOwner.ownerActorId);
+          return currentSnapshot;
+        },
+        async claimExistingHostStartGate({ ownerId: requestedOwnerId, sessionId: requestedSessionId, operationId }) {
+          if (!sessionVerified || !verifiedOwner || requestedOwnerId !== ownerId ||
+              requestedSessionId !== sessionId || !currentSnapshot) {
+            throw fail("HOST_SESSION_GATE_SCOPE_NOT_VERIFIED");
+          }
+          if (gateStaged) throw fail("HOST_SESSION_GATE_ALREADY_STAGED");
+          gateDocument = await restTx.getDocument({ documentPath: gatePath(sessionId) });
+          gateState = mapGate(gateDocument, sessionId, ownerId);
+          if (gateState.state !== GATE_OPEN) return false;
+          const next = {
+            extension_id: EXTENSION_ID,
+            extension_version: EXTENSION_VERSION,
+            brew_session_id: sessionId,
+            owner_actor_id: ownerId,
+            gate_revision: gateState.revision + 1,
+            start_cancel_state: GATE_START_COMMITTED,
+            timer_start_operation_id: requiredText(operationId, "TIMER_OPERATION_ID_REQUIRED"),
+            host_cancel_operation_id: null,
+          };
+          stageSet(restTx, gatePath(sessionId), next, gateState.exists ? gateDocument : null);
+          gateStaged = true;
+          return true;
+        },
+        async commitLifecycleTransition({ event, head, operation }) {
+          if (!sessionVerified || !verifiedOwner || !currentSnapshot) {
+            throw fail("TIMER_TRANSACTION_SCOPE_NOT_VERIFIED");
+          }
+          if (operation?.ownerId !== ownerId || operation?.sessionId !== sessionId ||
+              event?.sessionId !== sessionId || head?.sessionId !== sessionId) {
+            throw fail("TIMER_TRANSACTION_SCOPE_MISMATCH");
+          }
+          if (event.sequence !== currentSnapshot.authoritativeLastSequence + 1) {
+            throw fail("TIMER_EVENT_SEQUENCE_MISMATCH");
+          }
+
+          stageSet(restTx, eventPath(sessionId, event.sequence), serializeEvent(event, ownerId), null);
+          const headDocument = await restTx.getDocument({ documentPath: headPath(sessionId) });
+          stageSet(restTx, headPath(sessionId), serializeHead(head, ownerId), headDocument);
+          stageSet(restTx, operationPath(sessionId, operation.operationId), serializeOperation(operation), null);
+        },
+      });
+      return work(tx);
+    });
+
+    return run.result;
+  }
+
+  return Object.freeze({
+    resolveAuthenticatedOwnerId,
+    readConsistentLifecycle,
+    runLifecycleTransaction,
+  });
+}
