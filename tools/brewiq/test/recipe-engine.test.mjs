@@ -102,6 +102,16 @@ function confirmed(candidate, extra = {}) {
   };
 }
 
+async function createManualRecipe(engine, authUid, operationId, recipeSnapshot) {
+  const candidate = engine.createManualRecipeCandidate({ recipeSnapshot });
+  return engine.createManualRecipeWithInitialVersion({
+    authUid,
+    operationId,
+    candidate,
+    confirmation: { userConfirmed:true, recipeDigest:candidate.recipeDigest }
+  });
+}
+
 test("creates a deterministic, immutable scaling candidate with content digest", () => {
   const engine = createRecipeEngine({ repository:createMemoryRecipeRepository() });
   const candidate = engine.createScalingCandidate({ recipe:sourceRecipe, targetDoseG:30 });
@@ -130,9 +140,7 @@ test("requires explicit confirmation of the exact candidate before appending", a
 test("requires explicit review of unchanged pour_steps before version save", async () => {
   const repository=createMemoryRecipeRepository();
   const engine=createRecipeEngine({repository});
-  const created=await engine.createManualRecipeWithInitialVersion({
-    authUid:"uid-1",operationId:"create-1",recipeSnapshot:sourceRecipe
-  });
+  const created=await createManualRecipe(engine,"uid-1","create-1",sourceRecipe);
   const recipeId=created.record.recipe.id;
   const candidate=engine.createScalingCandidate({recipe:sourceRecipe,targetDoseG:30});
   await assert.rejects(
@@ -153,10 +161,14 @@ test("requires explicit review of unchanged pour_steps before version save", asy
 test("creates a manual Recipe and its initial immutable RecipeVersion atomically through the DB port", async () => {
   const repository=createMemoryRecipeRepository();
   const engine=createRecipeEngine({repository});
-  const created=await engine.createManualRecipeWithInitialVersion({
-    authUid:"uid-7",operationId:"manual-create-1",
+  const manualCandidate=engine.createManualRecipeCandidate({
     recipeSnapshot:sourceRecipe,
     provenance:{kind:"MANUAL_ENTRY"}
+  });
+  const created=await engine.createManualRecipeWithInitialVersion({
+    authUid:"uid-7",operationId:"manual-create-1",
+    candidate:manualCandidate,
+    confirmation:{userConfirmed:true,recipeDigest:manualCandidate.recipeDigest}
   });
   assert.equal(created.status,"CREATED");
   assert.equal(created.record.version.recipeId,created.record.recipe.id);
@@ -167,9 +179,7 @@ test("creates a manual Recipe and its initial immutable RecipeVersion atomically
 test("appends new versions without exposing update/delete methods", async () => {
   const repository=createMemoryRecipeRepository();
   const engine=createRecipeEngine({repository});
-  const created=await engine.createManualRecipeWithInitialVersion({
-    authUid:"uid-1",operationId:"create",recipeSnapshot:sourceRecipe
-  });
+  const created=await createManualRecipe(engine,"uid-1","create",sourceRecipe);
   const recipeId=created.record.recipe.id;
   const candidate=engine.createScalingCandidate({
     recipe:{brew_method:"POUR_OVER",dose_g:15,contact_water_g:250},
@@ -255,4 +265,18 @@ test("candidate tampering is detected before any repository mutation", async () 
 
 test("rejects incomplete persistence ports at construction", () => {
   assert.throws(() => createRecipeEngine({repository:{}}), TypeError);
+});
+
+test("manual Recipe candidate requires explicit confirmation of its exact digest", async () => {
+  const repository=createMemoryRecipeRepository();
+  const engine=createRecipeEngine({repository});
+  const candidate=engine.createManualRecipeCandidate({recipeSnapshot:sourceRecipe});
+  await assert.rejects(
+    () => engine.createManualRecipeWithInitialVersion({
+      authUid:"uid-1",operationId:"manual",candidate,
+      confirmation:{userConfirmed:false,recipeDigest:candidate.recipeDigest}
+    }),
+    (error) => error.code==="BREWIQ_USER_CONFIRMATION_REQUIRED"
+  );
+  assert.equal(repository.inspect().recipes.length,0);
 });
