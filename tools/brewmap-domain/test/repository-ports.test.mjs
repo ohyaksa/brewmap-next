@@ -59,6 +59,34 @@ function createMemoryAdapter() {
       return structuredClone(saved);
     },
 
+    async createRelated({entity,operationId,record,references,ownerContext}) {
+      for (const reference of references) {
+        const target=data.get(reference.entity).get(reference.id);
+        if (!target || target.ownerUserId !== ownerContext.ownerUserId) {
+          throw new Error("RELATED_TARGET_NOT_FOUND_IN_TRANSACTION");
+        }
+      }
+      const key=opKey(ownerContext.ownerUserId,entity,operationId);
+      const request=requestFingerprint({record,references});
+      if (createOps.has(key)) {
+        const previous=createOps.get(key);
+        if (previous.request!==request) {
+          const error=new Error("related create operation conflict");
+          error.code="OPERATION_ID_CONFLICT";
+          throw error;
+        }
+        return structuredClone(previous.result);
+      }
+      const saved={
+        ...structuredClone(record),
+        id:record.id ?? nextId(entity),
+        ownerUserId:ownerContext.ownerUserId
+      };
+      data.get(entity).set(saved.id,saved);
+      createOps.set(key,{request,result:structuredClone(saved)});
+      return structuredClone(saved);
+    },
+
     async update({entity,id,patch,ownerContext,assertMutable}) {
       const current = data.get(entity).get(id);
       if (!current || current.ownerUserId !== ownerContext.ownerUserId) return null;
@@ -198,6 +226,16 @@ function makeRepository(adapter,options={}) {
         const error=new Error("OWNER_MISMATCH");
         error.code="BREWMAP_OWNER_SCOPE_VIOLATION";
         throw error;
+      }
+    },
+    assertEntityReferences:({entity,record,references}) => {
+      if (entity==="CoffeeLot") {
+        const bean=references.find((ref)=>ref.role==="BEAN_MASTER" && ref.entity==="BeanMaster");
+        if (!bean || record.beanId!==bean.id) {
+          const error=new Error("COFFEE_LOT_BEAN_REFERENCE_MISMATCH");
+          error.code="BREWMAP_ENTITY_VALIDATION_FAILED";
+          throw error;
+        }
       }
     },
     ...options
@@ -496,5 +534,70 @@ test("atomic initial version creation is limited to versioned parent types", asy
       parentRecord:{},versionSnapshot:{}
     }),
     (error)=>error.code==="BREWMAP_VERSION_PARENT_UNSUPPORTED"
+  );
+});
+
+test("createRelated resolves same-owner references and delegates atomic verification", async () => {
+  const adapter=createMemoryAdapter();
+  adapter.seed("BeanMaster",{id:"bean-1",ownerUserId:"owner-a",name:"Ethiopia"});
+  const repo=makeRepository(adapter);
+  const lot=await repo.createRelated({
+    entity:"CoffeeLot",
+    authUid:"uid-a",
+    operationId:"lot-1",
+    record:{beanId:"bean-1",lotLabel:"Lot 2026-A"},
+    references:[{entity:"BeanMaster",id:"bean-1",role:"BEAN_MASTER"}]
+  });
+  assert.equal(lot.ownerUserId,"owner-a");
+  assert.equal(lot.beanId,"bean-1");
+  assert.equal(adapter.inspect("CoffeeLot").length,1);
+});
+
+test("createRelated fails closed for missing, foreign or invalid relationship targets", async () => {
+  const adapter=createMemoryAdapter();
+  adapter.seed("BeanMaster",{id:"bean-foreign",ownerUserId:"owner-b"});
+  const repo=makeRepository(adapter);
+  await assert.rejects(
+    ()=>repo.createRelated({
+      entity:"CoffeeLot",authUid:"uid-a",operationId:"lot-x",
+      record:{beanId:"bean-foreign"},
+      references:[{entity:"BeanMaster",id:"bean-foreign",role:"BEAN_MASTER"}]
+    }),
+    (error)=>error.code==="BREWMAP_RELATIONSHIP_TARGET_NOT_FOUND"
+  );
+  adapter.seed("BeanMaster",{id:"bean-1",ownerUserId:"owner-a"});
+  await assert.rejects(
+    ()=>repo.createRelated({
+      entity:"CoffeeLot",authUid:"uid-a",operationId:"lot-y",
+      record:{beanId:"different-bean"},
+      references:[{entity:"BeanMaster",id:"bean-1",role:"BEAN_MASTER"}]
+    }),
+    (error)=>error.code==="BREWMAP_ENTITY_VALIDATION_FAILED"
+  );
+});
+
+test("createRelated rejects duplicate references and missing relationship contract", async () => {
+  const adapter=createMemoryAdapter();
+  adapter.seed("BeanMaster",{id:"bean-1",ownerUserId:"owner-a"});
+  const repo=makeRepository(adapter);
+  await assert.rejects(
+    ()=>repo.createRelated({
+      entity:"CoffeeLot",authUid:"uid-a",operationId:"dupe",
+      record:{beanId:"bean-1"},
+      references:[
+        {entity:"BeanMaster",id:"bean-1",role:"BEAN_MASTER"},
+        {entity:"BeanMaster",id:"bean-1",role:"BEAN_MASTER"}
+      ]
+    }),
+    (error)=>error.code==="BREWMAP_RELATIONSHIP_INPUT_INVALID"
+  );
+  const noRelationshipValidator=makeRepository(adapter,{assertEntityReferences:undefined});
+  await assert.rejects(
+    ()=>noRelationshipValidator.createRelated({
+      entity:"CoffeeLot",authUid:"uid-a",operationId:"no-validator",
+      record:{beanId:"bean-1"},
+      references:[{entity:"BeanMaster",id:"bean-1",role:"BEAN_MASTER"}]
+    }),
+    (error)=>error.code==="BREWMAP_RELATIONSHIP_ADAPTER_UNAVAILABLE"
   );
 });
