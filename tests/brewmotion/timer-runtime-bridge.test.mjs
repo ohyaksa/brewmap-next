@@ -4,11 +4,13 @@ import { RendererTimerRuntimeBridge } from "../../public/brewmotion/timer-runtim
 
 function makeCore({ replay = null } = {}) {
   const listeners = new Set();
+  let lastListener = null;
   const calls = { subscribe: 0, unsubscribe: 0, lifecycle: 0, reconcile: 0 };
   return {
     calls,
     subscribe(listener) {
       calls.subscribe += 1;
+      lastListener = listener;
       listeners.add(listener);
       if (replay) listener(replay);
       let active = true;
@@ -22,6 +24,7 @@ function makeCore({ replay = null } = {}) {
     },
     emit(value) { for (const listener of [...listeners]) listener(value); },
     listenerCount() { return listeners.size; },
+    lastListener() { return lastListener; },
     command() { calls.lifecycle += 1; },
     reconcile() { calls.reconcile += 1; }
   };
@@ -115,8 +118,10 @@ test("Session switch unsubscribes the old source and ignores its late callbacks"
   const coreB = makeCore();
   const bridge = new RendererTimerRuntimeBridge();
   bridge.connect({ sessionId: "s-1", timerCore: coreA, reconciliation: reconciliation("s-1") });
+  const staleCallback = coreA.lastListener();
   bridge.connect({ sessionId: "s-2", timerCore: coreB, reconciliation: reconciliation("s-2") });
-  coreA.emit(projection("s-1", 9));
+  staleCallback(projection("s-1", 9));
+  coreA.emit(projection("s-1", 10));
   coreB.emit(projection("s-2", 1));
   assert.equal(coreA.listenerCount(), 0);
   assert.equal(coreB.listenerCount(), 1);
