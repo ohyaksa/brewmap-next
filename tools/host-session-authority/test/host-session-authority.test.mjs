@@ -366,3 +366,31 @@ test("Host Cancel refuses a malformed Gate winner before persisting the Host res
   );
   assert.equal(resultWrites, 0);
 });
+
+
+test("createBrewSession rejects lossy JSON values, sparse arrays, accessors and provider objects", async () => {
+  const { authority, calls } = fixture();
+  const accessor = {};
+  Object.defineProperty(accessor, "value", {
+    enumerable: true,
+    get() { return "not a data property"; }
+  });
+  const symbolKey = { [Symbol("hidden")]: "value" };
+  const sparse = { values: new Array(2) };
+  const invalidDrafts = [
+    { value: undefined },
+    { value: () => "hidden" },
+    { value: Symbol("hidden") },
+    symbolKey,
+    sparse,
+    { createdAt: new Date("2026-11-28T00:00:00Z") },
+    accessor
+  ];
+  for (const sessionDraft of invalidDrafts) {
+    await assert.rejects(
+      authority.createBrewSession({ sessionId: "session-1", operationId: "invalid-draft", sessionDraft }),
+      { code: "HOST_SESSION_INPUT_INVALID" }
+    );
+  }
+  assert.deepEqual(calls, []);
+});
