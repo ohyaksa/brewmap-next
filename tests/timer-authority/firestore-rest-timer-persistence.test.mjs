@@ -135,6 +135,12 @@ function createFixture({ oneToOneVerified = true, includeGate = true, hostCancel
       lifecycleStatus: "ACTIVE",
       oneToOneVerified,
     }),
+    resolveBrewSessionDocumentIdInTransaction: async ({ sessionId, ownerActorId }) => ({
+      mappingVerified: true,
+      sessionId,
+      documentId: sessionId,
+      ownerActorId,
+    }),
     now: () => 1_800_000_000_000,
     // Synthetic unit fixture only; remote Host Cancel writer integration remains unverified.
     hostCancelGateIntegrationVerified,
