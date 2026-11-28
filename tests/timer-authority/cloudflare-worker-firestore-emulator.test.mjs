@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createCloudflareTimerWorkerHandler } from "../../tools/timer-authority/src/cloudflare-worker-handler.mjs";
 import { createTimerAuthorityService } from "../../tools/timer-authority/src/timer-authority-service.mjs";
+import { createFirestoreRestTransactionClient } from "../../tools/database/src/firestore-rest-transaction-client.mjs";
+import { createFirestoreRestHostSessionGateTransactionPort } from "../../tools/timer-authority/src/firestore-rest-timer-persistence.mjs";
 
 const PROJECT_ID = "demo-brewmap-next";
 const EMULATOR_ROOT = "http://127.0.0.1:8080";
@@ -100,34 +102,40 @@ async function clearDatabase() {
   const response = await fetch(clearUrl, { method: "DELETE" });
   if (!response.ok) throw new Error("EMULATOR_CLEAR_FAILED:" + response.status + ":" + await response.text());
 }
+function createEmulatorRestClient() {
+  return createFirestoreRestTransactionClient({
+    projectId: PROJECT_ID,
+    databaseId: DATABASE_ID,
+    getAccessToken: async () => "owner",
+    fetchImpl: emulatorFetch,
+    apiRoot: EMULATOR_ROOT + "/v1",
+  });
+}
+const hostGatePort = createFirestoreRestHostSessionGateTransactionPort({
+  projectId: PROJECT_ID,
+  databaseId: DATABASE_ID,
+});
+
 async function seedSession(sessionId, ownerActorId = "actor-1") {
-  const url = docsRoot + "/brew_sessions/" + encodeURIComponent(sessionId);
-  const response = await fetch(url, {
-    method: "PATCH",
-    headers: { "content-type": "application/json", authorization: "Bearer owner" },
-    body: JSON.stringify({ fields: { owner_actor_id: { stringValue: ownerActorId } } }),
+  const client = createEmulatorRestClient();
+  const sessionPath = "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID +
+    "/documents/brew_sessions/" + sessionId;
+  // BrewSession and its initial OPEN Gate are staged in one caller-owned
+  // Firestore REST transaction, as required by the Host creation boundary.
+  await client.runTransaction(async (transaction) => {
+    transaction.stageWrite({
+      update: {
+        name: sessionPath,
+        fields: { owner_actor_id: { stringValue: ownerActorId } },
+      },
+      currentDocument: { exists: false },
+    });
+    hostGatePort.stageOpenGate({
+      transaction,
+      sessionId,
+      ownerScopeId: ownerActorId,
+    });
   });
-  if (!response.ok) throw new Error("EMULATOR_SEED_FAILED:" + response.status + ":" + await response.text());
-  // Host/BrewSession initialization owns the initial OPEN Gate.
-  const gateUrl = docsRoot + "/brew_sessions/" + encodeURIComponent(sessionId) + "/host_session_gate/current";
-  const gateResponse = await fetch(gateUrl, {
-    method: "PATCH",
-    headers: { "content-type": "application/json", authorization: "Bearer owner" },
-    body: JSON.stringify({ fields: {
-      extension_id: { stringValue: "BM-SDB-RAE" },
-      extension_version: { stringValue: "1.0.0" },
-      brew_session_id: { stringValue: sessionId },
-      owner_actor_id: { stringValue: ownerActorId },
-      gate_revision: { integerValue: "0" },
-      status: { stringValue: "OPEN" },
-      winner_kind: { nullValue: null },
-      winning_operation_id: { nullValue: null },
-      request_fingerprint: { nullValue: null },
-      committed_at_server_utc_ms: { nullValue: null },
-      result: { nullValue: null },
-    } }),
-  });
-  if (!gateResponse.ok) throw new Error("EMULATOR_GATE_SEED_FAILED:" + gateResponse.status + ":" + await gateResponse.text());
 }
 function createHandler() {
   return createCloudflareTimerWorkerHandler({
@@ -208,28 +216,19 @@ test("concurrent START requests produce at most one committed Timer lifecycle wi
 
 test("pre-start Host Cancel gate blocks Timer START in the Firestore Emulator", async () => {
   await seedSession("worker-session-cancelled");
-  const gatePath = docsRoot + "/brew_sessions/worker-session-cancelled/host_session_gate/current";
-  const response = await fetch(gatePath, {
-    method: "PATCH",
-    headers: { "content-type": "application/json", authorization: "Bearer owner" },
-    body: JSON.stringify({ fields: {
-      extension_id: { stringValue: "BM-SDB-RAE" },
-      extension_version: { stringValue: "1.0.0" },
-      brew_session_id: { stringValue: "worker-session-cancelled" },
-      owner_actor_id: { stringValue: "actor-1" },
-      gate_revision: { integerValue: "1" },
-      status: { stringValue: "CANCEL_COMMITTED" },
-      winner_kind: { stringValue: "HOST_CANCEL" },
-      winning_operation_id: { stringValue: "host-cancel-1" },
-      request_fingerprint: { stringValue: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
-      committed_at_server_utc_ms: { integerValue: String(nowMs) },
-      result: { mapValue: { fields: {
-        command: { stringValue: "HOST_CANCEL" },
-        operationId: { stringValue: "host-cancel-1" },
-      } } },
-    } }),
-  });
-  assert.equal(response.ok, true, await response.text());
+  const client = createEmulatorRestClient();
+  const cancelDecision = await client.runTransaction(async (transaction) =>
+    hostGatePort.stageHostCancel({
+      transaction,
+      sessionId: "worker-session-cancelled",
+      ownerScopeId: "actor-1",
+      operationId: "host-cancel-1",
+      requestFingerprint: "a".repeat(64),
+      committedAtMs: nowMs,
+      result: { command: "HOST_CANCEL", operationId: "host-cancel-1" },
+    }),
+  );
+  assert.equal(cancelDecision.result.operationId, "host-cancel-1");
 
   const start = await workerRequest(createHandler(), "POST", "worker-session-cancelled", {
     command: "START", operationId: "after-cancel-start", expectedSequence: 0,
