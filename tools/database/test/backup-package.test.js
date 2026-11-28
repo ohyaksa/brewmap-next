@@ -243,3 +243,24 @@ test("rejects unexpected backup envelope properties and unsafe envelope accessor
   });
   assert.equal(verifyBackupPackage(accessorEnvelope).valid, false);
 });
+
+
+test("rejects impossible ISO calendar dates and out-of-range clock or offset values", () => {
+  for (const createdAt of [
+    "2026-02-29T12:00:00Z",
+    "2026-02-31T12:00:00Z",
+    "2026-13-01T12:00:00Z",
+    "2026-11-28T24:00:00Z",
+    "2026-11-28T12:60:00Z",
+    "2026-11-28T12:00:00+25:00"
+  ]) {
+    assert.throws(() => createBackupPackage({
+      recordsByCollection,
+      createdAt
+    }), /createdAt must be an ISO date-time/);
+  }
+  assert.doesNotThrow(() => createBackupPackage({
+    recordsByCollection,
+    createdAt: "2024-02-29T12:00:00.000Z"
+  }));
+});
