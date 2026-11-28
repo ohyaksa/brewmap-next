@@ -122,6 +122,7 @@ async function readJsonBody(request) {
 export function createCloudflareTimerWorkerHandler({
   createAuthorityService,
   resolveOwnerActorInTransaction,
+  resolveBrewSessionDocumentIdInTransaction,
   fetchImpl = globalThis.fetch,
   cryptoImpl = globalThis.crypto,
   now = () => Date.now(),
@@ -131,6 +132,9 @@ export function createCloudflareTimerWorkerHandler({
   }
   if (typeof resolveOwnerActorInTransaction !== "function") {
     throw new TypeError("OWNER_ACTOR_TRANSACTION_RESOLVER_REQUIRED");
+  }
+  if (typeof resolveBrewSessionDocumentIdInTransaction !== "function") {
+    throw new TypeError("BREW_SESSION_DOCUMENT_LOCATOR_REQUIRED");
   }
 
   let cachedAuth = null;
@@ -202,6 +206,7 @@ export function createCloudflareTimerWorkerHandler({
         databaseId: env.FIRESTORE_DATABASE_ID || "(default)",
         getAuthenticatedUid: async () => verified.uid,
         resolveOwnerActorInTransaction,
+        resolveBrewSessionDocumentIdInTransaction,
         now,
         // Default false in all environments; only a verified Host Cancel writer
         // integration may enable Timer START.
