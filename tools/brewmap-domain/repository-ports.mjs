@@ -27,6 +27,10 @@ const VERSION_PARENT = Object.freeze({
   RecipeVersion: "Recipe",
   BlendProfileVersion: "BlendProfileFamily"
 });
+const VERSION_FOR_PARENT = Object.freeze({
+  Recipe: "RecipeVersion",
+  BlendProfileFamily: "BlendProfileVersion"
+});
 const APPEND_ONLY = new Set(["RecipeVersion", "BlendProfileVersion"]);
 const HOST_COMMITTED_ONLY = new Set(["BrewSession", "BrewInputSnapshot"]);
 const RESERVED_PATCH_KEYS = new Set(["id", "ownerUserId", "owner_user_id", "ownerActorId", "owner_actor_id"]);
@@ -137,6 +141,7 @@ function normalizeContext(context) {
  * - create({ entity, operationId, record, ownerContext })
  * - update({ entity, id, patch, ownerContext, assertMutable })
  * - appendVersion({ entity, parentEntity, parentId, operationId, snapshot, provenance, ownerContext })
+ * - createWithInitialVersion({ parentEntity, versionEntity, operationId, parentRecord, versionSnapshot, provenance, ownerContext })
  *
  * Optional many-to-many CoffeeNote/BrewSession methods:
  * - linkCoffeeNoteToBrewSession({ coffeeNoteId, brewSessionId, operationId, ownerContext })
@@ -265,6 +270,49 @@ export function createBrewMapRepositoryPorts({
         throw fail("BREWMAP_REPOSITORY_CONTRACT_INVALID", "Appended version refers to a different parent");
       }
       return result;
+    },
+
+    async createWithInitialVersion({
+      parentEntity, parentRecord, versionSnapshot, operationId,
+      provenance = null, authUid
+    } = {}) {
+      const versionEntity = VERSION_FOR_PARENT[parentEntity];
+      if (!versionEntity) throw fail("BREWMAP_VERSION_PARENT_UNSUPPORTED", String(parentEntity));
+      requiredString(operationId, "operationId");
+      const context = await ownerFor(authUid);
+      assertPlainRecord(parentRecord, parentEntity + " parent record");
+      assertNoOwnerOverride(parentRecord, parentEntity + " parent record");
+      assertPlainRecord(versionSnapshot, versionEntity + " snapshot");
+      const safeParent = cloneDomainValue(parentRecord, parentEntity + " parent record");
+      const safeSnapshot = cloneDomainValue(versionSnapshot, versionEntity + " snapshot");
+      const safeProvenance = provenance === null ? null : cloneDomainValue(provenance, versionEntity + " provenance");
+      assertValidator(validators, parentEntity, "create", safeParent, context);
+      assertValidator(validators, versionEntity, "appendVersion", safeSnapshot, context);
+      if (typeof adapter.createWithInitialVersion !== "function") {
+        throw fail("BREWMAP_ATOMIC_CREATE_VERSION_UNAVAILABLE", "Atomic parent + first version adapter capability is required");
+      }
+      const saved = await adapter.createWithInitialVersion({
+        parentEntity,
+        versionEntity,
+        operationId,
+        parentRecord: deepFreezeDomainValue(safeParent),
+        versionSnapshot: deepFreezeDomainValue(safeSnapshot),
+        provenance: safeProvenance === null ? null : deepFreezeDomainValue(safeProvenance),
+        ownerContext: context
+      });
+      if (!saved || typeof saved !== "object" || !saved.parent || !saved.version) {
+        throw fail("BREWMAP_REPOSITORY_CONTRACT_INVALID", "Atomic create must return both parent and initial version");
+      }
+      const parent = assertOwnerResult(saved.parent, context, "createWithInitialVersion parent");
+      const version = assertOwnerResult(saved.version, context, "createWithInitialVersion version");
+      requiredString(parent.id, "created parent id");
+      if (version.parentId !== undefined && version.parentId !== parent.id) {
+        throw fail("BREWMAP_REPOSITORY_CONTRACT_INVALID", "Initial version does not refer to its new parent");
+      }
+      if (version.versionNumber !== undefined && version.versionNumber !== 1) {
+        throw fail("BREWMAP_REPOSITORY_CONTRACT_INVALID", "Initial version must be version 1");
+      }
+      return deepFreezeDomainValue({ parent, version });
     },
 
     async linkCoffeeNoteToBrewSession({ coffeeNoteId, brewSessionId, operationId, authUid } = {}) {
