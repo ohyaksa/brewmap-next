@@ -291,3 +291,54 @@ Until those gates are met, the Renderer remains an independently tested visualiz
 - `StaticSceneRenderer` reports the eventual outcome through optional `onPourObservationResult`. This notification does not promote the Candidate to a durable or Confirmed event.
 - The local gesture is cleared before the Host callback runs. Pointer-up/cancel/disposal and Manual Pour Practice completion do not wait for Host delivery; Host failure cannot leave the local practice pointer active.
 - No durable event_id, authoritative sequence, Confirmed status, BrewSession write, or new persistence path is created by Renderer.
+
+
+## Host Integration Facade — 2026-11-28
+
+`integration-facade.mjs` is the stable composition point for the application Host. It exposes the existing Renderer injection points and owns the read-only Timer Projection bridge; it does not become a second authority.
+
+Example:
+
+```js
+import { createBrewMotionIntegration } from "./brewmotion/integration-facade.mjs";
+import { StaticSceneRenderer } from "./brewmotion/static-scene-renderer.mjs";
+
+const integration = createBrewMotionIntegration({
+  // Must return the Host's currently committed Session ID, or null.
+  getObservationSessionId: () => host.getCommittedSessionId(),
+  // Must forward the transient observation to the existing Host Gate/writer.
+  // Until that path is confirmed, leave null; delivery will report FAILED.
+  onPourObservation: observation => host.deliverPourObservation(observation)
+});
+
+// Host owner performs reconcile; Renderer never calls it.
+const reconciliation = await timerCore.reconcile();
+integration.connectTimerCore({ sessionId, timerCore, reconciliation });
+
+const renderer = new StaticSceneRenderer({
+  canvas,
+  ...integration.rendererBindings,
+  getFrameState: () => host.getRendererFrameState(),
+  practiceEngine
+}).mount();
+
+// On Session change/end, Host explicitly clears the old projection.
+integration.clearTimerSession("host-session-changed");
+
+// On module unmount, dispose Renderer and then the integration facade.
+renderer.dispose();
+integration.dispose();
+```
+
+The names `host.getCommittedSessionId`, `host.deliverPourObservation`, and `host.getRendererFrameState` above are illustrative Host-side functions, not existing BrewMap APIs. Replace them only with verified functions from the owning module. Do not create a parallel Gate or writer to satisfy this example.
+
+### Integration ownership
+
+- Host owns Session eligibility, Timer Core instance, successful reconciliation, lifecycle commands, persistence, idempotency, and confirmed execution facts.
+- `integration-facade.mjs` only composes existing callbacks and the read-only Projection bridge.
+- Renderer receives `getTimerRuntimeProjection`, `getObservationSessionId`, and `onPourObservation` through `rendererBindings`.
+- Observation callback completion means delivery callback completion only. It does not prove durable persistence or a Confirmed execution event.
+- If the Host delivery callback is absent, Renderer reports `HOST_DELIVERY_NOT_CONFIGURED`; no success is fabricated.
+- Clear the Timer Session on Host Session switch/end, and dispose the integration facade when the module is permanently unmounted.
+
+Automated facade tests: `node --test tests/brewmotion/integration-facade.test.mjs`.
