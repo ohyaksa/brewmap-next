@@ -59,15 +59,16 @@ export function multiplyMatrices(a,b) {
 }
 
 export class StaticSceneRenderer {
-  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #lastPracticeUiUpdate=0; #lastPracticeElapsed=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicBuildCount=0; #dynamicThermalNorm=-1; #getFrameState; #pourObservationAdapter; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #lastPracticeUiUpdate=0; #lastPracticeElapsed=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicBuildCount=0; #dynamicThermalNorm=-1; #getFrameState; #getTimerRuntimeProjection; #lastBaseFrameState=null; #lastTimerProjection=undefined; #lastComposedFrameState=null; #pourObservationAdapter; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
   #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
   #disposed=false;
 
-  constructor({canvas,dripper="v60",onStatus=()=>{},requestFrame,cancelFrame,ResizeObserverClass,pixelRatioCap=2,getFrameState=()=>null,AudioContextClass,practiceEngine=null,onPracticeUpdate=()=>{},getObservationSessionId=()=>null,onPourObservation=()=>{},createObservationId}) {
+  constructor({canvas,dripper="v60",onStatus=()=>{},requestFrame,cancelFrame,ResizeObserverClass,pixelRatioCap=2,getFrameState=()=>null,getTimerRuntimeProjection=()=>null,AudioContextClass,practiceEngine=null,onPracticeUpdate=()=>{},getObservationSessionId=()=>null,onPourObservation=()=>{},createObservationId}) {
     if(!canvas) throw new TypeError("canvas is required");
+    if(typeof getFrameState!=="function"||typeof getTimerRuntimeProjection!=="function") throw new TypeError("Frame-state providers must be functions");
     if(!["v60","blueBottle","kalita"].includes(dripper)) throw new RangeError("Unsupported dripper");
     this.#canvas=canvas; this.#dripper=dripper; this.#onStatus=onStatus;
-    this.#requestFrame=requestFrame; this.#cancelFrame=cancelFrame; this.#ResizeObserverClass=ResizeObserverClass; this.#pixelRatioCap=pixelRatioCap; this.#getFrameState=getFrameState;
+    this.#requestFrame=requestFrame; this.#cancelFrame=cancelFrame; this.#ResizeObserverClass=ResizeObserverClass; this.#pixelRatioCap=pixelRatioCap; this.#getFrameState=getFrameState; this.#getTimerRuntimeProjection=getTimerRuntimeProjection;
     this.#audioEngine=new BrewMotionAudioEngine({AudioContextClass});
     this.#practiceEngine=practiceEngine;this.#onPracticeUpdate=onPracticeUpdate;
     this.#pourObservationAdapter=new RendererPourObservationAdapter({
@@ -87,7 +88,7 @@ export class StaticSceneRenderer {
     this.#host=new RendererHost({
       canvas:this.#canvas,
       renderFrame:frame=>this.#render(frame),
-      getFrameState:this.#getFrameState,
+      getFrameState:()=>this.#composeFrameState(),
       requestFrame:this.#requestFrame,
       cancelFrame:this.#cancelFrame,
       ResizeObserverClass:this.#ResizeObserverClass,
@@ -126,6 +127,18 @@ export class StaticSceneRenderer {
       this.#host.stop("scene-mount-failed");
       throw error;
     }
+  }
+
+
+  #composeFrameState() {
+    const source=this.#getFrameState();
+    if(source===null||source===undefined||typeof source!=="object"||Array.isArray(source))return source;
+    const projection=this.#getTimerRuntimeProjection();
+    if(source===this.#lastBaseFrameState&&projection===this.#lastTimerProjection)return this.#lastComposedFrameState;
+    this.#lastBaseFrameState=source;
+    this.#lastTimerProjection=projection;
+    this.#lastComposedFrameState={...source,timerRuntimeProjection:projection??null};
+    return this.#lastComposedFrameState;
   }
 
   setManualPourMode(enabled) {
