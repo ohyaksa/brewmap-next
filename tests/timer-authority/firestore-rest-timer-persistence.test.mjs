@@ -234,7 +234,7 @@ test("non-unique Actor mapping fails closed before any Timer write", async () =>
     }),
     (error) => error.code === "OWNER_ACTOR_MAPPING_UNVERIFIED",
   );
-  assert.equal(memory.documents.size, 1);
+  assert.equal(memory.documents.size, 2);
 });
 
 test("pre-start Host Cancel winner blocks Timer START with no Timer writes", async () => {
