@@ -179,3 +179,56 @@ test("cancel returns explicit Observation and delivery outcomes", async () => {
   assert.equal(result.observation.endReason, "renderer-cancel");
   assert.equal((await result.delivery).status, "DELIVERED");
 });
+
+test("stateful then getter is read once and cannot escape the delivery failure boundary", async () => {
+  let thenReads = 0;
+  const thenable = {};
+  Object.defineProperty(thenable, "then", {
+    get() {
+      thenReads += 1;
+      if (thenReads > 1) throw new Error("then getter read twice");
+      return resolve => resolve({ receipt: "single-read" });
+    }
+  });
+
+  const { adapter } = makeAdapter({ onObservation: () => thenable });
+  begin(adapter, 61);
+  const result = adapter.end({ pointerId: 61, reason: "pointerup" });
+  assert.equal(result.observationCreated, true);
+  assert.equal(result.deliveryStatus, "PENDING");
+  const delivery = await result.delivery;
+  assert.equal(delivery.status, "DELIVERED");
+  assert.deepEqual(delivery.hostResult, { receipt: "single-read" });
+  assert.equal(thenReads, 1);
+});
+
+test("throwing then method becomes an explicit asynchronous delivery failure", async () => {
+  const thenable = {
+    then() {
+      throw new Error("then method failed");
+    }
+  };
+  const { adapter } = makeAdapter({ onObservation: () => thenable });
+  begin(adapter, 62);
+  const result = adapter.end({ pointerId: 62, reason: "pointerup" });
+  assert.equal(result.observationCreated, true);
+  assert.equal(result.deliveryStatus, "PENDING");
+  const delivery = await result.delivery;
+  assert.equal(delivery.status, "FAILED");
+  assert.equal(delivery.code, "HOST_CALLBACK_REJECTED");
+  assert.match(delivery.error.message, /then method failed/);
+  assert.equal(adapter.active, false);
+});
+
+test("DELIVERED records callback completion and preserves a negative Host result without claiming approval", async () => {
+  const { adapter } = makeAdapter({ onObservation: () => false });
+  begin(adapter, 63);
+  const result = adapter.end({ pointerId: 63, reason: "pointerup" });
+  assert.equal(result.observationCreated, true);
+  assert.equal(result.deliveryStatus, "DELIVERED");
+  const delivery = await result.delivery;
+  assert.equal(delivery.status, "DELIVERED");
+  assert.equal(delivery.hostResult, false);
+  assert.equal("approved" in delivery, false);
+  assert.equal("confirmed" in delivery, false);
+});
