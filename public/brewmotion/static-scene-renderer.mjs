@@ -407,11 +407,11 @@ export class StaticSceneRenderer {
       }
       return;
     }
-    // Rebuild at 15 FPS: enough for visible motion while limiting mobile mesh upload cost.
-    const visualFrame=Math.floor(timestampMs/66);
+    // Preserve the established 30 FPS dynamic GPU replacement budget while animating between timer ticks.
+    const visualFrame=Math.floor(timestampMs/33);
     const key=dynamicSceneCacheKey(frameState,this.#dripper,visualFrame);
     if(key===this.#dynamicStateKey)return;
-    if(this.#dynamicStateKey!==""&&timestampMs-this.#lastDynamicBuild<66)return;
+    if(this.#dynamicStateKey!==""&&timestampMs-this.#lastDynamicBuild<33)return;
     // Candidate-first frame replacement: retain the last valid dynamic scene until every new GPU mesh is uploaded.
     const candidateScope=new ResourceScope();
     const gpuGroups={};
