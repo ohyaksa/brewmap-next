@@ -258,10 +258,10 @@ A local unit test or a green Emulator test alone is not evidence of Cloudflare F
 
 ### Current CI evidence (PR #18 Draft)
 
-- GitHub Actions run [#46147646614](https://github.com/ohyaksa/brewmap-next/actions/runs/46147646614) passed on PR #18 code head `9cfbc5124f09528121e07978922a04049c61f57c`: 26 Mock/Unit tests and 3 Firestore REST Emulator integration tests, 0 failures.
+- GitHub Actions run [#46147799653](https://github.com/ohyaksa/brewmap-next/actions/runs/46147799653) passed on PR #18 code head `9cfbc5124f09528121e07978922a04049c61f57c`: 26 Mock/Unit tests and 3 Firestore REST Emulator integration tests, 0 failures.
 - The Unit suite stages the current 03_4 Timer Authority Service and HostSessionGate source at exact commit `995a174f58c02ded92dfa0b0a34c5798db0e71a2`; it tests START / PAUSE / RESUME / STOP through the actual 03 service and 02 REST adapter.
 - The Worker Emulator suite uses the actual 03_4 service. It verifies parent BrewSession + initial OPEN Gate creation in one REST transaction, START/readback, competing START single-winner behavior, and Host Cancel helper mutation followed by pre-start Timer START rejection.
-- GitHub Actions run [#46147646600](https://github.com/ohyaksa/brewmap-next/actions/runs/46147646600) passed the existing DB Safety Core regression: 82 Unit tests and 2 Auth/Firestore Emulator tests, 0 failures.
+- GitHub Actions run [#46147799696](https://github.com/ohyaksa/brewmap-next/actions/runs/46147799696) passed the existing DB Safety Core regression: 82 Unit tests and 2 Auth/Firestore Emulator tests, 0 failures.
 - Test Auth/OAuth, Owner/Actor resolver and Session locator remain synthetic fixtures. These results do not prove production identity mapping, actual Host service writer integration, or live Cloudflare Worker CPU.
 
 ## 14. Blockers and required joint review
