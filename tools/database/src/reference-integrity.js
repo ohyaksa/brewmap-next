@@ -7,7 +7,7 @@ function requireRecord(record, label) {
 }
 
 function requireId(value, label) {
-  if (typeof value !== "string" || !value.trim()) {
+  if (typeof value !== "string" || !value.trim() || value !== value.trim()) {
     fail(C.RELATIONSHIP_INVALID, `${label}_ID_REQUIRED`);
   }
   return value;
@@ -17,7 +17,7 @@ function requireSameOwner(namedRecords) {
   const entries = Object.entries(namedRecords);
   for (const [name, record] of entries) requireRecord(record, name.toUpperCase());
   const owners = entries.map(([, record]) => record.ownerUserId);
-  if (owners.some((owner) => typeof owner !== "string" || owner.length === 0) ||
+  if (owners.some((owner) => typeof owner !== "string" || !owner.trim() || owner !== owner.trim()) ||
       owners.some((owner) => owner !== owners[0])) {
     fail(C.RELATIONSHIP_INVALID, "RELATED_RECORD_OWNER_MISMATCH");
   }
