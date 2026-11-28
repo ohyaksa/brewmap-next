@@ -52,7 +52,7 @@ function basicInput(overrides = {}) {
     brewMethod: "POUR_OVER",
     doseG: 20,
     waterInputG: 300,
-    beverageMassG: 280,
+    measuredBeverageMassG: 280,
     features: { waterTempC: 94 },
     ...overrides
   };
