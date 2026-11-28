@@ -20,11 +20,12 @@ function makeAudioContextClass() {
   }
   class Context {
     constructor(){this.currentTime=1;this.sampleRate=8000;this.state="running";this.destination={};}
-    createBuffer(channels,length,rate){return {getChannelData:()=>new Float32Array(length)};}
+    createBuffer(channels,length,rate){state.calls.push(["createBuffer",channels,length,rate]);return {getChannelData:()=>new Float32Array(length)};}
     createBufferSource(){return new Node();}
     createBiquadFilter(){return new Node();}
     createGain(){return new Node();}
     createOscillator(){return new Node();}
+    createStereoPanner(){const node=new Node();node.pan=new Param(0);state.calls.push(["createStereoPanner"]);return node;}
     resume(){state.calls.push(["resume"]);return Promise.resolve();}
     close(){state.closed=true;}
   }
@@ -72,4 +73,21 @@ test("AudioEngine rejects enable after disposal and handles unavailable API",()=
   const engine=new BrewMotionAudioEngine({AudioContextClass});
   engine.dispose();
   assert.throws(()=>engine.enable(),/disposed/);
+});
+
+
+test("AudioEngine creates separate brown/pink layers and follows spatial audio inputs",()=>{
+  const {AudioContextClass,state}=makeAudioContextClass();
+  const engine=new BrewMotionAudioEngine({AudioContextClass});
+  engine.enable();
+  const buffers=state.calls.filter(call=>call[0]==="createBuffer");
+  assert.equal(buffers.length,2,"brown and pink noise must use independent buffers");
+  assert.equal(state.calls.filter(call=>call[0]==="createStereoPanner").length,2,"both noise layers must have stereo panners");
+  engine.update({
+    isPouring:true,isRunning:true,flowRate:9,dropHeightCm:6,activeDrip:true,
+    pourPositionX:0.75,serverLevel:0.8,bloomIntensity:0.9,nowMs:1800
+  });
+  const panCalls=state.calls.filter(call=>call[0]==="target");
+  assert.ok(panCalls.length>=4,"stereo position and layer mix must be updated");
+  engine.dispose();
 });
