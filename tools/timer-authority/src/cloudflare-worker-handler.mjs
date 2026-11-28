@@ -228,9 +228,6 @@ export function createCloudflareTimerWorkerHandler({
       });
       return jsonResponse(result, 200, corsHeaders);
     } catch (error) {
-      if (env.BM_DEBUG_ERRORS === "true") {
-        console.error("TIMER_AUTHORITY_DEBUG", error?.code || "NO_CODE", error?.name || "NO_NAME", error?.message || "NO_MESSAGE");
-      }
       const response = errorResponse(error);
       return new Response(response.body, {
         status: response.status,
