@@ -27,7 +27,7 @@ jobs:
       - name: Check out approved final Renderer commit
         uses: actions/checkout@v4
         with:
-          ref: f835d509f9db73583e2e455bf00e7940b5c7a83a
+          ref: 4cee4fccea32f7b85aa40b498f047ea1bffa1db1
       - name: Stamp demo deployment date and time (Asia/Seoul)
         run: |
           DEPLOYED_AT="$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M:%S')"
