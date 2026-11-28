@@ -144,6 +144,7 @@ function createFixture({
     resolveBrewSessionDocumentIdInTransaction: async ({ sessionId, ownerActorId }) => ({
       mappingVerified: sessionMappingVerified,
       sessionId,
+      brewSessionId: sessionId,
       documentId: sessionDocumentId,
       ownerActorId,
     }),
