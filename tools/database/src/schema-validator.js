@@ -85,7 +85,7 @@ export function createSchemaDefinitionValidator(schema, definitionName, { allErr
   const ajv = new Ajv2020({ allErrors, strict: false, validateFormats: true });
   addFormats(ajv);
   ajv.addSchema(schema);
-  const pointerToken = definitionName.replace(/~/g, "~0").replace(/\\//g, "~1");
+  const pointerToken = definitionName.replace(/~/g, "~0").split("/").join("~1");
   const validate = ajv.compile({ $ref: `${schema.$id}#/$defs/${pointerToken}` });
   return (document) => {
     const valid = validate(document);
