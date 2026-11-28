@@ -129,3 +129,49 @@ test("idempotent writer rejects a post-transaction payload mismatch", async () =
     /IDEMPOTENT_WRITE_POSTCONDITION_FAILED/
   );
 });
+
+
+test("idempotent writer rejects lossy arrays and non-enumerable payload properties before transaction", async () => {
+  let transactionCalls = 0;
+  const writer = createFirestoreIdempotentDocumentWriter({
+    db: {},
+    sdk: {
+      async runTransaction() { transactionCalls += 1; throw new Error("transaction must not run"); },
+      async getDoc() { throw new Error("getDoc must not run"); }
+    },
+    document: ({ id }) => ({ id }),
+    serialize: (record) => ({ payload: record.payload }),
+    deserialize: (snapshot) => snapshot.data()
+  });
+
+  const sparse = [];
+  sparse.length = 1;
+  const extended = ["value"];
+  extended.extra = "must not disappear";
+  const symbolArray = ["value"];
+  symbolArray[Symbol("extra")] = "must not disappear";
+  const accessorArray = [];
+  Object.defineProperty(accessorArray, "0", {
+    enumerable: true,
+    get() { return "dynamic"; }
+  });
+  accessorArray.length = 1;
+
+  const nonEnumerable = {};
+  Object.defineProperty(nonEnumerable, "hidden", {
+    enumerable: false,
+    value: "must not disappear"
+  });
+
+  const invalidPayloads = [sparse, extended, symbolArray, accessorArray, nonEnumerable];
+  for (let index = 0; index < invalidPayloads.length; index += 1) {
+    await assert.rejects(
+      () => writer.createOnce({
+        id: `invalid-array-payload-${index}`,
+        record: { payload: invalidPayloads[index] }
+      }),
+      /IDEMPOTENCY_SERIALIZER_CONTRACT_INVALID/
+    );
+  }
+  assert.equal(transactionCalls, 0);
+});
