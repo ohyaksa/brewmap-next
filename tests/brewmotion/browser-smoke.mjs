@@ -78,12 +78,24 @@ try {
   await manualToggle.click();
   assert.equal(await manualToggle.getAttribute("aria-pressed"), "false");
 
+  // Advance to the first non-zero server-liquid frame (9 seconds / about 1.6 mL).
+  // This catches the previous yTop <= yBottom failure that stopped the whole Renderer.
+  await desktop.locator("#timer-toggle").click();
+  await desktop.waitForFunction(() => {
+    const text = document.querySelector("#timer-face")?.textContent || "00:00";
+    const [minutes, seconds] = text.split(":").map(Number);
+    return minutes * 60 + seconds >= 9;
+  }, null, { timeout: 12000 });
+  await desktop.locator("#timer-toggle").click();
+  const rendererStatusAfterSmallLiquid = await desktop.locator("#brewmotion-renderer-status").innerText();
+  assert.match(rendererStatusAfterSmallLiquid, /렌더링 중/, "Renderer must remain running when the first shallow server liquid appears: " + rendererStatusAfterSmallLiquid);
+
   const gl = await desktop.evaluate(() => {
     const canvas = document.querySelector("#brewmotion-canvas");
     const context = canvas.getContext("webgl");
     return Boolean(context && context.getError() === 0);
   });
-  assert.equal(gl, true, "WebGL must remain healthy after dynamic scene controls");
+  assert.equal(gl, true, "WebGL must remain healthy after dynamic scene controls and low-volume server liquid");
 
   await desktop.screenshot({ path: "/tmp/brewmotion-desktop.png" });
 
