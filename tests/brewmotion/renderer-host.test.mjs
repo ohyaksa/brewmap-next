@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { RendererHost } from "../../public/brewmotion/renderer-host.mjs";
+import { RendererTimerRuntimeBridge } from "../../public/brewmotion/timer-runtime-bridge.mjs";
 
 function makeHarness({ renderFrame = () => {}, getFrameState = () => null, detachInputs = () => {}, stopAudio = () => {}, disposeTransient = () => {}, visibilityTarget, onStatus, ResizeObserverClass, getBoundingClientRect = () => ({ width: 320, height: 180 }) } = {}) {
   const calls = [], listeners = new Map(), frames = new Map();
@@ -252,4 +253,50 @@ test("WebGL context loss Safe-Stops Renderer resources without changing Timer Co
   assert.deepEqual(cleanup,["detach-inputs","stop-audio","dispose-renderer-transient"]);
   assert.deepEqual(timerCalls,[]);
   assert.equal(listeners.has("webglcontextlost"),false);
+});
+
+
+function makeTimerCoreSpy() {
+  const listeners=new Set(),calls=[];
+  return {
+    calls,
+    subscribe(listener){listeners.add(listener);return ()=>listeners.delete(listener);},
+    reconcile(){calls.push("reconcile");return Promise.resolve({status:"SERVER_CONFIRMED"});},
+    start(){calls.push("start");},pause(){calls.push("pause");},
+    resume(){calls.push("resume");},stop(){calls.push("stop");},
+    subscriberCount(){return listeners.size;}
+  };
+}
+
+test("Renderer Safe-Stop leaves Host-owned Timer Projection subscription and Timer lifecycle untouched",()=>{
+  const timerCore=makeTimerCoreSpy();
+  const bridge=new RendererTimerRuntimeBridge();
+  bridge.connect({
+    sessionId:"session-safe-stop",
+    timerCore,
+    reconciliation:{status:"SERVER_CONFIRMED",state:{sessionId:"session-safe-stop",verification:"SERVER_CONFIRMED"}}
+  });
+  const {host}=makeHarness();
+  host.stop("safe-stop-test");
+  assert.equal(timerCore.subscriberCount(),1,"Renderer Safe-Stop must not own or dispose Host Timer subscription");
+  assert.deepEqual(timerCore.calls,[]);
+  assert.equal(bridge.activeSessionId,"session-safe-stop");
+  bridge.dispose();
+});
+
+test("WebGL context loss does not mutate or dispose the Host-owned Timer Core",()=>{
+  const timerCore=makeTimerCoreSpy();
+  const bridge=new RendererTimerRuntimeBridge();
+  bridge.connect({
+    sessionId:"session-context-loss",
+    timerCore,
+    reconciliation:{status:"SERVER_CONFIRMED",state:{sessionId:"session-context-loss",verification:"SERVER_CONFIRMED"}}
+  });
+  const {host,listeners}=makeHarness();
+  listeners.get("webglcontextlost")();
+  assert.equal(host.stopped,true);
+  assert.equal(timerCore.subscriberCount(),1);
+  assert.deepEqual(timerCore.calls,[]);
+  assert.equal(bridge.activeSessionId,"session-context-loss");
+  bridge.dispose();
 });
