@@ -13,7 +13,7 @@
 
 The existing 02 DB Safety Core is reusable for identity resolution, Firestore adapter conventions, canonical idempotency guards, schema validation, and Emulator test structure. It is not yet a server-authoritative Timer persistence implementation.
 
-The 03_4 Timer Authority Service is reusable as the orchestration/domain boundary. It already requires a trusted owner resolver, trusted server UTC provider, event ID generator, transaction runner, consistent lifecycle reader, operation reader, existing Host Start Gate claim, and atomic event/head/operation commit.
+The 03_4 Timer Authority Service is reusable as the orchestration/domain boundary. Its current transaction port requires `assertSessionOwner() → { authorized, ownerScopeId }`, `readOperation()`, `readConsistentLifecycle()`, `readHostSessionGate()`, and `commitLifecycleTransition({ event, head, operation, gateTransition })`. PR #18 now implements this exact port shape and tests it against the actual 03_4 service.
 
 A real production-capable Firestore adapter cannot be safely completed from the current approved source because the repository does not contain:
 1. an existing shared Host/Session Start-Cancel Gate implementation or its physical locator;
@@ -210,7 +210,7 @@ Service-account OAuth token minting and Firebase ID-token verification use Web C
 
 ## 6. Transaction contract for the Firestore adapter
 
-The adapter must implement the existing 03_4 port without changing its public service contract.
+The adapter implements the current 03_4 transaction port without changing the public service contract: it returns the verified canonical `ownerScopeId`, reads the shared Gate inside the same transaction, and persists the service-produced `gateTransition` atomically with Event, Head and Operation.
 
 ### 6.1 Read phase — same transaction snapshot
 
@@ -220,7 +220,7 @@ The adapter must implement the existing 03_4 port without changing its public se
 4. Read the TimerOperation record first.
 5. If the same operation exists, compare its canonical request fingerprint and return the original result; if changed, reject with OPERATION_ID_CONFLICT.
 6. Read the TimerLifecycle Head and complete TimerLifecycleEvent history.
-7. For START, read the existing shared Host/Session Start-Cancel Gate through an injected gate locator and contract.
+7. Read the existing shared HostSessionGate through the 03_4 `readHostSessionGate()` port in the same transaction for every lifecycle command.
 8. Validate expected sequence, event ordering, lifecycle transition, Head/history equality and server UTC monotonicity.
 
 ### 6.2 Write phase — one atomic transaction
@@ -318,29 +318,34 @@ The seven decisions in the 00_10 final decision are accepted as implementation c
 
 ## 11. Current execution status (after BM-00-DEC-20261128-TIMER-FREE-001)
 
-**Implemented in PR #18 (Draft; not merged; latest verified head: `bfab80dc241026fb75b229a14d29a849cdefe8e8`)**
-- Runtime Authority Extension v1.0.0 is documented separately from Schema v1.1.0. Its HostSessionGate field mapping follows the 03_4 logical evaluator contract: OPEN / START_COMMITTED / CANCEL_COMMITTED.
-- Firestore REST transaction client: `tools/database/src/firestore-rest-transaction-client.mjs`. It provides transaction-scoped point reads through REST `documents:batchGet`, collection queries, staged writes, atomic commit, rollback, bounded retry for ABORTED/FAILED_PRECONDITION, and stable Timer key encoders.
+**Implemented in PR #18 (Draft; not merged; latest verified head: `4bfa048a84bbd631574bf441d58be8ba380b90e5`)**
+- Runtime Authority Extension v1.0.0 is maintained separately from Schema v1.1.0. Its HostSessionGate mapping follows the 03_4 logical evaluator contract: OPEN / START_COMMITTED / CANCEL_COMMITTED.
+- Firestore REST transaction client: `tools/database/src/firestore-rest-transaction-client.mjs`. It provides transaction-scoped point reads via REST `documents:batchGet`, collection queries, staged writes, atomic commit, rollback, bounded retry for ABORTED/FAILED_PRECONDITION, and stable Timer key encoders.
 - Worker Firebase Auth / service-account OAuth: `tools/timer-authority/src/cloudflare-worker-auth.mjs`. It verifies Firebase ID-token claims/signature and obtains a Firestore OAuth token; private keys and access tokens remain runtime secrets.
-- Timer persistence adapter: `tools/timer-authority/src/firestore-rest-timer-persistence.mjs`. It maps Session-scoped Head/Event/Operation/Gate, validates Owner/Session through an injected resolver, reads Operation before sequence comparison, validates lifecycle history, and uses the 03_4 Gate evaluator.
-- Worker request handler: `tools/timer-authority/src/cloudflare-worker-handler.mjs`. The 03_4 service and Owner resolver are injected at the integration boundary. Host Cancel integration defaults to false; Timer START is blocked unless the trusted integration is proven and explicitly enabled.
-- Mock/unit tests cover REST request composition, transaction staging/retry/quota failure, Firebase token/OAuth path, operation replay/conflict, Owner mapping rejection, Gate winner, missing Gate and fail-closed behavior.
-- Worker-to-Firestore Emulator tests exercise START/readback, competing START requests and pre-start Host Cancel rejection. Identity and service dependencies are synthetic test fixtures, not production identity proof.
+- Timer persistence adapter: `tools/timer-authority/src/firestore-rest-timer-persistence.mjs`. It now implements the exact current 03_4 port: `assertSessionOwner() → { authorized, ownerScopeId }`, `readHostSessionGate()`, and `commitLifecycleTransition({ event, head, operation, gateTransition })`.
+- The adapter persists the 03_4 service-produced Gate transition atomically with Event, Head and Operation. It does not independently reimplement the Gate state machine.
+- Worker handler injects the 03_4 service at the integration boundary. Host Cancel integration defaults to false; Timer START remains blocked unless the trusted Host writer integration is proven and explicitly enabled.
+- Unit tests now use the actual 03_4 Timer Authority Service and cover START / PAUSE / RESUME / STOP, idempotent replay/conflict, Owner mapping rejection, Host Cancel winner, missing Gate and fail-closed behavior.
+- Worker-to-Firestore Emulator tests use the actual 03_4 service and exercise START/readback, concurrent START single-winner behavior, and pre-start Host Cancel rejection. Auth token, Owner mapping and Gate fixtures are synthetic and are not production identity/writer proof.
 
 **CI evidence — latest verified PR #18 head**
-- Timer Worker workflow run [#46143821394](https://github.com/ohyaksa/brewmap-next/actions/runs/46143821394): **SUCCESS**.
-  - Mock/Unit: 17 passed, 0 failed.
+- Timer Worker workflow run [#46146819070](https://github.com/ohyaksa/brewmap-next/actions/runs/46146819070): **SUCCESS**.
+  - Mock/Unit: 18 passed, 0 failed.
   - Firestore Emulator REST integration: 3 passed, 0 failed.
-  - Emulator contention produced one expected ABORTED transaction conflict; retry/read/re-evaluate completed with exactly one START winner.
-- Existing DB Safety regression workflow run [#46143821468](https://github.com/ohyaksa/brewmap-next/actions/runs/46143821468): **SUCCESS**, including its Unit and Auth/Firestore Emulator stages.
-- These are GitHub Actions + local Emulator results. They do not prove Worker Free CPU compliance, real Cloudflare isolate behavior, live account quota headroom, or production identity/Host integration.
+  - Actual 03_4 Service → 02 REST adapter integration: PASS.
+  - Competing START: transaction conflict/retry resulted in exactly one winner.
+  - Pre-start Host Cancel: Timer START rejected with canonical `HOST_CANCEL_WON`.
+- Existing DB Safety regression workflow run [#46146819072](https://github.com/ohyaksa/brewmap-next/actions/runs/46146819072): **SUCCESS**.
+  - Unit: 82 passed, 0 failed.
+  - Auth / Firestore Emulator: 2 passed, 0 failed.
+- These are GitHub Actions + local Emulator results. They do not prove live Owner/Actor mapping, Host/BrewSession writer integration, Worker Free CPU compliance, real Cloudflare isolate behavior or live quota headroom.
 
 **Blocked / fail-closed**
-- Actual physical locators and field mappers for IdentityCrosswalk, USER_ACCOUNT, Actor and BrewSession are not yet verified from authoritative project sources. The Worker requires an injected resolver; no production resolver is enabled.
-- The Host/BrewSession creation writer must create the single initial OPEN HostSessionGate, and the actual Host Cancel writer must update the exact same Gate in the exact same Firestore transaction. These production writers are not yet proven integrated. `BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED` defaults false; Timer START remains blocked by default.
-- 03_4's existing Timer Authority Service is injected at the integration boundary. The current Emulator Worker test uses a test-only minimal Authority fixture; an end-to-end run using the unchanged 03_4 service implementation and the real project Owner/Actor resolver remains outstanding.
-- Cloudflare Workers Free 10 ms CPU compliance, cold-start JWT verification/OAuth CPU, subrequest/memory usage and remote Free quota behavior have not been measured in a remote non-Production Worker.
-- A production-ready Worker entrypoint/configuration and Cloudflare Secrets setup have not been deployed or connected. No Production deployment is authorized.
+- Actual physical locators and field mappers for IdentityCrosswalk, USER_ACCOUNT, Actor and BrewSession remain unverified from authoritative project sources. The Worker requires an injected resolver; no production resolver is enabled.
+- The Host/BrewSession creation writer must create the single initial OPEN HostSessionGate, and the actual Host Cancel writer must update that exact Gate in the exact same Firestore transaction. The reviewed project contracts assign BrewSession creation/termination to the BrewSession service, but the current checked branches do not yet provide the concrete writer implementation. Host writer owner/integration remains outstanding.
+- `BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED` defaults false; Timer START remains blocked by default.
+- Cloudflare Workers Free 10 ms CPU compliance, cold-start JWT/OAuth CPU, memory/subrequest usage and remote Free quota behavior have not been measured in a remote non-Production Worker.
+- A production-ready combined Worker bundle and Cloudflare Secrets setup have not been deployed or connected. No Production deployment is authorized.
 
 **Unchanged / not performed**
 - DB Design v2.4 unchanged.
@@ -348,7 +353,7 @@ The seven decisions in the 00_10 final decision are accepted as implementation c
 - DEC-07 / DEC-09 / DEC-10 / DEC-11 unchanged.
 - BrewSession `session_status` and `execution_events` meanings unchanged.
 - No Cloudflare Paid, Firebase Blaze, Cloud Functions Gen2, Firebase Admin SDK, paid backup, TTL or PITR introduced.
-- No Production Firebase data, Rules, Indexes, migration, Worker deployment or PR merge.
+- No Production Firebase connection/data, Rules, Indexes, migration, PR merge or deployment.
 
 ---
 Document prepared by 02 DB / Firebase under BM-00-DEC-20261128-TIMER-FREE-001.
