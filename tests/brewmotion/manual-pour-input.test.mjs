@@ -10,7 +10,7 @@ function makeCanvas(){
     removeEventListener:name=>listeners.delete(name),
     setPointerCapture:id=>calls.push(["capture",id]),
     releasePointerCapture:id=>calls.push(["release",id]),
-    emit:(name,event)=>listeners.get(name)?.(event)
+    emit:(name,event)=>listeners.get(name)?.({...event,type:name})
   };
 }
 
@@ -108,4 +108,48 @@ test("manual pour rejects pointer starts without a finite pointer identifier",()
   assert.equal(input.pouring,false);
   assert.deepEqual(pouring,[]);
   input.dispose();
+});
+
+
+test("manual pour emits pointer gesture observations without changing practice callbacks",()=>{
+  const canvas=makeCanvas(),gestures=[];
+  const input=new ManualPourInputController({
+    canvas,project:(x,y)=>[x/100,y/100],
+    onGestureStart:value=>gestures.push(["start",value]),
+    onGestureSample:value=>gestures.push(["sample",value]),
+    onGestureEnd:value=>gestures.push(["end",value])
+  });
+  canvas.emit("pointerdown",{button:0,pointerId:31,pointerType:"touch",clientX:10,clientY:20,timeStamp:1});
+  canvas.emit("pointermove",{pointerId:31,clientX:20,clientY:30,timeStamp:2});
+  canvas.emit("pointerup",{pointerId:31,clientX:30,clientY:40,timeStamp:3});
+  assert.deepEqual(gestures.map(x=>x[0]),["start","sample","sample","end"]);
+  assert.equal(gestures[0][1].pointerType,"touch");
+  assert.deepEqual([gestures[0][1].bedX,gestures[0][1].bedZ],[0.1,0.2]);
+  assert.equal(gestures.at(-1)[1].reason,"pointerup");
+  assert.equal(gestures.at(-1)[1].clientObservedAtMs,3);
+  input.dispose();
+});
+
+test("manual pour cancellation reports the termination reason exactly once",()=>{
+  const canvas=makeCanvas(),ends=[];
+  const input=new ManualPourInputController({
+    canvas,project:()=>[0,0],
+    onGestureEnd:value=>ends.push(value.reason)
+  });
+  canvas.emit("pointerdown",{button:0,pointerId:32,clientX:0,clientY:0});
+  canvas.emit("pointercancel",{pointerId:32});
+  canvas.emit("lostpointercapture",{pointerId:32});
+  assert.deepEqual(ends,["pointercancel"]);
+  input.dispose();
+});
+
+test("manual pour disposal reports an incomplete controller-disposed gesture",()=>{
+  const canvas=makeCanvas(),ends=[];
+  const input=new ManualPourInputController({
+    canvas,project:()=>[0,0],
+    onGestureEnd:value=>ends.push(value.reason)
+  });
+  canvas.emit("pointerdown",{button:0,pointerId:33,clientX:0,clientY:0});
+  input.dispose();
+  assert.deepEqual(ends,["controller-disposed"]);
 });
