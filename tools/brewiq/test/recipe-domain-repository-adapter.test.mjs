@@ -75,3 +75,25 @@ test("requires the complete domain repository port", () => {
     TypeError
   );
 });
+
+test("bridges RecipeVersion get/list reads through parent-bound domain methods", async () => {
+  const calls=[];
+  const adapter=createBrewIQRepositoryAdapter({
+    domainRepository:{
+      async get(input){calls.push(["get",input]);return {id:input.id,ownerUserId:"owner-a"};},
+      async getVersion(input){calls.push(["getVersion",input]);return {id:input.id,parentId:input.parentId,versionNumber:2,ownerUserId:"owner-a"};},
+      async listVersions(input){calls.push(["listVersions",input]);return [
+        {id:"v1",parentId:input.parentId,versionNumber:1,ownerUserId:"owner-a"},
+        {id:"v2",parentId:input.parentId,versionNumber:2,ownerUserId:"owner-a"}
+      ];},
+      async appendVersion(input){calls.push(["appendVersion",input]);return {id:"v2",parentId:input.parentId,ownerUserId:"owner-a"};},
+      async createWithInitialVersion(){return {parent:{id:"r1",ownerUserId:"owner-a"},version:{id:"v1",parentId:"r1",versionNumber:1,ownerUserId:"owner-a"}};}
+    }
+  });
+  const one=await adapter.getRecipeVersion({authUid:"uid-a",recipeId:"r1",versionId:"v2"});
+  assert.equal(one.versionNumber,2);
+  const list=await adapter.listRecipeVersions({authUid:"uid-a",recipeId:"r1"});
+  assert.deepEqual(list.map((x)=>x.versionNumber),[1,2]);
+  assert.deepEqual(calls[1],["getVersion",{entity:"RecipeVersion",parentId:"r1",id:"v2",authUid:"uid-a"}]);
+  assert.equal(calls[2][0],"listVersions");
+});
