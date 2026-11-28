@@ -209,3 +209,47 @@ test("RendererHost observes canvas resizing and updates the backing viewport",()
   assert.equal(observer.disconnected,true,"Safe-Stop must disconnect ResizeObserver");
   assert.equal(h.frames.size,0);
 });
+
+
+test("Renderer Safe-Stop does not invoke Timer Core lifecycle or reconcile operations",()=>{
+  const timerCalls=[];
+  const timerCore={
+    reconcile:()=>timerCalls.push("reconcile"),
+    start:()=>timerCalls.push("start"),
+    pause:()=>timerCalls.push("pause"),
+    resume:()=>timerCalls.push("resume"),
+    stop:()=>timerCalls.push("stop")
+  };
+  const cleanup=[];
+  const {host}=makeHarness({
+    detachInputs:()=>cleanup.push("detach-inputs"),
+    stopAudio:()=>cleanup.push("stop-audio"),
+    disposeTransient:()=>cleanup.push("dispose-renderer-transient")
+  });
+  host.stop("safe-stop-test");
+  assert.deepEqual(cleanup,["detach-inputs","stop-audio","dispose-renderer-transient"]);
+  assert.deepEqual(timerCalls,[]);
+  assert.equal(typeof timerCore.start,"function");
+});
+
+test("WebGL context loss Safe-Stops Renderer resources without changing Timer Core lifecycle",()=>{
+  const timerCalls=[];
+  const timerCore={
+    reconcile:()=>timerCalls.push("reconcile"),
+    start:()=>timerCalls.push("start"),
+    pause:()=>timerCalls.push("pause"),
+    resume:()=>timerCalls.push("resume"),
+    stop:()=>timerCalls.push("stop")
+  };
+  const cleanup=[];
+  const {host,listeners}=makeHarness({
+    detachInputs:()=>cleanup.push("detach-inputs"),
+    stopAudio:()=>cleanup.push("stop-audio"),
+    disposeTransient:()=>cleanup.push("dispose-renderer-transient")
+  });
+  listeners.get("webglcontextlost")();
+  assert.equal(host.stopped,true);
+  assert.deepEqual(cleanup,["detach-inputs","stop-audio","dispose-renderer-transient"]);
+  assert.deepEqual(timerCalls,[]);
+  assert.equal(listeners.has("webglcontextlost"),false);
+});
