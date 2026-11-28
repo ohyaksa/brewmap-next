@@ -1,0 +1,159 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { RendererTimerRuntimeBridge } from "../../public/brewmotion/timer-runtime-bridge.mjs";
+
+function makeCore({ replay = null } = {}) {
+  const listeners = new Set();
+  const calls = { subscribe: 0, unsubscribe: 0, lifecycle: 0, reconcile: 0 };
+  return {
+    calls,
+    subscribe(listener) {
+      calls.subscribe += 1;
+      listeners.add(listener);
+      if (replay) listener(replay);
+      let active = true;
+      return () => {
+        if (!active) return false;
+        active = false;
+        calls.unsubscribe += 1;
+        listeners.delete(listener);
+        return true;
+      };
+    },
+    emit(value) { for (const listener of [...listeners]) listener(value); },
+    listenerCount() { return listeners.size; },
+    command() { calls.lifecycle += 1; },
+    reconcile() { calls.reconcile += 1; }
+  };
+}
+
+function reconciliation(sessionId) {
+  return { status: "SERVER_CONFIRMED", state: { sessionId, verification: "SERVER_CONFIRMED" } };
+}
+
+function projection(sessionId, runtimeToken, values = {}) {
+  return {
+    sessionId, status: "RUNNING", verification: "SERVER_CONFIRMED",
+    elapsedMs: 12500, serverConfirmedAtMs: 1800000000000,
+    lastSequence: 2, runtimeToken, ...values
+  };
+}
+
+test("bridge consumes a synchronous read-only projection replay after Host reconciliation", () => {
+  const accepted = [];
+  const core = makeCore({ replay: projection("s-1", 1) });
+  const bridge = new RendererTimerRuntimeBridge({ onProjection: value => accepted.push(value) });
+  const result = bridge.connect({ sessionId: "s-1", timerCore: core, reconciliation: reconciliation("s-1") });
+  assert.equal(result.connected, true);
+  assert.equal(bridge.projection.elapsedMs, 12500);
+  assert.equal(bridge.projection.runtimeToken, 1);
+  assert.equal(accepted.length, 1);
+  assert.equal(core.calls.lifecycle, 0);
+  assert.equal(core.calls.reconcile, 0);
+  bridge.dispose();
+});
+
+test("bridge refuses to subscribe until Host supplies a successful same-Session reconcile result", () => {
+  const core = makeCore();
+  const bridge = new RendererTimerRuntimeBridge();
+  const result = bridge.connect({ sessionId: "s-1", timerCore: core, reconciliation: { status: "UNVERIFIED" } });
+  assert.deepEqual(result, { connected: false, code: "RECONCILIATION_REQUIRED" });
+  assert.equal(core.calls.subscribe, 0);
+  assert.equal(bridge.projection, null);
+});
+
+test("bridge rejects a reconciliation result belonging to another Session", () => {
+  const core = makeCore();
+  const bridge = new RendererTimerRuntimeBridge();
+  const result = bridge.connect({ sessionId: "s-1", timerCore: core, reconciliation: reconciliation("s-2") });
+  assert.equal(result.code, "RECONCILIATION_REQUIRED");
+  assert.equal(core.calls.subscribe, 0);
+});
+
+test("bridge accepts only increasing runtimeToken values and rejects duplicate or reordered updates", () => {
+  const rejected = [];
+  const core = makeCore();
+  const bridge = new RendererTimerRuntimeBridge({ onReject: item => rejected.push(item.code) });
+  bridge.connect({ sessionId: "s-1", timerCore: core, reconciliation: reconciliation("s-1") });
+  core.emit(projection("s-1", 2));
+  core.emit(projection("s-1", 2, { elapsedMs: 999 }));
+  core.emit(projection("s-1", 1));
+  core.emit(projection("s-1", 3, { elapsedMs: 13000 }));
+  assert.equal(bridge.projection.runtimeToken, 3);
+  assert.equal(bridge.projection.elapsedMs, 13000);
+  assert.equal(rejected.filter(code => code === "STALE_OR_DUPLICATE_RUNTIME_TOKEN").length, 2);
+  bridge.dispose();
+});
+
+test("UNVERIFIED projection immediately clears any previously displayed elapsed value", () => {
+  const core = makeCore();
+  const bridge = new RendererTimerRuntimeBridge();
+  bridge.connect({ sessionId: "s-1", timerCore: core, reconciliation: reconciliation("s-1") });
+  core.emit(projection("s-1", 1));
+  core.emit(projection("s-1", 2, {
+    status: "UNVERIFIED", verification: "UNVERIFIED",
+    elapsedMs: null, serverConfirmedAtMs: null
+  }));
+  assert.equal(bridge.projection.status, "UNVERIFIED");
+  assert.equal(bridge.projection.elapsedMs, null);
+  assert.equal(bridge.projection.serverConfirmedAtMs, null);
+  bridge.dispose();
+});
+
+test("bridge rejects malformed UNVERIFIED projections rather than retaining stale RUNNING state", () => {
+  const core = makeCore();
+  const bridge = new RendererTimerRuntimeBridge();
+  bridge.connect({ sessionId: "s-1", timerCore: core, reconciliation: reconciliation("s-1") });
+  core.emit(projection("s-1", 1));
+  core.emit(projection("s-1", 2, { status: "UNVERIFIED", verification: "UNVERIFIED", elapsedMs: 0, serverConfirmedAtMs: null }));
+  assert.equal(bridge.projection.status, "RUNNING");
+  assert.equal(bridge.projection.elapsedMs, 12500);
+  bridge.dispose();
+});
+
+test("Session switch unsubscribes the old source and ignores its late callbacks", () => {
+  const coreA = makeCore();
+  const coreB = makeCore();
+  const bridge = new RendererTimerRuntimeBridge();
+  bridge.connect({ sessionId: "s-1", timerCore: coreA, reconciliation: reconciliation("s-1") });
+  const lateListener = [...coreA.__listeners || []];
+  bridge.connect({ sessionId: "s-2", timerCore: coreB, reconciliation: reconciliation("s-2") });
+  coreA.emit(projection("s-1", 9));
+  coreB.emit(projection("s-2", 1));
+  assert.equal(coreA.listenerCount(), 0);
+  assert.equal(coreB.listenerCount(), 1);
+  assert.equal(bridge.projection.sessionId, "s-2");
+  bridge.dispose();
+});
+
+test("clearSession unsubscribes and prevents callbacks from changing the cleared projection", () => {
+  const core = makeCore();
+  const bridge = new RendererTimerRuntimeBridge();
+  bridge.connect({ sessionId: "s-1", timerCore: core, reconciliation: reconciliation("s-1") });
+  bridge.clearSession();
+  core.emit(projection("s-1", 1));
+  assert.equal(core.listenerCount(), 0);
+  assert.equal(bridge.activeSessionId, null);
+  assert.equal(bridge.projection, null);
+});
+
+test("dispose is idempotent and releases the active subscription", () => {
+  const core = makeCore();
+  const bridge = new RendererTimerRuntimeBridge();
+  bridge.connect({ sessionId: "s-1", timerCore: core, reconciliation: reconciliation("s-1") });
+  assert.equal(bridge.dispose(), true);
+  assert.equal(bridge.dispose(), false);
+  assert.equal(core.listenerCount(), 0);
+  assert.throws(() => bridge.connect({ sessionId: "s-1", timerCore: core, reconciliation: reconciliation("s-1") }), /DISPOSED/);
+});
+
+test("wrong-Session projections are ignored and cannot replace the active Session projection", () => {
+  const rejected = [];
+  const core = makeCore();
+  const bridge = new RendererTimerRuntimeBridge({ onReject: item => rejected.push(item.code) });
+  bridge.connect({ sessionId: "s-1", timerCore: core, reconciliation: reconciliation("s-1") });
+  core.emit(projection("s-2", 1));
+  assert.equal(bridge.projection, null);
+  assert.deepEqual(rejected, ["SESSION_MISMATCH"]);
+  bridge.dispose();
+});
