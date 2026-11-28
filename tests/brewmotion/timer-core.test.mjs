@@ -19,6 +19,17 @@ function event(sessionId, eventId, sequence, type, at) {
   };
 }
 
+function canonicalRequestFingerprint(request) {
+  // The server-side lookup key contains operationId; the canonical payload does not.
+  return JSON.stringify([
+    "BrewMap.TimerAuthorityRequest",
+    1,
+    request.sessionId,
+    request.command,
+    request.expectedSequence,
+  ]);
+}
+
 function createMemoryAuthority(sessionId = "s1") {
   const events = [];
   const operations = new Map();
@@ -39,16 +50,13 @@ function createMemoryAuthority(sessionId = "s1") {
     async commitTransition(request) {
       commitCalls += 1;
       assert.equal(request.sessionId, sessionId);
-      const fingerprint = JSON.stringify([
-        request.sessionId,
-        request.command,
-        request.operationId,
-        request.expectedSequence,
-      ]);
+      const fingerprint = canonicalRequestFingerprint(request);
       const prior = operations.get(request.operationId);
       if (prior) {
         if (prior.fingerprint !== fingerprint) {
-          throw new Error("OPERATION_ID_CONFLICT");
+          const error = new Error("OPERATION_ID_CONFLICT");
+          error.code = "OPERATION_ID_CONFLICT";
+          throw error;
         }
         return prior.result;
       }
@@ -300,8 +308,16 @@ test("commit timeout with unknown outcome requires reconcile and same operationI
     },
     async commitTransition(request) {
       commitCalls += 1;
+      const fingerprint = canonicalRequestFingerprint(request);
       const prior = operations.get(request.operationId);
-      if (prior) return prior;
+      if (prior) {
+        if (prior.fingerprint !== fingerprint) {
+          const error = new Error("OPERATION_ID_CONFLICT");
+          error.code = "OPERATION_ID_CONFLICT";
+          throw error;
+        }
+        return prior.result;
+      }
 
       const sequence = request.expectedSequence + 1;
       const committedEvent = event(
@@ -322,7 +338,7 @@ test("commit timeout with unknown outcome requires reconcile and same operationI
         serverNowUtcMs: now,
         event: committedEvent,
       };
-      operations.set(request.operationId, response);
+      operations.set(request.operationId, { fingerprint, result: response });
       throw new Error("response lost after server commit");
     },
   };
@@ -641,4 +657,231 @@ test("server clock regression is a definitive no-commit and requires reconcile",
   memory.setNow(2000);
   assert.equal((await core.start("new-operation-after-reconcile")).status, "CONFIRMED");
   assert.equal(memory.events.length, 1);
+});
+
+
+// The cases below extend the P0 contract suite without naming any Firestore
+// path, collection, field, index, or persisted DTO.
+
+test("recovery rejects a repeated event ID even when it is not adjacent", async () => {
+  const history = [
+    event("s1", "same-event", 1, "START", 1000),
+    event("s1", "pause-event", 2, "PAUSE", 2000),
+    event("s1", "same-event", 3, "RESUME", 3000),
+  ];
+  const core = createTimerCore({
+    sessionId: "s1",
+    authority: {
+      async readLifecycle() {
+        return {
+          sessionId: "s1",
+          verification: "SERVER_CONFIRMED",
+          serverNowUtcMs: 4000,
+          events: history,
+          authoritativeLastSequence: 3,
+        };
+      },
+      async commitTransition() { throw new Error("must not commit"); },
+    },
+  });
+
+  const result = await core.reconcile();
+  assert.equal(result.status, "UNVERIFIED");
+  assert.match(result.error.message, /EVENT_ID_CONFLICT/);
+  await assert.rejects(() => core.start("blocked"), /UNVERIFIED/);
+});
+
+test("recovery rejects malformed authoritative sequence watermarks", async () => {
+  for (const watermark of [-1, 0.5, "0", Number.MAX_SAFE_INTEGER + 1, null]) {
+    const core = createTimerCore({
+      sessionId: "s1",
+      authority: {
+        async readLifecycle() {
+          return {
+            sessionId: "s1",
+            verification: "SERVER_CONFIRMED",
+            serverNowUtcMs: 1000,
+            events: [],
+            authoritativeLastSequence: watermark,
+          };
+        },
+        async commitTransition() { throw new Error("must not commit"); },
+      },
+    });
+    const result = await core.reconcile();
+    assert.equal(result.status, "UNVERIFIED", `watermark ${String(watermark)} must fail closed`);
+    assert.equal(core.getState().status, "UNVERIFIED");
+  }
+});
+
+test("recovery rejects serverNowUtc earlier than the latest committed event", async () => {
+  const core = createTimerCore({
+    sessionId: "s1",
+    authority: {
+      async readLifecycle() {
+        return {
+          sessionId: "s1",
+          verification: "SERVER_CONFIRMED",
+          serverNowUtcMs: 1999,
+          events: [event("s1", "start-event", 1, "START", 2000)],
+          authoritativeLastSequence: 1,
+        };
+      },
+      async commitTransition() { throw new Error("must not commit"); },
+    },
+  });
+
+  const result = await core.reconcile();
+  assert.equal(result.status, "UNVERIFIED");
+  assert.match(result.error.message, /TIME_REGRESSION/);
+});
+
+test("server response with serverNowUtc before its event is rejected and retained as unresolved", async () => {
+  const memory = createMemoryAuthority();
+  const authority = {
+    readLifecycle: memory.authority.readLifecycle,
+    async commitTransition(request) {
+      const committed = await memory.authority.commitTransition(request);
+      return { ...committed, serverNowUtcMs: committed.event.serverConfirmedAtMs - 1 };
+    },
+  };
+  const core = createTimerCore({ sessionId: "s1", authority });
+
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  await assert.rejects(
+    () => core.start("bad-time-response"),
+    /AUTHORITY_RESPONSE_MISMATCH/,
+  );
+  assert.equal(core.getState().status, "UNVERIFIED");
+  assert.equal(memory.events.length, 1, "the mock simulates an authority contract violation after commit");
+  await assert.rejects(() => core.pause("new-operation"), /UNVERIFIED/);
+});
+
+test("reusing a committed operationId with a different canonical request is rejected", async () => {
+  const memory = createMemoryAuthority();
+  const core = createTimerCore({ sessionId: "s1", authority: memory.authority });
+
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  assert.equal((await core.start("stable-operation")).status, "CONFIRMED");
+  await assert.rejects(
+    () => core.pause("stable-operation"),
+    (error) => error.code === "OPERATION_ID_CONFLICT",
+  );
+  assert.equal(core.getState().status, "UNVERIFIED");
+  assert.equal(memory.events.length, 1);
+
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  assert.equal((await core.pause("new-pause-operation")).status, "CONFIRMED");
+  assert.equal(core.getState().status, "PAUSED");
+  assert.equal(memory.events.length, 2);
+});
+
+test("lost response retry resolves the original operation after later lifecycle events", async () => {
+  const memory = createMemoryAuthority();
+  let loseFirstStartResponse = true;
+  const authority = {
+    readLifecycle: memory.authority.readLifecycle,
+    async commitTransition(request) {
+      const result = await memory.authority.commitTransition(request);
+      if (request.operationId === "ambiguous-start" && loseFirstStartResponse) {
+        loseFirstStartResponse = false;
+        throw new Error("response lost after durable commit");
+      }
+      return result;
+    },
+  };
+  const core = createTimerCore({ sessionId: "s1", authority });
+
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  await assert.rejects(() => core.start("ambiguous-start"), /response lost/);
+  assert.equal(core.getState().status, "UNVERIFIED");
+
+  memory.setNow(2000);
+  await memory.authority.commitTransition({
+    sessionId: "s1",
+    command: "PAUSE",
+    operationId: "other-client-pause",
+    expectedSequence: 1,
+  });
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  assert.equal(core.getState().status, "PAUSED");
+  assert.equal(core.getState().lastSequence, 2);
+
+  const retry = await core.start("ambiguous-start");
+  assert.equal(retry.status, "CONFIRMED");
+  assert.equal(retry.duplicate, true);
+  assert.equal(core.getState().status, "PAUSED");
+  assert.equal(core.getState().lastSequence, 2);
+  assert.equal(memory.events.length, 2);
+});
+
+test("runtime projections are deeply immutable and do not expose mutable nested data", () => {
+  const channel = createTimerRuntimeChannel("s1");
+  let received = null;
+  channel.subscribe((value) => { received = value; });
+  channel.publish({
+    sessionId: "s1",
+    status: "RUNNING",
+    elapsedMs: 1000,
+    diagnostics: { source: { mode: "server" } },
+  });
+
+  assert.equal(Object.isFrozen(received), true);
+  assert.equal(Object.isFrozen(received.diagnostics), true);
+  assert.equal(Object.isFrozen(received.diagnostics.source), true);
+  assert.throws(() => { received.diagnostics.source.mode = "client"; }, TypeError);
+  assert.equal(received.diagnostics.source.mode, "server");
+});
+
+test("late commit response after dispose cannot mutate Timer Core or publish a new projection", async () => {
+  let finishCommit;
+  let commitStarted = false;
+  const core = createTimerCore({
+    sessionId: "s1",
+    authority: {
+      async readLifecycle() {
+        return {
+          sessionId: "s1",
+          verification: "SERVER_CONFIRMED",
+          serverNowUtcMs: 1000,
+          events: [],
+          authoritativeLastSequence: 0,
+        };
+      },
+      commitTransition(request) {
+        commitStarted = true;
+        return new Promise((resolve) => {
+          finishCommit = () => {
+            const committedEvent = event("s1", "late-start-event", 1, request.command, 1000);
+            resolve({
+              sessionId: "s1",
+              command: request.command,
+              operationId: request.operationId,
+              expectedSequence: request.expectedSequence,
+              sequence: 1,
+              verification: "SERVER_CONFIRMED",
+              serverNowUtcMs: 1000,
+              event: committedEvent,
+            });
+          };
+        });
+      },
+    },
+  });
+  const projections = [];
+  core.subscribe((value) => projections.push(value));
+  await core.reconcile();
+  const publishedBeforeCommit = projections.length;
+
+  const pending = core.start("late-start");
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(commitStarted, true);
+  assert.equal(core.dispose(), true);
+  finishCommit();
+
+  await assert.rejects(() => pending, /DISPOSED/);
+  assert.equal(core.getState().status, "IDLE");
+  assert.equal(core.getState().lastSequence, 0);
+  assert.equal(projections.length, publishedBeforeCommit);
 });
