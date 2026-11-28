@@ -151,6 +151,7 @@ test("Host Cancel cannot overwrite a Timer START winner", async () => {
     createPort().stageHostCancel({
       transaction: tx,
       sessionId,
+      sessionDocumentId: sessionId,
       ownerScopeId,
       operationId: "host-cancel-2",
       requestFingerprint: "c".repeat(64),
@@ -203,6 +204,7 @@ test("missing HostSessionGate fails closed and never creates OPEN during Cancel"
     createPort().stageHostCancel({
       transaction: tx,
       sessionId,
+      sessionDocumentId: sessionId,
       ownerScopeId,
       operationId: "cancel-without-gate",
       requestFingerprint: "e".repeat(64),
