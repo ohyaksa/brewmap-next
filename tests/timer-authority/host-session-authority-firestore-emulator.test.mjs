@@ -352,7 +352,7 @@ test("actual Host Cancel and Timer START race on one shared Gate and produce exa
   const outcomes = await Promise.allSettled([
     hostAuthority.cancelSession({
       sessionId: raceSessionId,
-      operationId: cancelOperationId,
+      operationId: "host-cancel-race-operation",
       reason: "USER_CANCELLED",
     }),
     timerAuthority.commitTransition({
