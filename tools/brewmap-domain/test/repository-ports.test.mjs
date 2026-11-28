@@ -673,3 +673,45 @@ test("version reads require an owner-accessible parent", async () => {
     null
   );
 });
+
+
+test("appendVersion rejects incomplete adapter results without parent identity or version number", async () => {
+  const base=createMemoryAdapter();
+  base.seed("Recipe",{id:"recipe-1",ownerUserId:"owner-a"});
+  const malformedAdapter={
+    ...base,
+    async appendVersion() {
+      return {id:"version-1",ownerUserId:"owner-a"};
+    }
+  };
+  const repo=makeRepository(malformedAdapter);
+  await assert.rejects(
+    ()=>repo.appendVersion({
+      entity:"RecipeVersion",parentId:"recipe-1",authUid:"uid-a",
+      operationId:"incomplete-version",snapshot:{dose_g:15}
+    }),
+    (error)=>error.code==="BREWMAP_VERSION_HISTORY_INVALID"
+  );
+});
+
+test("createWithInitialVersion rejects an initial version missing mandatory parent/version identity", async () => {
+  const base=createMemoryAdapter();
+  const malformedAdapter={
+    ...base,
+    async createWithInitialVersion() {
+      return {
+        parent:{id:"recipe-1",ownerUserId:"owner-a"},
+        version:{id:"version-1",ownerUserId:"owner-a"}
+      };
+    }
+  };
+  const repo=makeRepository(malformedAdapter);
+  await assert.rejects(
+    ()=>repo.createWithInitialVersion({
+      parentEntity:"Recipe",authUid:"uid-a",operationId:"incomplete-initial-version",
+      parentRecord:{displayName:"Manual"},
+      versionSnapshot:{dose_g:15,contact_water_g:250}
+    }),
+    (error)=>error.code==="BREWMAP_VERSION_HISTORY_INVALID"
+  );
+});
