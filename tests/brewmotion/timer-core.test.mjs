@@ -613,3 +613,32 @@ test("empty lifecycle history is IDLE only when authoritative watermark is zero"
   assert.equal(core.getState().status, "IDLE");
   assert.equal(core.getState().lastSequence, 0);
 });
+
+
+test("server clock regression is a definitive no-commit and requires reconcile", async () => {
+  const memory = createMemoryAuthority();
+  let rejectFirst = true;
+  const authority = {
+    readLifecycle: memory.authority.readLifecycle,
+    async commitTransition(request) {
+      if (rejectFirst) {
+        rejectFirst = false;
+        const error = new Error("trusted server UTC regressed; transaction aborted");
+        error.code = "SERVER_TIME_REGRESSION";
+        throw error;
+      }
+      return memory.authority.commitTransition(request);
+    },
+  };
+  const core = createTimerCore({ sessionId: "s1", authority });
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  await assert.rejects(
+    () => core.start("clock-regressed-operation"),
+    (error) => error.code === "SERVER_TIME_REGRESSION",
+  );
+  assert.equal(core.getState().status, "UNVERIFIED");
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  memory.setNow(2000);
+  assert.equal((await core.start("new-operation-after-reconcile")).status, "CONFIRMED");
+  assert.equal(memory.events.length, 1);
+});
