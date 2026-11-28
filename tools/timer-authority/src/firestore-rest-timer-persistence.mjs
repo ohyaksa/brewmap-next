@@ -179,22 +179,49 @@ function mapOperation(document, sessionId, ownerActorId) {
 }
 
 function mapGate(document, sessionId, ownerActorId) {
-  if (!document) return { exists: false, state: GATE_OPEN, revision: 0, updateTime: null };
+  if (!document) throw fail("HOST_SESSION_GATE_UNAVAILABLE");
   const fields = documentFields(document);
   if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== EXTENSION_VERSION ||
       fields.brew_session_id !== sessionId || fields.owner_actor_id !== ownerActorId) {
     throw fail("HOST_SESSION_GATE_UNVERIFIED");
   }
-  if (!["OPEN", "START_COMMITTED", "CANCELLED_BEFORE_START", "CANCELLED_AFTER_START"].includes(fields.start_cancel_state)) {
+  if (!["OPEN", "START_COMMITTED", "CANCEL_COMMITTED"].includes(fields.status)) {
     throw fail("HOST_SESSION_GATE_STATE_INVALID");
   }
-  integer(fields.gate_revision, "HOST_SESSION_GATE_REVISION_INVALID", 1);
+  integer(fields.gate_revision, "HOST_SESSION_GATE_REVISION_INVALID", 0);
+  const logical = Object.freeze({
+    ownerScopeId: fields.owner_actor_id,
+    sessionId: fields.brew_session_id,
+    status: fields.status,
+    winnerKind: fields.winner_kind,
+    winningOperationId: fields.winning_operation_id,
+    requestFingerprint: fields.request_fingerprint,
+    committedAtMs: fields.committed_at_server_utc_ms,
+    result: fields.result,
+  });
   return {
     exists: true,
-    state: fields.start_cancel_state,
+    status: fields.status,
     revision: fields.gate_revision,
     updateTime: document.updateTime,
     fields,
+    logical,
+  };
+}
+
+function serializeGate(nextGate, ownerActorId, sessionId, revision) {
+  return {
+    extension_id: EXTENSION_ID,
+    extension_version: EXTENSION_VERSION,
+    brew_session_id: sessionId,
+    owner_actor_id: ownerActorId,
+    gate_revision: integer(revision, "HOST_SESSION_GATE_REVISION_INVALID", 1),
+    status: nextGate.status,
+    winner_kind: nextGate.winnerKind,
+    winning_operation_id: nextGate.winningOperationId,
+    request_fingerprint: nextGate.requestFingerprint,
+    committed_at_server_utc_ms: nextGate.committedAtMs,
+    result: nextGate.result,
   };
 }
 
@@ -413,21 +440,16 @@ export function createFirestoreRestTimerPersistence({
               requestedSessionId !== sessionId || !currentSnapshot) {
             throw fail("HOST_SESSION_GATE_SCOPE_NOT_VERIFIED");
           }
+          if (hostCancelGateIntegrationVerified !== true) {
+            throw fail("HOST_CANCEL_GATE_WRITER_UNVERIFIED");
+          }
           if (gateStaged) throw fail("HOST_SESSION_GATE_ALREADY_STAGED");
           gateDocument = await restTx.getDocument({ documentPath: gatePath(sessionId) });
           gateState = mapGate(gateDocument, sessionId, ownerId);
-          if (gateState.state !== GATE_OPEN) return false;
-          const next = {
-            extension_id: EXTENSION_ID,
-            extension_version: EXTENSION_VERSION,
-            brew_session_id: sessionId,
-            owner_actor_id: ownerId,
-            gate_revision: gateState.revision + 1,
-            start_cancel_state: GATE_START_COMMITTED,
-            timer_start_operation_id: requiredText(operationId, "TIMER_OPERATION_ID_REQUIRED"),
-            host_cancel_operation_id: null,
-          };
-          stageSet(restTx, gatePath(sessionId), next, gateState.exists ? gateDocument : null);
+          if (gateState.status !== GATE_OPEN) return false;
+          requiredText(operationId, "TIMER_OPERATION_ID_REQUIRED");
+          // Do not stage yet: the 03_4 Gate evaluator requires the exact durable
+          // operation result and request fingerprint, which arrive at commitLifecycleTransition.
           gateStaged = true;
           return true;
         },
@@ -441,6 +463,48 @@ export function createFirestoreRestTimerPersistence({
           }
           if (event.sequence !== currentSnapshot.authoritativeLastSequence + 1) {
             throw fail("TIMER_EVENT_SEQUENCE_MISMATCH");
+          }
+
+          // All reads must complete before the first staged write. START has
+          // already read the shared Gate in claimExistingHostStartGate; other
+          // Timer transitions read it here and require START_COMMITTED.
+          if (!gateState) {
+            gateDocument = await restTx.getDocument({ documentPath: gatePath(sessionId) });
+            gateState = mapGate(gateDocument, sessionId, ownerId);
+          }
+          if (event.type === "START") {
+            if (!gateStaged || gateState.status !== GATE_OPEN) {
+              throw fail("HOST_SESSION_GATE_START_NOT_CLAIMED");
+            }
+            const decision = evaluateHostSessionGate({
+              gate: gateState.logical,
+              ownerScopeId: ownerId,
+              sessionId,
+              action: "TIMER_START",
+              operationId: event.operationId,
+              requestFingerprint: operation.requestFingerprint,
+              committedAtMs: event.serverConfirmedAtMs,
+              result: operation.result,
+            });
+            if (!decision.allowed || !decision.nextGate) throw fail("HOST_SESSION_GATE_START_REJECTED");
+            stageSet(
+              restTx,
+              gatePath(sessionId),
+              serializeGate(decision.nextGate, ownerId, sessionId, gateState.revision + 1),
+              gateDocument,
+            );
+          } else {
+            const decision = evaluateHostSessionGate({
+              gate: gateState.logical,
+              ownerScopeId: ownerId,
+              sessionId,
+              action: "TIMER_TRANSITION",
+              operationId: event.operationId,
+              requestFingerprint: operation.requestFingerprint,
+              committedAtMs: event.serverConfirmedAtMs,
+              result: operation.result,
+            });
+            if (!decision.allowed) throw fail("HOST_SESSION_GATE_TIMER_TRANSITION_REJECTED");
           }
 
           stageSet(restTx, eventPath(sessionId, event.sequence), serializeEvent(event, ownerId), null);
