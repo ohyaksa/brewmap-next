@@ -60,7 +60,7 @@ function validateModel(model, expectedMethod) {
   const beanProfileId = nullableId(scope.beanProfileId, "model.scope.beanProfileId");
   const grinderProfileId = nullableId(scope.grinderProfileId, "model.scope.grinderProfileId");
 
-  finiteNumber(model.interceptEyPercent, "model.interceptEyPercent", { min: 0, max: 100 });
+  finiteNumber(model.interceptEyPercent, "model.interceptEyPercent");
   if (!Array.isArray(model.terms) || model.terms.length === 0) {
     throw fail("BREWIQ_MODEL_INVALID", "A validated model requires at least one feature term");
   }
@@ -101,8 +101,10 @@ function validateModel(model, expectedMethod) {
   if (!VALIDATION_METHODS.has(validation.method)) {
     throw fail("BREWIQ_MODEL_INVALID", "Validation method is not recognized");
   }
-  finiteNumber(validation.trainingSampleCount, "validation.trainingSampleCount", { min: 1 });
-  finiteNumber(validation.validationSampleCount, "validation.validationSampleCount", { min: 1 });
+  if (!Number.isSafeInteger(validation.trainingSampleCount) || validation.trainingSampleCount < 1 ||
+      !Number.isSafeInteger(validation.validationSampleCount) || validation.validationSampleCount < 1) {
+    throw fail("BREWIQ_MODEL_INVALID", "Training and validation sample counts must be positive integers");
+  }
   finiteNumber(validation.meanAbsoluteErrorEyPercentagePoints, "validation.meanAbsoluteErrorEyPercentagePoints", { min: 0 });
   finiteNumber(validation.rootMeanSquareErrorEyPercentagePoints, "validation.rootMeanSquareErrorEyPercentagePoints", { min: 0 });
   finiteNumber(validation.absoluteError90EyPercentagePoints, "validation.absoluteError90EyPercentagePoints", { min: 0 });
