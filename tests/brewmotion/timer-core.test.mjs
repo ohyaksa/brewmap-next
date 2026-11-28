@@ -323,13 +323,16 @@ test("commit timeout with unknown outcome requires reconcile and same operationI
       }
 
       const sequence = request.expectedSequence + 1;
-      const committedEvent = event(
-        request.sessionId,
-        `server-event-${sequence}`,
-        sequence,
-        request.command,
-        now,
-      );
+      const committedEvent = {
+        ...event(
+          request.sessionId,
+          `server-event-${sequence}`,
+          sequence,
+          request.command,
+          now,
+        ),
+        operationId: request.operationId,
+      };
       events.push(committedEvent);
       const response = {
         sessionId: request.sessionId,
