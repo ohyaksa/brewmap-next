@@ -249,7 +249,7 @@ test("does not predict EY above the valid physical range by clamping silently", 
     interceptEyPercent: 99,
     terms: [
       { feature: "waterRatioGPerG", unit: "g/g", center: 16, scale: 1,
-        coefficientEyPercentagePoints: 10, min: 12, max: 20 },
+        coefficientEyPercentagePoints: -10, min: 12, max: 20 },
       { feature: "waterTempC", unit: "°C", center: 93, scale: 1,
         coefficientEyPercentagePoints: 0, min: 85, max: 98 }
     ]
