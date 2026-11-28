@@ -174,18 +174,20 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
   const hostAuthority = createHostSessionAuthority({
     persistence,
     timerAuthority,
-    createSessionId: async () => SESSION_ID,
-    createOperationId: async () => CANCEL_OPERATION_ID,
     readServerUtcMs: async () => NOW_MS,
   });
 
   const created = await hostAuthority.createBrewSession({
+    sessionId: SESSION_ID,
+    operationId: "host-create-emulator-1",
     sessionDraft: { brew_type: "POUR_OVER" },
   });
   assert.equal(created.sessionId, SESSION_ID);
   assert.equal(created.gateStatus, "OPEN");
 
   const createReplay = await hostAuthority.createBrewSession({
+    sessionId: SESSION_ID,
+    operationId: "host-create-emulator-1",
     sessionDraft: { brew_type: "POUR_OVER" },
   });
   assert.equal(createReplay.sessionId, SESSION_ID);
@@ -193,6 +195,7 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
 
   const cancelled = await hostAuthority.cancelSession({
     sessionId: SESSION_ID,
+    operationId: CANCEL_OPERATION_ID,
     reason: "USER_CANCELLED",
   });
   assert.equal(cancelled.replay, false);
@@ -200,6 +203,7 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
 
   const cancelReplay = await hostAuthority.cancelSession({
     sessionId: SESSION_ID,
+    operationId: CANCEL_OPERATION_ID,
     reason: "USER_CANCELLED",
   });
   assert.equal(cancelReplay.replay, true);
@@ -281,8 +285,6 @@ function createAuthorities(client, sessionId, cancelOperationId) {
   const hostAuthority = createHostSessionAuthority({
     persistence,
     timerAuthority,
-    createSessionId: async () => sessionId,
-    createOperationId: async () => cancelOperationId,
     readServerUtcMs: async () => NOW_MS,
   });
   return { hostAuthority, timerAuthority };
@@ -318,6 +320,8 @@ test("actual Host create rolls back BrewSession parent when OPEN Gate create pre
 
   const { hostAuthority } = createAuthorities(client, orphanSessionId, "cancel-orphan");
   await assert.rejects(hostAuthority.createBrewSession({
+    sessionId: orphanSessionId,
+    operationId: "create-orphan-operation",
     sessionDraft: { brew_type: "POUR_OVER" },
   }));
 
@@ -340,12 +344,15 @@ test("actual Host Cancel and Timer START race on one shared Gate and produce exa
   );
 
   await hostAuthority.createBrewSession({
+    sessionId: raceSessionId,
+    operationId: "create-race-operation",
     sessionDraft: { brew_type: "POUR_OVER" },
   });
 
   const outcomes = await Promise.allSettled([
     hostAuthority.cancelSession({
       sessionId: raceSessionId,
+      operationId: cancelOperationId,
       reason: "USER_CANCELLED",
     }),
     timerAuthority.commitTransition({
