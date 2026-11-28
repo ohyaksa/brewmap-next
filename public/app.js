@@ -60,7 +60,7 @@ function shell() {
         </div>
         <div class="page-heading"><div><p class="eyebrow">BREWMAP NEXT</p><h1>${current.title}</h1><p class="page-description">${current.description}</p></div><span class="status-pill">저장 미연결</span></div>
         <section id="module-view" class="module-view">${renderModule(activeModule)}</section>
-        <footer class="page-footer">BrewMap Next · 현재 화면은 UI/계산 검토용 Slice 1이며 운영 데이터와 연결되어 있지 않습니다.</footer>
+        <footer class="page-footer">BrewMap Next · 현재 화면은 UI/계산 검토용 Slice 1이며 운영 데이터와 연결되어 있지 않습니다.<br><strong>시연 갱신 일시: __BREWMAP_DEPLOYED_AT__ (한국시간)</strong></footer>
       </main>
     </div>`;
   app.querySelectorAll("[data-module]").forEach((button) => {
