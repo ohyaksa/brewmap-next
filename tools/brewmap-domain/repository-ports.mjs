@@ -311,7 +311,7 @@ export function createBrewMapRepositoryPorts({
       requiredString(id, "id");
       const context = await ownerFor(authUid);
       const parent = await getWithContext(parentEntity, parentId, context);
-      if (!parent) throw fail("BREWMAP_PARENT_NOT_FOUND", parentEntity + " is missing or inaccessible");
+      if (!parent) return null;
       if (typeof adapter.getVersion !== "function") {
         throw fail("BREWMAP_VERSION_READ_UNAVAILABLE", "Version-specific read adapter is not configured");
       }
@@ -334,7 +334,7 @@ export function createBrewMapRepositoryPorts({
       requiredString(parentId, "parentId");
       const context = await ownerFor(authUid);
       const parent = await getWithContext(parentEntity, parentId, context);
-      if (!parent) throw fail("BREWMAP_PARENT_NOT_FOUND", parentEntity + " is missing or inaccessible");
+      if (!parent) return Object.freeze([]);
       if (typeof adapter.listVersions !== "function") {
         throw fail("BREWMAP_VERSION_READ_UNAVAILABLE", "Version-list adapter is not configured");
       }
