@@ -13,6 +13,7 @@ import { ResourceScope } from "./renderer-runtime.mjs";
 import { BrewMotionAudioEngine } from "./audio-engine.mjs";
 import { screenToBedXZ } from "./camera-controller.mjs";
 import { ManualPourInputController } from "./manual-pour-input.mjs";
+import { RendererPourObservationAdapter } from "./pour-observation-adapter.mjs";
 
 export function perspective(fovy, aspect, near, far) {
   const f=1/Math.tan(fovy/2), nf=1/(near-far);
@@ -58,17 +59,22 @@ export function multiplyMatrices(a,b) {
 }
 
 export class StaticSceneRenderer {
-  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #lastPracticeUiUpdate=0; #lastPracticeElapsed=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicBuildCount=0; #dynamicThermalNorm=-1; #getFrameState; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
+  #canvas; #host=null; #resources=new MeshOwner(); #program=null; #meshes=null; #cameraController=null; #audioEngine; #manualInputController=null; #practiceEngine=null; #onPracticeUpdate=()=>{}; #manualPourMode=false; #lastPracticeTimestamp=0; #lastPracticeUiUpdate=0; #lastPracticeElapsed=0; #practiceSnapshot=null; #dynamicScope=new ResourceScope(); #dynamicMeshes={}; #dynamicStateKey=""; #lastDynamicBuild=0; #dynamicBuildCount=0; #dynamicThermalNorm=-1; #getFrameState; #pourObservationAdapter; #requestFrame; #cancelFrame; #ResizeObserverClass; #pixelRatioCap=2;
   #dripper; #onStatus; #yaw=0.68; #pitch=0.48; #distance=5.65; #target=[0,0.88,0];
   #disposed=false;
 
-  constructor({canvas,dripper="v60",onStatus=()=>{},requestFrame,cancelFrame,ResizeObserverClass,pixelRatioCap=2,getFrameState=()=>null,AudioContextClass,practiceEngine=null,onPracticeUpdate=()=>{}}) {
+  constructor({canvas,dripper="v60",onStatus=()=>{},requestFrame,cancelFrame,ResizeObserverClass,pixelRatioCap=2,getFrameState=()=>null,AudioContextClass,practiceEngine=null,onPracticeUpdate=()=>{},getObservationSessionId=()=>null,onPourObservation=()=>{},createObservationId}) {
     if(!canvas) throw new TypeError("canvas is required");
     if(!["v60","blueBottle","kalita"].includes(dripper)) throw new RangeError("Unsupported dripper");
     this.#canvas=canvas; this.#dripper=dripper; this.#onStatus=onStatus;
     this.#requestFrame=requestFrame; this.#cancelFrame=cancelFrame; this.#ResizeObserverClass=ResizeObserverClass; this.#pixelRatioCap=pixelRatioCap; this.#getFrameState=getFrameState;
     this.#audioEngine=new BrewMotionAudioEngine({AudioContextClass});
     this.#practiceEngine=practiceEngine;this.#onPracticeUpdate=onPracticeUpdate;
+    this.#pourObservationAdapter=new RendererPourObservationAdapter({
+      getSessionId:getObservationSessionId,
+      onObservation:onPourObservation,
+      ...(typeof createObservationId==="function"?{createObservationId}:{})
+    });
   }
 
   get dripper() { return this.#dripper; }
@@ -134,7 +140,10 @@ export class StaticSceneRenderer {
           canvas:this.#canvas,
           project:(x,y)=>this.#screenToBed(x,y),
           onPosition:(x,z)=>this.#practiceEngine.setPointer(x,z),
-          onPouring:value=>{this.#practiceEngine.setPouring(value);this.#canvas.dataset.manualPouring=String(value);}
+          onPouring:value=>{this.#practiceEngine.setPouring(value);this.#canvas.dataset.manualPouring=String(value);},
+          onGestureStart:gesture=>this.#pourObservationAdapter.begin(gesture),
+          onGestureSample:sample=>this.#pourObservationAdapter.update(sample),
+          onGestureEnd:gesture=>this.#pourObservationAdapter.end(gesture)
         });
         this.#cameraController?.setPointerEnabled(false);
       } catch(error) {
