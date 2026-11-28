@@ -29,13 +29,24 @@ function verifiedActor(value) {
   });
 }
 
+function deepFreeze(value) {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
+
 function plainRecord(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
     throw fail("HOST_SESSION_INPUT_INVALID", label + " must be a plain object");
   }
-  const copy = JSON.parse(JSON.stringify(value));
-  return Object.freeze(copy);
+  try {
+    const serialized = JSON.stringify(value);
+    if (typeof serialized !== "string") throw new TypeError("not JSON serializable");
+    return deepFreeze(JSON.parse(serialized));
+  } catch {
+    throw fail("HOST_SESSION_INPUT_INVALID", label + " must contain serializable JSON values");
+  }
 }
 
 function cancelFingerprint({ sessionId, operationId, reason }) {
@@ -47,6 +58,19 @@ function cancelFingerprint({ sessionId, operationId, reason }) {
     reason
   ]);
   return createHash("sha256").update(canonical, "utf8").digest("hex");
+}
+
+function verifiedCancelResult(value, { sessionId, operationId, reason }) {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      value.sessionId !== sessionId ||
+      value.operationId !== operationId ||
+      value.status !== "CANCELLED" ||
+      value.reason !== reason ||
+      !Number.isSafeInteger(value.committedAtMs) ||
+      value.committedAtMs < 0) {
+    throw fail("HOST_CANCEL_RESULT_UNVERIFIED");
+  }
+  return Object.freeze({ ...value });
 }
 
 /**
@@ -92,7 +116,10 @@ export function createHostSessionAuthority({
     requiredText(sessionId, "sessionId");
     requiredText(operationId, "operationId");
     const safeDraft = plainRecord(sessionDraft, "sessionDraft");
-    for (const key of ["owner_actor_id", "ownerActorId", "owner_user_id", "ownerUserId", "authUid"]) {
+    for (const key of [
+      "owner_actor_id", "ownerActorId", "owner_user_id", "ownerUserId",
+      "owner_scope_id", "ownerScopeId", "actor_id", "actorId", "auth_uid", "authUid"
+    ]) {
       if (Object.hasOwn(safeDraft, key)) {
         throw fail("HOST_SESSION_OWNER_INJECTION_REJECTED", "Owner identity is resolved only by the trusted persistence adapter");
       }
@@ -111,21 +138,24 @@ export function createHostSessionAuthority({
         sessionDraft: safeDraft
       });
       if (!created || created.sessionId !== sessionId ||
-          typeof created.sessionDocumentId !== "string" || !created.sessionDocumentId) {
+          typeof created.replay !== "boolean") {
         throw fail("HOST_SESSION_CREATE_RESULT_UNVERIFIED");
       }
+      const sessionDocumentId = requiredText(created.sessionDocumentId, "sessionDocumentId");
 
       // On an exact operation retry, the adapter must return the existing
       // parent and its verified Gate; do not attempt a second create-only Gate.
       if (created.replay === true) {
         const gate = created.existingGate;
         if (!gate || !["OPEN", "START_COMMITTED", "CANCEL_COMMITTED"].includes(gate.status) ||
-            gate.sessionId !== sessionId || gate.ownerScopeId !== actor.ownerScopeId) {
+            gate.sessionId !== sessionId || gate.ownerScopeId !== actor.ownerScopeId ||
+            (gate.status === "START_COMMITTED" && gate.winnerKind !== undefined && gate.winnerKind !== "TIMER_START") ||
+            (gate.status === "CANCEL_COMMITTED" && gate.winnerKind !== undefined && gate.winnerKind !== "HOST_CANCEL")) {
           throw fail("HOST_SESSION_REPLAY_UNVERIFIED");
         }
         return Object.freeze({
           authority: AUTHORITY, replay: true, sessionId,
-          sessionDocumentId: created.sessionDocumentId,
+          sessionDocumentId,
           ownerActorId: actor.ownerActorId, gateStatus: gate.status
         });
       }
@@ -133,7 +163,7 @@ export function createHostSessionAuthority({
       // This is deliberately the same tx context as the parent create above.
       const gate = await tx.stageOpenGate({
         sessionId,
-        sessionDocumentId: created.sessionDocumentId,
+        sessionDocumentId,
         ownerScopeId: actor.ownerScopeId
       });
       if (!gate || gate.status !== "OPEN" || gate.sessionId !== sessionId ||
@@ -143,7 +173,7 @@ export function createHostSessionAuthority({
       return Object.freeze({
         authority: AUTHORITY,
         sessionId,
-        sessionDocumentId: created.sessionDocumentId,
+        sessionDocumentId,
         ownerActorId: actor.ownerActorId,
         gateStatus: "OPEN"
       });
@@ -189,18 +219,31 @@ export function createHostSessionAuthority({
         committedAtMs: serverNowUtcMs,
         result
       });
-      if (!decision || decision.allowed !== true) {
+      if (!decision || decision.allowed !== true || typeof decision.replay !== "boolean") {
         throw fail("HOST_CANCEL_NOT_AUTHORIZED");
       }
       if (decision.replay === true) {
+        const replayResult = verifiedCancelResult(decision.result, { sessionId, operationId, reason });
         return Object.freeze({
           authority: AUTHORITY,
           replay: true,
           sessionId,
-          result: decision.result
+          result: replayResult
         });
       }
-      if (!decision.nextGate || decision.nextGate.status !== "CANCEL_COMMITTED") {
+      const nextGate = decision.nextGate;
+      if (!nextGate ||
+          nextGate.status !== "CANCEL_COMMITTED" ||
+          nextGate.ownerScopeId !== ownerScopeId ||
+          nextGate.sessionId !== sessionId ||
+          nextGate.winnerKind !== "HOST_CANCEL" ||
+          nextGate.winningOperationId !== operationId ||
+          nextGate.requestFingerprint !== requestFingerprint ||
+          nextGate.committedAtMs !== serverNowUtcMs) {
+        throw fail("HOST_CANCEL_GATE_TRANSITION_UNVERIFIED");
+      }
+      const committedResult = verifiedCancelResult(nextGate.result, { sessionId, operationId, reason });
+      if (committedResult.committedAtMs !== serverNowUtcMs) {
         throw fail("HOST_CANCEL_GATE_TRANSITION_UNVERIFIED");
       }
 
@@ -225,12 +268,17 @@ export function createHostSessionAuthority({
     if (!Number.isSafeInteger(expectedSequence) || expectedSequence < 0) {
       throw fail("HOST_TIMER_SEQUENCE_INVALID");
     }
-    return timerAuthority.commitTransition({
+    const result = await timerAuthority.commitTransition({
       sessionId,
       command: "START",
       operationId,
       expectedSequence
     });
+    if (!result || result.sessionId !== sessionId ||
+        result.command !== "START" || result.operationId !== operationId) {
+      throw fail("HOST_TIMER_START_RESULT_UNVERIFIED");
+    }
+    return result;
   }
 
   return Object.freeze({
