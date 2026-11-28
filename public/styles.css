@@ -101,3 +101,93 @@ h1 { margin:0; font-size:30px; letter-spacing:-.04em; }
 .tool-card span { color:var(--muted); font-size:12px; line-height:1.5; }
 .tool-card em { margin-top:auto; color:var(--green); font-size:12px; font-style:normal; font-weight:700; }
 @media (max-width:760px) { .tool-grid { grid-template-columns:1fr; } }
+
+
+/* BrewMotion 3D Renderer */
+.brewmotion-stage {
+  width:100%;
+  aspect-ratio:16 / 10;
+  min-height:220px;
+  max-height:480px;
+  overflow:hidden;
+  border:1px solid #263746;
+  border-radius:12px;
+  background:#09111a;
+}
+.brewmotion-stage canvas {
+  display:block;
+  width:100%;
+  height:100%;
+  outline:none;
+  touch-action:none;
+  cursor:grab;
+}
+.brewmotion-drippers {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:12px;
+}
+.brewmotion-drippers button[aria-pressed="true"] {
+  border-color:var(--green);
+  background:var(--green-soft);
+  color:var(--green-dark);
+  font-weight:700;
+}
+@media (max-width:760px) {
+  .brewmotion-stage { aspect-ratio:4 / 3; min-height:230px; }
+  .brewmotion-drippers { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .brewmotion-drippers button { padding:9px 6px; font-size:11px; }
+}
+
+.brewmotion-preview-controls {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:12px;
+}
+.brewmotion-preview-controls button[aria-pressed="true"] {
+  border-color:var(--green);
+  background:var(--green-soft);
+  color:var(--green-dark);
+  font-weight:700;
+}
+@media (max-width:760px) {
+  .brewmotion-preview-controls { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .brewmotion-preview-controls button { padding:9px 8px; font-size:12px; }
+}
+
+.brewmotion-practice-panel {
+  margin-top:14px;
+  padding:14px;
+  border:1px solid var(--border);
+  border-radius:12px;
+  background:var(--surface-muted);
+}
+.brewmotion-practice-heading {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+}
+.brewmotion-practice-sliders {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:16px;
+  margin-top:12px;
+}
+.brewmotion-practice-sliders label {
+  display:grid;
+  gap:6px;
+  font-size:13px;
+  color:var(--text);
+}
+.brewmotion-practice-sliders output {
+  color:var(--green-dark);
+  font-weight:700;
+}
+.brewmotion-practice-sliders input { width:100%; }
+@media (max-width:760px) {
+  .brewmotion-practice-sliders { grid-template-columns:1fr; gap:10px; }
+  .brewmotion-practice-heading { align-items:flex-start; }
+}
