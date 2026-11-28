@@ -30,7 +30,9 @@ function errorResponse(error) {
     return jsonResponse({ status: "UNVERIFIED", error: "ACCESS_DENIED" }, 403);
   }
   if (code === "EXPECTED_SEQUENCE_CONFLICT" || code === "OPERATION_ID_CONFLICT" ||
-      code === "TIMER_TRANSITION_REJECTED") {
+      code === "TIMER_TRANSITION_REJECTED" || code === "HOST_CANCEL_WON" ||
+      code === "TIMER_START_WON" || code === "HOST_START_ALREADY_COMMITTED" ||
+      code === "HOST_CANCEL_ALREADY_COMMITTED") {
     return jsonResponse({ status: "UNVERIFIED", error: code }, 409);
   }
   if (code === "FIRESTORE_FREE_QUOTA_EXCEEDED") {
