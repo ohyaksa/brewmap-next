@@ -233,7 +233,7 @@ test("pre-start Host Cancel gate blocks Timer START in the Firestore Emulator", 
       result: { command: "HOST_CANCEL", operationId: "host-cancel-1" },
     }),
   );
-  assert.equal(cancelDecision.nextGate.result.operationId, "host-cancel-1");
+  assert.equal(cancelDecision.result.nextGate.result.operationId, "host-cancel-1");
 
   const start = await workerRequest(createHandler(), "POST", "worker-session-cancelled", {
     command: "START", operationId: "after-cancel-start", expectedSequence: 0,
