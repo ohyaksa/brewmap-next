@@ -172,15 +172,25 @@ export class StaticSceneRenderer {
           project:(x,y)=>this.#screenToBed(x,y),
           onPosition:(x,z)=>this.#practiceEngine.setPointer(x,z),
           onPouring:value=>{this.#practiceEngine.setPouring(value);this.#canvas.dataset.manualPouring=String(value);},
-          onGestureStart:gesture=>this.#pourObservationAdapter.begin(gesture),
-          onGestureSample:sample=>this.#pourObservationAdapter.update(sample),
+          onGestureStart:gesture=>{
+            if(this.#disposed||this.#pourObservationAdapter.disposed)return;
+            this.#pourObservationAdapter.begin(gesture);
+          },
+          onGestureSample:sample=>{
+            if(this.#disposed||this.#pourObservationAdapter.disposed)return;
+            this.#pourObservationAdapter.update(sample);
+          },
           onGestureEnd:gesture=>{
+            // A Renderer Safe-Stop disposes the collector before the pointer
+            // controller. Its terminal callback must not start a Host delivery.
+            if(this.#disposed||this.#pourObservationAdapter.disposed)return;
             const result=this.#pourObservationAdapter.end(gesture);
             if(!result.observationCreated) {
               try{this.#onPourObservationResult(Object.freeze({observationCreated:false,deliveryStatus:result.deliveryStatus,code:result.code}));}catch{}
               return;
             }
             const reportDelivery=(deliveryStatus,delivery=null)=>{
+              if(this.#disposed||this.#pourObservationAdapter.disposed)return;
               try{this.#onPourObservationResult(Object.freeze({
                 observationCreated:true,
                 observationId:result.observation.observationId,
@@ -287,6 +297,7 @@ export class StaticSceneRenderer {
   }
 
   #render({gl,width,height,timestampMs,frameState}) {
+    if(this.#disposed)return;
     if(!this.#program||!this.#meshes) throw new Error("Static scene resources are not ready");
     const renderState=this.#resolvePracticeFrameState(frameState,timestampMs);
     gl.clearColor(0.035,0.065,0.095,1);
@@ -357,6 +368,9 @@ export class StaticSceneRenderer {
 
   #detachRendererInputs() {
     const errors=[];
+    // Close the Observation adapter before disposing the pointer controller:
+    // controller.dispose() emits a final gesture callback synchronously.
+    try{this.#pourObservationAdapter.dispose();}catch(error){errors.push(error);}
     try{this.#manualInputController?.dispose();}catch(error){errors.push(error);}
     this.#manualInputController=null;
     try{this.#practiceEngine?.setPouring(false);}catch(error){errors.push(error);}
