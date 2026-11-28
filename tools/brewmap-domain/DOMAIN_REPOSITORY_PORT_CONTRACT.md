@@ -58,10 +58,10 @@ No generic delete method is exposed by the 03 repository layer.
 - Recipe + RecipeVersion;
 - BlendProfileFamily + BlendProfileVersion.
 
-The port requires both results to be returned under the same owner and the initial version to refer to the newly created parent. The adapter must guarantee all-or-nothing behavior and same Operation replay. A partial parent-only or version-only write is forbidden.
+The port requires both results under the same owner, with a non-empty parent ID, a non-empty version ID, `version.parentId` exactly equal to the new parent ID, and `version.versionNumber` exactly `1`. Missing parent/version identity is a contract failure. The adapter must guarantee all-or-nothing behavior and same Operation replay. A partial parent-only or version-only write is forbidden.
 
 ### Version reads and history
-`getVersion` and `listVersions` are owner-scoped and require an accessible parent. A returned version must identify the requested parent and have a positive safe-integer logical `versionNumber`. The list adapter must return strictly increasing version order; 03 rejects duplicate, descending or cross-parent results rather than silently sorting or repairing the history.
+`getVersion`, `listVersions` and `appendVersion` are owner-scoped and require an accessible parent. Every `appendVersion` result must include a non-empty version ID, exactly the requested `parentId`, and a positive safe-integer logical `versionNumber`. A returned version must identify the requested parent and have a positive safe-integer logical `versionNumber`. The list adapter must return strictly increasing version order; 03 rejects duplicate, descending or cross-parent results rather than silently sorting or repairing the history.
 
 ### Append-only version operations
 Logical parent rules:
