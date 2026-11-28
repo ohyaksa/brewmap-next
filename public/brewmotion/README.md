@@ -259,3 +259,13 @@ Until those gates are met, the Renderer remains an independently tested visualiz
 - The bridge exposes the last accepted projection for the existing Renderer frame-state callback. It does not increment Host `view_revision` and does not interpolate elapsed time using browser clocks or RAF.
 - The bridge is an integration seam only. The checked repository material still does not identify an implemented Host/Session Start/Cancel Gate or an approved production Host subscription owner. No Timer Core authority adapter, Firestore write, or Execution Event writer is added here.
 - Pour Observation remains a separate input-observation concern. It is not a Timer lifecycle event and is not a Confirmed Execution Event. Actual Host delivery must use an existing Host path confirmed by 02; no persistence path is invented by Renderer.
+
+
+### Manual Pour Observation collection — 2026-11-28
+
+- The existing `ManualPourInputController` and `ManualPourPracticeEngine` remain in place. The controller now offers optional gesture start/sample/end callbacks; existing practice callbacks and pointer-capture behavior remain available.
+- `RendererPourObservationAdapter` collects a temporary `observationId`, active Host-provided Session ID, input kind, local sample sequence, bed coordinates, diagnostic client timestamps, and termination reason.
+- Pointer-up, pointer-cancel, lost capture, and controller disposal are retained as distinct termination reasons. Session change during a gesture, missing active Session, invalid samples, or sample overflow prevent delivery.
+- The observation deliberately contains no durable `event_id`, no authoritative execution `sequence`, no Confirmed status, and no actual added/cumulative water mass. It is only a Renderer input observation.
+- `StaticSceneRenderer` accepts optional `getObservationSessionId` and `onPourObservation` injection points. Without an active committed Session resolver, the existing local practice behavior continues and no observation is delivered.
+- The callback is an integration seam, not a Host implementation. 02 has not verified an existing Host/Session Gate or approved execution-event writer path; no new Gate, API, DTO, persistence path, Schema field, or Firestore operation is introduced.
