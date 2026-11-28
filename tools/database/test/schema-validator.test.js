@@ -167,7 +167,7 @@ test("PourEvent facts keep null Unknown, numeric zero, and absent value distinct
   const zeroResult = validate(measuredZero);
   assert.equal(zeroResult.valid, true);
   assert.equal(measuredZero.water.added_g.value, 0);
-  assert.equal(measuredZero.water.added_g.status, "measured");
+  assert.equal(measuredZero.water.added_g.status, "source_reported");
   assert.equal(measuredZero.water.added_g.raw_text, "0");
 
   const absentValue = validUnknownMass();
