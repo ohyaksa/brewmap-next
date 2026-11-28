@@ -94,11 +94,11 @@ Repository references:
 9. DEC-10 Idempotency remains Owner + Operation scoped; lookup precedes sequence checking; same key/same request returns the exact prior outcome; same key/different request conflicts; no short TTL is assumed.
 10. No Security Rules / Indexes / Production deployment or live user-data operations are included.
 
-## 4. Proposed logical-to-physical mapping — option for 00_10 decision
+## 4. Approved Session-scoped logical-to-physical mapping
 
 ### 4.1 Recommended candidate: Session-scoped subcollections
 
-Subject to approval, retain the existing top-level `brew_sessions` domain and place the three Timer responsibilities beneath the owning BrewSession document:
+00_10 approved the existing top-level `brew_sessions` domain and Session-scoped Timer paths. Place the three Timer responsibilities beneath the owning BrewSession document:
 
 | Logical responsibility | Candidate Firestore location | Purpose |
 |---|---|---|
@@ -106,7 +106,7 @@ Subject to approval, retain the existing top-level `brew_sessions` domain and pl
 | TimerLifecycleEvent | `brew_sessions/{sessionId}/timer_lifecycle_events/{sequenceKey}` | Append-only confirmed lifecycle history |
 | TimerOperation | `brew_sessions/{sessionId}/timer_operations/{operationId}` | Durable idempotency request identity and exact result |
 
-These locations are **illustrative proposal paths only**. They are not current paths, approved Schema paths, or permission to create them.
+These locations are the 00_10-approved path family for Runtime Authority Extension v1.0.0. Their exact use still depends on verifying the existing BrewSession document locator and document ID mapping.
 
 Why this option is preferred:
 - keeps Timer data physically scoped to its BrewSession;
@@ -261,17 +261,13 @@ Required before Timer writes:
 - reject missing, duplicate, inactive, ambiguous or unreadable owner mappings;
 - perform the owner/session check in the trusted server transaction, not only in client code or Security Rules.
 
-## 8. Host Start-Cancel Gate blocker
+## 8. Shared HostSessionGate — approved new common Gate
 
-No shared Host/Session Gate implementation or physical locator was found in the checked 02 and 03 branches.
+Repository inspection did not find an existing common Host/Session Gate. 00_10 therefore approved a new shared Gate at `brew_sessions/{sessionId}/host_session_gate/current`; it is not a Timer-only Gate.
 
-Required input:
-- the Host/Session Gate owner and authoritative code location;
-- the physical document/field locator or an approved logical transaction API;
-- the Cancel writer and its transaction owner;
-- proof that Cancel and Timer START update the same gate in the same serialized transaction boundary.
+02 submitted proposed fields and the START/Cancel state machine in `docs/contracts/BM-SDB-RUNTIME-AUTHORITY-EXTENSION-v1.0.0.md` §8. 03_4 co-review is required because the Host Cancel writer must update the exact same Gate document in the exact same Firestore transaction boundary. The proposed states are `OPEN`, `START_COMMITTED`, `CANCELLED_BEFORE_START`, and `CANCELLED_AFTER_START`.
 
-Until that source is delivered or 00_10 approves a shared common Gate design, the Timer Authority START operation must remain fail-closed. PAUSE / RESUME / STOP server persistence also remains blocked until the Owner and Timer physical mappings are approved.
+The 03_4 Timer service's existing `claimExistingHostStartGate` port is preserved. Timer START is fail-closed until the Gate field contract and Host Cancel transaction integration are complete. The new common Gate must not bypass or overwrite existing Host Session state; Host lifecycle changes remain owned by the Host authority.
 
 ## 9. Emulator acceptance plan
 
@@ -315,28 +311,36 @@ The seven decisions in the 00_10 final decision are accepted as implementation c
 - The current checked repository does not yet establish the physical Crosswalk, USER_ACCOUNT, Actor mapping or BrewSession locator/field mapper. Missing evidence keeps Timer writes fail-closed.
 - No Production Firestore Rules, indexes, data or deployment changes are included.
 
-## 11. Current execution status
+## 11. Current execution status (after BM-00-DEC-20261128-TIMER-FREE-001)
 
-**Completed**
-- 02 and 03 source branches inspected.
-- Existing 02 Firebase/Auth/Core adapters identified for reuse.
-- 03_4 Authority Service and its 12-test in-memory contract reviewed.
-- Host Gate, Actor mapping and Timer physical path gaps confirmed.
-- Physical mapping / runtime proposal prepared in this document.
+**Completed in this PR branch**
+- 02 and 03_4 source branches inspected; current identity and Timer port boundaries documented.
+- Existing 02 DB Safety Core patterns identified for reuse. Its Firebase modular client SDK adapters are not misrepresented as Worker server adapters.
+- 03_4 Timer Authority Service remains the domain/orchestration boundary; its current 12-test suite is still an in-memory adapter test only.
+- The Cloudflare Workers Free + Firestore REST runtime path and free-quota fail-closed requirements are documented.
+- Runtime Authority Extension v1.0.0 draft created with Timer Head/Event/Operation fields, Session path rules, key encoding, retention, and shared HostSessionGate proposal.
+- Firestore REST transaction client added with begin/get/query/commit/rollback, transaction-scoped reads, staged writes, ABORTED retry with a new transaction, quota error mapping, and stable document key helpers.
+- Firebase ID Token signature/claim verifier and service-account OAuth token issuer added using Web Crypto; secrets are configuration inputs and are not committed.
+- Firestore REST Timer persistence adapter added with injected Actor resolver, BrewSession owner check, Head/Event/Operation mapping, Gate START claim, and atomic staged write contract.
+- Unit test files added for REST transaction primitives and Worker authentication/OAuth boundary.
 
-**Blocked pending 00_10**
-- Writing actual Timer Head/Event/Operation to Firestore.
-- Adding Firebase Admin / Functions runtime and callable endpoint.
-- Joining START to the common Host/Session Gate.
-- Persisting Timer events under any new physical path.
-- Timer Admin-backed Emulator integration tests dependent on those paths.
+**Still in progress / requires cross-room confirmation**
+- 03_4 joint review of HostSessionGate field/state semantics in Runtime Authority Extension §8.
+- Host Cancel writer integration to the same Gate transaction. A Timer-side gate claim alone is not proof of the Cancel-side writer.
+- Actual physical locators/field mapping for IdentityCrosswalk, USER_ACCOUNT, Actor and BrewSession must be verified from existing authoritative sources and injected. The Timer adapter fails closed if the Actor resolver is not configured or does not prove 1:1 identity.
+- Validate REST request behavior and tests under the repository's actual CI runner; no successful CI result is claimed yet.
+- Remote Cloudflare Worker Free CPU measurement (10 ms), request/subrequest count, and Firestore Emulator REST integration remain unverified.
+
+**Blocked / fail-closed**
+- Timer commands cannot be enabled until Owner/Actor/BrewSession physical mapping and Host Cancel shared-Gate integration are verified.
+- Production Firestore, production identity data, Rules, Indexes, data migration, Worker production deployment, merge and any paid plan remain prohibited.
 
 **Unchanged / not performed**
 - DB Design v2.4 unchanged.
 - BM-SDB Schema v1.1.0 unchanged.
 - DEC-07 / DEC-09 / DEC-10 / DEC-11 unchanged.
-- BrewSession.session_status and execution_events meanings unchanged.
-- No production Firebase, user data, Rules, Indexes, migration, merge or deployment changes.
+- BrewSession `session_status` and `execution_events` meanings unchanged.
+- No Production Firebase data, Rules, Indexes, migration, merge or deployment changes.
 
 ---
 Document prepared by 02 DB / Firebase for 00_10 decision and 03_4 / 20_4 / 06_3 technical coordination.
