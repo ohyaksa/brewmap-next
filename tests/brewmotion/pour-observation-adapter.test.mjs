@@ -6,12 +6,14 @@ function makeAdapter({
   sessionId = "session-1",
   maxSamples = 512,
   onObservation = null,
-  createObservationId = () => "obs-1"
+  createObservationId = null
 } = {}) {
   const sent = [];
+  let generatedObservationId = 0;
+  const idFactory = createObservationId ?? (() => "obs-" + (++generatedObservationId));
   const adapter = new RendererPourObservationAdapter({
     getSessionId: () => sessionId,
-    createObservationId,
+    createObservationId: idFactory,
     onObservation: onObservation ?? (value => { sent.push(value); }),
     maxSamples
   });
