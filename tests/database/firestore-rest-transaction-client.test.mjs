@@ -59,8 +59,13 @@ test("document and collection reads use the same transaction ID", async () => {
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
     if (url.endsWith(":beginTransaction")) return response(200, { transaction: "txn/read" });
-    if (url.includes("/documents/brew_sessions/s%201?transaction=")) {
-      return response(200, { name: "session-doc", fields: {} });
+    if (url.endsWith(":batchGet")) {
+      const body = JSON.parse(init.body);
+      assert.equal(body.transaction, "txn/read");
+      assert.deepEqual(body.documents, [
+        "projects/demo-brewmap-next/databases/(default)/documents/brew_sessions/s 1",
+      ]);
+      return response(200, [{ found: { name: "session-doc", fields: {} } }]);
     }
     if (url.endsWith(":runQuery")) return response(200, [{ document: { name: "event-1" } }, { readTime: "2026-11-28T00:00:00Z" }]);
     if (url.endsWith(":rollback")) return response(200, {});
@@ -80,7 +85,8 @@ test("document and collection reads use the same transaction ID", async () => {
 
   assert.equal(result.result.session.name, "session-doc");
   assert.deepEqual(result.result.events, [{ name: "event-1" }]);
-  assert.ok(calls[1].url.includes("s%201?transaction=txn%2Fread"));
+  assert.ok(calls[1].url.endsWith(":batchGet"));
+  assert.equal(JSON.parse(calls[1].init.body).transaction, "txn/read");
   assert.ok(calls[2].url.includes("/documents/brew_sessions/s%201:runQuery"));
   assert.equal(JSON.parse(calls[2].init.body).transaction, "txn/read");
   assert.ok(calls[3].url.endsWith(":rollback"));
