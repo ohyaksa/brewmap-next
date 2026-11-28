@@ -142,6 +142,7 @@ function workerRequest(handler, method, sessionId, body) {
   ), {
     FIREBASE_PROJECT_ID: PROJECT_ID,
     FIRESTORE_DATABASE_ID: DATABASE_ID,
+    FIRESTORE_API_ROOT: EMULATOR_ROOT + "/v1",
     FIRESTORE_SERVICE_ACCOUNT_EMAIL: "timer-worker@test.iam.gserviceaccount.com",
     FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\\nAQIDBA==\\n-----END PRIVATE KEY-----",
     // Synthetic Emulator test only; production must not enable before Host Cancel integration is proven.
