@@ -181,6 +181,17 @@ test("all lifecycle transitions enforce monotonic server UTC, including RESUME a
     started,
     event("s1", "e2", 2, "STOP", 999),
   ), /TIME_REGRESSION/);
+
+  // Equal server-confirmed millisecond timestamps are valid (non-decreasing).
+  const sameTimeResume = applyConfirmedTimerEvent(
+    paused,
+    event("s1", "e3", 3, "RESUME", 2000),
+  ).state;
+  const sameTimeStop = applyConfirmedTimerEvent(
+    sameTimeResume,
+    event("s1", "e4", 4, "STOP", 2000),
+  ).state;
+  assert.equal(sameTimeStop.status, "STOPPED");
 });
 
 test("sequence must be contiguous; gaps are not accepted as a complete history", () => {
@@ -321,6 +332,7 @@ test("commit timeout with unknown outcome requires reconcile and same operationI
 
   assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
   assert.equal(core.getState().status, "RUNNING");
+  await assert.rejects(() => core.pause("op-start"), /OPERATION_ID_CONFLICT/);
   await assert.rejects(
     () => core.pause("different-operation"),
     /OPERATION_RESOLUTION_REQUIRED/,
@@ -468,4 +480,56 @@ test("partial or duplicate lifecycle histories fail closed during recovery", asy
 
   assert.equal((await core.reconcile()).status, "UNVERIFIED");
   await assert.rejects(() => core.start("op-1"), /UNVERIFIED/);
+});
+
+
+test("concurrent reconcile requests are serialized so an older read cannot overwrite the later read", async () => {
+  let readCount = 0;
+  let finishFirst;
+  let finishSecond;
+  const authority = {
+    readLifecycle({ sessionId }) {
+      readCount += 1;
+      if (readCount === 1) {
+        return new Promise((resolve) => { finishFirst = resolve; });
+      }
+      if (readCount === 2) {
+        return new Promise((resolve) => { finishSecond = resolve; });
+      }
+      throw new Error("unexpected third read");
+    },
+    async commitTransition() {
+      throw new Error("must not run");
+    },
+  };
+  const core = createTimerCore({ sessionId: "s1", authority });
+
+  const first = core.reconcile();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(readCount, 1);
+
+  const second = core.reconcile();
+  await Promise.resolve();
+  assert.equal(readCount, 1, "second read must wait behind the first");
+  finishFirst({
+    sessionId: "s1",
+    verification: "SERVER_CONFIRMED",
+    serverNowUtcMs: 1000,
+    events: [],
+  });
+  assert.equal((await first).status, "SERVER_CONFIRMED");
+
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(readCount, 2);
+  finishSecond({
+    sessionId: "s1",
+    verification: "SERVER_CONFIRMED",
+    serverNowUtcMs: 2000,
+    events: [event("s1", "newer-start", 1, "START", 1500)],
+  });
+  assert.equal((await second).status, "SERVER_CONFIRMED");
+  assert.equal(core.getState().status, "RUNNING");
+  assert.equal(core.getState().lastSequence, 1);
 });
