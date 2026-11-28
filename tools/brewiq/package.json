@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Isolated deterministic manual recipe mass-scaling utility",
+  "description": "BrewIQ recipe, scaling and calibrated extraction prediction domain modules",
   "engines": {
     "node": ">=20"
   },
