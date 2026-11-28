@@ -146,6 +146,7 @@ function workerRequest(handler, method, sessionId, body) {
     FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\\nAQIDBA==\\n-----END PRIVATE KEY-----",
     // Synthetic Emulator test only; production must not enable before Host Cancel integration is proven.
     BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED: "true",
+    BREWMAP_DEBUG_ERRORS: "true",
   });
 }
 
@@ -166,7 +167,7 @@ test("Worker handler commits Timer START through Firestore REST Emulator and rea
 
   const read = await workerRequest(handler, "GET", "worker-session-1");
   const readBody = await read.json();
-  assert.equal(read.status, 200);
+  assert.equal(read.status, 200, JSON.stringify(readBody));
   assert.equal(readBody.verification, "SERVER_CONFIRMED");
   assert.equal(readBody.authoritativeLastSequence, 1);
   assert.equal(readBody.events.length, 1);
