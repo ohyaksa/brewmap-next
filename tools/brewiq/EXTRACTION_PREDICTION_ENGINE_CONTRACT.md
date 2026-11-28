@@ -117,3 +117,6 @@ Research also shows that sensory relationships with strength and extraction are 
   - This study models full-immersion brewing at pseudo-equilibrium. Its assumptions and method scope do not establish AeroPress or Moka Pot BrewMap coefficients.
 - Guinard, J.-X. et al. (2023). *A new Coffee Brewing Control Chart relating sensory properties and consumer liking to brew strength, extraction yield, and brew ratio*. Journal of Food Science 88(5), 2168–2177. https://doi.org/10.1111/1750-3841.16531
   - Sensory/consumer relationships are not reducible to one universal TDS/EY target and the experiments concern drip-brewed coffee.
+
+
+The runtime input name `measuredBeverageMassG` is intentionally explicit. A predicted or assumed beverage mass must not be passed as though it were a measured mass.
