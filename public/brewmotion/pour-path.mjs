@@ -156,15 +156,24 @@ export function beakerLevelForVolume(volumeMl) {
     radius:SERVER_GEOMETRY.bottomRadius+(SERVER_GEOMETRY.topRadius-SERVER_GEOMETRY.bottomRadius)*t};
 }
 export function buildServerLiquid(volumeMl,timeSec=0,activeDrip=false,concentrationRatio=0) {
-  if(volumeMl<=1)return emptyMesh();
-  const level=beakerLevelForVolume(volumeMl);
+  if(!Number.isFinite(volumeMl)||volumeMl<=1)return emptyMesh();
+  const rawLevel=beakerLevelForVolume(volumeMl);
+  // The server's inner floor begins above the glass base. Clamp tiny positive volumes
+  // to a shallow visible pool so the liquid wall always has a valid positive height.
+  const liquidBottomY=SERVER_GEOMETRY.bottomY+0.012;
+  const liquidTopY=Math.max(rawLevel.y,liquidBottomY+0.006);
+  const levelT=clamp((liquidTopY-SERVER_GEOMETRY.bottomY)/(SERVER_GEOMETRY.topY-SERVER_GEOMETRY.bottomY),0,1);
+  const level={
+    y:liquidTopY,
+    radius:SERVER_GEOMETRY.bottomRadius+(SERVER_GEOMETRY.topRadius-SERVER_GEOMETRY.bottomRadius)*levelT
+  };
   const bodyColor=lerpColor("#4a1c09","#8c3f1a",concentrationRatio,0.85);
   const topColor=lerpColor("#68290f","#b55829",concentrationRatio,0.92);
   const rimColor=lerpColor("#c27a3e","#f0aa65",concentrationRatio,0.82);
   const parts=[
-    // The liquid wall follows the server's inner taper; a bottom cap prevents a floating-disc appearance.
-    makeFrustumY(level.y,SERVER_GEOMETRY.bottomY+0.012,level.radius*0.94,SERVER_GEOMETRY.bottomRadius*0.94,[...bodyColor.slice(0,3),0.96],64),
-    makeDisk(SERVER_GEOMETRY.bottomY+0.014,SERVER_GEOMETRY.bottomRadius*0.94,[...bodyColor.slice(0,3),0.96],64),
+    // The liquid wall follows the server's inner taper; the shallow-pool floor is never above its surface.
+    makeFrustumY(level.y,liquidBottomY,level.radius*0.94,SERVER_GEOMETRY.bottomRadius*0.94,[...bodyColor.slice(0,3),0.96],64),
+    makeDisk(liquidBottomY+0.001,SERVER_GEOMETRY.bottomRadius*0.94,[...bodyColor.slice(0,3),0.96],64),
     makeDisk(level.y,level.radius*0.94,[...topColor.slice(0,3),0.98],64),
     makeTorus([0,level.y+0.003,0],level.radius*0.93,0.007,rimColor,64,6)
   ];
