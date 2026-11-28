@@ -216,7 +216,8 @@ test("PAUSE, RESUME and STOP use server UTC and preserve the existing Start gate
   assert.equal(saved.head.status, "STOPPED");
   assert.equal(saved.head.lastSequence, 4);
   assert.equal(saved.head.elapsedBeforeCurrentRunMs, 2500);
-  assert.equal(saved.gate.operationId, "op-start");
+  assert.equal(saved.gate.status, "START_COMMITTED");
+  assert.equal(saved.gate.winningOperationId, "op-start");
 });
 
 test("identical operation replay returns the original result before stale sequence checks", async () => {
