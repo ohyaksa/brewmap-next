@@ -33,6 +33,7 @@ function createMemoryAuthority(sessionId = "s1") {
         verification: "SERVER_CONFIRMED",
         serverNowUtcMs: now,
         events: [...events],
+        authoritativeLastSequence: events.length,
       };
     },
     async commitTransition(request) {
@@ -294,6 +295,7 @@ test("commit timeout with unknown outcome requires reconcile and same operationI
         verification: "SERVER_CONFIRMED",
         serverNowUtcMs: now,
         events: [...events],
+        authoritativeLastSequence: events.length,
       };
     },
     async commitTransition(request) {
@@ -390,6 +392,7 @@ test("reconcile and command calls share one queue; command sees the reconciled s
           verification: "SERVER_CONFIRMED",
           serverNowUtcMs: 1000,
           events: [],
+          authoritativeLastSequence: 0,
         });
       });
     },
@@ -435,6 +438,7 @@ test("a late read response after dispose cannot mutate or publish state", async 
     verification: "SERVER_CONFIRMED",
     serverNowUtcMs: 1000,
     events: [],
+          authoritativeLastSequence: 0,
   });
 
   await assert.rejects(() => readPromise, /DISPOSED/);
@@ -472,6 +476,7 @@ test("partial or duplicate lifecycle histories fail closed during recovery", asy
           verification: "SERVER_CONFIRMED",
           serverNowUtcMs: 3000,
           events: gapped,
+          authoritativeLastSequence: 3,
         };
       },
       async commitTransition() {
@@ -519,6 +524,7 @@ test("concurrent reconcile requests are serialized so an older read cannot overw
     verification: "SERVER_CONFIRMED",
     serverNowUtcMs: 1000,
     events: [],
+          authoritativeLastSequence: 0,
   });
   assert.equal((await first).status, "SERVER_CONFIRMED");
 
@@ -530,6 +536,7 @@ test("concurrent reconcile requests are serialized so an older read cannot overw
     verification: "SERVER_CONFIRMED",
     serverNowUtcMs: 2000,
     events: [event("s1", "newer-start", 1, "START", 1500)],
+    authoritativeLastSequence: 1,
   });
   assert.equal((await second).status, "SERVER_CONFIRMED");
   assert.equal(core.getState().status, "RUNNING");
@@ -563,4 +570,46 @@ test("a definitive expectedSequence rejection clears the ambiguous command after
   memory.setNow(2000);
   assert.equal((await core.pause("fresh-pause-operation")).status, "CONFIRMED");
   assert.equal(core.getState().status, "PAUSED");
+});
+
+
+test("readLifecycle requires an authoritative watermark matching replayed history", async () => {
+  const validEvent = event("s1", "e1", 1, "START", 1000);
+  for (const result of [
+    { sessionId: "s1", verification: "SERVER_CONFIRMED", serverNowUtcMs: 2000, events: [], authoritativeLastSequence: 1 },
+    { sessionId: "s1", verification: "SERVER_CONFIRMED", serverNowUtcMs: 2000, events: [validEvent], authoritativeLastSequence: 0 },
+    { sessionId: "s1", verification: "SERVER_CONFIRMED", serverNowUtcMs: 2000, events: [validEvent] },
+  ]) {
+    const core = createTimerCore({
+      sessionId: "s1",
+      authority: {
+        async readLifecycle() { return result; },
+        async commitTransition() { throw new Error("must not commit from unverified history"); },
+      },
+    });
+    assert.equal((await core.reconcile()).status, "UNVERIFIED");
+    assert.equal(core.getState().status, "UNVERIFIED");
+    await assert.rejects(() => core.start("blocked-start"), /UNVERIFIED/);
+  }
+});
+
+test("empty lifecycle history is IDLE only when authoritative watermark is zero", async () => {
+  const core = createTimerCore({
+    sessionId: "s1",
+    authority: {
+      async readLifecycle() {
+        return {
+          sessionId: "s1",
+          verification: "SERVER_CONFIRMED",
+          serverNowUtcMs: 1000,
+          events: [],
+          authoritativeLastSequence: 0,
+        };
+      },
+      async commitTransition() { throw new Error("not needed"); },
+    },
+  });
+  assert.equal((await core.reconcile()).status, "SERVER_CONFIRMED");
+  assert.equal(core.getState().status, "IDLE");
+  assert.equal(core.getState().lastSequence, 0);
 });
