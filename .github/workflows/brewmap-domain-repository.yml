@@ -1,0 +1,31 @@
+name: BrewMap Domain Repository Ports
+on:
+  push:
+    branches:
+      - feat/03-domain-repository-ports-20261128
+    paths:
+      - "tools/brewmap-domain/**"
+      - ".github/workflows/brewmap-domain-repository.yml"
+  pull_request:
+    paths:
+      - "tools/brewmap-domain/**"
+      - ".github/workflows/brewmap-domain-repository.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  domain-repository-unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check domain module syntax
+        run: |
+          node --check tools/brewmap-domain/domain-value.mjs
+          node --check tools/brewmap-domain/repository-ports.mjs
+      - name: Run domain repository contract tests
+        run: node --test tools/brewmap-domain/test/*.test.mjs
