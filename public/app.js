@@ -15,7 +15,7 @@ const modules = [
 ];
 
 const app = document.querySelector("#app");
-let activeModule = "beans";
+let activeModule = "brewmotion";
 let timerInterval = null;
 let elapsedSeconds = 0;
 let timerRunning = false;
