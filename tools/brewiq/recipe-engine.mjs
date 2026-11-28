@@ -24,6 +24,15 @@ function requiredString(value, label) {
   return value;
 }
 
+function cloneOptionalRecord(value, label) {
+  if (value === null || value === undefined) return null;
+  const safe = cloneJsonValue(value, label);
+  if (!safe || typeof safe !== "object" || Array.isArray(safe)) {
+    throw fail("BREWIQ_INPUT_INVALID", label + " must be a plain JSON object or null");
+  }
+  return safe;
+}
+
 function sha256(value) {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
@@ -235,9 +244,8 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
       throw fail("BREWIQ_POUR_STEPS_REVIEW_REQUIRED", "Unchanged pour_steps must be explicitly reviewed before saving");
     }
 
-    const safeProvenance = provenance === null
-      ? null
-      : deepFreeze(cloneJsonValue(provenance, "Recipe provenance"));
+    const safeProvenance = cloneOptionalRecord(provenance, "Recipe provenance");
+    if (safeProvenance) deepFreeze(safeProvenance);
 
     const parent = await repository.getRecipe({ authUid, recipeId });
     if (!parent) throw fail("BREWIQ_RECIPE_NOT_FOUND", "Recipe is missing or not accessible to this owner");
@@ -270,9 +278,7 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
         !safeSnapshot || typeof safeSnapshot !== "object" || Array.isArray(safeSnapshot)) {
       throw fail("BREWIQ_INPUT_INVALID", "Manual Recipe parent record and snapshot must be JSON objects");
     }
-    const safeProvenance = provenance === null
-      ? null
-      : cloneJsonValue(provenance, "Recipe provenance");
+    const safeProvenance = cloneOptionalRecord(provenance, "Recipe provenance");
     const payload = {
       kind: "BREWIQ_MANUAL_RECIPE_CANDIDATE",
       candidateVersion: 1,
