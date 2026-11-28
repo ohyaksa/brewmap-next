@@ -88,14 +88,27 @@ export function createFirestoreRestTransactionClient({
 
   async function getDocument({ documentPath, transaction }) {
     requiredText(transaction, "FIRESTORE_TRANSACTION_ID");
-    const url = base + "/" + encodePathSegments(documentPath) +
-      "?transaction=" + encodeURIComponent(transaction);
-    try {
-      return await request(url, { transaction });
-    } catch (error) {
-      if (error?.status === "NOT_FOUND" || error?.code === "FIRESTORE_DOCUMENT_NOT_FOUND") return null;
-      throw error;
+    requiredText(documentPath, "FIRESTORE_DOCUMENT_PATH");
+    const segments = documentPath.split("/");
+    if (segments.some((part) => !part || part === "." || part === "..")) {
+      throw new TypeError("FIRESTORE_DOCUMENT_PATH_INVALID");
     }
+    const documentName = "projects/" + projectId + "/databases/" + databaseId +
+      "/documents/" + segments.join("/");
+    // Firestore REST GetDocument does not accept a transaction selector.
+    // BatchGetDocuments is the REST read method that supports an existing
+    // read-write transaction, so every point read participates in the same
+    // transaction snapshot as runQuery and commit.
+    const payload = await request(base + ":batchGet", {
+      method: "POST",
+      body: { documents: [documentName], transaction },
+    });
+    const entries = Array.isArray(payload) ? payload : [payload];
+    for (const entry of entries) {
+      if (entry?.found) return entry.found;
+      if (entry?.missing === documentName) return null;
+    }
+    throw new Error("FIRESTORE_BATCH_GET_RESPONSE_INVALID");
   }
 
   async function runQuery({ parentDocumentPath, collectionId, structuredQuery, transaction }) {
