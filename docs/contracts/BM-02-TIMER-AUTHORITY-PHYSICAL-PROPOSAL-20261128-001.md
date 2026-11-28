@@ -318,31 +318,36 @@ The seven decisions in the 00_10 final decision are accepted as implementation c
 
 ## 11. Current execution status (after BM-00-DEC-20261128-TIMER-FREE-001)
 
-**Implemented in PR #18 (Draft; not merged; latest verified head: `4bfa048a84bbd631574bf441d58be8ba380b90e5`)**
-- Runtime Authority Extension v1.0.0 is maintained separately from Schema v1.1.0. Its HostSessionGate mapping follows the 03_4 logical evaluator contract: OPEN / START_COMMITTED / CANCEL_COMMITTED.
+**Implemented in PR #18 (Draft; not merged; latest fully tested code head: `9cfbc5124f09528121e07978922a04049c61f57c`)**
+- Runtime Authority Extension v1.0.0 remains separate from Schema v1.1.0. HostSessionGate mapping follows the 03_4 logical evaluator contract: OPEN / START_COMMITTED / CANCEL_COMMITTED.
 - Firestore REST transaction client: `tools/database/src/firestore-rest-transaction-client.mjs`. It provides transaction-scoped point reads via REST `documents:batchGet`, collection queries, staged writes, atomic commit, rollback, bounded retry for ABORTED/FAILED_PRECONDITION, and stable Timer key encoders.
 - Worker Firebase Auth / service-account OAuth: `tools/timer-authority/src/cloudflare-worker-auth.mjs`. It verifies Firebase ID-token claims/signature and obtains a Firestore OAuth token; private keys and access tokens remain runtime secrets.
-- Timer persistence adapter: `tools/timer-authority/src/firestore-rest-timer-persistence.mjs`. It now implements the exact current 03_4 port: `assertSessionOwner() → { authorized, ownerScopeId }`, `readHostSessionGate()`, and `commitLifecycleTransition({ event, head, operation, gateTransition })`.
-- The adapter persists the 03_4 service-produced Gate transition atomically with Event, Head and Operation. It does not independently reimplement the Gate state machine.
-- Worker handler injects the 03_4 service at the integration boundary. Host Cancel integration defaults to false; Timer START remains blocked unless the trusted Host writer integration is proven and explicitly enabled.
-- Unit tests now use the actual 03_4 Timer Authority Service and cover START / PAUSE / RESUME / STOP, idempotent replay/conflict, Owner mapping rejection, Host Cancel winner, missing Gate and fail-closed behavior.
-- Worker-to-Firestore Emulator tests use the actual 03_4 service and exercise START/readback, concurrent START single-winner behavior, and pre-start Host Cancel rejection. Auth token, Owner mapping and Gate fixtures are synthetic and are not production identity/writer proof.
+- Timer persistence adapter: `tools/timer-authority/src/firestore-rest-timer-persistence.mjs`. It implements the exact current 03_4 port: `assertSessionOwner() → { authorized, ownerScopeId }`, `readHostSessionGate()`, and `commitLifecycleTransition({ event, head, operation, gateTransition })`.
+- The adapter requires `resolveBrewSessionDocumentIdInTransaction()` to explicitly verify the logical `sessionId` ↔ `brewSessionId` relationship and return a physical `documentId`. Timer Head/Event/Operation/Gate paths use the verified physical document ID; the 03_4 DTO retains the logical Session ID. No equality assumption is made.
+- `createFirestoreRestHostSessionGateTransactionPort()` exposes caller-owned transaction helpers:
+  - `stageOpenGate()`: initial OPEN Gate / revision 0 / create-only precondition, in the same transaction that creates BrewSession.
+  - `stageHostCancel()`: reads the Gate and invokes the actual 03_4 pure evaluator; stages CANCEL_COMMITTED only when Host Cancel wins. Exact replay stages no duplicate write; Timer START winner blocks Host Cancel.
+  - Neither helper starts or commits a separate transaction. The Host service must include its own Host state/event/result writes in the same transaction.
+- Worker handler injects the actual 03_4 service and requires both Owner/Actor and BrewSession locator resolvers. Host Cancel integration defaults to false; Timer START remains blocked unless the actual Host writer integration is proven and explicitly enabled.
+- Unit tests use the actual 03_4 Timer Authority Service and cover full START / PAUSE / RESUME / STOP, idempotent replay/conflict, Owner mapping rejection, logical/physical Session ID separation, unverified locator fail-closed behavior, Host Gate creation/Cancel helpers and missing Gate.
+- Worker-to-Firestore Emulator tests use the actual 03_4 service. They create parent BrewSession + initial OPEN Gate in one REST transaction, test START/readback, concurrent START single-winner behavior, Host Cancel Gate mutation through the helper, and subsequent pre-start Timer START rejection.
 
-**CI evidence — latest verified PR #18 head**
-- Timer Worker workflow run [#46146819070](https://github.com/ohyaksa/brewmap-next/actions/runs/46146819070): **SUCCESS**.
-  - Mock/Unit: 18 passed, 0 failed.
+**CI evidence — latest fully tested PR #18 code head**
+- Timer Worker workflow run [#46147646614](https://github.com/ohyaksa/brewmap-next/actions/runs/46147646614): **SUCCESS**.
+  - Mock/Unit: 26 passed, 0 failed.
   - Firestore Emulator REST integration: 3 passed, 0 failed.
   - Actual 03_4 Service → 02 REST adapter integration: PASS.
-  - Competing START: transaction conflict/retry resulted in exactly one winner.
-  - Pre-start Host Cancel: Timer START rejected with canonical `HOST_CANCEL_WON`.
-- Existing DB Safety regression workflow run [#46146819072](https://github.com/ohyaksa/brewmap-next/actions/runs/46146819072): **SUCCESS**.
+  - Host/BrewSession + initial OPEN Gate staging in one REST Transaction: PASS.
+  - Host Cancel Gate helper + Timer START rejection: PASS.
+  - Competing START transaction conflict/retry resulted in exactly one winner.
+- Existing DB Safety regression workflow run [#46147646600](https://github.com/ohyaksa/brewmap-next/actions/runs/46147646600): **SUCCESS**.
   - Unit: 82 passed, 0 failed.
   - Auth / Firestore Emulator: 2 passed, 0 failed.
-- These are GitHub Actions + local Emulator results. They do not prove live Owner/Actor mapping, Host/BrewSession writer integration, Worker Free CPU compliance, real Cloudflare isolate behavior or live quota headroom.
+- These are GitHub Actions + local Emulator results. They do not prove live Owner/Actor mapping, actual Host/BrewSession service writer integration, Worker Free CPU compliance, real Cloudflare isolate behavior or live quota headroom.
 
 **Blocked / fail-closed**
-- Actual physical locators and field mappers for IdentityCrosswalk, USER_ACCOUNT, Actor and BrewSession remain unverified from authoritative project sources. The Worker requires an injected resolver; no production resolver is enabled.
-- The Host/BrewSession creation writer must create the single initial OPEN HostSessionGate, and the actual Host Cancel writer must update that exact Gate in the exact same Firestore transaction. The reviewed project contracts assign BrewSession creation/termination to the BrewSession service, but the current checked branches do not yet provide the concrete writer implementation. Host writer owner/integration remains outstanding.
+- Actual physical locators and field mappers for IdentityCrosswalk, USER_ACCOUNT, Actor and BrewSession remain unverified from authoritative project sources. The Owner/Actor and Session locator dependencies are injected fail-closed seams; no production resolver is enabled.
+- The Host/BrewSession creation writer must call `stageOpenGate()` in the same transaction that creates BrewSession, and the actual Host Cancel writer must call `stageHostCancel()` in the same transaction as its Host event/result/state writes. The checked branches do not yet expose the concrete Host/BrewSession writer or its implementation owner. The helper tests are not proof of production writer integration.
 - `BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED` defaults false; Timer START remains blocked by default.
 - Cloudflare Workers Free 10 ms CPU compliance, cold-start JWT/OAuth CPU, memory/subrequest usage and remote Free quota behavior have not been measured in a remote non-Production Worker.
 - A production-ready combined Worker bundle and Cloudflare Secrets setup have not been deployed or connected. No Production deployment is authorized.
