@@ -32,15 +32,17 @@ The service reuses the Timer Core reducer. It does not fork or duplicate lifecyc
 
 ### Transaction-scoped methods
 
-- assertSessionOwner({ ownerId, sessionId })
+- assertSessionOwner({ ownerId, sessionId }) → `{ authorized, ownerScopeId }`. The 02 adapter must resolve the approved Auth UID → owner_user_id → Actor → BrewSession.owner_actor_id chain. `ownerScopeId` is the canonical BrewSession owner scope; it is not assumed to equal Auth UID or owner_user_id.
 - readOperation({ ownerId, sessionId, operationId })
 - readConsistentLifecycle()
-- claimExistingHostStartGate({ ownerId, sessionId, operationId }) — required for START only
-- commitLifecycleTransition({ event, head, operation })
+- readHostSessionGate() → the shared transaction-read HostSessionGate logical state
+- commitLifecycleTransition({ event, head, operation, gateTransition })
 
-claimExistingHostStartGate must stage a mutation against the existing common Host/Session Start-Cancel Gate in the same transaction. The transaction runner must atomically commit that staged Gate mutation with the Timer Event, Head and Operation result. This module does not implement or create a replacement Gate. If the method is absent or rejects, START fails closed with no Timer writes.
+The adapter must read the common HostSessionGate in the same transaction as Operation, Head and complete Event history. 03 passes that logical Gate snapshot to the pure `evaluateHostSessionGate()` state machine. For START, the result contains a staged `nextGate` candidate. For PAUSE / RESUME / STOP, the result must authorize the transition only if the existing Gate is START_COMMITTED and does not change the Gate.
 
-commitLifecycleTransition must atomically persist the append-only event, current Head projection and durable operation record. No partial write is permitted. The transaction adapter must also preserve any staged existing-Gate mutation in the same commit.
+`commitLifecycleTransition` must atomically persist the append-only event, current Head projection, durable operation record, and `gateTransition.nextGate` when non-null. No partial write is permitted. The transaction adapter must commit the Gate and Timer facts in one Firestore REST transaction. If the Gate is missing, malformed, belongs to another owner scope/session, or rejects the transition, the command fails closed with no Timer writes.
+
+The Gate owner scope supplied to the evaluator must come from the 02-verified BrewSession Actor mapping. The 03 service never infers it from Auth UID or owner_user_id.
 
 ## 4. Commit ordering and invariants
 
@@ -58,7 +60,7 @@ For every command:
 10. For START only, stage the existing shared Host/Session Start-Cancel Gate claim. If the existing Gate is unavailable, START is rejected; no Timer-only Gate is created.
 11. Atomically commit the event, Head and operation outcome.
 
-The transaction adapter must enforce concurrency and uniqueness; a query-only pre-check is not sufficient. No Timer Operation TTL or automatic expiry field is introduced. Retention remains an adapter / approved Session-retention obligation.
+The transaction adapter must enforce concurrency and uniqueness; a query-only pre-check is not sufficient. Timer START and Host Cancel must read/write the exact same shared Gate document in their respective transactions. No Timer Operation TTL or automatic expiry field is introduced. Retention remains an adapter / approved Session-retention obligation.
 
 ## 5. Canonical idempotency identity
 
