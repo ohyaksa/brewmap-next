@@ -279,6 +279,7 @@ export function createFirestoreRestTimerPersistence({
   getAuthenticatedUid,
   resolveOwnerActorInTransaction,
   now = () => Date.now(),
+  hostCancelGateIntegrationVerified = false,
 } = {}) {
   if (typeof client?.runTransaction !== "function") throw new TypeError("FIRESTORE_REST_TRANSACTION_CLIENT_REQUIRED");
   requiredText(projectId, "FIRESTORE_PROJECT_ID_REQUIRED");
