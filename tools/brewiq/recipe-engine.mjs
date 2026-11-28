@@ -52,7 +52,7 @@ function candidatePayload(candidate) {
   };
 }
 
-function validateCandidate(candidate) {
+function validateCandidate(candidate, scaler = scaleRecipeMasses) {
   const safe = cloneJsonValue(candidate, "recipe candidate");
   const expectedKeys = [
     "candidateDigest", "candidateStatus", "candidateVersion", "kind",
@@ -78,12 +78,14 @@ function validateCandidate(candidate) {
       safe.recipe?.dose_g !== safe.transformation.targetDoseG) {
     throw fail("BREWIQ_CANDIDATE_INVALID", "Scaling transformation does not match the candidate Recipe");
   }
-  const recomputed = scaleRecipeMasses({
+  const recomputed = scaler({
     recipe: safe.sourceRecipeSnapshot,
     targetDoseG: safe.transformation.targetDoseG
   });
   if (canonicalJson(recomputed.recipe) !== canonicalJson(safe.recipe) ||
       canonicalJson(recomputed.transformation) !== canonicalJson(safe.transformation) ||
+      canonicalJson(recomputed.unchangedFields) !== canonicalJson(safe.unchangedFields) ||
+      canonicalJson(recomputed.limitations) !== canonicalJson(safe.limitations) ||
       recomputed.requiresManualPourStepReview !== safe.requiresManualPourStepReview ||
       recomputed.candidateStatus !== safe.candidateStatus) {
     throw fail("BREWIQ_CANDIDATE_INVALID", "Candidate is not the deterministic output of the Recipe scaler");
@@ -240,7 +242,7 @@ export function createRecipeEngine({ repository, scaler = scaleRecipeMasses } = 
     requiredString(authUid, "authUid");
     requiredString(recipeId, "recipeId");
     requiredString(operationId, "operationId");
-    const safeCandidate = validateCandidate(candidate);
+    const safeCandidate = validateCandidate(candidate, scaler);
 
     if (!confirmation || confirmation.userConfirmed !== true ||
         confirmation.candidateDigest !== safeCandidate.candidateDigest) {
