@@ -129,6 +129,19 @@ function createMemoryAdapter() {
       return structuredClone(result);
     },
 
+    async getVersion({entity,parentId,id,ownerContext}) {
+      const record=data.get(entity).get(id);
+      return record?.ownerUserId===ownerContext.ownerUserId && record.parentId===parentId
+        ? structuredClone(record) : null;
+    },
+
+    async listVersions({entity,parentId,ownerContext}) {
+      return [...data.get(entity).values()]
+        .filter((record)=>record.ownerUserId===ownerContext.ownerUserId && record.parentId===parentId)
+        .sort((a,b)=>a.versionNumber-b.versionNumber)
+        .map((record)=>structuredClone(record));
+    },
+
     async appendVersion({entity,parentEntity,parentId,operationId,snapshot,provenance,ownerContext}) {
       const parent = data.get(parentEntity).get(parentId);
       if (!parent || parent.ownerUserId !== ownerContext.ownerUserId) {
@@ -599,5 +612,54 @@ test("createRelated rejects duplicate references and missing relationship contra
       references:[{entity:"BeanMaster",id:"bean-1",role:"BEAN_MASTER"}]
     }),
     (error)=>error.code==="BREWMAP_RELATIONSHIP_ADAPTER_UNAVAILABLE"
+  );
+});
+
+test("getVersion and listVersions stay owner-scoped and parent-bound", async () => {
+  const adapter=createMemoryAdapter();
+  adapter.seed("Recipe",{id:"recipe-1",ownerUserId:"owner-a"});
+  const repo=makeRepository(adapter);
+  const first=await repo.appendVersion({
+    entity:"RecipeVersion",parentId:"recipe-1",authUid:"uid-a",
+    operationId:"v1",snapshot:{dose_g:15}
+  });
+  const second=await repo.appendVersion({
+    entity:"RecipeVersion",parentId:"recipe-1",authUid:"uid-a",
+    operationId:"v2",snapshot:{dose_g:20}
+  });
+  assert.deepEqual(await repo.getVersion({
+    entity:"RecipeVersion",parentId:"recipe-1",id:first.id,authUid:"uid-a"
+  }),first);
+  assert.equal(await repo.getVersion({
+    entity:"RecipeVersion",parentId:"recipe-1",id:first.id,authUid:"uid-b"
+  }),null);
+  const versions=await repo.listVersions({
+    entity:"RecipeVersion",parentId:"recipe-1",authUid:"uid-a"
+  });
+  assert.deepEqual(versions.map((x)=>x.versionNumber),[1,2]);
+  assert.equal(versions[1].id,second.id);
+});
+
+test("listVersions rejects non-monotonic, duplicate or cross-parent adapter results", async () => {
+  const adapter=createMemoryAdapter();
+  adapter.seed("Recipe",{id:"recipe-1",ownerUserId:"owner-a"});
+  const repo=makeRepository({
+    ...adapter,
+    async listVersions(){return [
+      {id:"v2",parentId:"recipe-1",versionNumber:2,ownerUserId:"owner-a"},
+      {id:"v1",parentId:"recipe-1",versionNumber:1,ownerUserId:"owner-a"}
+    ]; }
+  });
+  await assert.rejects(
+    ()=>repo.listVersions({entity:"RecipeVersion",parentId:"recipe-1",authUid:"uid-a"}),
+    (error)=>error.code==="BREWMAP_VERSION_HISTORY_INVALID"
+  );
+});
+
+test("version reads require an owner-accessible parent", async () => {
+  const repo=makeRepository(createMemoryAdapter());
+  await assert.rejects(
+    ()=>repo.listVersions({entity:"RecipeVersion",parentId:"missing",authUid:"uid-a"}),
+    (error)=>error.code==="BREWMAP_PARENT_NOT_FOUND"
   );
 });
