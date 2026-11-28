@@ -214,3 +214,35 @@ test("synthetic DB fixture blocks Preview and structurally invalid event candida
   assert.equal(adapter.acceptedView, first.view);
   assert.equal(adapter.lastAcceptedRevision, 1);
 });
+
+test("session teardown clears the accepted view and rejects late deliveries", () => {
+  const adapter = makeAdapter();
+  adapter.beginSession("session-test-A-001");
+
+  const accepted = adapter.accept(view("session-test-A-001", 1, "digest-A1"));
+  assert.equal(accepted.accepted, true);
+  assert.equal(adapter.acceptedView, accepted.view);
+  assert.equal(adapter.lastAcceptedRevision, 1);
+
+  adapter.clearSession();
+
+  assert.equal(adapter.activeSession, null);
+  assert.equal(adapter.acceptedView, null);
+  assert.equal(adapter.lastAcceptedRevision, null);
+  assert.equal(
+    adapter.accept(view("session-test-A-001", 2, "digest-A2")).code,
+    "NO_ACTIVE_SESSION",
+    "late callbacks from a torn-down session must not repopulate the adapter"
+  );
+
+  // Teardown is idempotent and a new session starts with an empty revision sequence.
+  adapter.clearSession();
+  adapter.beginSession("session-test-B-001");
+  const nextSession = adapter.accept(view("session-test-B-001", 1, "digest-B1"));
+  assert.equal(nextSession.accepted, true);
+
+  const stalePreviousSession = adapter.accept(view("session-test-A-001", 999, "digest-A999"));
+  assert.equal(stalePreviousSession.code, "SESSION_MISMATCH");
+  assert.equal(adapter.acceptedView, nextSession.view);
+  assert.equal(adapter.lastAcceptedRevision, 1);
+});
