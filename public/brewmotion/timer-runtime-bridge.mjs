@@ -15,6 +15,13 @@ function nonEmptyString(value, label) {
   return value;
 }
 
+/**
+ * Timer Core projection fields:
+ * sessionId, status, verification, elapsedMs, serverConfirmedAtMs,
+ * lastSequence, runtimeToken.
+ * serverConfirmedAtMs is the server read/reference instant used to calculate
+ * elapsedMs (serverNowUtcMs); it is not the START event timestamp.
+ */
 function normalizeProjection(raw, sessionId) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   if (raw.sessionId !== sessionId || !TIMER_STATUSES.has(raw.status)) return null;
@@ -36,6 +43,8 @@ function normalizeProjection(raw, sessionId) {
     status: raw.status,
     verification: raw.verification,
     elapsedMs: raw.elapsedMs,
+    // Preserve the server read/reference instant verbatim; never reinterpret
+    // it as the START event's lifecycle timestamp.
     serverConfirmedAtMs: raw.serverConfirmedAtMs,
     lastSequence: raw.lastSequence,
     runtimeToken: raw.runtimeToken
