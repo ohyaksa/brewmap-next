@@ -129,3 +129,34 @@ test("Firestore Emulator: duplicate actor binding is rejected and no second acco
     await clearDatabase();
   }
 });
+
+
+test("Firestore Emulator: concurrent binding of one Actor to two accounts has exactly one winner", async () => {
+  await clearDatabase();
+  try {
+    await seed(accountPath, { owner_user_id: fsString(ownerId) });
+    await seed(otherAccountPath, { owner_user_id: fsString("owner-b") });
+    await seed(actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("ACTIVE") });
+    const adapter = buildAdapter();
+
+    const outcomes = await Promise.allSettled([
+      adapter.bindActorToUserAccount({ ownerUserId: ownerId, actorId }),
+      adapter.bindActorToUserAccount({ ownerUserId: "owner-b", actorId })
+    ]);
+
+    assert.equal(outcomes.filter(item => item.status === "fulfilled").length, 1,
+      "exactly one account must win the same Actor ID binding race");
+
+    const readActorId = async path => {
+      const response = await emulatorFetch(`${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${path}`);
+      if (!response.ok) throw new Error("EMULATOR_READ_FAILED:" + await response.text());
+      const document = await response.json();
+      return document.fields?.actor_id?.stringValue || null;
+    };
+    const storedBindings = await Promise.all([readActorId(accountPath), readActorId(otherAccountPath)]);
+    assert.equal(storedBindings.filter(value => value === actorId).length, 1,
+      "exactly one USER_ACCOUNT document may persist the Actor ID");
+  } finally {
+    await clearDatabase();
+  }
+});
