@@ -371,17 +371,30 @@ export async function restoreBackupToEmulator({ backupPackage, target, validateR
  * The supplied store owns conflict protection; this function never writes a
  * Firestore collection or changes a different existing Local Actor ID.
  */
-export function restoreBackupClientState({ backupPackage, localActorStore } = {}) {
-  const verification = verifyBackupPackage(backupPackage);
-  if (!verification.valid) throw new Error(`BACKUP_VERIFICATION_FAILED:${verification.reason}`);
-  if (backupPackage.payload.format !== "BREWMAP_JSON_BACKUP_V2") {
+export function restoreBackupClientState({ backupPackage, localActorStore, validateRecord } = {}) {
+  if (backupPackage?.payload?.format !== "BREWMAP_JSON_BACKUP_V2") {
     throw new Error("CLIENT_STATE_SECTION_REQUIRED");
   }
   if (typeof localActorStore?.restoreSnapshot !== "function") {
     throw new TypeError("LOCAL_ACTOR_STORE_RESTORE_PORT_REQUIRED");
   }
-  const snapshot = backupPackage.payload.client_state.local_actor_store_v1;
-  validateLocalActorStoreSnapshot(snapshot);
+  const dryRun = restoreBackupDryRun({
+    backupPackage,
+    validateRecord,
+    validateClientState: ({ key, snapshot }) => {
+      if (key !== "local_actor_store_v1") return [{ code: "CLIENT_STATE_KEY_UNSUPPORTED" }];
+      try {
+        validateLocalActorStoreSnapshot(snapshot);
+        return [];
+      } catch (error) {
+        return [{ code: error.message || "CLIENT_STATE_INVALID" }];
+      }
+    }
+  });
+  if (dryRun.status !== "READY_FOR_REVIEW") {
+    throw new Error(`CLIENT_STATE_RESTORE_DRY_RUN_REJECTED:${dryRun.status}`);
+  }
+  const snapshot = dryRun.readyClientState[0].snapshot;
   const restored = localActorStore.restoreSnapshot(snapshot);
   return Object.freeze({
     status: restored ? "CLIENT_STATE_RESTORED_OR_ALREADY_PRESENT" : "CLIENT_STATE_EMPTY_NOOP",
