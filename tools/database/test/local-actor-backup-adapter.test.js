@@ -20,6 +20,14 @@ const actorSnapshot = {
   }
 };
 
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+  }
+  return value;
+}
+
 function createMemoryLocalActorStore(initial = { schema_version: 1, actor: null }) {
   let snapshot = structuredClone(initial);
   const writes = [];
@@ -27,7 +35,7 @@ function createMemoryLocalActorStore(initial = { schema_version: 1, actor: null 
     writes,
     exportSnapshot() { return structuredClone(snapshot); },
     restoreSnapshot(next) {
-      if (snapshot.actor && JSON.stringify(snapshot) !== JSON.stringify(next)) {
+      if (snapshot.actor && JSON.stringify(canonical(snapshot)) !== JSON.stringify(canonical(next))) {
         const error = new Error("LOCAL_ACTOR_RESTORE_CONFLICT");
         error.code = "LOCAL_ACTOR_RESTORE_CONFLICT";
         throw error;
@@ -199,4 +207,33 @@ test("backup assembly rejects an existing client_local_state segment rather than
     }),
     /LOCAL_ACTOR_BACKUP_SECTION_ALREADY_EXISTS/
   );
+});
+
+
+test("same Local Actor ID already present on device is accepted as an idempotent no-op", () => {
+  const source = createMemoryLocalActorStore(actorSnapshot);
+  const backup = createLocalActorBackupPackage({
+    localActorStore: source,
+    recordsByCollection: {},
+    createdAt: now,
+    backupId: "backup-same-id-001"
+  });
+  const target = createMemoryLocalActorStore(actorSnapshot);
+
+  const plan = prepareLocalActorRestore({
+    backupPackage: backup,
+    localActorStore: target,
+    validateRecord: () => []
+  });
+  assert.equal(plan.status, "READY_FOR_REVIEW");
+
+  const result = applyLocalActorRestore({
+    plan,
+    backupPackage: backup,
+    localActorStore: target
+  });
+  assert.equal(result.status, "LOCAL_ACTOR_RESTORED");
+  assert.equal(result.persisted, true);
+  assert.equal(result.localActorId, "local_backup-001");
+  assert.equal(target.writes.length, 0, "same existing identity must not create an extra write");
 });
