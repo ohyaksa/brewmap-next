@@ -6,7 +6,6 @@ on:
 permissions:
   contents: read
   issues: read
-  pull-requests: read
 
 concurrency:
   group: bm-local-actor-readonly-analysis
