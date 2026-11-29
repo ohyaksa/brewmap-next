@@ -76,7 +76,6 @@ export function createUserAccountActorBindingAdapter({
   verifyActorStatus,
   assertEmulatorTarget,
   getAuthenticatedUid,
-  resolveOwnerUserIdInTransaction,
   getInitialActorStatus,
   now = () => new Date(),
   writeMode = "disabled"
