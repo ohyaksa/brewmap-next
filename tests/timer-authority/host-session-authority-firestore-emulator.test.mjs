@@ -683,8 +683,8 @@ test("Firestore Emulator: missing Actor Master blocks actual HostSession create 
   );
 
   const read = await readSessionAndGate(client, "missing-actor-session");
-  assert.equal(read.parent, null);
-  assert.equal(read.gate, null);
+  assert.equal(read.result.parent, null);
+  assert.equal(read.result.gate, null);
 });
 
 test("Firestore Emulator: Actor document actor_id mismatch blocks actual HostSession create without writes", async () => {
@@ -717,8 +717,8 @@ test("Firestore Emulator: Actor document actor_id mismatch blocks actual HostSes
   );
 
   const read = await readSessionAndGate(client, "actor-id-mismatch-session");
-  assert.equal(read.parent, null);
-  assert.equal(read.gate, null);
+  assert.equal(read.result.parent, null);
+  assert.equal(read.result.gate, null);
 });
 
 test("Firestore Emulator: each invalid BrewSession locator mapping fails closed before any write", async () => {
@@ -748,8 +748,8 @@ test("Firestore Emulator: each invalid BrewSession locator mapping fails closed 
     );
 
     const read = await readSessionAndGate(client, sessionId);
-    assert.equal(read.parent, null, label + ": BrewSession parent must not be written");
-    assert.equal(read.gate, null, label + ": OPEN Gate must not be written");
+    assert.equal(read.result.parent, null, label + ": BrewSession parent must not be written");
+    assert.equal(read.result.gate, null, label + ": OPEN Gate must not be written");
   }
 });
 
@@ -790,8 +790,8 @@ test("Firestore Emulator: stored BrewSession owner_actor_id mismatch blocks Host
   );
 
   const read = await readSessionAndGate(client, sessionId);
-  assert.equal(read.parent.fields.owner_actor_id.stringValue, "foreign-owner-actor");
-  assert.equal(read.gate.fields.status.stringValue, "OPEN");
-  assert.equal(read.gate.fields.winner_kind.nullValue, null);
-  assert.equal(read.gate.fields.result.nullValue, null);
+  assert.equal(read.result.parent.fields.owner_actor_id.stringValue, "foreign-owner-actor");
+  assert.equal(read.result.gate.fields.status.stringValue, "OPEN");
+  assert.equal(read.result.gate.fields.winner_kind.nullValue, null);
+  assert.equal(read.result.gate.fields.result.nullValue, null);
 });
