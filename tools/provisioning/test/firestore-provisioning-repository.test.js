@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Firestore } from "@google-cloud/firestore";
+import { Firestore, FieldValue, Timestamp } from "@google-cloud/firestore";
 import { createFirestoreProvisioningRepository } from "../src/firestore-provisioning-repository.js";
 
 const PROJECT = "demo-brewmap-next";
@@ -15,11 +15,23 @@ function refs() {
     request: firestore.doc(`user_accounts/${OWNER}/provisioning_requests/${REQUEST}`)
   };
 }
-function repository() {
+function repository(counter = null) {
+  const countedFirestore = counter ? {
+    doc: (...args) => firestore.doc(...args),
+    runTransaction: (work) => firestore.runTransaction((tx) => work(new Proxy(tx, {
+      get(target, property) {
+        if (property === "update" || property === "create" || property === "set" || property === "delete") {
+          return (...args) => { counter.writeCount += 1; return target[property](...args); };
+        }
+        const value = target[property];
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+    })))
+  } : firestore;
   return createFirestoreProvisioningRepository({
-    firestore,
-    timestampFromMillis: (ms) => Firestore.Timestamp.fromMillis(ms),
-    serverTimestamp: () => Firestore.FieldValue.serverTimestamp(),
+    firestore: countedFirestore,
+    timestampFromMillis: (ms) => Timestamp.fromMillis(ms),
+    serverTimestamp: () => FieldValue.serverTimestamp(),
     now: () => NOW
   });
 }
@@ -56,7 +68,7 @@ test.before(async () => {
   }
   firestore = new Firestore({ projectId: PROJECT, host: host.split(":")[0], port: Number(host.split(":")[1]), ssl: false });
 });
-test.after(async () => { await firestore?.recursiveDelete(firestore.doc("user_accounts/" + OWNER)); await firestore?.recursiveDelete(firestore.doc("identity_crosswalks")); await firestore?.terminate(); });
+test.after(async () => { await firestore?.recursiveDelete(firestore.doc("user_accounts/" + OWNER)); await firestore?.terminate(); });
 
 test("claim increments lease generation and attempt count atomically", async () => {
   await seed();
@@ -75,11 +87,13 @@ test("expired lease takeover increments generation and stale worker release writ
   const takeover = await repo.claim({ ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-B", leaseMs: 30_000 });
   assert.equal(takeover.generation, 5);
   const before = await readState();
-  await assert.rejects(() => repo.release({
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).release({
     ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A", claimGeneration: 4
   }), /LEASE_FENCE_MISMATCH/);
   const after = await readState();
   assert.deepEqual(after, before);
+  assert.equal(counter.writeCount, 0);
   assert.equal(after.account.provisioning_lease_owner_id, "worker-B");
   assert.equal(after.account.provisioning_lease_generation, 5);
 });
@@ -87,22 +101,26 @@ test("expired lease takeover increments generation and stale worker release writ
 test("stale worker FAILED attempt is zero-write and preserves newer lock", async () => {
   await seed({ generation: 8, leaseOwner: "worker-B", expires: NOW + 60_000 });
   const before = await readState();
-  await assert.rejects(() => repository().markFailed({
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).markFailed({
     ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
     expectedGeneration: 7, safeErrorCode: "DEFINITIVE_FAILURE",
     definitiveNoExternalSideEffect: true
   }), /LEASE_FENCE_MISMATCH/);
   assert.deepEqual(await readState(), before);
+  assert.equal(counter.writeCount, 0);
 });
 
 test("FAILED status and parent lock release commit atomically", async () => {
   await seed({ generation: 3, leaseOwner: "worker-A", expires: NOW + 60_000 });
-  const result = await repository().markFailed({
+  const counter = { writeCount: 0 };
+  const result = await repository(counter).markFailed({
     ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
     expectedGeneration: 3, safeErrorCode: "DEFINITIVE_FAILURE",
     definitiveNoExternalSideEffect: true
   });
   assert.equal(result.failed, true);
+  assert.equal(counter.writeCount, 2);
   const state = await readState();
   assert.equal(state.request.status, "FAILED");
   assert.equal(state.request.last_error_code, "DEFINITIVE_FAILURE");
