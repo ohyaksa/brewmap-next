@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createUserAccountActorBindingAdapter } from "../../tools/database/src/user-account-actor-binding.mjs";
 
-const OWNER = "owner-1";
+const OWNER = "usr1_" + "A".repeat(43);
 const ACTOR = "actor-1";
-const ACCOUNT_PATH = "user_accounts/owner-1";
+const ACCOUNT_PATH = "user_accounts/" + OWNER;
 const ACTOR_PATH = "actors/actor-1";
 
 function querySpec(collectionId, fieldPath, value) {
