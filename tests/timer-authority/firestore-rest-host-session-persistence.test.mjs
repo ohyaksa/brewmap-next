@@ -33,7 +33,14 @@ function decodeFields(fields) {
   return Object.fromEntries(Object.entries(fields || {}).map(([k, v]) => [k, decode(v)]));
 }
 
-function fixture({ actorStatus = "ACTIVE", identityVerified = true, failSecondWrite = false } = {}) {
+function fixture({
+  actorStatus = "ACTIVE",
+  identityVerified = true,
+  failSecondWrite = false,
+  omitActorStatusVerifier = false,
+  verifyActorStatus = async ({ actorId: verifiedActorId, status }) =>
+    verifiedActorId === actorId && status === "ACTIVE", // Test-only stub; not production policy evidence.
+} = {}) {
   const documents = new Map();
   const committedWrites = [];
   const actorPath = "actors/" + actorId;
@@ -99,6 +106,7 @@ function fixture({ actorStatus = "ACTIVE", identityVerified = true, failSecondWr
         oneToOneVerified: identityVerified,
       };
     },
+    ...(omitActorStatusVerifier ? {} : { verifyActorStatus }),
     resolveBrewSessionDocumentIdInTransaction: async ({ tx, sessionId: inputSessionId, ownerActorId }) => {
       assert.ok(tx.transactionId);
       assert.equal(inputSessionId, sessionId);
@@ -206,6 +214,28 @@ test("Host create adapter rolls back parent when OPEN Gate staging fails", async
   );
   assert.equal(documents.has("brew_sessions/" + documentId), false);
   assert.equal(committedWrites.length, 0);
+});
+
+test("Actor status cannot be inferred from the raw ACTIVE string; verifier is mandatory", () => {
+  assert.throws(
+    () => fixture({ omitActorStatusVerifier: true }),
+    /APPROVED_ACTOR_STATUS_VERIFIER_REQUIRED/,
+  );
+});
+
+test("missing/failed Actor status approval fails before BrewSession writes", async () => {
+  for (const verifyActorStatus of [async () => false, async () => { throw new Error("STATUS_POLICY_UNAVAILABLE"); }]) {
+    const { adapter, documents, committedWrites } = fixture({ verifyActorStatus });
+    await assert.rejects(
+      adapter.runCreateBrewSessionTransaction(async (tx) => {
+        const actor = await tx.resolveOwnerActor();
+        return tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: {} });
+      }),
+      (error) => error.code === "ACTOR_STATUS_UNVERIFIED",
+    );
+    assert.equal(documents.has("brew_sessions/" + documentId), false);
+    assert.equal(committedWrites.length, 0);
+  }
 });
 
 test("Actor not ACTIVE or non-unique mapping fails before BrewSession writes", async () => {
