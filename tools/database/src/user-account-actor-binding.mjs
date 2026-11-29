@@ -164,9 +164,13 @@ export function createUserAccountActorBindingAdapter({
       throw new Error("LOCAL_ACTOR_ID_FORMAT_INVALID");
     }
     requiredText(displayName, "LOCAL_ACTOR_DISPLAY_NAME_REQUIRED");
-    if (typeof getAuthenticatedUid !== "function" ||
-        typeof resolveOwnerUserIdInTransaction !== "function") {
-      throw new TypeError("TRUSTED_AUTH_OWNER_RESOLVER_REQUIRED");
+    if (typeof getAuthenticatedUid !== "function") {
+      throw new TypeError("VERIFIED_AUTHENTICATED_UID_PROVIDER_REQUIRED");
+    }
+    if (typeof locators?.identityCrosswalkByAuthUidQuery !== "function" ||
+        typeof locators?.identityCrosswalkByOwnerUserIdQuery !== "function" ||
+        typeof mappers?.identityCrosswalkFromDocument !== "function") {
+      throw new TypeError("IDENTITY_CROSSWALK_PHYSICAL_ADAPTER_REQUIRED");
     }
     if (typeof getInitialActorStatus !== "function") {
       throw new TypeError("APPROVED_ACTOR_STATUS_PROVIDER_REQUIRED");
@@ -185,10 +189,7 @@ export function createUserAccountActorBindingAdapter({
       // Auth UID comes from a verified server-side request context. The
       // owner is resolved inside this same Firestore transaction.
       const authUid = requiredText(await getAuthenticatedUid(), "AUTHENTICATED_UID_REQUIRED");
-      const ownerUserId = requiredText(
-        await resolveOwnerUserIdInTransaction({ tx, authUid }),
-        "TRUSTED_OWNER_USER_ID_REQUIRED"
-      );
+      const ownerUserId = await resolveTrustedOwnerFromCrosswalk(tx, authUid);
       const account = await readAccount(tx, ownerUserId);
       if (account.actorId && account.actorId !== localActorId) {
         throw new Error("USER_ACCOUNT_ALREADY_BOUND_TO_DIFFERENT_ACTOR");
@@ -302,6 +303,49 @@ export function createUserAccountActorBindingAdapter({
         actorCreated: true, bindingCreated: true, replayed: false
       });
     });
+  }
+
+  async function resolveTrustedOwnerFromCrosswalk(tx, authUid) {
+    requiredText(authUid, "AUTHENTICATED_UID_REQUIRED");
+    for (const name of [
+      "identityCrosswalkByAuthUidQuery",
+      "identityCrosswalkByOwnerUserIdQuery"
+    ]) {
+      if (typeof locators?.[name] !== "function") {
+        throw new TypeError("IDENTITY_CROSSWALK_LOCATOR_REQUIRED:" + name);
+      }
+    }
+    if (typeof mappers?.identityCrosswalkFromDocument !== "function") {
+      throw new TypeError("IDENTITY_CROSSWALK_MAPPER_REQUIRED");
+    }
+
+    const forwardSpec = requireQuerySpec(
+      locators.identityCrosswalkByAuthUidQuery({ authUid }),
+      "IDENTITY_CROSSWALK_AUTH_UID"
+    );
+    const forwardDocs = await tx.runQuery(forwardSpec);
+    if (!Array.isArray(forwardDocs) || forwardDocs.length !== 1) {
+      throw new Error("IDENTITY_CROSSWALK_AUTH_UID_NOT_UNIQUE");
+    }
+    const forward = mappers.identityCrosswalkFromDocument(forwardDocs[0]);
+    if (!forward || forward.authUid !== authUid) {
+      throw new Error("IDENTITY_CROSSWALK_AUTH_UID_MISMATCH");
+    }
+    const ownerUserId = requiredText(forward.ownerUserId, "IDENTITY_CROSSWALK_OWNER_USER_ID_REQUIRED");
+
+    const reverseSpec = requireQuerySpec(
+      locators.identityCrosswalkByOwnerUserIdQuery({ ownerUserId }),
+      "IDENTITY_CROSSWALK_OWNER_USER_ID"
+    );
+    const reverseDocs = await tx.runQuery(reverseSpec);
+    if (!Array.isArray(reverseDocs) || reverseDocs.length !== 1) {
+      throw new Error("IDENTITY_CROSSWALK_OWNER_USER_ID_NOT_UNIQUE");
+    }
+    const reverse = mappers.identityCrosswalkFromDocument(reverseDocs[0]);
+    if (!reverse || reverse.ownerUserId !== ownerUserId || reverse.authUid !== authUid) {
+      throw new Error("IDENTITY_CROSSWALK_REVERSE_MISMATCH");
+    }
+    return ownerUserId;
   }
 
   return Object.freeze({
