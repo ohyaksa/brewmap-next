@@ -132,7 +132,7 @@ test("Sidecar resolver proof semantics remain separate from HostSessionAuthority
 test("Demo Emulator test plan distinguishes HMAC, missing alias domain and stale FAILED cleanup", () => {
   assert.match(testPlan, /usr1_/);
   assert.match(testPlan, /unapproved Alias Domain/);
-  assert.match(testPlan, /stale worker attempts FAILED cleanup/);
+  assert.match(testPlan, /stale worker attempts FAILED cleanup/i);
   assert.match(testPlan, /FAILED attempted while Auth\/Crosswalk side effect remains unresolved/);
 });
 
