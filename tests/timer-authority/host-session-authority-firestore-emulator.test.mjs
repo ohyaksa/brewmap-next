@@ -510,7 +510,7 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
   const sessionId = "host-linked-local-actor-session";
   const sessionDocumentId = "physical-host-linked-doc-001";
   const linkedAuthUid = "synthetic-auth-uid-local-host-001";
-  const linkedOwnerId = "usr1_" + "B".repeat(43);
+  const linkedOwnerId = "usr1_" + "B".repeat(42) + "A";
   await seedLocalActorLinkedIdentity(client, {
     localActorId, authUid: linkedAuthUid, ownerUserId: linkedOwnerId
   });
@@ -577,7 +577,7 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
   const localActorId = "local_host_inactive_001";
   const sessionId = "host-linked-local-actor-inactive";
   const linkedAuthUid = "synthetic-auth-uid-local-host-inactive";
-  const linkedOwnerId = "usr1_" + "C".repeat(43);
+  const linkedOwnerId = "usr1_" + "C".repeat(42) + "A";
   await seedLocalActorLinkedIdentity(client, {
     localActorId,
     authUid: linkedAuthUid,
