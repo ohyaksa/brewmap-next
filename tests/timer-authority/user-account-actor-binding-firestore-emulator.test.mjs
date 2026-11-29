@@ -176,7 +176,7 @@ test("Firestore Emulator: concurrent binding of one Actor to two accounts has ex
 
 test("Firestore Emulator: Local Actor linking creates same-ID Actor Master and USER_ACCOUNT binding atomically, then retries idempotently", async () => {
   await clearDatabase();
-  const localId = "local-existing-actor-001";
+  const localId = "local_existing_actor-001";
   const xwalkPath = "identity_crosswalks/xw-a";
   try {
     await seed(accountPath, { owner_user_id: fsString(ownerId) });
@@ -223,7 +223,7 @@ test("Firestore Emulator: Local Actor linking creates same-ID Actor Master and U
 
 test("Firestore Emulator: unapproved Actor status blocks Actor Master and USER_ACCOUNT writes", async () => {
   await clearDatabase();
-  const localId = "local-status-blocked-001";
+  const localId = "local_status_blocked-001";
   try {
     await seed(accountPath, { owner_user_id: fsString(ownerId) });
     await seed("identity_crosswalks/xw-a", {
@@ -257,7 +257,7 @@ test("Firestore Emulator: unapproved Actor status blocks Actor Master and USER_A
 
 test("Firestore Emulator: concurrent same Local Actor ID linking has exactly one winning account", async () => {
   await clearDatabase();
-  const localId = "local-concurrent-actor-001";
+  const localId = "local_concurrent_actor-001";
   try {
     await seed(accountPath, { owner_user_id: fsString(ownerId) });
     await seed(otherAccountPath, { owner_user_id: fsString("owner-b") });
