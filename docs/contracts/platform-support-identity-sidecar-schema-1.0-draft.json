@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://brewmap.local/platform-support/identity-sidecar/1.0-draft.json",
-  "title": "BrewMap Platform-Support Identity Sidecar Schema 1.0 DRAFT",
-  "description": "Separate Platform-Support field validation contract. Does not modify BM-SDB Schema v1.1.0 or DB Design v2.4.",
+  "title": "BrewMap Platform-Support Identity Sidecar Schema 1.0.1 DRAFT",
+  "description": "Separate Platform-Support validation contract v1.0.1. Runtime must additionally reject malformed UTF-16 and enforce UTF-8 byte length; does not modify BM-SDB Schema v1.1.0 or DB Design v2.4.",
   "type": "object",
   "oneOf": [
     {
@@ -59,10 +59,10 @@
     },
     "OwnerUserId": {
       "type": "string",
-      "pattern": "^usr1_[A-Za-z0-9_-]{43}$",
+      "pattern": "^usr1_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
       "minLength": 48,
       "maxLength": 48,
-      "description": "v1 HMAC-SHA-256 output: usr1_ prefix plus 32-byte digest encoded as unpadded base64url."
+      "description": "Canonical v1 HMAC-SHA-256 output: exactly 48 ASCII chars; 32-byte digest as 43-character unpadded Base64URL; canonical final char required."
     },
     "CanonicalUserId": {
       "type": "string",
@@ -71,17 +71,23 @@
       "maxLength": 24
     },
     "AuthUid": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 128,
-      "pattern": "^[^/]+$"
+      "allOf": [
+        {
+          "$ref": "#/$defs/FirestoreDocumentIdSegment"
+        },
+        {
+          "type": "string",
+          "maxLength": 128
+        }
+      ],
+      "description": "Exact verified Firebase Auth UID, 1-128 chars, additionally valid as a single Firestore document ID segment. Runtime preflight is mandatory before Transaction entry."
     },
     "RequestId": {
       "type": "string",
       "pattern": "^prv_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
       "minLength": 40,
       "maxLength": 40,
-      "description": "Server-generated lowercase UUIDv4 prefixed with prv_."
+      "description": "Exactly 40 chars: prv_ + canonical lowercase UUIDv4; version nibble 4 and variant nibble 8/9/a/b. Validate supplied and generated IDs before Transaction entry."
     },
     "SafeErrorCode": {
       "type": "string",
@@ -289,6 +295,13 @@
         }
       },
       "additionalProperties": false
+    },
+    "FirestoreDocumentIdSegment": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1500,
+      "pattern": "^(?!\\.{1,2}(?![\\s\\S]))(?!__[\\s\\S]*__(?![\\s\\S]))[^/]{1,1500}(?![\\s\\S])",
+      "description": "Single Firestore document ID segment: non-empty, no slash, not exactly . or .., not matching __.*__, <=1,500 Unicode characters. Runtime must additionally verify well-formed UTF-16/UTF-8 and UTF-8 byte count <=1,500."
     }
   }
 }
