@@ -401,7 +401,11 @@ test("Local Actor client-state restore uses the store's conflict-safe restore po
       return true;
     }
   };
-  const result = restoreBackupClientState({ backupPackage: backup, localActorStore });
+  const result = restoreBackupClientState({
+    backupPackage: backup,
+    localActorStore,
+    validateRecord: () => []
+  });
   assert.deepEqual(received, snapshot);
   assert.equal(result.localActorId, "local_restore_actor-003");
   assert.equal(result.status, "CLIENT_STATE_RESTORED_OR_ALREADY_PRESENT");
@@ -411,6 +415,12 @@ test("Local Actor client-state restore uses the store's conflict-safe restore po
   };
   assert.throws(() => restoreBackupClientState({
     backupPackage: backup,
-    localActorStore: conflictingStore
+    localActorStore: conflictingStore,
+    validateRecord: () => []
   }), /LOCAL_ACTOR_RESTORE_CONFLICT/);
+  assert.throws(() => restoreBackupClientState({
+    backupPackage: backup,
+    localActorStore,
+    validateRecord: () => [{ code: "DATABASE_RECORD_INVALID" }]
+  }), /CLIENT_STATE_RESTORE_DRY_RUN_REJECTED/);
 });
