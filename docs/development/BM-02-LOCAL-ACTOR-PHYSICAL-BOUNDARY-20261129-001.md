@@ -3,7 +3,7 @@
 - Report ID: BM-02-REPORT-20261129-LOCAL-ACTOR-BOUNDARY-002
 - Owner: 02 DB / Physical Mapping
 - Date: 2026-11-29
-- Status: EVIDENCE COMPLETE / IMPLEMENTATION BLOCKED BY CROSS-ROOM CONTRACT DECISION
+- Status: EVIDENCE COMPLETE / OPTION A APPROVED / CLOUD IMPLEMENTATION STILL BLOCKED BY ACTOR MASTER WRITER + ACTOR.STATUS EVIDENCE
 - Base: `feat/02-timer-authority-physical-proposal-20261128`
 - Working branch: `feat/02-local-actor-boundary-20261129`
 
@@ -84,7 +84,7 @@ Consequences:
 | Actor.status | Do not promote `ACTIVE` from code/test expectation to approved policy | Blocked |
 | Local Actor → HostSession integration | Do not bypass `oneToOneVerified` or fabricate an Auth mapping | Blocked by 03_4 contract |
 
-## 4. Decision required from 00_10 and 03_4
+## 4. Historical alternatives (superseded by the subsequent 00_10 decision)
 
 The following lifecycle choice is required before implementation.
 
@@ -151,3 +151,44 @@ Until the above decisions are recorded:
 - 05: align canonical local persistence and backup/restore.
 - 06_3: independently test local persistence, Actor reference integrity, and restore behavior.
 
+
+
+## 7. Superseding 00_10 decision and current implementation direction
+
+The decision gap described in this report was subsequently resolved by the approved record:
+
+- Decision: `BM-00-DEC-20261129-LOCAL-ACTOR-LIFECYCLE-001`
+- Source: PR #24 — https://github.com/ohyaksa/brewmap-next/pull/24
+- Status: APPROVED POLICY / IMPLEMENTATION GATED BY ROOM CONTRACTS
+
+The approved decision selects **Option A — Local Actor first; Cloud BrewSession only after explicit account linking and verified Cloud Actor ownership**. The two alternatives in §4 are retained as historical context and are no longer awaiting selection.
+
+Binding consequences:
+1. Canonical Local Actor storage key: `brewmap_local_actors_v1`.
+2. A Local Actor ID is generated once and persisted locally.
+3. After explicit account linking, the exact same Local Actor ID must be used as `actors/{actor_id}`; do not mint a replacement Cloud Actor ID.
+4. Local Actor ID is not an Auth UID or owner_user_id and is not itself proof of account ownership.
+5. Local-only BrewSession, offline Timer, and offline-to-cloud Session promotion remain out of scope.
+6. `oneToOneVerified=true` remains cloud-only and may be returned only after the full authenticated UID → owner_user_id → actor_id → Actor Master chain is verified in both directions.
+7. Actor.status remains unapproved. Do not write the remote Actor Master until a trusted writer and approved status policy are evidenced.
+
+## 8. Current implementation and handoff
+
+- PR #32 implements the isolated Local Actor storage module using the approved key; Node tests pass 7/7. The module does not yet wire browser `window.localStorage` because the app bootstrap is not present in the reviewed repository.
+- PR #31 implements the USER_ACCOUNT-to-Actor binding adapter with injected physical locators. Demo Firestore Emulator tests pass, including idempotent retry and concurrent one-winner checks. It does not create Actor Master records or decide Actor.status.
+- PR #30 keeps the HostSession adapter fail-closed until Actor.status interpretation is approved.
+- PR #18 remains the physical HostSession integration branch. No production USER_ACCOUNT/Crosswalk locator, Actor Master Writer, approved Actor.status token, or BrewSession logical ID → physical documentId locator has yet been evidenced.
+
+### Updated work for 02
+
+Do not reopen the already-selected Local Actor lifecycle choice. Continue with evidence and implementation inside the approved direction:
+
+1. Verify how the Local Actor ID from `brewmap_local_actors_v1` is passed as the requested `actor_id` during account linking without treating it as ownership evidence.
+2. Define and implement a trusted account-link / Actor Master Writer that derives owner_user_id from the authenticated UID and uses the exact existing Local Actor ID. Do not mint a replacement ID.
+3. Obtain source-backed evidence for the actual Actor.status stored token and keep writes disabled until the policy is approved.
+4. Resolve existing USER_ACCOUNT and IdentityCrosswalk physical locators/field mappers. If no approved structure exists, present the minimum physical schema alternative without silently extending the standard schema.
+5. Verify BrewSession `sessionId` → documentId locator and owner_actor_id validation.
+6. Integrate 03_4 HostSessionAuthority and 02 persistence adapter in one transaction path and prove Local Actor no-link no-write, duplicate/collision fail-closed, same-ID continuity after linking, and verified cloud creation in the demo Emulator.
+7. Specify backup/restore inclusion for the approved key and independently test exact ID continuity with 06_3.
+
+No Production data write, migration, Rules/Indexes deploy, PR merge, or application deploy has been performed by this report update.
