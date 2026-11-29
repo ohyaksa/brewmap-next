@@ -185,3 +185,37 @@ Accordingly:
 2. No production schema amendment or new production Collection has been made.
 3. The next DB design deliverable is a reconciliation package: existing D-05 account/access logical concepts vs the 9 BrewMap coffee-domain areas vs the 25 required / 5 optional physical BM-SDB collection definitions; viable storage alternatives; exact schema impacts; access-control and backup/restore effects; migration/rollback plan.
 4. Until the storage placement and Actor.status writer/token are approved, Production user identity writes remain disabled.
+
+
+## 10. Canonical JSON backup integration — 2026-11-29
+
+The existing tools/database/src/backup-package.js is reused. A new adapter adds one package segment named client_local_state containing the Local Actor Store snapshot.
+
+Important: client_local_state is a backup envelope section name only, not a Firestore Collection, BM-SDB entity, additional DB domain area, or server-side record group.
+
+Adapter behavior:
+- Preserves all other record groups supplied to createLocalActorBackupPackage().
+- Uses the existing BREWMAP_JSON_BACKUP_V1 envelope, SHA-256 checksum, manifest and record counts.
+- Stores the approved brewmap_local_actors_v1 key name and the versioned Local Actor snapshot.
+- Rejects an existing duplicate section, unsupported snapshot shape, invalid Local Actor ID, invalid timestamp, and corrupted checksum.
+- prepareLocalActorRestore() performs package verification and the generic full-package restoreBackupDryRun(); no writes occur in prepare.
+- Existing different Local Actor ID on the device causes LOCAL_ACTOR_RESTORE_CONFLICT; it is never replaced.
+- applyLocalActorRestore() rechecks the package checksum and snapshot against the prepare plan before calling the Store's conflict-safe restoreSnapshot().
+- Snapshot equivalence comparison is canonical / key-order independent, matching the generic backup package normalization.
+
+Actual PR #32 source integration:
+- DB Safety workflow checks out the pinned PR #32 Store source SHA 9b231664d22b7a9fe63dc092f9d2223d6cdae09d.
+- tools/database/test/local-actor-backup-adapter.integration.mjs exercises the actual createLocalActorStore() implementation with the backup adapter.
+- The cross-branch integration tests verify actual localStorage-port-backed Store creation, JSON backup, no-write prepare, restore with same Local Actor ID, same-ID no-op replay, conflicting-ID rejection, and preservation of legacy BrewMap keys.
+
+Exact tested HEAD: 8e4adcc09554c0f55a9c0d6e6c9a8b6f41552f47.
+
+CI on that HEAD:
+- DB Safety Run 46257475420: 89 Unit PASS, 2 Local Actor Store integration PASS, 2 Auth/Firestore Emulator PASS; 0 FAIL.
+- Timer Authority Worker Run 46257475418: 48 Unit PASS, 3 Worker Emulator PASS, 5 HostSessionAuthority Emulator PASS, 9 A-binding Emulator PASS; 0 FAIL.
+- Combined assertion/test count: 158 PASS / 0 FAIL.
+
+Evidence boundary:
+- The browser Storage port is still supplied by an in-memory test Storage in CI; this does not prove Galaxy browser localStorage/quota/device restart behavior.
+- The backup group is named client-local state and is not a Firestore restore target.
+- No Production data, migration, Firestore Rules/index changes, schema changes, PR merge or deployment occurred.
