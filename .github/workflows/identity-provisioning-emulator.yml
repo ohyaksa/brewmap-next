@@ -1,0 +1,30 @@
+name: BrewMap Identity Provisioning Repository Emulator
+
+on:
+  pull_request:
+    paths:
+      - "tools/provisioning/**"
+      - ".github/workflows/identity-provisioning-emulator.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  repository-unit-and-emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install isolated provisioning test dependencies
+        working-directory: tools/provisioning
+        run: npm install --no-audit --no-fund
+      - name: Run Provisioning unit and Firestore Emulator tests
+        run: |
+          npx --yes firebase-tools@14.22.0 emulators:exec \
+            --only firestore \
+            --project demo-brewmap-next \
+            --config tools/provisioning/firebase.emulator.json \
+            "npm --prefix tools/provisioning test"
