@@ -4,7 +4,7 @@ import { createUserAccountActorBindingAdapter } from "../../tools/database/src/u
 
 const OWNER = "owner-1";
 const ACTOR = "actor-1";
-const ACCOUNT_PATH = "user_accounts/account-1";
+const ACCOUNT_PATH = "user_accounts/owner-1";
 const ACTOR_PATH = "actors/actor-1";
 
 function querySpec(collectionId, fieldPath, value) {
@@ -20,7 +20,13 @@ function querySpec(collectionId, fieldPath, value) {
 function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ status }) => status === "ACTIVE",
   writeMode = "disabled", attestation = async () => true, duplicateActorOwner = null } = {}) {
   const account = { name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACCOUNT_PATH,
-    fields: { owner_user_id: { stringValue: OWNER }, account_lifecycle_status: { stringValue: "ACTIVE" }, ...(actorId ? { actor_id: { stringValue: actorId } } : {}) } };
+    fields: {
+      owner_user_id: { stringValue: OWNER },
+      canonical_user_id: { stringValue: "user123" },
+      auth_uid: { stringValue: "uid-1" },
+      account_lifecycle_status: { stringValue: "ACTIVE" },
+      ...(actorId ? { actor_id: { stringValue: actorId } } : {})
+    } };
   const actor = { name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACTOR_PATH,
     fields: { actor_id: { stringValue: ACTOR }, actor_type: { stringValue: "person" }, status: { stringValue: actorStatus } } };
   const docs = new Map([[ACCOUNT_PATH, account], [ACTOR_PATH, actor]]);
@@ -67,6 +73,8 @@ function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ s
     mappers: {
       userAccountFromDocument: d => ({
         ownerUserId: d.fields.owner_user_id?.stringValue,
+        canonicalUserId: d.fields.canonical_user_id?.stringValue,
+        authUid: d.fields.auth_uid?.stringValue,
         actorId: d.fields.actor_id?.stringValue || null,
         lifecycleStatus: d.fields.account_lifecycle_status?.stringValue
       }),
@@ -316,95 +324,167 @@ test("Local Actor account-link ignores caller-supplied owner IDs and fails close
 });
 
 
-test("HostSession resolver uses the caller-owned transaction and requires active account plus unique identity chain", async () => {
+test("HostSession resolver uses deterministic Sidecar document IDs inside the caller-owned transaction", async () => {
+  const crosswalkPath = "identity_crosswalks/uid-1";
+  const accountPath = ACCOUNT_PATH;
   const crosswalk = {
-    name: "projects/demo-brewmap-next/databases/(default)/documents/identity_crosswalks/xw-1",
-    fields: {
-      auth_uid: { stringValue: "uid-1" },
-      owner_user_id: { stringValue: OWNER }
-    }
-  };
-  const actorId = ACTOR;
-  const account = {
-    name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACCOUNT_PATH,
-    fields: {
-      owner_user_id: { stringValue: OWNER },
-      account_lifecycle_status: { stringValue: "ACTIVE" },
-      actor_id: { stringValue: actorId }
-    }
+    name: "projects/demo-brewmap-next/databases/(default)/documents/" + crosswalkPath,
+    fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: OWNER } }
   };
   const actor = {
     name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACTOR_PATH,
+    fields: { actor_id: { stringValue: ACTOR }, actor_type: { stringValue: "person" }, status: { stringValue: "ACTIVE" } }
+  };
+  const account = {
+    name: "projects/demo-brewmap-next/databases/(default)/documents/" + accountPath,
     fields: {
-      actor_id: { stringValue: actorId },
-      actor_type: { stringValue: "person" },
-      status: { stringValue: "ACTIVE" }
+      owner_user_id: { stringValue: OWNER },
+      canonical_user_id: { stringValue: "user123" },
+      auth_uid: { stringValue: "uid-1" },
+      account_lifecycle_status: { stringValue: "ACTIVE" },
+      actor_id: { stringValue: ACTOR }
     }
   };
-  const docs = new Map([[ACCOUNT_PATH, account], [ACTOR_PATH, actor]]);
+  const docs = new Map([[crosswalkPath, crosswalk], [accountPath, account], [ACTOR_PATH, actor]]);
+  const pointReads = [];
   const queryCalls = [];
   const tx = {
-    async getDocument({ documentPath }) { return docs.get(documentPath) || null; },
+    async getDocument({ documentPath }) {
+      pointReads.push(documentPath);
+      return docs.get(documentPath) || null;
+    },
     async runQuery(spec) {
       const field = spec.structuredQuery.where.fieldFilter.field.fieldPath;
       const value = spec.structuredQuery.where.fieldFilter.value.stringValue;
       queryCalls.push({ collectionId: spec.collectionId, field, value });
-      if (spec.collectionId === "identity_crosswalks" &&
-          ((field === "auth_uid" && value === "uid-1") ||
-           (field === "owner_user_id" && value === OWNER))) {
-        return [crosswalk];
-      }
-      if (spec.collectionId === "user_accounts" && field === "owner_user_id" && value === OWNER) {
-        return [account];
-      }
-      if (spec.collectionId === "user_accounts" && field === "actor_id" && value === actorId) {
-        return [account];
-      }
+      if (spec.collectionId === "user_accounts" && field === "actor_id" && value === ACTOR) return [account];
       return [];
     },
     stageWrite() { throw new Error("RESOLVER_MUST_NOT_WRITE"); }
   };
   const { adapter } = fixture({ actorId: ACTOR });
-  // Use the resolver against this caller-owned transaction directly; no nested transaction client.
   const resolved = await adapter.resolveOwnerActorInTransaction({ tx, authUid: "uid-1" });
   assert.deepEqual(resolved, {
     authUid: "uid-1",
     ownerUserId: OWNER,
     ownerActorId: ACTOR,
     lifecycleStatus: "ACTIVE",
+    identityMappingVerified: true,
+    actorOwnershipVerified: true,
     oneToOneVerified: true
   });
-  assert.ok(queryCalls.some(c => c.collectionId === "identity_crosswalks" && c.field === "auth_uid"));
-  assert.ok(queryCalls.some(c => c.collectionId === "identity_crosswalks" && c.field === "owner_user_id"));
+  assert.deepEqual(pointReads.slice(0, 2), [crosswalkPath, accountPath]);
+  assert.ok(!queryCalls.some(call => call.collectionId === "identity_crosswalks"));
+  assert.ok(queryCalls.some(call => call.collectionId === "user_accounts" && call.field === "actor_id"));
 });
 
-test("HostSession resolver rejects inactive USER_ACCOUNT without writing", async () => {
-  const { adapter, writes } = fixture();
-  const tx = {
-    async runQuery(spec) {
-      const field = spec.structuredQuery.where.fieldFilter.field.fieldPath;
-      const value = spec.structuredQuery.where.fieldFilter.value.stringValue;
-      if (spec.collectionId === "identity_crosswalks") return [{
-        fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: OWNER } }
-      }];
-      if (spec.collectionId === "user_accounts" && field === "owner_user_id") {
-        return [{
-          name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACCOUNT_PATH,
-          fields: {
-            owner_user_id: { stringValue: OWNER },
-            account_lifecycle_status: { stringValue: "PENDING_ACTIVATION" },
-            actor_id: { stringValue: ACTOR }
-          }
-        }];
+test("Sidecar identity mapping returns identityMappingVerified without claiming Actor proof", async () => {
+  const crosswalkPath = "identity_crosswalks/uid-1";
+  const docs = new Map([
+    [crosswalkPath, {
+      name: "projects/demo-brewmap-next/databases/(default)/documents/" + crosswalkPath,
+      fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: OWNER } }
+    }],
+    [ACCOUNT_PATH, {
+      name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACCOUNT_PATH,
+      fields: {
+        owner_user_id: { stringValue: OWNER },
+        canonical_user_id: { stringValue: "user123" },
+        auth_uid: { stringValue: "uid-1" },
+        account_lifecycle_status: { stringValue: "PENDING_ACTIVATION" }
       }
-      return [];
+    }]
+  ]);
+  const { adapter, writes } = fixture();
+  const mapping = await adapter.resolveIdentityMappingInTransaction({
+    tx: {
+      async getDocument({ documentPath }) { return docs.get(documentPath) || null; }
     },
-    async getDocument() { throw new Error("ACTOR_READ_MUST_NOT_OCCUR"); },
+    authUid: "uid-1"
+  });
+  assert.deepEqual(mapping, {
+    authUid: "uid-1",
+    ownerUserId: OWNER,
+    canonicalUserId: "user123",
+    accountLifecycleStatus: "PENDING_ACTIVATION",
+    actorIdCandidate: null,
+    accountDocumentName: "projects/demo-brewmap-next/databases/(default)/documents/" + ACCOUNT_PATH,
+    identityMappingVerified: true
+  });
+  assert.equal(Object.hasOwn(mapping, "oneToOneVerified"), false);
+  assert.equal(writes.length, 0);
+});
+
+test("Sidecar resolver rejects missing Crosswalk, wrong document ID, and reverse pointer mismatch", async () => {
+  const { adapter, writes } = fixture();
+  const prefix = "projects/demo-brewmap-next/databases/(default)/documents/";
+  const account = {
+    name: prefix + ACCOUNT_PATH,
+    fields: {
+      owner_user_id: { stringValue: OWNER },
+      canonical_user_id: { stringValue: "user123" },
+      auth_uid: { stringValue: "uid-other" },
+      account_lifecycle_status: { stringValue: "ACTIVE" }
+    }
+  };
+  const crosswalkPath = "identity_crosswalks/uid-1";
+  const cases = [
+    { label: "missing Crosswalk", docs: new Map() , expected: /IDENTITY_CROSSWALK_NOT_FOUND/ },
+    { label: "wrong document ID", docs: new Map([[crosswalkPath, {
+      name: prefix + "identity_crosswalks/uid-other",
+      fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: OWNER } }
+    }]]), expected: /IDENTITY_CROSSWALK_DOCUMENT_ID_MISMATCH/ },
+    { label: "reverse UID mismatch", docs: new Map([
+      [crosswalkPath, {
+        name: prefix + crosswalkPath,
+        fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: OWNER } }
+      }],
+      [ACCOUNT_PATH, account]
+    ]), expected: /USER_ACCOUNT_AUTH_UID_MISMATCH/ }
+  ];
+  for (const item of cases) {
+    await assert.rejects(
+      adapter.resolveIdentityMappingInTransaction({
+        tx: { async getDocument({ documentPath }) { return item.docs.get(documentPath) || null; } },
+        authUid: "uid-1"
+      }),
+      item.expected,
+      item.label
+    );
+  }
+  assert.equal(writes.length, 0);
+});
+
+test("HostSession resolver rejects inactive USER_ACCOUNT before Actor reads and performs no writes", async () => {
+  const crosswalkPath = "identity_crosswalks/uid-1";
+  const docs = new Map([
+    [crosswalkPath, {
+      name: "projects/demo-brewmap-next/databases/(default)/documents/" + crosswalkPath,
+      fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: OWNER } }
+    }],
+    [ACCOUNT_PATH, {
+      name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACCOUNT_PATH,
+      fields: {
+        owner_user_id: { stringValue: OWNER },
+        canonical_user_id: { stringValue: "user123" },
+        auth_uid: { stringValue: "uid-1" },
+        account_lifecycle_status: { stringValue: "PENDING_ACTIVATION" },
+        actor_id: { stringValue: ACTOR }
+      }
+    }]
+  ]);
+  const { adapter, writes } = fixture();
+  const pointReads = [];
+  const tx = {
+    async getDocument({ documentPath }) {
+      pointReads.push(documentPath);
+      if (pointReads.length <= 2) return docs.get(documentPath) || null;
+      throw new Error("ACTOR_READ_MUST_NOT_OCCUR");
+    },
+    async runQuery() { throw new Error("ACTOR_BINDING_QUERY_MUST_NOT_OCCUR"); },
     stageWrite() { throw new Error("RESOLVER_MUST_NOT_WRITE"); }
   };
-  await assert.rejects(
-    adapter.resolveOwnerActorInTransaction({ tx, authUid: "uid-1" }),
-    /USER_ACCOUNT_NOT_ACTIVE/
-  );
+  await assert.rejects(adapter.resolveOwnerActorInTransaction({ tx, authUid: "uid-1" }), /USER_ACCOUNT_NOT_ACTIVE/);
+  assert.deepEqual(pointReads, [crosswalkPath, ACCOUNT_PATH]);
   assert.equal(writes.length, 0);
 });
