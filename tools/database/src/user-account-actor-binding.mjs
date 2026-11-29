@@ -8,6 +8,19 @@ function requiredText(value, code) {
   return value;
 }
 
+function requiredDocumentId(value, code) {
+  const id = requiredText(value, code);
+  if (id === "." || id === ".." || id.includes("/")) throw new TypeError(code);
+  return id;
+}
+
+function assertDocumentNameMatches(document, documentPath, code) {
+  const suffix = "/documents/" + documentPath;
+  if (!document || typeof document.name !== "string" || !document.name.endsWith(suffix)) {
+    throw new Error(code);
+  }
+}
+
 function requireQuerySpec(value, label) {
   if (!value || typeof value !== "object" ||
       (value.parentDocumentPath !== undefined && typeof value.parentDocumentPath !== "string") ||
@@ -352,38 +365,102 @@ export function createUserAccountActorBindingAdapter({
     return ownerUserId;
   }
 
+  async function resolveIdentityMappingInTransaction({ tx, authUid } = {}) {
+    if (typeof tx?.getDocument !== "function") {
+      throw new TypeError("CALLER_OWNED_FIRESTORE_TRANSACTION_REQUIRED");
+    }
+    const verifiedUid = requiredDocumentId(authUid, "AUTHENTICATED_UID_REQUIRED");
+
+    // The approved Crosswalk document ID is the exact verified Auth UID.
+    // Do not query by field or perform a reverse Crosswalk query: the
+    // USER_ACCOUNT.auth_uid back-pointer is the owner -> UID proof.
+    const crosswalkPath = "identity_crosswalks/" + verifiedUid;
+    const crosswalkDocument = await tx.getDocument({ documentPath: crosswalkPath });
+    if (!crosswalkDocument) throw new Error("IDENTITY_CROSSWALK_NOT_FOUND");
+    assertDocumentNameMatches(
+      crosswalkDocument,
+      crosswalkPath,
+      "IDENTITY_CROSSWALK_DOCUMENT_ID_MISMATCH"
+    );
+
+    const crosswalk = mappers.identityCrosswalkFromDocument(crosswalkDocument);
+    if (!crosswalk || crosswalk.authUid !== verifiedUid) {
+      throw new Error("IDENTITY_CROSSWALK_AUTH_UID_MISMATCH");
+    }
+    const ownerUserId = requiredDocumentId(
+      crosswalk.ownerUserId,
+      "IDENTITY_CROSSWALK_OWNER_USER_ID_REQUIRED"
+    );
+
+    // Read USER_ACCOUNT by its approved owner_user_id document ID in the
+    // same caller-owned transaction, then verify the reverse auth_uid pointer.
+    const accountPath = "user_accounts/" + ownerUserId;
+    const accountDocument = await tx.getDocument({ documentPath: accountPath });
+    if (!accountDocument) throw new Error("USER_ACCOUNT_NOT_FOUND");
+    assertDocumentNameMatches(
+      accountDocument,
+      accountPath,
+      "USER_ACCOUNT_DOCUMENT_ID_MISMATCH"
+    );
+
+    const accountDto = mappers.userAccountFromDocument(accountDocument);
+    const account = requireMappedAccount(accountDto, accountDocument);
+    if (account.ownerUserId !== ownerUserId) {
+      throw new Error("USER_ACCOUNT_OWNER_MISMATCH");
+    }
+    if (accountDto.authUid !== verifiedUid) {
+      throw new Error("USER_ACCOUNT_AUTH_UID_MISMATCH");
+    }
+    if (typeof accountDto.canonicalUserId !== "string" || !accountDto.canonicalUserId) {
+      throw new Error("USER_ACCOUNT_CANONICAL_USER_ID_MISSING");
+    }
+
+    return Object.freeze({
+      authUid: verifiedUid,
+      ownerUserId,
+      canonicalUserId: accountDto.canonicalUserId,
+      accountLifecycleStatus: account.lifecycleStatus,
+      actorIdCandidate: account.actorId,
+      accountDocumentName: account.documentName,
+      identityMappingVerified: true
+    });
+  }
+
   async function resolveOwnerActorInTransaction({ tx, authUid } = {}) {
     if (typeof tx?.runQuery !== "function" || typeof tx?.getDocument !== "function") {
       throw new TypeError("CALLER_OWNED_FIRESTORE_TRANSACTION_REQUIRED");
     }
-    requiredText(authUid, "AUTHENTICATED_UID_REQUIRED");
 
-    // Resolve both directions and every dependent record in the exact
-    // caller-owned transaction used by HostSessionAuthority.
-    const ownerUserId = await resolveTrustedOwnerFromCrosswalk(tx, authUid);
-    const account = await readAccount(tx, ownerUserId);
-    if (account.lifecycleStatus !== "ACTIVE") {
+    // Identity mapping and Actor ownership are separate proofs. This method
+    // returns the composite HostSession DTO only after both have passed.
+    const identity = await resolveIdentityMappingInTransaction({ tx, authUid });
+    if (identity.accountLifecycleStatus !== "ACTIVE") {
       throw new Error("USER_ACCOUNT_NOT_ACTIVE");
     }
-    if (!account.actorId) throw new Error("USER_ACCOUNT_ACTOR_BINDING_MISSING");
+    if (!identity.actorIdCandidate) throw new Error("USER_ACCOUNT_ACTOR_BINDING_MISSING");
 
-    const bindings = await readActorBindings(tx, account.actorId);
-    if (bindings.length !== 1 || bindings[0].ownerUserId !== ownerUserId) {
+    const bindings = await readActorBindings(tx, identity.actorIdCandidate);
+    if (bindings.length !== 1 || bindings[0].ownerUserId !== identity.ownerUserId) {
       throw new Error("USER_ACCOUNT_ACTOR_BINDING_NOT_UNIQUE");
     }
-    await readActor(tx, account.actorId);
+    await readActor(tx, identity.actorIdCandidate);
 
     return Object.freeze({
-      authUid,
-      ownerUserId,
-      ownerActorId: account.actorId,
+      authUid: identity.authUid,
+      ownerUserId: identity.ownerUserId,
+      ownerActorId: identity.actorIdCandidate,
       lifecycleStatus: "ACTIVE",
+      identityMappingVerified: true,
+      actorOwnershipVerified: true,
+      // Existing HostSessionAuthority proof flag is only produced by this
+      // composite verifier, never by Sidecar mapping alone.
       oneToOneVerified: true
     });
   }
 
   return Object.freeze({
     ensureAndBindLocalActor,
+    resolveIdentityMappingInTransaction,
     resolveOwnerActorInTransaction,
     async resolveByAuthenticatedUid({ authUid } = {}) {
       requiredText(authUid, "AUTHENTICATED_UID_REQUIRED");
