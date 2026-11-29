@@ -1,4 +1,5 @@
 const ACTOR_TYPES = new Set(["person", "organization", "system"]);
+const LOCAL_ACTOR_ID_PATTERN = /^local_[A-Za-z0-9_-]+$/;
 
 function requiredText(value, code) {
   if (typeof value !== "string" || !value.trim() || value.trim() !== value) {
@@ -74,6 +75,10 @@ export function createUserAccountActorBindingAdapter({
   mappers,
   verifyActorStatus,
   assertEmulatorTarget,
+  getAuthenticatedUid,
+  resolveOwnerUserIdInTransaction,
+  getInitialActorStatus,
+  now = () => new Date(),
   writeMode = "disabled"
 } = {}) {
   if (typeof transactionClient?.runTransaction !== "function") {
@@ -153,7 +158,154 @@ export function createUserAccountActorBindingAdapter({
     });
   }
 
+  async function ensureAndBindLocalActor({ localActorId, displayName } = {}) {
+    requiredText(localActorId, "LOCAL_ACTOR_ID_REQUIRED");
+    if (!LOCAL_ACTOR_ID_PATTERN.test(localActorId)) {
+      throw new Error("LOCAL_ACTOR_ID_FORMAT_INVALID");
+    }
+    requiredText(displayName, "LOCAL_ACTOR_DISPLAY_NAME_REQUIRED");
+    if (typeof getAuthenticatedUid !== "function" ||
+        typeof resolveOwnerUserIdInTransaction !== "function") {
+      throw new TypeError("TRUSTED_AUTH_OWNER_RESOLVER_REQUIRED");
+    }
+    if (typeof getInitialActorStatus !== "function") {
+      throw new TypeError("APPROVED_ACTOR_STATUS_PROVIDER_REQUIRED");
+    }
+    if (typeof now !== "function") throw new TypeError("SERVER_CLOCK_REQUIRED");
+    if (typeof locators.actorMasterDocumentName !== "function") {
+      throw new TypeError("ACTOR_MASTER_DOCUMENT_NAME_LOCATOR_REQUIRED");
+    }
+    if (writeMode !== "emulator-only") {
+      throw new Error("LOCAL_ACTOR_CLOUD_CREATE_DISABLED_PENDING_PHYSICAL_AND_STATUS_APPROVAL");
+    }
+    const attested = await assertEmulatorTarget();
+    if (attested !== true) throw new Error("NON_DEMO_EMULATOR_TARGET_REJECTED");
+
+    return transactionClient.runTransaction(async tx => {
+      // Auth UID comes from a verified server-side request context. The
+      // owner is resolved inside this same Firestore transaction.
+      const authUid = requiredText(await getAuthenticatedUid(), "AUTHENTICATED_UID_REQUIRED");
+      const ownerUserId = requiredText(
+        await resolveOwnerUserIdInTransaction({ tx, authUid }),
+        "TRUSTED_OWNER_USER_ID_REQUIRED"
+      );
+      const account = await readAccount(tx, ownerUserId);
+      if (account.actorId && account.actorId !== localActorId) {
+        throw new Error("USER_ACCOUNT_ALREADY_BOUND_TO_DIFFERENT_ACTOR");
+      }
+
+      const bindings = await readActorBindings(tx, localActorId);
+      const actorDocumentPath = requiredText(
+        locators.actorMasterDocument({ actorId: localActorId }),
+        "ACTOR_MASTER_DOCUMENT_PATH_REQUIRED"
+      );
+      const actorDocument = await tx.getDocument({ documentPath: actorDocumentPath });
+
+      if (actorDocument) {
+        const actor = requireMappedActor(
+          mappers.actorMasterFromDocument(actorDocument),
+          localActorId
+        );
+        if (actor.actorType !== "person") {
+          throw new Error("LOCAL_ACTOR_REMOTE_TYPE_CONFLICT");
+        }
+        let approved = false;
+        try {
+          approved = (await verifyActorStatus({
+            actorId: localActorId,
+            status: actor.status
+          })) === true;
+        } catch {
+          approved = false;
+        }
+        if (!approved) throw new Error("ACTOR_STATUS_UNVERIFIED");
+
+        if (account.actorId === localActorId &&
+            bindings.length === 1 &&
+            bindings[0].ownerUserId === ownerUserId) {
+          return Object.freeze({
+            authUid, ownerUserId, actorId: localActorId,
+            actorCreated: false, bindingCreated: false, replayed: true
+          });
+        }
+        // An Actor already exists but is not verifiably bound to this exact
+        // account. Never adopt, merge, or reassign an orphan/conflicting ID.
+        throw new Error("LOCAL_ACTOR_REMOTE_EXISTS_WITHOUT_MATCHING_BINDING");
+      }
+
+      if (account.actorId || bindings.length !== 0) {
+        throw new Error("LOCAL_ACTOR_BINDING_EXISTS_WITHOUT_ACTOR_MASTER");
+      }
+
+      const status = requiredText(
+        await getInitialActorStatus({ authUid, ownerUserId, actorId: localActorId }),
+        "ACTOR_INITIAL_STATUS_UNVERIFIED"
+      );
+      let statusApproved = false;
+      try {
+        statusApproved = (await verifyActorStatus({
+          actorId: localActorId,
+          status,
+          creating: true
+        })) === true;
+      } catch {
+        statusApproved = false;
+      }
+      if (!statusApproved) throw new Error("ACTOR_STATUS_UNVERIFIED");
+
+      let createdAt;
+      try {
+        createdAt = new Date(now()).toISOString();
+      } catch {
+        throw new Error("ACTOR_CREATED_AT_INVALID");
+      }
+
+      const actorDocumentName = requiredText(
+        locators.actorMasterDocumentName({ actorId: localActorId }),
+        "ACTOR_MASTER_DOCUMENT_NAME_REQUIRED"
+      );
+      if (!actorDocumentName.endsWith("/documents/" + actorDocumentPath)) {
+        throw new Error("ACTOR_MASTER_DOCUMENT_LOCATOR_MISMATCH");
+      }
+
+      const actorCreateWrite = {
+        update: {
+          name: actorDocumentName,
+          fields: {
+            actor_id: { stringValue: localActorId },
+            actor_type: { stringValue: "person" },
+            display_name: { stringValue: displayName },
+            status: { stringValue: status },
+            created_at: { timestampValue: createdAt }
+          }
+        },
+        updateMask: {
+          fieldPaths: ["actor_id", "actor_type", "display_name", "status", "created_at"]
+        },
+        currentDocument: { exists: false }
+      };
+      const accountWrite = requireActorBindingWrite(
+        mappers.mapActorBindingUpdate({
+          accountDocumentName: account.documentName,
+          actorId: localActorId
+        }),
+        account.documentName,
+        localActorId
+      );
+
+      // Both writes are committed atomically; a failed create cannot leave
+      // USER_ACCOUNT bound without its Actor Master or vice versa.
+      tx.stageWrite(actorCreateWrite);
+      tx.stageWrite(accountWrite);
+      return Object.freeze({
+        authUid, ownerUserId, actorId: localActorId,
+        actorCreated: true, bindingCreated: true, replayed: false
+      });
+    });
+  }
+
   return Object.freeze({
+    ensureAndBindLocalActor,
     async resolveByOwnerUserId({ ownerUserId } = {}) {
       requiredText(ownerUserId, "OWNER_USER_ID_REQUIRED");
       return transactionClient.runTransaction(async tx => {
