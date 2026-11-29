@@ -219,3 +219,19 @@ Evidence boundary:
 - The browser Storage port is still supplied by an in-memory test Storage in CI; this does not prove Galaxy browser localStorage/quota/device restart behavior.
 - The backup group is named client-local state and is not a Firestore restore target.
 - No Production data, migration, Firestore Rules/index changes, schema changes, PR merge or deployment occurred.
+
+
+## 11. Documentation-head exact-SHA revalidation — 2026-11-29 20:34 KST
+
+PR #31 current HEAD: `f562037e217460b5e2e844d98f7628a6311b612a`. The documentation update was followed by a fresh full CI run on that exact SHA:
+
+- Timer Authority Worker Run #117 / 46257672366: Unit 48 PASS; Worker Emulator 3 PASS; HostSessionAuthority Emulator 5 PASS; A-binding Emulator 9 PASS — 65 PASS / 0 FAIL.
+- DB Safety Run #275 / 46257672372: Unit 89 PASS; actual PR #32 Local Actor Store backup integration 2 PASS; Auth/Firestore Emulator 2 PASS — 93 PASS / 0 FAIL.
+- Combined exact-SHA result: **158 PASS / 0 FAIL**.
+- Both workflow jobs completed with conclusion success.
+
+Current design status:
+- PR #31 remains Draft/Open/Unmerged.
+- PR #32 remains Draft/Open/Unmerged.
+- PR #35 is the separate Draft physical-design reconciliation package.
+- No Schema version, Firestore data, Rules, Indexes, Production access, migration, merge or deployment changed.
