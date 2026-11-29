@@ -59,9 +59,9 @@
     },
     "OwnerUserId": {
       "type": "string",
-      "pattern": "^usr1_[A-Za-z0-9_-]{43}$",
-      "minLength": 48,
-      "maxLength": 48
+      "pattern": "^[A-Za-z0-9_-]{1,128}$",
+      "minLength": 1,
+      "maxLength": 128
     },
     "CanonicalUserId": {
       "type": "string",
