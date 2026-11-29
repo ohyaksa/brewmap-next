@@ -107,6 +107,12 @@ The DB v2.4 document's nine-area count cannot be used as proof that D-05's accou
 
 All PR #31 test collection names and physical mappings are synthetic demo fixtures or injected contracts. They are not approved production collection paths.
 
+Implementation alignment note:
+- PR #31's current demo resolver uses injected independent Crosswalk query ports (synthetic `identity_crosswalks` query paths) and a separate USER_ACCOUNT query port.
+- The recommended Option A in this report would embed `identity_crosswalk.auth_uid` inside the USER_ACCOUNT document. If Option A is selected, PR #31's Crosswalk Reader / Resolver must be refactored to query and validate that embedded mapping within the same USER_ACCOUNT record.
+- If the separate IdentityCrosswalk collection is chosen instead, PR #31's current adapter shape is closer to that alternative, but its query and document locators are still synthetic and are not approved physical paths.
+- Consequently, PR #31's 158 PASS proves the logical identity contract and HostSession integration against demo fixtures only. It does not prove either physical storage option.
+
 ## 3. Physical placement alternatives
 
 | Option | Physical representation | Benefits | Main risks / required changes | Assessment |
