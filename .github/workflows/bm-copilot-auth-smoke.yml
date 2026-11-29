@@ -1,0 +1,52 @@
+name: BM Copilot Auth Smoke Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: none
+
+concurrency:
+  group: bm-copilot-auth-smoke
+  cancel-in-progress: false
+
+jobs:
+  copilot-auth-smoke:
+    name: Copilot authentication smoke test (no repository access)
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install GitHub Copilot CLI
+        run: npm install --global @github/copilot
+
+      - name: Verify Copilot request
+        shell: bash
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: |
+          set +x
+          set -euo pipefail
+          if [[ -z "${COPILOT_GITHUB_TOKEN:-}" ]]; then
+            echo "::error::COPILOT_GITHUB_TOKEN repository secret is missing"
+            exit 1
+          fi
+          response="$(copilot -p "Reply with exactly: BM_COPILOT_AUTH_OK" -s --no-ask-user)"
+          if [[ "$response" != "BM_COPILOT_AUTH_OK" ]]; then
+            echo "::error::Copilot returned an unexpected response"
+            echo "Response received; content omitted from logs."
+            exit 1
+          fi
+          {
+            echo "## BM Copilot authentication smoke test"
+            echo
+            echo "- Result: **PASS**"
+            echo "- Copilot CLI authentication and one prompt request succeeded."
+            echo "- Repository checkout: **not performed**"
+            echo "- Repository contents permission: **none**"
+            echo "- File changes / Firebase access / PR / deployment: **none**"
+          } >> "$GITHUB_STEP_SUMMARY"
