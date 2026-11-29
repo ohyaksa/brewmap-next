@@ -31,13 +31,48 @@ jobs:
           repository: ohyaksa/brewmap-next
           ref: 9b231664d22b7a9fe63dc092f9d2223d6cdae09d
           path: .deps/local-actor
+      - name: Checkout PR #37 Identity Sidecar contract (exact SHA)
+        uses: actions/checkout@v4
+        with:
+          repository: ohyaksa/brewmap-next
+          ref: ffa6bc2c1ed5ce6dda5982beade2a6dcc4490c99
+          path: .deps/identity-sidecar
+      - name: Checkout PR #38 Sidecar Resolver (exact SHA)
+        uses: actions/checkout@v4
+        with:
+          repository: ohyaksa/brewmap-next
+          ref: fade04a9152e960a5886052c5346e8088763c369
+          path: .deps/identity-resolver
+      - name: Checkout PR #39 Backup V2 Preview (exact SHA)
+        uses: actions/checkout@v4
+        with:
+          repository: ohyaksa/brewmap-next
+          ref: b47cda651e96003c527b3f0537ad31b46ca9b1aa
+          path: .deps/local-actor-backup-v2
+      - name: Checkout current PR #20 HostSessionAuthority for PR #38 integration tests
+        uses: actions/checkout@v4
+        with:
+          repository: ohyaksa/brewmap-next
+          ref: 6a2bb31608e053ae0c4b45686ae290aa02ee289e
+          path: .deps/identity-resolver/.deps/03_4-host
       - name: Unit tests
         run: npm test
+      - name: PR #38 Resolver Unit tests at pinned SHA
+        run: node --test ../../.deps/identity-resolver/tests/database/user-account-actor-binding.test.mjs
+      - name: PR #39 Backup V2 and Local Actor independent test suite at pinned SHA
+        run: node --test ../../.deps/local-actor-backup-v2/tools/local-actor/test/*.test.mjs
       - name: Pinned Local Actor Store browser-storage contract tests
         run: node --test ../../.deps/local-actor/tools/local-actor/test/local-actor-store.test.mjs
       - name: Browser localStorage SecurityError and QuotaExceededError tests
         run: node --test test/local-actor-browser-storage.integration.mjs
       - name: Local Actor backup integration against PR #32 source
         run: node --test test/local-actor-backup-adapter.integration.mjs
+      - name: PR #38 Sidecar Resolver and HostSession Emulator tests (pinned Demo only)
+        run: >
+          npx firebase emulators:exec
+          --only firestore
+          --project demo-brewmap-next
+          --config ../../firebase.emulator.json
+          "node --test ../../.deps/identity-resolver/tests/timer-authority/host-session-authority-firestore-emulator.test.mjs && node --test ../../.deps/identity-resolver/tests/timer-authority/user-account-actor-binding-firestore-emulator.test.mjs"
       - name: Firestore and Auth Emulator tests
         run: npm run test:emulator
