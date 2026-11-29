@@ -421,3 +421,160 @@ test("Firestore Emulator: inactive USER_ACCOUNT blocks HostSession owner resolve
     await clearDatabase();
   }
 });
+
+
+test("Firestore Emulator: missing Auth UID fails closed before Actor or USER_ACCOUNT writes", async () => {
+  await clearDatabase();
+  try {
+    await seed(accountPath, {
+      owner_user_id: fsString(ownerId),
+      account_lifecycle_status: fsString("ACTIVE")
+    });
+    const adapter = buildAdapter({ authUid: "" });
+    await assert.rejects(
+      adapter.ensureAndBindLocalActor({
+        localActorId: "local_missing_auth_uid_001",
+        displayName: "Missing UID"
+      }),
+      /AUTHENTICATED_UID_REQUIRED/
+    );
+
+    const actorRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/local_missing_auth_uid_001`
+    );
+    assert.equal(actorRead.status, 404);
+    const accountRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
+    );
+    const account = await accountRead.json();
+    assert.equal(account.fields.actor_id, undefined);
+  } finally {
+    await clearDatabase();
+  }
+});
+
+test("Firestore Emulator: missing IdentityCrosswalk UID mapping fails closed without Actor or account binding writes", async () => {
+  await clearDatabase();
+  const localId = "local_missing_crosswalk_001";
+  try {
+    await seed(accountPath, {
+      owner_user_id: fsString(ownerId),
+      account_lifecycle_status: fsString("ACTIVE")
+    });
+    const adapter = buildAdapter({ authUid: "uid-a" });
+    await assert.rejects(
+      adapter.ensureAndBindLocalActor({ localActorId: localId, displayName: "Missing Crosswalk" }),
+      /IDENTITY_CROSSWALK_AUTH_UID_NOT_UNIQUE/
+    );
+
+    const actorRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/${localId}`
+    );
+    assert.equal(actorRead.status, 404);
+    const accountRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
+    );
+    const account = await accountRead.json();
+    assert.equal(account.fields.actor_id, undefined);
+  } finally {
+    await clearDatabase();
+  }
+});
+
+test("Firestore Emulator: duplicate forward IdentityCrosswalk UID mappings fail closed without writes", async () => {
+  await clearDatabase();
+  const localId = "local_duplicate_crosswalk_uid_001";
+  try {
+    await seed(accountPath, {
+      owner_user_id: fsString(ownerId),
+      account_lifecycle_status: fsString("ACTIVE")
+    });
+    await seed("identity_crosswalks/xw-forward-a", {
+      auth_uid: fsString("uid-a"),
+      owner_user_id: fsString(ownerId)
+    });
+    await seed("identity_crosswalks/xw-forward-b", {
+      auth_uid: fsString("uid-a"),
+      owner_user_id: fsString(ownerId)
+    });
+
+    const adapter = buildAdapter({ authUid: "uid-a" });
+    await assert.rejects(
+      adapter.ensureAndBindLocalActor({ localActorId: localId, displayName: "Duplicate UID" }),
+      /IDENTITY_CROSSWALK_AUTH_UID_NOT_UNIQUE/
+    );
+
+    const actorRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/${localId}`
+    );
+    assert.equal(actorRead.status, 404);
+    const accountRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
+    );
+    const account = await accountRead.json();
+    assert.equal(account.fields.actor_id, undefined);
+  } finally {
+    await clearDatabase();
+  }
+});
+
+test("Firestore Emulator: missing USER_ACCOUNT fails closed after Crosswalk resolution without Actor creation", async () => {
+  await clearDatabase();
+  const localId = "local_missing_user_account_001";
+  try {
+    await seed("identity_crosswalks/xw-account-missing", {
+      auth_uid: fsString("uid-a"),
+      owner_user_id: fsString(ownerId)
+    });
+
+    const adapter = buildAdapter({ authUid: "uid-a" });
+    await assert.rejects(
+      adapter.ensureAndBindLocalActor({ localActorId: localId, displayName: "Missing Account" }),
+      /USER_ACCOUNT_OWNER_NOT_UNIQUE/
+    );
+
+    const actorRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/${localId}`
+    );
+    assert.equal(actorRead.status, 404);
+    const accountRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
+    );
+    assert.equal(accountRead.status, 404);
+  } finally {
+    await clearDatabase();
+  }
+});
+
+test("Firestore Emulator: missing Actor Master behind USER_ACCOUNT binding blocks resolver without writes", async () => {
+  await clearDatabase();
+  try {
+    await seed(accountPath, {
+      owner_user_id: fsString(ownerId),
+      account_lifecycle_status: fsString("ACTIVE"),
+      actor_id: fsString(actorId)
+    });
+    await seed("identity_crosswalks/xw-actor-missing", {
+      auth_uid: fsString("uid-a"),
+      owner_user_id: fsString(ownerId)
+    });
+
+    const adapter = buildAdapter({ authUid: "uid-a" });
+    await assert.rejects(
+      adapter.resolveByAuthenticatedUid({ authUid: "uid-a" }),
+      /ACTOR_MASTER_NOT_FOUND/
+    );
+
+    const accountRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
+    );
+    const account = await accountRead.json();
+    assert.equal(account.fields.actor_id.stringValue, actorId);
+    const actorRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${actorPath}`
+    );
+    assert.equal(actorRead.status, 404);
+  } finally {
+    await clearDatabase();
+  }
+});
