@@ -91,12 +91,20 @@ jobs:
           {
             echo "## BM Local Actor read-only analysis"
             echo
-            echo "- Dispatch: `BM-00-DISPATCH-20261129-02-ACTOR-PHYSICAL-MAPPING-003`"
-            echo "- Source commit: `83f735f0a13f9bd044effc1ceed383962ec86256`"
-            echo "- Copilot tools: view / grep / glob only"
-            echo "- Shell, write, URL, memory tools: denied"
-            echo "- Firebase / Production access: none"
-            echo "- Test execution: not performed"
-            echo
+            printf '%s\n' "Dispatch: BM-00-DISPATCH-20261129-02-ACTOR-PHYSICAL-MAPPING-003"
+            printf '%s\n' "Source commit: 83f735f0a13f9bd044effc1ceed383962ec86256"
+            printf '%s\n' "Copilot tools: view / grep / glob only"
+            printf '%s\n' "Shell, write, URL, memory tools: denied"
+            printf '%s\n' "Firebase / Production access: none"
+            printf '%s\n' "Test execution: not performed"
+            printf '\n'
             cat "$RUNNER_TEMP/analysis.md"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload analysis report
+        uses: actions/upload-artifact@v4
+        with:
+          name: bm-local-actor-readonly-analysis
+          path: ${{ runner.temp }}/analysis.md
+          if-no-files-found: error
+          retention-days: 7
