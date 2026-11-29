@@ -25,6 +25,7 @@ export {
   writeBackupPackageFile,
   readBackupPackageFile,
   restoreBackupDryRun,
-  restoreBackupToEmulator
+  restoreBackupToEmulator,
+  restoreBackupClientState
 } from "./backup-package.js";
 export { parseLegacyCsv } from "./csv-import.js";
