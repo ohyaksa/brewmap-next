@@ -102,7 +102,7 @@ function isIsoDateTime(value) {
   if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) return false;
 
   const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-  const daysByMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 31, 30, 31, 30];
+  const daysByMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   if (day < 1 || day > daysByMonth[month - 1]) return false;
 
   if (match[8] !== undefined) {
