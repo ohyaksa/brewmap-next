@@ -80,8 +80,7 @@ function cloneDocument(document) {
  *
  * The browser's localStorage object is supplied through the storage port so
  * this module can be tested without a browser and cannot touch any legacy key.
- * Local Actor IDs always use the "local_" namespace and are never Cloud Actor
- * IDs, Firebase Auth UIDs, or owner_user_id values.
+ * Local Actor IDs always use the "local_" namespace. After a verified account-link operation, this exact ID is used as the remote actors/{actor_id} key; it is never replaced by a newly minted Cloud Actor ID. It remains distinct from Firebase Auth UIDs and owner_user_id values.
  *
  * This module deliberately does not create BrewSessions, create Cloud Actors,
  * or claim that an account-linking operation has succeeded.
