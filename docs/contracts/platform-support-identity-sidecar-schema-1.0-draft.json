@@ -59,9 +59,10 @@
     },
     "OwnerUserId": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9_-]{1,128}$",
-      "minLength": 1,
-      "maxLength": 128
+      "pattern": "^usr1_[A-Za-z0-9_-]{43}$",
+      "minLength": 48,
+      "maxLength": 48,
+      "description": "v1 HMAC-SHA-256 output: usr1_ prefix plus 32-byte digest encoded as unpadded base64url."
     },
     "CanonicalUserId": {
       "type": "string",
@@ -77,9 +78,16 @@
     },
     "RequestId": {
       "type": "string",
-      "pattern": "^prv_[0-9a-fA-F-]{36}$",
+      "pattern": "^prv_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
       "minLength": 40,
-      "maxLength": 40
+      "maxLength": 40,
+      "description": "Server-generated lowercase UUIDv4 prefixed with prv_."
+    },
+    "SafeErrorCode": {
+      "type": "string",
+      "pattern": "^[A-Z0-9_]{1,64}$",
+      "minLength": 1,
+      "maxLength": 64
     },
     "NullableString": {
       "type": [
@@ -254,7 +262,14 @@
           "minimum": 0
         },
         "last_error_code": {
-          "$ref": "#/$defs/NullableString"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/SafeErrorCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "created_at": {
           "$ref": "#/$defs/FirestoreTimestampJson"
