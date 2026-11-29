@@ -264,3 +264,153 @@ test("rejects impossible ISO calendar dates and out-of-range clock or offset val
     createdAt: "2024-02-29T12:00:00.000Z"
   }));
 });
+
+
+test("legacy V1 backup package remains byte-shape compatible when clientState is omitted", () => {
+  const backup = createBackupPackage({
+    recordsByCollection,
+    createdAt: "2026-11-28T00:00:00.000Z",
+    backupId: "legacy-v1-compatible"
+  });
+  assert.equal(backup.payload.format, "BREWMAP_JSON_BACKUP_V1");
+  assert.equal(Object.hasOwn(backup.payload, "client_state"), false);
+  assert.deepEqual(verifyBackupPackage(backup).recordCounts, { bean_masters: 1, recipes: 1 });
+});
+
+test("V2 backup keeps Local Actor client state separate from database collections and checksums it", () => {
+  const clientState = {
+    local_actor_store_v1: {
+      schema_version: 1,
+      actor: {
+        local_actor_id: "local_backup_actor-001",
+        display_name: "Home Profile",
+        created_at: "2026-11-29T10:00:00.000Z"
+      }
+    }
+  };
+  const backup = createBackupPackage({
+    recordsByCollection,
+    clientState,
+    createdAt: "2026-11-29T10:00:00.000Z",
+    backupId: "client-state-v2"
+  });
+
+  assert.equal(backup.payload.format, "BREWMAP_JSON_BACKUP_V2");
+  assert.deepEqual(Object.keys(backup.payload.client_state), ["local_actor_store_v1"]);
+  assert.equal(backup.payload.records_by_collection.local_actor_store_v1, undefined);
+  assert.equal(verifyBackupPackage(backup).valid, true);
+
+  const tampered = {
+    ...backup,
+    payload: {
+      ...backup.payload,
+      client_state: {
+        local_actor_store_v1: {
+          ...clientState.local_actor_store_v1,
+          actor: { ...clientState.local_actor_store_v1.actor, display_name: "Tampered" }
+        }
+      }
+    }
+  };
+  assert.equal(verifyBackupPackage(tampered).reason, "CHECKSUM_MISMATCH");
+});
+
+test("V2 restore dry-run requires and executes an explicit Local Actor state validator", () => {
+  const backup = createBackupPackage({
+    recordsByCollection,
+    clientState: {
+      local_actor_store_v1: {
+        schema_version: 1,
+        actor: {
+          local_actor_id: "local_restore_actor-001",
+          display_name: "Home",
+          created_at: "2026-11-29T10:00:00.000Z"
+        }
+      }
+    },
+    createdAt: "2026-11-29T10:00:00.000Z"
+  });
+  const missingValidator = restoreBackupDryRun({
+    backupPackage: backup,
+    validateRecord: () => []
+  });
+  assert.equal(missingValidator.status, "REJECTED");
+  assert.ok(missingValidator.issues.some(issue => issue.errors[0].code === "CLIENT_STATE_VALIDATOR_REQUIRED"));
+
+  const accepted = restoreBackupDryRun({
+    backupPackage: backup,
+    validateRecord: () => [],
+    validateClientState: ({ key, snapshot }) => {
+      assert.equal(key, "local_actor_store_v1");
+      assert.equal(snapshot.actor.local_actor_id, "local_restore_actor-001");
+      return [];
+    }
+  });
+  assert.equal(accepted.status, "READY_FOR_REVIEW");
+  assert.equal(accepted.writeCount, 0);
+  assert.equal(accepted.readyClientStateCount, 1);
+});
+
+test("Firestore Emulator restore refuses to silently ignore Local Actor client state", async () => {
+  const backup = createBackupPackage({
+    recordsByCollection,
+    clientState: {
+      local_actor_store_v1: {
+        schema_version: 1,
+        actor: {
+          local_actor_id: "local_restore_actor-002",
+          display_name: "Home",
+          created_at: "2026-11-29T10:00:00.000Z"
+        }
+      }
+    },
+    createdAt: "2026-11-29T10:00:00.000Z"
+  });
+  let writes = 0;
+  await assert.rejects(() => restoreBackupToEmulator({
+    backupPackage: backup,
+    target: {
+      projectId: "demo-brewmap-next",
+      assertEmulator: async () => true,
+      writeRecord: async () => { writes += 1; }
+    },
+    validateRecord: () => [],
+    validateClientState: () => []
+  }), /CLIENT_STATE_RESTORE_REQUIRES_LOCAL_STORAGE_PORT/);
+  assert.equal(writes, 0);
+});
+
+test("Local Actor client-state restore uses the store's conflict-safe restore port", () => {
+  const snapshot = {
+    schema_version: 1,
+    actor: {
+      local_actor_id: "local_restore_actor-003",
+      display_name: "Home",
+      created_at: "2026-11-29T10:00:00.000Z"
+    }
+  };
+  const backup = createBackupPackage({
+    recordsByCollection,
+    clientState: { local_actor_store_v1: snapshot },
+    createdAt: "2026-11-29T10:00:00.000Z"
+  });
+  let received;
+  const localActorStore = {
+    restoreSnapshot: value => {
+      received = value;
+      return true;
+    }
+  };
+  const result = restoreBackupClientState({ backupPackage: backup, localActorStore });
+  assert.deepEqual(received, snapshot);
+  assert.equal(result.localActorId, "local_restore_actor-003");
+  assert.equal(result.status, "CLIENT_STATE_RESTORED_OR_ALREADY_PRESENT");
+
+  const conflictingStore = {
+    restoreSnapshot: () => { throw new Error("LOCAL_ACTOR_RESTORE_CONFLICT"); }
+  };
+  assert.throws(() => restoreBackupClientState({
+    backupPackage: backup,
+    localActorStore: conflictingStore
+  }), /LOCAL_ACTOR_RESTORE_CONFLICT/);
+});
