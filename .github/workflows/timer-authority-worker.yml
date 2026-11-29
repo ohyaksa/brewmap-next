@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "tools/database/src/firestore-rest-transaction-client.mjs"
+      - "tools/database/src/user-account-actor-binding.mjs"
+      - "tests/database/user-account-actor-binding.test.mjs"
+      - "tests/timer-authority/user-account-actor-binding-firestore-emulator.test.mjs"
       - "tools/timer-authority/**"
       - "tests/database/firestore-rest-transaction-client.test.mjs"
       - "tests/timer-authority/**"
@@ -62,4 +65,4 @@ jobs:
           --only firestore
           --project demo-brewmap-next
           --config firebase.emulator.json
-          "node --test ../../tests/timer-authority/cloudflare-worker-firestore-emulator.test.mjs && node --test ../../tests/timer-authority/host-session-authority-firestore-emulator.test.mjs"
+          "node --test ../../tests/timer-authority/cloudflare-worker-firestore-emulator.test.mjs && node --test ../../tests/timer-authority/host-session-authority-firestore-emulator.test.mjs && node --test ../../tests/timer-authority/user-account-actor-binding-firestore-emulator.test.mjs"
