@@ -68,6 +68,12 @@ test.before(async () => {
   }
   firestore = new Firestore({ projectId: PROJECT, host: host.split(":")[0], port: Number(host.split(":")[1]), ssl: false });
 });
+test.beforeEach(async () => {
+  // Each Emulator test uses the same deterministic fixture IDs. Remove prior state
+  // before seeding so one test cannot leak documents into the next test.
+  if (firestore) await firestore.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
+});
+
 test.after(async () => { await firestore?.recursiveDelete(firestore.doc("user_accounts/" + OWNER)); await firestore?.terminate(); });
 
 test("claim increments lease generation and attempt count atomically", async () => {
