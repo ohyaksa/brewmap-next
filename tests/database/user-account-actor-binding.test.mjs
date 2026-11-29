@@ -152,7 +152,7 @@ test("same Actor binding retry is idempotent and stages no additional write", as
 
 
 test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT binding atomically using trusted UID context", async () => {
-  const localActorId = "local-existing-actor-001";
+  const localActorId = "local_existing_actor-001";
   const accountDocumentName = "projects/demo-brewmap-next/databases/(default)/documents/user_accounts/account-1";
   const actorDocumentName = "projects/demo-brewmap-next/databases/(default)/documents/actors/" + localActorId;
   const accountDocument = {
@@ -264,7 +264,7 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
 });
 
 test("Local Actor account-link ignores caller-supplied owner IDs and fails closed without trusted identity dependencies", async () => {
-  const localActorId = "local-existing-actor-002";
+  const localActorId = "local_existing_actor-002";
   const transactionClient = { runTransaction: async () => { throw new Error("transaction must not start"); } };
   const adapter = createUserAccountActorBindingAdapter({
     transactionClient,
