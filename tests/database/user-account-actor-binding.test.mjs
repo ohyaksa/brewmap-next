@@ -141,3 +141,11 @@ test("Actor status verifier failure or exception fails closed", async () => {
     assert.equal(writes.length, 0);
   }
 });
+
+
+test("same Actor binding retry is idempotent and stages no additional write", async () => {
+  const { adapter, writes } = fixture({ actorId: ACTOR, writeMode: "emulator-only" });
+  const result = await adapter.bindActorToUserAccount({ ownerUserId: OWNER, actorId: ACTOR });
+  assert.equal(result.result.replayed, true);
+  assert.equal(writes.length, 0);
+});
