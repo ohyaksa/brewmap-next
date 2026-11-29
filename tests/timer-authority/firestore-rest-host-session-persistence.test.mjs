@@ -360,6 +360,8 @@ test("Host Cancel cannot commit after Timer START has won the shared Gate", asyn
       authUid, ownerUserId: "owner-user-1", ownerActorId: actorId,
       lifecycleStatus: "ACTIVE", oneToOneVerified: true,
     }),
+    verifyActorStatus: async ({ actorId: verifiedActorId, status }) =>
+      verifiedActorId === actorId && status === "ACTIVE", // Test-only stub; not production policy evidence.
     resolveBrewSessionDocumentIdInTransaction: async ({ sessionId: inputSessionId, ownerActorId }) => ({
       mappingVerified: true, sessionId: inputSessionId, brewSessionId: inputSessionId,
       documentId, ownerActorId,
