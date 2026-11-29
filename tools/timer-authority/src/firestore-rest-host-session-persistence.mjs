@@ -105,6 +105,7 @@ export function createFirestoreRestHostSessionPersistence({
   databaseId = "(default)",
   getAuthenticatedUid,
   resolveOwnerActorInTransaction,
+  verifyActorStatus,
   resolveBrewSessionDocumentIdInTransaction,
   mapBrewSessionDraft,
   validateBrewSessionRecord,
@@ -119,6 +120,11 @@ export function createFirestoreRestHostSessionPersistence({
   }
   if (typeof resolveOwnerActorInTransaction !== "function") {
     throw new TypeError("APPROVED_OWNER_ACTOR_RESOLVER_REQUIRED");
+  }
+  // BM-SDB Schema v1.1.0 declares Actor.status as a string without an approved token enum.
+  // Do not infer a persisted status token here; require a separately approved verifier.
+  if (typeof verifyActorStatus !== "function") {
+    throw new TypeError("APPROVED_ACTOR_STATUS_VERIFIER_REQUIRED");
   }
   if (typeof resolveBrewSessionDocumentIdInTransaction !== "function") {
     throw new TypeError("APPROVED_BREW_SESSION_LOCATOR_REQUIRED");
@@ -160,10 +166,16 @@ export function createFirestoreRestHostSessionPersistence({
     if (!actorDocument) throw fail("ACTOR_MASTER_NOT_FOUND");
     const actor = actorFields(actorDocument);
     if (actor.actorId !== actorId ||
-        !["person", "organization", "system"].includes(actor.actorType) ||
-        actor.status !== "ACTIVE") {
+        !["person", "organization", "system"].includes(actor.actorType)) {
       throw fail("ACTOR_MASTER_NOT_ACTIVE_OR_UNVERIFIED");
     }
+    let actorStatusApproved = false;
+    try {
+      actorStatusApproved = (await verifyActorStatus({ actorId, status: actor.status })) === true;
+    } catch {
+      actorStatusApproved = false;
+    }
+    if (!actorStatusApproved) throw fail("ACTOR_STATUS_UNVERIFIED");
 
     return Object.freeze({
       authUid,

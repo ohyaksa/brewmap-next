@@ -83,6 +83,11 @@ function identityResolver({ tx, authUid }) {
   };
 }
 
+// Synthetic test-only policy stub. It is not evidence that "ACTIVE" is an approved persisted Actor.status token.
+function verifyTestActorStatus({ actorId, status }) {
+  return actorId === ACTOR_ID && status === "ACTIVE";
+}
+
 function sessionLocator({ tx, sessionId, ownerActorId }) {
   if (!tx || ownerActorId !== ACTOR_ID) throw new Error("SYNTHETIC_SESSION_FIXTURE_MISMATCH");
   return {
@@ -149,6 +154,7 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
     databaseId: DATABASE_ID,
     getAuthenticatedUid,
     resolveOwnerActorInTransaction: identityResolver,
+    verifyActorStatus: verifyTestActorStatus,
     resolveBrewSessionDocumentIdInTransaction: sessionLocator,
     mapBrewSessionDraft,
     validateBrewSessionRecord,
@@ -262,6 +268,7 @@ function createAuthorities(client, sessionId, cancelOperationId) {
     databaseId: DATABASE_ID,
     getAuthenticatedUid,
     resolveOwnerActorInTransaction: identityResolver,
+    verifyActorStatus: verifyTestActorStatus,
     resolveBrewSessionDocumentIdInTransaction: sessionLocator,
     mapBrewSessionDraft,
     validateBrewSessionRecord,
