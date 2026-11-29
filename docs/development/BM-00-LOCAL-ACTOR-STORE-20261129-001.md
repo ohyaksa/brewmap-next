@@ -11,7 +11,7 @@
 
 The recorded Local Actor lifecycle decision selects Local Actor first and postpones Local-only BrewSession / offline Timer. A Local Actor ID is retained for the local profile across app restarts and backup/restore. Cloud BrewSession creation remains gated on authenticated account linking and verified cloud ownership.
 
-This implementation keeps Local Actor IDs in their own `local_` namespace. It does not treat them as Cloud Actor IDs, Firebase Auth UIDs, or `owner_user_id` values. It does not write a cloud-link claim or create a Cloud Actor.
+The Local Actor ID is stored once in the `local_` namespace before linking. Under DEC-D, after explicit and verified account linking, this exact same ID is used as the remote `actors/{actor_id}` key; no replacement Cloud Actor ID is minted. It remains distinct from Firebase Auth UID and `owner_user_id`, and the ID itself is not proof of cloud ownership. This PR does not perform account linking or write a cloud-link claim.
 
 ## 2. Storage contract
 
@@ -44,7 +44,7 @@ Corrupt or unsupported data fails closed and is not overwritten. A restore is ac
 - No local BrewSession creation or Timer Core authority.
 - This module does not perform account linking. DEC-D requires the exact persisted Local Actor ID to be used as the remote `actors/{actor_id}` key after verified account linking; never mint a replacement ID.
 - No Firebase Auth UID / IdentityCrosswalk / USER_ACCOUNT access.
-- No trusted Actor ID issuer or Actor Master Writer is included here.
+- This store is the approved local Actor ID issuer. The trusted remote Actor Master Writer is implemented separately in PR #31 and remains demo-Emulator-only pending actual physical mappings and approved Actor.status policy.
 - No status token or Account Lifecycle enum is invented.
 - This is a storage module with an injected Storage port; the current repository has no application bootstrap that wires it to browser `window.localStorage`. That integration remains a distinct app-layer task.
 
@@ -62,4 +62,4 @@ Node unit tests do not prove an actual Galaxy browser/device localStorage integr
 
 ## 5. Recovery
 
-The module does not silently repair or overwrite corrupt data. Export snapshots before restore. Restore never replaces a different existing identity. The app must include this key in a verified backup/restore workflow before Local Actor persistence is declared production-ready.
+The module does not silently repair or overwrite corrupt data. Export snapshots before restore. Restore never replaces a different existing identity. The current snapshot export/restore only protects the store itself. The key is not yet included in the canonical BrewMap JSON backup package or actual app bootstrap. Those integrations and a Galaxy device recovery test remain required before Local Actor persistence is production-ready.
