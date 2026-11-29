@@ -2,6 +2,7 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createFirestoreRestTransactionClient } from "../../tools/database/src/firestore-rest-transaction-client.mjs";
+import { createUserAccountActorBindingAdapter } from "../../tools/database/src/user-account-actor-binding.mjs";
 import { createFirestoreRestHostSessionPersistence } from "../../tools/timer-authority/src/firestore-rest-host-session-persistence.mjs";
 import { createFirestoreRestTimerPersistence } from "../../tools/timer-authority/src/firestore-rest-timer-persistence.mjs";
 import { createTimerAuthorityService } from "../../tools/timer-authority/src/timer-authority-service.mjs";
@@ -393,4 +394,230 @@ test("actual Host Cancel and Timer START race on one shared Gate and produce exa
     assert.equal(state.result.gate.result.operationId, "timer-start-race-operation");
     assert.equal(state.result.eventCount, 1);
   }
+});
+
+
+function linkedIdentityQuery(collectionId, fieldPath, value) {
+  return {
+    collectionId,
+    structuredQuery: {
+      from: [{ collectionId }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath },
+          op: "EQUAL",
+          value: { stringValue: value }
+        }
+      }
+    }
+  };
+}
+
+function createLinkedIdentityAdapter(client, localActorId) {
+  return createUserAccountActorBindingAdapter({
+    transactionClient: client,
+    locators: {
+      userAccountsByOwnerUserIdQuery: ({ ownerUserId }) =>
+        linkedIdentityQuery("user_accounts", "owner_user_id", ownerUserId),
+      userAccountsByActorIdQuery: ({ actorId }) =>
+        linkedIdentityQuery("user_accounts", "actor_id", actorId),
+      actorMasterDocument: ({ actorId }) => "actors/" + actorId,
+      identityCrosswalkByAuthUidQuery: ({ authUid }) =>
+        linkedIdentityQuery("identity_crosswalks", "auth_uid", authUid),
+      identityCrosswalkByOwnerUserIdQuery: ({ ownerUserId }) =>
+        linkedIdentityQuery("identity_crosswalks", "owner_user_id", ownerUserId)
+    },
+    mappers: {
+      userAccountFromDocument: document => ({
+        ownerUserId: document.fields.owner_user_id?.stringValue,
+        actorId: document.fields.actor_id?.stringValue || null,
+        lifecycleStatus: document.fields.account_lifecycle_status?.stringValue
+      }),
+      actorMasterFromDocument: document => ({
+        actorId: document.fields.actor_id?.stringValue,
+        actorType: document.fields.actor_type?.stringValue,
+        status: document.fields.status?.stringValue
+      }),
+      mapActorBindingUpdate: () => {
+        throw new Error("HOST_SESSION_IDENTITY_RESOLVER_IS_READ_ONLY");
+      },
+      identityCrosswalkFromDocument: document => ({
+        authUid: document.fields.auth_uid?.stringValue,
+        ownerUserId: document.fields.owner_user_id?.stringValue
+      })
+    },
+    verifyActorStatus: ({ actorId, status }) =>
+      actorId === localActorId && status === "ACTIVE"
+  });
+}
+
+async function seedLocalActorLinkedIdentity(client, {
+  localActorId,
+  authUid = AUTH_UID,
+  ownerUserId = OWNER_USER_ID,
+  lifecycleStatus = "ACTIVE",
+  actorStatus = "ACTIVE"
+}) {
+  const documentName = relativePath =>
+    "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/" + relativePath;
+  const fixtureSuffix = localActorId.replace(/[^A-Za-z0-9_-]/g, "_");
+
+  await client.runTransaction(async tx => {
+    tx.stageWrite({
+      update: {
+        name: documentName("identity_crosswalks/linked-xwalk-" + fixtureSuffix),
+        fields: encodeFields({
+          auth_uid: authUid,
+          owner_user_id: ownerUserId
+        })
+      },
+      currentDocument: { exists: false }
+    });
+    tx.stageWrite({
+      update: {
+        name: documentName("user_accounts/linked-account-" + fixtureSuffix),
+        fields: encodeFields({
+          owner_user_id: ownerUserId,
+          account_lifecycle_status: lifecycleStatus,
+          actor_id: localActorId
+        })
+      },
+      currentDocument: { exists: false }
+    });
+    tx.stageWrite({
+      update: {
+        name: documentName("actors/" + localActorId),
+        fields: encodeFields({
+          actor_id: localActorId,
+          actor_type: "person",
+          display_name: "Linked Local Actor",
+          status: actorStatus,
+          created_at: new Date(NOW_MS).toISOString()
+        })
+      },
+      currentDocument: { exists: false }
+    });
+  });
+}
+
+test("Local Actor account link drives actual 03_4 HostSessionAuthority create through the same 02 REST transaction", async () => {
+  const client = createClient();
+  const localActorId = "local_host_integrated_001";
+  const sessionId = "host-linked-local-actor-session";
+  const sessionDocumentId = "physical-host-linked-doc-001";
+  const linkedAuthUid = "synthetic-auth-uid-local-host-001";
+  const linkedOwnerId = "synthetic-owner-local-host-001";
+  await seedLocalActorLinkedIdentity(client, {
+    localActorId, authUid: linkedAuthUid, ownerUserId: linkedOwnerId
+  });
+
+  const identityAdapter = createLinkedIdentityAdapter(client, localActorId);
+  const getAuthenticatedUid = async () => AUTH_UID;
+  const persistence = createFirestoreRestHostSessionPersistence({
+    client,
+    projectId: PROJECT_ID,
+    databaseId: DATABASE_ID,
+    getAuthenticatedUid: async () => linkedAuthUid,
+    resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
+    verifyActorStatus: ({ actorId, status }) =>
+      actorId === localActorId && status === "ACTIVE",
+    resolveBrewSessionDocumentIdInTransaction: async ({ tx, sessionId: logicalId, ownerActorId }) => {
+      if (!tx || logicalId !== sessionId || ownerActorId !== localActorId) {
+        throw new Error("LOCAL_ACTOR_SESSION_LOCATOR_FIXTURE_MISMATCH");
+      }
+      return {
+        mappingVerified: true,
+        sessionId: logicalId,
+        brewSessionId: logicalId,
+        documentId: sessionDocumentId,
+        ownerActorId
+      };
+    },
+    mapBrewSessionDraft,
+    validateBrewSessionRecord
+  });
+
+  const hostAuthority = createHostSessionAuthority({
+    persistence,
+    timerAuthority: { commitTransition: async () => { throw new Error("TIMER_NOT_USED_IN_CREATE_TEST"); } },
+    readServerUtcMs: async () => NOW_MS
+  });
+
+  const created = await hostAuthority.createBrewSession({
+    sessionId,
+    operationId: "host-linked-local-actor-create-001",
+    sessionDraft: { brew_type: "POUR_OVER" }
+  });
+  assert.equal(created.sessionId, sessionId);
+  assert.equal(created.sessionDocumentId, sessionDocumentId);
+  assert.equal(created.ownerActorId, localActorId);
+  assert.equal(created.gateStatus, "OPEN");
+
+  const verified = await client.runTransaction(async tx => ({
+    parent: await tx.getDocument({ documentPath: "brew_sessions/" + sessionDocumentId }),
+    gate: await tx.getDocument({
+      documentPath: "brew_sessions/" + sessionDocumentId + "/host_session_gate/current"
+    }),
+    logicalIdCollision: await tx.getDocument({ documentPath: "brew_sessions/" + sessionId })
+  }));
+  assert.equal(decodeFields(verified.result.parent.fields).brew_session_id, sessionId);
+  assert.equal(decodeFields(verified.result.parent.fields).owner_actor_id, localActorId);
+  assert.equal(decodeFields(verified.result.gate.fields).owner_actor_id, localActorId);
+  assert.equal(decodeFields(verified.result.gate.fields).status, "OPEN");
+  assert.equal(verified.result.logicalIdCollision, null,
+    "logical Session ID must not be assumed to be the physical Firestore document ID");
+});
+
+test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession or OPEN Gate", async () => {
+  const client = createClient();
+  const localActorId = "local_host_inactive_001";
+  const sessionId = "host-linked-local-actor-inactive";
+  const linkedAuthUid = "synthetic-auth-uid-local-host-inactive";
+  const linkedOwnerId = "synthetic-owner-local-host-inactive";
+  await seedLocalActorLinkedIdentity(client, {
+    localActorId,
+    authUid: linkedAuthUid,
+    ownerUserId: linkedOwnerId,
+    lifecycleStatus: "PENDING_ACTIVATION"
+  });
+
+  const identityAdapter = createLinkedIdentityAdapter(client, localActorId);
+  const persistence = createFirestoreRestHostSessionPersistence({
+    client,
+    projectId: PROJECT_ID,
+    databaseId: DATABASE_ID,
+    getAuthenticatedUid: async () => linkedAuthUid,
+    resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
+    verifyActorStatus: ({ actorId, status }) =>
+      actorId === localActorId && status === "ACTIVE",
+    resolveBrewSessionDocumentIdInTransaction: async ({ sessionId: logicalId, ownerActorId }) => ({
+      mappingVerified: true,
+      sessionId: logicalId,
+      brewSessionId: logicalId,
+      documentId: "physical-" + logicalId,
+      ownerActorId
+    }),
+    mapBrewSessionDraft,
+    validateBrewSessionRecord
+  });
+  const hostAuthority = createHostSessionAuthority({
+    persistence,
+    timerAuthority: { commitTransition: async () => { throw new Error("TIMER_NOT_USED_IN_CREATE_TEST"); } },
+    readServerUtcMs: async () => NOW_MS
+  });
+
+  await assert.rejects(hostAuthority.createBrewSession({
+    sessionId,
+    operationId: "host-linked-local-actor-inactive-001",
+    sessionDraft: { brew_type: "POUR_OVER" }
+  }), /USER_ACCOUNT_NOT_ACTIVE/);
+
+  const read = await client.runTransaction(async tx => ({
+    parent: await tx.getDocument({ documentPath: "brew_sessions/physical-" + sessionId }),
+    gate: await tx.getDocument({
+      documentPath: "brew_sessions/physical-" + sessionId + "/host_session_gate/current"
+    })
+  }));
+  assert.equal(read.result.parent, null);
+  assert.equal(read.result.gate, null);
 });

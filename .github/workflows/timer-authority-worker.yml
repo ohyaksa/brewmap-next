@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - "tools/database/src/firestore-rest-transaction-client.mjs"
+      - "tools/database/src/user-account-actor-binding.mjs"
+      - "tests/database/user-account-actor-binding.test.mjs"
+      - "tests/timer-authority/user-account-actor-binding-firestore-emulator.test.mjs"
       - "tools/timer-authority/**"
       - "tests/database/firestore-rest-transaction-client.test.mjs"
       - "tests/timer-authority/**"
@@ -55,6 +58,7 @@ jobs:
           ../../tests/timer-authority/cloudflare-worker-auth.test.mjs
           ../../tests/timer-authority/firestore-rest-timer-persistence.test.mjs
           ../../tests/timer-authority/firestore-rest-host-session-persistence.test.mjs
+          ../../tests/database/user-account-actor-binding.test.mjs
           ../../tests/timer-authority/host-session-gate-persistence.test.mjs
       - name: Firestore Emulator REST integration tests (demo project only)
         run: >
@@ -62,4 +66,4 @@ jobs:
           --only firestore
           --project demo-brewmap-next
           --config firebase.emulator.json
-          "node --test ../../tests/timer-authority/cloudflare-worker-firestore-emulator.test.mjs && node --test ../../tests/timer-authority/host-session-authority-firestore-emulator.test.mjs"
+          "node --test ../../tests/timer-authority/cloudflare-worker-firestore-emulator.test.mjs && node --test ../../tests/timer-authority/host-session-authority-firestore-emulator.test.mjs && node --test ../../tests/timer-authority/user-account-actor-binding-firestore-emulator.test.mjs"
