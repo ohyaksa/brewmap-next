@@ -5,7 +5,7 @@
 - Owner: 02_7 DB 설계·물리 매핑
 - Governing decision: BM-00-DEC-20261129-IDENTITY-SIDECAR-001 v1.0
 - Date: 2026-11-30 KST
-- Status: Contract supplement completed; static schema checks pending; 03_4 runtime conformance and Demo Emulator execution pending
+- Status: Contract supplement completed; JSON syntax and targeted identifier-regex fixtures PASS; Draft 2020-12 meta-validation, 03_4 runtime conformance and Demo Emulator execution pending
 - This is a separate Platform-Support contract. It does not amend BM-SDB Schema v1.1.0 or DB Design v2.4.
 
 ## 1. Approved persistence boundary
@@ -71,7 +71,7 @@ Rules:
 **auth_uid — Firebase Auth UID and Firestore document ID segment**
 - Use only the exact UID from a server-verified Firebase ID Token or trusted Firebase Auth record. Never accept a request-body/query UID or an unverified claim.
 - Firebase Auth UID MUST be a non-empty string of at most 128 characters. Firestore document ID segment rules additionally require valid UTF-8, at most 1,500 UTF-8 bytes, no forward slash (/), not exactly . or .., and no value matching ^__.*__$. Official references: https://firebase.google.com/docs/firestore/quotas and https://firebase.google.com/docs/auth/admin/errors.
-- Runtime validator assertFirebaseAuthUidDocumentId(value) MUST reject non-string, empty, malformed UTF-16/unpaired surrogate, more than 128 UTF-16 code units, more than 1,500 UTF-8 bytes, any slash, exact . or .., and /^__[\\s\\S]*__$/. Use a standards-compliant UTF-8 byte count and explicitly detect unpaired surrogates before TextEncoder, because TextEncoder replacement behavior alone is not sufficient.
+- Runtime validator assertFirebaseAuthUidDocumentId(value) MUST reject non-string, empty, malformed UTF-16/unpaired surrogate, more than 128 UTF-16 code units, more than 1,500 UTF-8 bytes, any slash, exact . or .., and /^__[\s\S]*__$/. Use a standards-compliant UTF-8 byte count and explicitly detect unpaired surrogates before TextEncoder, because TextEncoder replacement behavior alone is not sufficient.
 - Do not trim, lowercase, normalize, hash, truncate or impose an alphanumeric-only rule on a verified UID. Preserve every otherwise-valid UID exactly.
 - Call this pure validator before constructing identity_crosswalks/{auth_uid} and before transactionClient.runTransaction(). An invalid UID MUST yield transactionEntryCount=0 and writeCount=0; rejection inside a transaction callback fails the preflight requirement.
 - IdentityCrosswalk.auth_uid, USER_ACCOUNT.auth_uid, the Crosswalk document ID and the verified token UID MUST be byte-for-byte identical.
@@ -364,7 +364,7 @@ Public resolver order MUST be:
       );
     }
 
-The validator is synchronous and pure. It enforces all rules in §2.2, including well-formed UTF-16 detection, Firebase Auth 128-character limit, UTF-8 byte length <= 1,500, no slash, not . or .., and not matching /^__[\\s\\S]*__$/. Explicitly reject unpaired surrogates before using TextEncoder. Do not trim or normalize a verified UID.
+The validator is synchronous and pure. It enforces all rules in §2.2, including well-formed UTF-16 detection, Firebase Auth 128-character limit, UTF-8 byte length <= 1,500, no slash, not . or .., and not matching /^__[\s\S]*__$/. Explicitly reject unpaired surrogates before using TextEncoder. Do not trim or normalize a verified UID.
 
 The validator MUST run before transactionClient.runTransaction() itself, not merely at the top of the callback. Retain transaction-local document ID, field and reverse-pointer comparisons as a second integrity layer. Those checks cannot substitute for preflight.
 
