@@ -42,7 +42,7 @@ Corrupt or unsupported data fails closed and is not overwritten. A restore is ac
 ## 3. Deliberate scope limits
 
 - No local BrewSession creation or Timer Core authority.
-- No automatic conversion of a Local Actor ID to a Cloud Actor ID.
+- This module does not perform account linking. DEC-D requires the exact persisted Local Actor ID to be used as the remote `actors/{actor_id}` key after verified account linking; never mint a replacement ID.
 - No Firebase Auth UID / IdentityCrosswalk / USER_ACCOUNT access.
 - No trusted Actor ID issuer or Actor Master Writer is included here.
 - No status token or Account Lifecycle enum is invented.
