@@ -23,12 +23,14 @@ function requireMappedAccount(value, document) {
       typeof value.ownerUserId !== "string" || !value.ownerUserId ||
       (value.actorId !== null && value.actorId !== undefined &&
        (typeof value.actorId !== "string" || !value.actorId)) ||
+      typeof value.lifecycleStatus !== "string" || !value.lifecycleStatus ||
       typeof document?.name !== "string" || !document.name) {
     throw new Error("USER_ACCOUNT_ACTOR_MAPPER_INVALID");
   }
   return Object.freeze({
     ownerUserId: value.ownerUserId,
     actorId: value.actorId || null,
+    lifecycleStatus: value.lifecycleStatus,
     documentName: document.name
   });
 }
@@ -190,6 +192,9 @@ export function createUserAccountActorBindingAdapter({
       const authUid = requiredText(await getAuthenticatedUid(), "AUTHENTICATED_UID_REQUIRED");
       const ownerUserId = await resolveTrustedOwnerFromCrosswalk(tx, authUid);
       const account = await readAccount(tx, ownerUserId);
+      if (account.lifecycleStatus !== "ACTIVE") {
+        throw new Error("USER_ACCOUNT_NOT_ACTIVE");
+      }
       if (account.actorId && account.actorId !== localActorId) {
         throw new Error("USER_ACCOUNT_ALREADY_BOUND_TO_DIFFERENT_ACTOR");
       }
@@ -347,12 +352,50 @@ export function createUserAccountActorBindingAdapter({
     return ownerUserId;
   }
 
+  async function resolveOwnerActorInTransaction({ tx, authUid } = {}) {
+    if (typeof tx?.runQuery !== "function" || typeof tx?.getDocument !== "function") {
+      throw new TypeError("CALLER_OWNED_FIRESTORE_TRANSACTION_REQUIRED");
+    }
+    requiredText(authUid, "AUTHENTICATED_UID_REQUIRED");
+
+    // Resolve both directions and every dependent record in the exact
+    // caller-owned transaction used by HostSessionAuthority.
+    const ownerUserId = await resolveTrustedOwnerFromCrosswalk(tx, authUid);
+    const account = await readAccount(tx, ownerUserId);
+    if (account.lifecycleStatus !== "ACTIVE") {
+      throw new Error("USER_ACCOUNT_NOT_ACTIVE");
+    }
+    if (!account.actorId) throw new Error("USER_ACCOUNT_ACTOR_BINDING_MISSING");
+
+    const bindings = await readActorBindings(tx, account.actorId);
+    if (bindings.length !== 1 || bindings[0].ownerUserId !== ownerUserId) {
+      throw new Error("USER_ACCOUNT_ACTOR_BINDING_NOT_UNIQUE");
+    }
+    await readActor(tx, account.actorId);
+
+    return Object.freeze({
+      authUid,
+      ownerUserId,
+      ownerActorId: account.actorId,
+      lifecycleStatus: "ACTIVE",
+      oneToOneVerified: true
+    });
+  }
+
   return Object.freeze({
     ensureAndBindLocalActor,
+    resolveOwnerActorInTransaction,
+    async resolveByAuthenticatedUid({ authUid } = {}) {
+      requiredText(authUid, "AUTHENTICATED_UID_REQUIRED");
+      return transactionClient.runTransaction(tx =>
+        resolveOwnerActorInTransaction({ tx, authUid })
+      );
+    },
     async resolveByOwnerUserId({ ownerUserId } = {}) {
       requiredText(ownerUserId, "OWNER_USER_ID_REQUIRED");
       return transactionClient.runTransaction(async tx => {
         const account = await readAccount(tx, ownerUserId);
+        if (account.lifecycleStatus !== "ACTIVE") throw new Error("USER_ACCOUNT_NOT_ACTIVE");
         if (!account.actorId) throw new Error("USER_ACCOUNT_ACTOR_BINDING_MISSING");
         const bindings = await readActorBindings(tx, account.actorId);
         if (bindings.length !== 1 || bindings[0].ownerUserId !== ownerUserId) {
