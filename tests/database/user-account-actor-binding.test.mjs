@@ -290,6 +290,7 @@ test("Local Actor account-link ignores caller-supplied owner IDs and fails close
     },
     verifyActorStatus: async () => true,
     assertEmulatorTarget: async () => true,
+    getAuthenticatedUid: async () => "uid-trusted",
     writeMode: "emulator-only"
   });
 
