@@ -113,6 +113,40 @@ test("Firebase ID token with the wrong audience is rejected before certificate l
   assert.equal(fetchCount, 0);
 });
 
+test("unsigned Firebase Auth Emulator ID token is rejected by the Production RS256 verifier", async () => {
+  let fetchCount = 0;
+  const now = 1_800_000_000_000;
+  const header = b64url(Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })));
+  const payload = b64url(Buffer.from(JSON.stringify({
+    aud: "demo-brewmap-next",
+    iss: "https://securetoken.google.com/demo-brewmap-next",
+    sub: "auth-emulator-user",
+    exp: Math.floor(now / 1000) + 3600,
+    iat: Math.floor(now / 1000),
+    auth_time: Math.floor(now / 1000) - 1,
+  })));
+  const unsignedEmulatorToken = header + "." + payload + ".";
+
+  const auth = createCloudflareFirebaseAuth({
+    projectId: "demo-brewmap-next",
+    serviceAccountEmail: "worker@demo-brewmap-next.iam.gserviceaccount.com",
+    serviceAccountPrivateKey: "unused",
+    cryptoImpl: fakeCrypto(),
+    now: () => now,
+    fetchImpl: async () => {
+      fetchCount += 1;
+      return response(200, {});
+    },
+  });
+
+  await assert.rejects(
+    auth.verifyFirebaseIdToken(unsignedEmulatorToken),
+    error => error.code === "FIREBASE_ID_TOKEN_HEADER_INVALID"
+  );
+  assert.equal(fetchCount, 0,
+    "an unsigned Auth Emulator token must fail before production signing-certificate lookup");
+});
+
 test("service-account OAuth access token is exchanged and cached per Worker isolate", async () => {
   let tokenCalls = 0;
   const now = 1_800_000_000_000;

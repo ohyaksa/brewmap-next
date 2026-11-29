@@ -31,9 +31,60 @@ jobs:
           repository: ohyaksa/brewmap-next
           ref: 9b231664d22b7a9fe63dc092f9d2223d6cdae09d
           path: .deps/local-actor
+      - name: Checkout PR #37 Identity Sidecar contract (exact SHA)
+        uses: actions/checkout@v4
+        with:
+          repository: ohyaksa/brewmap-next
+          ref: 0a562f6ade96384e4c0bfd768b9e1b442cb4653b
+          path: .deps/identity-sidecar
+      - name: Checkout PR #38 Sidecar Resolver (exact SHA)
+        uses: actions/checkout@v4
+        with:
+          repository: ohyaksa/brewmap-next
+          ref: 40ccdfd92b4bbc53d0cb04f7205d71522c99bf9d
+          path: .deps/identity-resolver
+      - name: Checkout PR #39 Backup V2 Preview (exact SHA)
+        uses: actions/checkout@v4
+        with:
+          repository: ohyaksa/brewmap-next
+          ref: b47cda651e96003c527b3f0537ad31b46ca9b1aa
+          path: .deps/local-actor-backup-v2
+      - name: Checkout current PR #20 HostSessionAuthority for PR #38 integration tests
+        uses: actions/checkout@v4
+        with:
+          repository: ohyaksa/brewmap-next
+          ref: 6a2bb31608e053ae0c4b45686ae290aa02ee289e
+          path: .deps/identity-resolver/.deps/03_4-host
+      - name: Checkout pinned PR #12 Timer Authority modules for PR #38 integration tests
+        uses: actions/checkout@v4
+        with:
+          repository: ohyaksa/brewmap-next
+          ref: 995a174f58c02ded92dfa0b0a34c5798db0e71a2
+          path: .deps/03_4
+      - name: Stage Timer Authority modules into pinned Resolver workspace
+        run: |
+          mkdir -p ../../.deps/identity-resolver/tools/timer-authority/src ../../.deps/identity-resolver/public/brewmotion
+          cp ../../.deps/03_4/tools/timer-authority/src/timer-authority-service.mjs ../../.deps/identity-resolver/tools/timer-authority/src/
+          cp ../../.deps/03_4/tools/timer-authority/src/host-session-gate.mjs ../../.deps/identity-resolver/tools/timer-authority/src/
+          cp ../../.deps/03_4/public/brewmotion/timer-core.mjs ../../.deps/identity-resolver/public/brewmotion/
       - name: Unit tests
         run: npm test
+      - name: PR #38 Resolver Unit tests at pinned SHA
+        run: node --test ../../.deps/identity-resolver/tests/database/user-account-actor-binding.test.mjs
+      - name: PR #39 Backup V2 and Local Actor independent test suite at pinned SHA
+        run: node --test ../../.deps/local-actor-backup-v2/tools/local-actor/test/*.test.mjs
+      - name: Pinned Local Actor Store browser-storage contract tests
+        run: node --test ../../.deps/local-actor/tools/local-actor/test/local-actor-store.test.mjs
+      - name: Browser localStorage SecurityError and QuotaExceededError tests
+        run: node --test test/local-actor-browser-storage.integration.mjs
       - name: Local Actor backup integration against PR #32 source
         run: node --test test/local-actor-backup-adapter.integration.mjs
+      - name: PR #38 Sidecar Resolver and HostSession Emulator tests (pinned Demo only)
+        run: >
+          npx firebase emulators:exec
+          --only firestore
+          --project demo-brewmap-next
+          --config firebase.emulator.json
+          "node --test ../../.deps/identity-resolver/tests/timer-authority/host-session-authority-firestore-emulator.test.mjs && node --test ../../.deps/identity-resolver/tests/timer-authority/user-account-actor-binding-firestore-emulator.test.mjs"
       - name: Firestore and Auth Emulator tests
         run: npm run test:emulator

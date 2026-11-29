@@ -183,3 +183,64 @@ test("Timer Firestore keys are stable and bounded", () => {
   assert.equal(encodeFirestoreOperationKey("op/01"), "op1_b3AvMDE");
   assert.throws(() => encodeFirestoreOperationKey(""), /TIMER_OPERATION_ID_REQUIRED/);
 });
+
+
+test("409 ABORTED exhaustion stops at the default bounded retry count with no successful commit", async () => {
+  const calls = [];
+  let beginCount = 0;
+  let commitCount = 0;
+  let rollbackCount = 0;
+  let workCount = 0;
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    if (url.endsWith(":beginTransaction")) {
+      beginCount += 1;
+      return response(200, { transaction: "bounded-" + beginCount });
+    }
+    if (url.endsWith(":commit")) {
+      commitCount += 1;
+      return response(409, {
+        error: { status: "ABORTED", message: "Transaction lock timeout." }
+      });
+    }
+    if (url.endsWith(":rollback")) {
+      rollbackCount += 1;
+      return response(200, {});
+    }
+    throw new Error("UNEXPECTED_URL:" + url);
+  };
+  const client = makeClient(fetchImpl);
+
+  await assert.rejects(
+    client.runTransaction(async tx => {
+      workCount += 1;
+      tx.stageWrite({
+        update: {
+          name: "projects/demo-brewmap-next/databases/(default)/documents/brew_sessions/bounded-retry-session"
+        }
+      });
+      return tx.transactionId;
+    }),
+    error => error.code === "FIRESTORE_TRANSACTION_ABORTED" &&
+      error.status === "ABORTED" &&
+      error.httpStatus === 409 &&
+      /Transaction lock timeout/.test(error.message)
+  );
+
+  assert.equal(beginCount, 3, "default retry budget must open exactly three transactions");
+  assert.equal(workCount, 3, "transaction callback must not exceed the bounded retry budget");
+  assert.equal(commitCount, 3, "all three commit attempts must be bounded");
+  assert.equal(rollbackCount, 3, "each failed attempt must be rolled back");
+  assert.equal(
+    calls.filter(call => call.url.endsWith(":commit")).every(call =>
+      call.init.method === "POST" && JSON.parse(call.init.body).writes.length === 1
+    ),
+    true
+  );
+
+  await assert.rejects(
+    client.runTransaction(async () => "must-not-run", { attempts: 6 }),
+    /FIRESTORE_TRANSACTION_ATTEMPTS_INVALID/
+  );
+  assert.equal(beginCount, 3, "invalid retry limit must fail before opening another transaction");
+});
