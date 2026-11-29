@@ -7,16 +7,22 @@ const projectId = "demo-brewmap-next";
 const databaseId = "(default)";
 const emulatorRoot = "http://127.0.0.1:8080";
 const apiRoot = emulatorRoot + "/v1";
-const accountPath = "user_accounts/account-a";
+const ownerId = "usr1_" + "A".repeat(43);
+const accountPath = "user_accounts/" + ownerId;
 const otherAccountPath = "user_accounts/account-b";
 const actorPath = "actors/actor-a";
-const ownerId = "owner-a";
 const actorId = "actor-a";
 
 function fsString(value) { return { stringValue: value }; }
 function accountDoc(owner, actor = null) {
   return { name: `projects/${projectId}/databases/${databaseId}/documents/${owner === ownerId ? accountPath : otherAccountPath}`,
-    fields: { owner_user_id: fsString(owner), account_lifecycle_status: fsString("ACTIVE"), ...(actor ? { actor_id: fsString(actor) } : {}) } };
+    fields: {
+      owner_user_id: fsString(owner),
+      canonical_user_id: fsString("user123"),
+      auth_uid: fsString("uid-a"),
+      account_lifecycle_status: fsString("ACTIVE"),
+      ...(actor ? { actor_id: fsString(actor) } : {})
+    } };
 }
 function actorDoc() {
   return { name: `projects/${projectId}/databases/${databaseId}/documents/${actorPath}`,
@@ -84,6 +90,8 @@ function buildAdapter({ authUid = "uid-a", initialActorStatus = async () => "ACT
     mappers: {
       userAccountFromDocument: d => ({
         ownerUserId: d.fields.owner_user_id?.stringValue,
+        canonicalUserId: d.fields.canonical_user_id?.stringValue,
+        authUid: d.fields.auth_uid?.stringValue,
         actorId: d.fields.actor_id?.stringValue || null,
         lifecycleStatus: d.fields.account_lifecycle_status?.stringValue
       }),
@@ -342,10 +350,12 @@ test("Firestore Emulator: HostSession owner resolver reads UID, Crosswalk, USER_
   try {
     await seed(accountPath, {
       owner_user_id: fsString(ownerId),
+      canonical_user_id: fsString("user123"),
+      auth_uid: fsString("uid-a"),
       account_lifecycle_status: fsString("ACTIVE"),
       actor_id: fsString(localId)
     });
-    await seed("identity_crosswalks/xw-host", {
+    await seed("identity_crosswalks/uid-a", {
       auth_uid: fsString("uid-a"),
       owner_user_id: fsString(ownerId)
     });
@@ -385,10 +395,12 @@ test("Firestore Emulator: inactive USER_ACCOUNT blocks HostSession owner resolve
   try {
     await seed(accountPath, {
       owner_user_id: fsString(ownerId),
+      canonical_user_id: fsString("user123"),
+      auth_uid: fsString("uid-a"),
       account_lifecycle_status: fsString("PENDING_ACTIVATION"),
       actor_id: fsString(localId)
     });
-    await seed("identity_crosswalks/xw-host", {
+    await seed("identity_crosswalks/uid-a", {
       auth_uid: fsString("uid-a"),
       owner_user_id: fsString(ownerId)
     });
