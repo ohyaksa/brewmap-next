@@ -1,4 +1,4 @@
-# Platform-Support Identity Sidecar Schema / Field Dictionary v1.0 DRAFT
+# Platform-Support Identity Sidecar Schema / Field Dictionary v1.0.1 DRAFT
 
 - Document ID: BM-02-IDENTITY-SIDECAR-SCHEMA-20261129-001
 - Version: 1.0.1 DRAFT (contract supplement)
