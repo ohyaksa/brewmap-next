@@ -621,3 +621,177 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
   assert.equal(read.result.parent, null);
   assert.equal(read.result.gate, null);
 });
+
+
+function createHostAuthorityWithSessionLocator(client, locator) {
+  const getAuthenticatedUid = async () => AUTH_UID;
+  const persistence = createFirestoreRestHostSessionPersistence({
+    client,
+    projectId: PROJECT_ID,
+    databaseId: DATABASE_ID,
+    getAuthenticatedUid,
+    resolveOwnerActorInTransaction: identityResolver,
+    verifyActorStatus: verifyTestActorStatus,
+    resolveBrewSessionDocumentIdInTransaction: locator,
+    mapBrewSessionDraft,
+    validateBrewSessionRecord,
+  });
+  const timerPersistence = createFirestoreRestTimerPersistence({
+    client,
+    projectId: PROJECT_ID,
+    databaseId: DATABASE_ID,
+    getAuthenticatedUid,
+    resolveOwnerActorInTransaction: identityResolver,
+    resolveBrewSessionDocumentIdInTransaction: sessionLocator,
+    now: () => NOW_MS,
+    hostCancelGateIntegrationVerified: true,
+  });
+  const timerAuthority = createTimerAuthorityService({
+    getAuthenticatedOwnerId: timerPersistence.resolveAuthenticatedOwnerId,
+    persistence: timerPersistence,
+    readServerUtcMs: async () => NOW_MS,
+    createEventId: async () => randomUUID(),
+  });
+  return createHostSessionAuthority({
+    persistence,
+    timerAuthority,
+    readServerUtcMs: async () => NOW_MS,
+  });
+}
+
+async function readSessionAndGate(client, sessionId, physicalId = sessionId) {
+  return client.runTransaction(async tx => ({
+    parent: await tx.getDocument({ documentPath: "brew_sessions/" + physicalId }),
+    gate: await tx.getDocument({
+      documentPath: "brew_sessions/" + physicalId + "/host_session_gate/current"
+    })
+  }));
+}
+
+test("Firestore Emulator: missing Actor Master blocks actual HostSession create without BrewSession or Gate writes", async () => {
+  await clearDatabase();
+  const client = createClient();
+  const { hostAuthority } = createAuthorities(client, "missing-actor-session", "missing-actor-cancel");
+
+  await assert.rejects(
+    hostAuthority.createBrewSession({
+      sessionId: "missing-actor-session",
+      operationId: "missing-actor-create",
+      sessionDraft: { brew_type: "POUR_OVER" }
+    }),
+    error => error.code === "ACTOR_MASTER_NOT_FOUND"
+  );
+
+  const read = await readSessionAndGate(client, "missing-actor-session");
+  assert.equal(read.parent, null);
+  assert.equal(read.gate, null);
+});
+
+test("Firestore Emulator: Actor document actor_id mismatch blocks actual HostSession create without writes", async () => {
+  await clearDatabase();
+  const client = createClient();
+  await client.runTransaction(async tx => {
+    tx.stageWrite({
+      update: {
+        name: "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/actors/" + ACTOR_ID,
+        fields: encodeFields({
+          actor_id: "different-actor-id",
+          actor_type: "person",
+          display_name: "Mismatched Actor Fixture",
+          status: "ACTIVE",
+          created_at: new Date(NOW_MS).toISOString()
+        })
+      },
+      currentDocument: { exists: false }
+    });
+  });
+  const { hostAuthority } = createAuthorities(client, "actor-id-mismatch-session", "actor-id-mismatch-cancel");
+
+  await assert.rejects(
+    hostAuthority.createBrewSession({
+      sessionId: "actor-id-mismatch-session",
+      operationId: "actor-id-mismatch-create",
+      sessionDraft: { brew_type: "POUR_OVER" }
+    }),
+    error => error.code === "ACTOR_MASTER_NOT_ACTIVE_OR_UNVERIFIED"
+  );
+
+  const read = await readSessionAndGate(client, "actor-id-mismatch-session");
+  assert.equal(read.parent, null);
+  assert.equal(read.gate, null);
+});
+
+test("Firestore Emulator: each invalid BrewSession locator mapping fails closed before any write", async () => {
+  const variants = [
+    ["mappingVerified false", args => ({ ...sessionLocator(args), mappingVerified: false })],
+    ["logical session mismatch", args => ({ ...sessionLocator(args), sessionId: "different-logical-id" })],
+    ["BrewSession ID mismatch", args => ({ ...sessionLocator(args), brewSessionId: "different-brew-session-id" })],
+    ["owner Actor mismatch", args => ({ ...sessionLocator(args), ownerActorId: "different-owner-actor" })]
+  ];
+
+  for (let index = 0; index < variants.length; index += 1) {
+    await clearDatabase();
+    const client = createClient();
+    await ensureActor(client);
+    const [label, locator] = variants[index];
+    const sessionId = "invalid-session-locator-" + index;
+    const hostAuthority = createHostAuthorityWithSessionLocator(client, locator);
+
+    await assert.rejects(
+      hostAuthority.createBrewSession({
+        sessionId,
+        operationId: "invalid-session-locator-op-" + index,
+        sessionDraft: { brew_type: "POUR_OVER" }
+      }),
+      error => error.code === "BREW_SESSION_LOCATOR_UNVERIFIED",
+      label
+    );
+
+    const read = await readSessionAndGate(client, sessionId);
+    assert.equal(read.parent, null, label + ": BrewSession parent must not be written");
+    assert.equal(read.gate, null, label + ": OPEN Gate must not be written");
+  }
+});
+
+test("Firestore Emulator: stored BrewSession owner_actor_id mismatch blocks Host Cancel and preserves OPEN Gate", async () => {
+  await clearDatabase();
+  const client = createClient();
+  await ensureActor(client);
+  const sessionId = "stored-owner-actor-mismatch-session";
+  const { hostAuthority } = createAuthorities(client, sessionId, "stored-owner-actor-mismatch-cancel");
+
+  await hostAuthority.createBrewSession({
+    sessionId,
+    operationId: "stored-owner-actor-mismatch-create",
+    sessionDraft: { brew_type: "POUR_OVER" }
+  });
+
+  const parentPath = "brew_sessions/" + sessionId;
+  await client.runTransaction(async tx => {
+    const current = await tx.getDocument({ documentPath: parentPath });
+    assert.ok(current);
+    tx.stageWrite({
+      update: {
+        name: "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/" + parentPath,
+        fields: { owner_actor_id: { stringValue: "foreign-owner-actor" } }
+      },
+      updateMask: { fieldPaths: ["owner_actor_id"] },
+      currentDocument: { updateTime: current.updateTime }
+    });
+  });
+
+  await assert.rejects(
+    hostAuthority.cancelSession({
+      sessionId,
+      operationId: "stored-owner-actor-mismatch-cancel",
+      reason: "USER_CANCELLED"
+    }),
+    error => error.code === "SESSION_ACCESS_DENIED"
+  );
+
+  const read = await readSessionAndGate(client, sessionId);
+  assert.equal(read.parent.fields.owner_actor_id.stringValue, "foreign-owner-actor");
+  assert.equal(read.gate.fields.status.stringValue, "OPEN");
+  assert.equal(read.gate.fields.winner_kind.nullValue, null);
+  assert.equal(read.gate.fields.result.nullValue, null);
+});
