@@ -1,5 +1,7 @@
 const ACTOR_TYPES = new Set(["person", "organization", "system"]);
 const LOCAL_ACTOR_ID_PATTERN = /^local_[A-Za-z0-9_-]+$/;
+const OWNER_USER_ID_PATTERN = /^usr1_[A-Za-z0-9_-]{43}$/;
+const CANONICAL_USER_ID_PATTERN = /^[a-z0-9]{4,24}$/;
 
 function requiredText(value, code) {
   if (typeof value !== "string" || !value.trim() || value.trim() !== value) {
@@ -391,6 +393,9 @@ export function createUserAccountActorBindingAdapter({
       crosswalk.ownerUserId,
       "IDENTITY_CROSSWALK_OWNER_USER_ID_REQUIRED"
     );
+    if (!OWNER_USER_ID_PATTERN.test(ownerUserId)) {
+      throw new Error("IDENTITY_CROSSWALK_OWNER_USER_ID_FORMAT_INVALID");
+    }
 
     // Read USER_ACCOUNT by its approved owner_user_id document ID in the
     // same caller-owned transaction, then verify the reverse auth_uid pointer.
@@ -411,8 +416,9 @@ export function createUserAccountActorBindingAdapter({
     if (accountDto.authUid !== verifiedUid) {
       throw new Error("USER_ACCOUNT_AUTH_UID_MISMATCH");
     }
-    if (typeof accountDto.canonicalUserId !== "string" || !accountDto.canonicalUserId) {
-      throw new Error("USER_ACCOUNT_CANONICAL_USER_ID_MISSING");
+    if (typeof accountDto.canonicalUserId !== "string" ||
+        !CANONICAL_USER_ID_PATTERN.test(accountDto.canonicalUserId)) {
+      throw new Error("USER_ACCOUNT_CANONICAL_USER_ID_INVALID");
     }
 
     return Object.freeze({
