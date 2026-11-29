@@ -298,3 +298,38 @@ test("Firestore Emulator: concurrent same Local Actor ID linking has exactly one
     await clearDatabase();
   }
 });
+
+
+test("Firestore Emulator: duplicate IdentityCrosswalk reverse mapping blocks same-ID Local Actor linking without writes", async () => {
+  await clearDatabase();
+  const localId = "local_crosswalk_duplicate-001";
+  try {
+    await seed(accountPath, { owner_user_id: fsString(ownerId) });
+    await seed("identity_crosswalks/xw-a", {
+      auth_uid: fsString("uid-a"),
+      owner_user_id: fsString(ownerId)
+    });
+    await seed("identity_crosswalks/xw-conflict", {
+      auth_uid: fsString("uid-other"),
+      owner_user_id: fsString(ownerId)
+    });
+
+    const adapter = buildAdapter({ authUid: "uid-a" });
+    await assert.rejects(
+      adapter.ensureAndBindLocalActor({ localActorId: localId, displayName: "Home Profile" }),
+      /IDENTITY_CROSSWALK_OWNER_USER_ID_NOT_UNIQUE/
+    );
+
+    const actorRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/${localId}`
+    );
+    assert.equal(actorRead.status, 404);
+    const accountRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
+    );
+    const account = await accountRead.json();
+    assert.equal(account.fields.actor_id, undefined);
+  } finally {
+    await clearDatabase();
+  }
+});
