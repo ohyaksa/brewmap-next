@@ -453,28 +453,31 @@ function createLinkedIdentityAdapter(client, localActorId) {
 
 async function seedLocalActorLinkedIdentity(client, {
   localActorId,
+  authUid = AUTH_UID,
+  ownerUserId = OWNER_USER_ID,
   lifecycleStatus = "ACTIVE",
   actorStatus = "ACTIVE"
 }) {
   const documentName = relativePath =>
     "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/" + relativePath;
+  const fixtureSuffix = localActorId.replace(/[^A-Za-z0-9_-]/g, "_");
 
   await client.runTransaction(async tx => {
     tx.stageWrite({
       update: {
-        name: documentName("identity_crosswalks/linked-xwalk"),
+        name: documentName("identity_crosswalks/linked-xwalk-" + fixtureSuffix),
         fields: encodeFields({
-          auth_uid: AUTH_UID,
-          owner_user_id: OWNER_USER_ID
+          auth_uid: authUid,
+          owner_user_id: ownerUserId
         })
       },
       currentDocument: { exists: false }
     });
     tx.stageWrite({
       update: {
-        name: documentName("user_accounts/linked-account"),
+        name: documentName("user_accounts/linked-account-" + fixtureSuffix),
         fields: encodeFields({
-          owner_user_id: OWNER_USER_ID,
+          owner_user_id: ownerUserId,
           account_lifecycle_status: lifecycleStatus,
           actor_id: localActorId
         })
@@ -502,7 +505,11 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
   const localActorId = "local_host_integrated_001";
   const sessionId = "host-linked-local-actor-session";
   const sessionDocumentId = "physical-host-linked-doc-001";
-  await seedLocalActorLinkedIdentity(client, { localActorId });
+  const linkedAuthUid = "synthetic-auth-uid-local-host-001";
+  const linkedOwnerId = "synthetic-owner-local-host-001";
+  await seedLocalActorLinkedIdentity(client, {
+    localActorId, authUid: linkedAuthUid, ownerUserId: linkedOwnerId
+  });
 
   const identityAdapter = createLinkedIdentityAdapter(client, localActorId);
   const getAuthenticatedUid = async () => AUTH_UID;
@@ -510,7 +517,7 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
     client,
     projectId: PROJECT_ID,
     databaseId: DATABASE_ID,
-    getAuthenticatedUid,
+    getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
     verifyActorStatus: ({ actorId, status }) =>
       actorId === localActorId && status === "ACTIVE",
@@ -565,8 +572,12 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
   const client = createClient();
   const localActorId = "local_host_inactive_001";
   const sessionId = "host-linked-local-actor-inactive";
+  const linkedAuthUid = "synthetic-auth-uid-local-host-inactive";
+  const linkedOwnerId = "synthetic-owner-local-host-inactive";
   await seedLocalActorLinkedIdentity(client, {
     localActorId,
+    authUid: linkedAuthUid,
+    ownerUserId: linkedOwnerId,
     lifecycleStatus: "PENDING_ACTIVATION"
   });
 
@@ -575,7 +586,7 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
     client,
     projectId: PROJECT_ID,
     databaseId: DATABASE_ID,
-    getAuthenticatedUid: async () => AUTH_UID,
+    getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
     verifyActorStatus: ({ actorId, status }) =>
       actorId === localActorId && status === "ACTIVE",
