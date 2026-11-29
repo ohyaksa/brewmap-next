@@ -12,7 +12,7 @@ const PROJECT_ID = "demo-brewmap-next";
 const EMULATOR_ROOT = "http://127.0.0.1:8080";
 const DATABASE_ID = "(default)";
 const AUTH_UID = "synthetic-auth-uid-1";
-const OWNER_USER_ID = "synthetic-owner-user-1";
+const OWNER_USER_ID = "usr1_" + "A".repeat(43);
 const ACTOR_ID = "synthetic-actor-1";
 const SESSION_ID = "host-session-emulator-1";
 const CANCEL_OPERATION_ID = "host-cancel-emulator-1";
@@ -430,6 +430,8 @@ function createLinkedIdentityAdapter(client, localActorId) {
     mappers: {
       userAccountFromDocument: document => ({
         ownerUserId: document.fields.owner_user_id?.stringValue,
+        canonicalUserId: document.fields.canonical_user_id?.stringValue,
+        authUid: document.fields.auth_uid?.stringValue,
         actorId: document.fields.actor_id?.stringValue || null,
         lifecycleStatus: document.fields.account_lifecycle_status?.stringValue
       }),
@@ -460,24 +462,26 @@ async function seedLocalActorLinkedIdentity(client, {
 }) {
   const documentName = relativePath =>
     "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/" + relativePath;
-  const fixtureSuffix = localActorId.replace(/[^A-Za-z0-9_-]/g, "_");
-
   await client.runTransaction(async tx => {
     tx.stageWrite({
       update: {
-        name: documentName("identity_crosswalks/linked-xwalk-" + fixtureSuffix),
+        name: documentName("identity_crosswalks/" + authUid),
         fields: encodeFields({
           auth_uid: authUid,
-          owner_user_id: ownerUserId
+          owner_user_id: ownerUserId,
+          provisioning_request_id: "prv_00000000-0000-4000-8000-000000000001",
+          created_at: new Date(NOW_MS).toISOString()
         })
       },
       currentDocument: { exists: false }
     });
     tx.stageWrite({
       update: {
-        name: documentName("user_accounts/linked-account-" + fixtureSuffix),
+        name: documentName("user_accounts/" + ownerUserId),
         fields: encodeFields({
           owner_user_id: ownerUserId,
+          canonical_user_id: "user123",
+          auth_uid: authUid,
           account_lifecycle_status: lifecycleStatus,
           actor_id: localActorId
         })
@@ -506,7 +510,7 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
   const sessionId = "host-linked-local-actor-session";
   const sessionDocumentId = "physical-host-linked-doc-001";
   const linkedAuthUid = "synthetic-auth-uid-local-host-001";
-  const linkedOwnerId = "synthetic-owner-local-host-001";
+  const linkedOwnerId = "usr1_" + "B".repeat(43);
   await seedLocalActorLinkedIdentity(client, {
     localActorId, authUid: linkedAuthUid, ownerUserId: linkedOwnerId
   });
@@ -573,7 +577,7 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
   const localActorId = "local_host_inactive_001";
   const sessionId = "host-linked-local-actor-inactive";
   const linkedAuthUid = "synthetic-auth-uid-local-host-inactive";
-  const linkedOwnerId = "synthetic-owner-local-host-inactive";
+  const linkedOwnerId = "usr1_" + "C".repeat(43);
   await seedLocalActorLinkedIdentity(client, {
     localActorId,
     authUid: linkedAuthUid,
