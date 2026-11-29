@@ -122,11 +122,36 @@ function assertExactKeys(value, expected, code) {
   }
 }
 
+function validateLocalActorStoreSnapshot(snapshot) {
+  assertExactKeys(snapshot, ["schema_version", "actor"], "LOCAL_ACTOR_SNAPSHOT_SHAPE_INVALID");
+  if (snapshot.schema_version !== 1) throw new TypeError("LOCAL_ACTOR_SNAPSHOT_VERSION_UNSUPPORTED");
+  if (snapshot.actor === null) return;
+  assertExactKeys(snapshot.actor, ["local_actor_id", "display_name", "created_at"], "LOCAL_ACTOR_RECORD_SHAPE_INVALID");
+  if (typeof snapshot.actor.local_actor_id !== "string" ||
+      !/^local_[A-Za-z0-9_-]+$/.test(snapshot.actor.local_actor_id)) {
+    throw new TypeError("LOCAL_ACTOR_SNAPSHOT_ID_INVALID");
+  }
+  if (typeof snapshot.actor.display_name !== "string" ||
+      !snapshot.actor.display_name.trim() ||
+      snapshot.actor.display_name !== snapshot.actor.display_name.trim()) {
+    throw new TypeError("LOCAL_ACTOR_SNAPSHOT_DISPLAY_NAME_INVALID");
+  }
+  if (!isIsoDateTime(snapshot.actor.created_at)) {
+    throw new TypeError("LOCAL_ACTOR_SNAPSHOT_CREATED_AT_INVALID");
+  }
+}
+
+function validateClientState(clientState) {
+  assertExactKeys(clientState, ["local_actor_store_v1"], "CLIENT_STATE_SHAPE_INVALID");
+  validateLocalActorStoreSnapshot(clientState.local_actor_store_v1);
+}
+
 export function createBackupPackage({
   recordsByCollection,
   schemaVersion = "1.1.0",
   createdAt = new Date().toISOString(),
-  backupId = randomUUID()
+  backupId = randomUUID(),
+  clientState
 }) {
   if (typeof schemaVersion !== "string" || !schemaVersion.trim()) {
     throw new TypeError("schemaVersion must be a non-empty string");
@@ -138,10 +163,14 @@ export function createBackupPackage({
 
   const canonicalRecords = stable(recordsByCollection);
   validateRecordsByCollection(canonicalRecords);
+  const hasClientState = clientState !== undefined;
+  const canonicalClientState = hasClientState ? stable(clientState) : undefined;
+  if (hasClientState) validateClientState(canonicalClientState);
   const payload = deepFreeze({
-    format: "BREWMAP_JSON_BACKUP_V1",
+    format: hasClientState ? "BREWMAP_JSON_BACKUP_V2" : "BREWMAP_JSON_BACKUP_V1",
     schema_version: schemaVersion,
     created_at: createdAt,
+    ...(hasClientState ? { client_state: canonicalClientState } : {}),
     records_by_collection: canonicalRecords
   });
   const manifest = deepFreeze({
@@ -165,16 +194,20 @@ export function verifyBackupPackage(backupPackage) {
     }
     const manifest = envelope.manifest;
     const payload = envelope.payload;
-    assertExactKeys(payload, ["format", "schema_version", "created_at", "records_by_collection"], "BACKUP_PAYLOAD_SHAPE_INVALID");
+    if (payload.format === "BREWMAP_JSON_BACKUP_V1") {
+      assertExactKeys(payload, ["format", "schema_version", "created_at", "records_by_collection"], "BACKUP_PAYLOAD_SHAPE_INVALID");
+    } else if (payload.format === "BREWMAP_JSON_BACKUP_V2") {
+      assertExactKeys(payload, ["format", "schema_version", "created_at", "client_state", "records_by_collection"], "BACKUP_PAYLOAD_SHAPE_INVALID");
+      validateClientState(payload.client_state);
+    } else {
+      return Object.freeze({ valid: false, reason: "FORMAT_UNSUPPORTED" });
+    }
     assertExactKeys(manifest, [
       "backup_manifest_id", "created_at", "backup_format", "checksum_algorithm",
       "file_checksum", "record_counts", "backup_status"
     ], "BACKUP_MANIFEST_SHAPE_INVALID");
     validateRecordsByCollection(payload.records_by_collection);
 
-    if (payload.format !== "BREWMAP_JSON_BACKUP_V1") {
-      return Object.freeze({ valid: false, reason: "FORMAT_UNSUPPORTED" });
-    }
     if (typeof payload.schema_version !== "string" || !payload.schema_version ||
         !isIsoDateTime(payload.created_at)) {
       return Object.freeze({ valid: false, reason: "BACKUP_PAYLOAD_METADATA_INVALID" });
@@ -204,7 +237,12 @@ export function verifyBackupPackage(backupPackage) {
     if (JSON.stringify(stable(counts)) !== JSON.stringify(stable(manifest.record_counts))) {
       return Object.freeze({ valid: false, reason: "RECORD_COUNT_MISMATCH" });
     }
-    return Object.freeze({ valid: true, reason: "CHECKSUM_VERIFIED", recordCounts: counts });
+    return Object.freeze({
+      valid: true,
+      reason: "CHECKSUM_VERIFIED",
+      recordCounts: counts,
+      ...(payload.format === "BREWMAP_JSON_BACKUP_V2" ? { hasClientState: true } : {})
+    });
   } catch (error) {
     return Object.freeze({
       valid: false,
@@ -240,7 +278,7 @@ export async function readBackupPackageFile({ filePath }) {
   return Object.freeze({ backupPackage, verification });
 }
 
-export function restoreBackupDryRun({ backupPackage, validateRecord } = {}) {
+export function restoreBackupDryRun({ backupPackage, validateRecord, validateClientState: validateClientStateFn } = {}) {
   if (typeof validateRecord !== "function") {
     throw new TypeError("validateRecord must be an explicit function");
   }
@@ -249,6 +287,7 @@ export function restoreBackupDryRun({ backupPackage, validateRecord } = {}) {
     return Object.freeze({ status: "REJECTED", writeCount: 0, reason: verification.reason, readyRecords: [] });
   }
   const readyRecords = [];
+  const readyClientState = [];
   const issues = [];
   for (const [collection, rows] of Object.entries(backupPackage.payload.records_by_collection)) {
     rows.forEach((record, index) => {
@@ -268,20 +307,51 @@ export function restoreBackupDryRun({ backupPackage, validateRecord } = {}) {
       }
     });
   }
+  if (backupPackage.payload.format === "BREWMAP_JSON_BACKUP_V2") {
+    if (typeof validateClientStateFn !== "function") {
+      issues.push({ scope: "client_state", key: "local_actor_store_v1", errors: [{ code: "CLIENT_STATE_VALIDATOR_REQUIRED" }] });
+    } else {
+      let errors;
+      try {
+        errors = validateClientStateFn({
+          key: "local_actor_store_v1",
+          snapshot: backupPackage.payload.client_state.local_actor_store_v1
+        });
+      } catch {
+        errors = [{ code: "CLIENT_STATE_VALIDATOR_FAILED" }];
+      }
+      if (!Array.isArray(errors)) {
+        issues.push({ scope: "client_state", key: "local_actor_store_v1", errors: [{ code: "CLIENT_STATE_VALIDATOR_CONTRACT_INVALID" }] });
+      } else if (errors.length) {
+        issues.push({ scope: "client_state", key: "local_actor_store_v1", errors });
+      } else {
+        readyClientState.push({
+          key: "local_actor_store_v1",
+          snapshot: backupPackage.payload.client_state.local_actor_store_v1
+        });
+      }
+    }
+  }
+  const rejectedRecordCount = issues.filter(issue => issue.scope !== "client_state").length;
   return Object.freeze({
     status: issues.length ? "REJECTED" : "READY_FOR_REVIEW",
     writeCount: 0,
-    sourceRecordCount: readyRecords.length + issues.length,
+    sourceRecordCount: readyRecords.length + rejectedRecordCount,
     readyRecordCount: readyRecords.length,
-    rejectedRecordCount: issues.length,
+    rejectedRecordCount,
+    readyClientStateCount: readyClientState.length,
     issues,
-    readyRecords
+    readyRecords,
+    readyClientState
   });
 }
 
-export async function restoreBackupToEmulator({ backupPackage, target, validateRecord } = {}) {
-  const dryRun = restoreBackupDryRun({ backupPackage, validateRecord });
+export async function restoreBackupToEmulator({ backupPackage, target, validateRecord, validateClientState: validateClientStateFn } = {}) {
+  const dryRun = restoreBackupDryRun({ backupPackage, validateRecord, validateClientState: validateClientStateFn });
   if (dryRun.status !== "READY_FOR_REVIEW") throw new Error(`RESTORE_DRY_RUN_REJECTED:${dryRun.status}`);
+  if (backupPackage.payload.format === "BREWMAP_JSON_BACKUP_V2") {
+    throw new Error("CLIENT_STATE_RESTORE_REQUIRES_LOCAL_STORAGE_PORT");
+  }
   if (typeof target?.projectId !== "string" || !target.projectId.startsWith("demo-") ||
       typeof target.assertEmulator !== "function" || typeof target.writeRecord !== "function") {
     throw new Error("EMULATOR_ONLY_RESTORE_TARGET_REQUIRED");
@@ -293,4 +363,42 @@ export async function restoreBackupToEmulator({ backupPackage, target, validateR
     writeCount += 1;
   }
   return Object.freeze({ status: "RESTORED_TO_EMULATOR", writeCount, projectId: target.projectId });
+}
+
+
+/**
+ * Restore only the Local Actor client-state section of a V2 backup.
+ * The supplied store owns conflict protection; this function never writes a
+ * Firestore collection or changes a different existing Local Actor ID.
+ */
+export function restoreBackupClientState({ backupPackage, localActorStore, validateRecord } = {}) {
+  if (backupPackage?.payload?.format !== "BREWMAP_JSON_BACKUP_V2") {
+    throw new Error("CLIENT_STATE_SECTION_REQUIRED");
+  }
+  if (typeof localActorStore?.restoreSnapshot !== "function") {
+    throw new TypeError("LOCAL_ACTOR_STORE_RESTORE_PORT_REQUIRED");
+  }
+  const dryRun = restoreBackupDryRun({
+    backupPackage,
+    validateRecord,
+    validateClientState: ({ key, snapshot }) => {
+      if (key !== "local_actor_store_v1") return [{ code: "CLIENT_STATE_KEY_UNSUPPORTED" }];
+      try {
+        validateLocalActorStoreSnapshot(snapshot);
+        return [];
+      } catch (error) {
+        return [{ code: error.message || "CLIENT_STATE_INVALID" }];
+      }
+    }
+  });
+  if (dryRun.status !== "READY_FOR_REVIEW") {
+    throw new Error(`CLIENT_STATE_RESTORE_DRY_RUN_REJECTED:${dryRun.status}`);
+  }
+  const snapshot = dryRun.readyClientState[0].snapshot;
+  const restored = localActorStore.restoreSnapshot(snapshot);
+  return Object.freeze({
+    status: restored ? "CLIENT_STATE_RESTORED_OR_ALREADY_PRESENT" : "CLIENT_STATE_EMPTY_NOOP",
+    key: "local_actor_store_v1",
+    localActorId: snapshot.actor?.local_actor_id || null
+  });
 }
