@@ -4,12 +4,16 @@ on:
   pull_request:
     paths:
       - "tools/local-actor/**"
+      - "public/modules/local-actor-store.mjs"
+      - "public/local-actor-preview.html"
       - ".github/workflows/local-actor-store.yml"
   push:
     branches:
       - "feat/local-actor-store-v1-20261129"
     paths:
       - "tools/local-actor/**"
+      - "public/modules/local-actor-store.mjs"
+      - "public/local-actor-preview.html"
       - ".github/workflows/local-actor-store.yml"
 
 permissions:
@@ -24,4 +28,4 @@ jobs:
         with:
           node-version: "22"
       - name: Run Local Actor store tests
-        run: node --test tools/local-actor/test/local-actor-store.test.mjs
+        run: node --test tools/local-actor/test/*.test.mjs
