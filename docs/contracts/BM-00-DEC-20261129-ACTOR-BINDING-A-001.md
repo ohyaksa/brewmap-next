@@ -4,7 +4,8 @@
 - Status: Draft implementation contract; not a schema amendment
 - Decision: A option selected by 00_10 on 2026-11-29
 - Scope: logical relation, injected physical adapter contract, demo Emulator proof
-- Explicit exclusions: BM-SDB Schema v1.1.0 change, DB v2.4 change, Production, migration, PR merge, deploy
+- Execution authority: on 2026-11-29, 00_10 received the user's broad approval to continue the required design, implementation, verification and release-preparation work until a genuine final user decision is needed.
+- Safety gate: physical Production locators, trusted Actor ID issuance/Writer, approved Actor.status policy, security/owner enforcement, backup/restore and rollback must be evidenced before Production data writes or migration. PR merge and deploy remain final release actions after these prerequisites and test gates are satisfied. No step-by-step approval is required for reversible design, code, documentation and demo Emulator work.
 
 ## 1. Decision and identity boundaries
 
@@ -22,7 +23,7 @@ The selected logical relation is:
 
 The D-05 account/auth addendum confirms USER_ACCOUNT as the authority entity and confirms that its physical locator and physical field storage are unresolved. BM-SDB Schema v1.1.0 defines Actor Master and BrewSession.owner_actor_id, but does not define USER_ACCOUNT.actor_id. No physical path or field mapper has been approved.
 
-Therefore this Draft does not modify BM-SDB Schema v1.1.0 or DB v2.4 and does not claim that `actor_id` is already persisted. The implementation uses injected locators/mappers; the default write mode is disabled. The write path can be enabled only against an attested `demo-*` Firestore Emulator, never a Production project.
+Therefore this Draft has not modified BM-SDB Schema v1.1.0 or DB v2.4 and does not claim that `actor_id` is already persisted. The user's broad approval permits further schema/physical design work when justified by evidence; it does not make an unverified physical path or field real. The implementation uses injected locators/mappers; the default write mode is disabled. The write path can be enabled only against an attested `demo-*` Firestore Emulator, never a Production project.
 
 ## 3. Proposed logical contract
 
@@ -71,3 +72,35 @@ This adapter does not create Actor Master records or issue IDs. A separate trust
 ## 7. Status
 
 The code and Emulator tests prove the adapter contract against synthetic demo paths only. They do not prove that the production USER_ACCOUNT path, actor_id field, Actor Writer, or Actor.status vocabulary exists. Physical production mapping remains BLOCKED pending separate schema/physical locator approval.
+
+
+## 8. Verification addendum — 2026-11-29 19:19 KST
+
+Latest tested branch HEAD: `1f62a11c65d8c8dc2d01ed9eccfee3a3625c5148`.
+
+GitHub Actions on this exact SHA:
+
+| Workflow | Run | Result |
+|---|---:|---:|
+| Timer Authority Worker | #86 / 46251754706 | Unit 44 PASS; Worker Emulator 3 PASS; HostSessionAuthority Emulator 3 PASS; A-binding Emulator 3 PASS |
+| DB Safety | #239 / 46251754711 | Unit 82 PASS; Auth/Firestore Emulator 2 PASS |
+
+Combined job totals: 137 PASS / 0 FAIL.
+
+New cases on this SHA:
+- Same account + same Actor retry returns the already-bound result and stages no additional write.
+- Two USER_ACCOUNT records concurrently attempting to bind the same Actor in the demo Firestore Emulator produce exactly one winner; only one account retains the Actor ID.
+
+Evidence limits:
+- All new USER_ACCOUNT/Actor documents and physical locators are synthetic demo fixtures and injected test dependencies.
+- The concurrent test is an Emulator test, not a production contention test.
+- The tests do not establish a production USER_ACCOUNT collection/document path, persisted `actor_id` field, trusted Actor ID issuer, Actor Master Writer, approved Actor.status token, BrewSession documentId locator, or live Security Rules.
+- The official BM-SDB Schema v1.1.0 and DB v2.4 files have not been modified by this PR.
+
+Next prerequisites:
+1. 02 must provide evidence for the existing USER_ACCOUNT and Crosswalk physical locators/mappers, or a precise design package for the minimum new physical structure.
+2. Identify or implement the trusted Actor ID issuer and Actor Master Writer; do not take actor_id from client/request payload.
+3. Approve Actor.status creation/use policy based on actual persisted data or a new policy decision.
+4. Prove BrewSession sessionId-to-documentId mapping and owner_actor_id FK validation in the HostSession transaction.
+5. Integrate the resolver into HostSessionAuthority and run no-write/fail-closed and successful-create Emulator tests against that exact code path.
+6. Complete backup/restore and rollback proof before any non-Emulator data change.
