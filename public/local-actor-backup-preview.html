@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#234b38">
+  <title>BrewMap Local Actor · Backup V2 Preview</title>
+  <style>
+    :root { color-scheme:light; font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:#1f2d25; background:#f4f7f4; }
+    * { box-sizing:border-box; }
+    body { margin:0; padding:22px 14px 40px; }
+    main { width:min(100%,720px); margin:0 auto; display:grid; gap:16px; }
+    header,.card { background:#fff; border:1px solid #dfe8e0; border-radius:16px; padding:clamp(18px,4vw,26px); box-shadow:0 8px 28px rgb(30 55 36 / 4%); }
+    .eyebrow { margin:0 0 7px; color:#66816d; font-size:11px; font-weight:750; letter-spacing:.12em; }
+    h1 { margin:0; font-size:clamp(23px,5vw,30px); line-height:1.25; }
+    h2 { margin:0; font-size:17px; }
+    p { line-height:1.65; }
+    .intro { margin:12px 0 0; color:#596b5e; font-size:14px; }
+    .card-head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:14px; }
+    .tag { flex:none; border-radius:99px; padding:5px 9px; background:#edf4ee; color:#315d3c; font-size:11px; font-weight:700; }
+    label { display:block; margin:0 0 7px; color:#405347; font-size:13px; font-weight:700; }
+    input[type="text"],input[type="file"] { width:100%; min-height:45px; padding:10px 12px; border:1px solid #cddbd0; border-radius:9px; background:white; color:#203026; font:inherit; font-size:14px; }
+    input:focus-visible,button:focus-visible { outline:3px solid #a6cfad; outline-offset:2px; }
+    button { min-height:44px; width:100%; margin-top:10px; padding:10px 14px; border:0; border-radius:9px; background:#315d40; color:#fff; font:inherit; font-size:14px; font-weight:750; cursor:pointer; }
+    button.secondary { border:1px solid #cddbd0; background:#fff; color:#315d40; }
+    button:disabled { cursor:not-allowed; opacity:.48; }
+    .profile { padding:13px 14px; border-radius:10px; background:#f0f5f0; }
+    .profile-label { margin:0; color:#6b7a6f; font-size:11px; }
+    .profile-name { margin:4px 0 0; font-size:18px; font-weight:750; overflow-wrap:anywhere; }
+    .status { min-height:22px; margin:12px 0 0; color:#586b5d; font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .status[data-kind="error"] { color:#a3352c; }
+    .status[data-kind="success"] { color:#23613a; }
+    .status[data-kind="warning"] { color:#875d16; }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .grid > div { min-width:0; }
+    .hint { margin:12px 0 0; color:#68776c; font-size:12px; line-height:1.6; }
+    .summary { display:grid; gap:8px; margin-top:13px; }
+    .summary-row { display:flex; justify-content:space-between; gap:14px; padding:8px 0; border-bottom:1px solid #e9eeea; font-size:13px; }
+    .summary-row span:first-child { color:#647368; }
+    .summary-row strong { text-align:right; overflow-wrap:anywhere; }
+    .warning-box { padding:13px 14px; background:#fbf8ef; border:1px solid #eee4c9; border-radius:10px; color:#665b3f; font-size:12px; line-height:1.65; }
+    [hidden] { display:none !important; }
+    footer { color:#78867b; font-size:11px; line-height:1.6; padding:0 4px; }
+    @media(max-width:560px) { .grid { grid-template-columns:1fr; } .card-head { align-items:flex-start; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">BREWMAP · ISOLATED PREVIEW</p>
+    <h1>로컬 프로필 및 Backup V2</h1>
+    <p class="intro">PR #32 Local Actor Store와 PR #33 Backup V2 패키지의 브라우저 연결을 확인하는 비운영 미리보기입니다. 기존 Hosting 시작 페이지와 v1.655 저장 데이터에는 연결하지 않습니다.</p>
+  </header>
+
+  <section class="card" aria-labelledby="profile-title">
+    <div class="card-head"><h2 id="profile-title">현재 브라우저 프로필</h2><span class="tag">Local Actor</span></div>
+    <form id="profile-form" novalidate>
+      <label for="display-name">프로필 표시 이름</label>
+      <input id="display-name" name="displayName" type="text" maxlength="40" autocomplete="nickname" required placeholder="예: 나의 커피 프로필">
+      <button id="create-profile" type="submit">로컬 프로필 만들기</button>
+    </form>
+    <div id="profile" class="profile" hidden>
+      <p class="profile-label">저장된 프로필 이름</p>
+      <p id="profile-name" class="profile-name"></p>
+    </div>
+    <p id="profile-status" class="status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="card" aria-labelledby="backup-title">
+    <div class="card-head"><h2 id="backup-title">Backup V2 내보내기</h2><span class="tag">SHA-256</span></div>
+    <p class="hint">현재 연결된 백업 대상은 Local Actor Store뿐입니다. DB 도메인 레코드 저장소는 아직 이 Preview에 연결하지 않았으므로, 이번 V2 파일은 빈 records_by_collection과 Local Actor client_state를 포함합니다.</p>
+    <button id="create-backup" type="button" disabled>Local Actor Backup V2 만들기</button>
+    <div id="backup-status" class="status" role="status" aria-live="polite"></div>
+    <div id="backup-summary" class="summary" hidden></div>
+    <button id="download-backup" class="secondary" type="button" hidden>검증된 JSON 백업 다운로드</button>
+  </section>
+
+  <section class="card" aria-labelledby="restore-title">
+    <div class="card-head"><h2 id="restore-title">Backup 파일 검증 및 복구</h2><span class="tag">Dry-run → Apply</span></div>
+    <label for="backup-file">JSON 백업 파일 선택</label>
+    <input id="backup-file" type="file" accept=".json,application/json">
+    <button id="validate-backup" class="secondary" type="button" disabled>패키지 검증 및 Dry-run</button>
+    <div id="restore-status" class="status" role="status" aria-live="polite"></div>
+    <div id="restore-summary" class="summary" hidden></div>
+    <button id="apply-restore" type="button" disabled>Local Actor 복구 적용</button>
+    <p class="hint">V2 파일만 Local Actor 복구를 지원합니다. 백업에 DB 레코드가 포함되어 있지만 이 Preview에 해당 DB 저장소가 연결되지 않은 경우 Dry-run은 거부합니다. Dry-run 단계에서는 어떤 데이터도 쓰지 않습니다.</p>
+  </section>
+
+  <div class="warning-box">
+    운영 데이터·Firebase Auth·Firestore·Cloud Actor·계정 연결은 사용하지 않습니다. 프로필 ID는 화면에 표시하지 않습니다. 손상된 저장 데이터는 자동 수정하지 않으며, 서로 다른 Local Actor ID를 덮어쓰지 않습니다.
+  </div>
+  <footer>Preview 전용 · Local Actor key: brewmap_local_actors_v1 · Legacy v1.655 keys 및 public/index.html은 변경하지 않음 · Galaxy 실기기 검증은 별도 필요</footer>
+</main>
+
+<script type="module">
+  import { createLocalActorStore } from "./modules/local-actor-store.mjs";
+  import {
+    createBackupPackageV2,
+    verifyBackupPackage,
+    restoreBackupDryRun,
+    restoreBackupClientState,
+    validateLocalActorStoreSnapshot
+  } from "./modules/backup-v2-client.mjs";
+
+  const byId = (id) => document.getElementById(id);
+  const profileForm = byId("profile-form");
+  const nameInput = byId("display-name");
+  const createProfile = byId("create-profile");
+  const profile = byId("profile");
+  const profileName = byId("profile-name");
+  const profileStatus = byId("profile-status");
+  const createBackupButton = byId("create-backup");
+  const backupStatus = byId("backup-status");
+  const backupSummary = byId("backup-summary");
+  const downloadBackup = byId("download-backup");
+  const backupFile = byId("backup-file");
+  const validateBackupButton = byId("validate-backup");
+  const restoreStatus = byId("restore-status");
+  const restoreSummary = byId("restore-summary");
+  const applyRestoreButton = byId("apply-restore");
+
+  let localActorStore = null;
+  let currentBackupPackage = null;
+  let pendingRestorePackage = null;
+  let generatedObjectUrl = null;
+
+  function setStatus(element, message, kind = "") {
+    element.textContent = message;
+    element.dataset.kind = kind;
+  }
+
+  function addSummaryRow(container, label, value) {
+    const row = document.createElement("div");
+    row.className = "summary-row";
+    const left = document.createElement("span");
+    const right = document.createElement("strong");
+    left.textContent = label;
+    right.textContent = String(value);
+    row.append(left, right);
+    container.append(row);
+  }
+
+  function showProfile(actor, message) {
+    profileName.textContent = actor.display_name;
+    profile.hidden = false;
+    profileForm.hidden = true;
+    createBackupButton.disabled = false;
+    setStatus(profileStatus, message, "success");
+  }
+
+  function recordValidator({ collection }) {
+    return [{ code: "DOMAIN_RECORD_REPOSITORY_NOT_CONNECTED", collection }];
+  }
+
+  function clientStateValidator({ key, snapshot }) {
+    if (key !== "local_actor_store_v1") return [{ code: "CLIENT_STATE_KEY_UNSUPPORTED" }];
+    try {
+      validateLocalActorStoreSnapshot(snapshot);
+      return [];
+    } catch (error) {
+      return [{ code: error.message || "CLIENT_STATE_INVALID" }];
+    }
+  }
+
+  function describeIssues(issues) {
+    return issues.map((issue) => {
+      const scope = issue.scope ? `${issue.scope}/${issue.key}` : `${issue.collection}[${issue.index}]`;
+      const codes = (issue.errors || []).map((error) => error.code || "INVALID").join(",");
+      return `${scope}: ${codes}`;
+    }).join("\n");
+  }
+
+  try {
+    localActorStore = createLocalActorStore({ storage: window.localStorage });
+    const actor = localActorStore.getCurrent();
+    if (actor) {
+      showProfile(actor, "기존 브라우저 Local Actor 프로필을 확인했습니다.");
+    } else {
+      setStatus(profileStatus, "이 브라우저에는 아직 로컬 프로필이 없습니다.");
+    }
+  } catch (error) {
+    nameInput.disabled = true;
+    createProfile.disabled = true;
+    createBackupButton.disabled = true;
+    setStatus(profileStatus, "저장된 프로필을 안전하게 읽을 수 없습니다. 기존 데이터를 보존하고 쓰기 동작을 중단했습니다.", "error");
+  }
+
+  profileForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!localActorStore) return;
+    const displayName = nameInput.value.trim();
+    if (!displayName) {
+      setStatus(profileStatus, "프로필 표시 이름을 입력하세요.", "error");
+      nameInput.focus();
+      return;
+    }
+    createProfile.disabled = true;
+    try {
+      const actor = localActorStore.getOrCreate({ displayName });
+      showProfile(actor, "로컬 프로필을 브라우저에 저장했습니다.");
+    } catch (error) {
+      setStatus(profileStatus, "프로필 저장에 실패했습니다. 기존 데이터를 보존했습니다.", "error");
+      createProfile.disabled = false;
+    }
+  });
+
+  createBackupButton.addEventListener("click", async () => {
+    if (!localActorStore?.getCurrent()) {
+      setStatus(backupStatus, "먼저 로컬 프로필을 생성하세요.", "error");
+      return;
+    }
+    createBackupButton.disabled = true;
+    downloadBackup.hidden = true;
+    backupSummary.hidden = true;
+    try {
+      currentBackupPackage = await createBackupPackageV2({
+        localActorStore,
+        recordsByCollection: {},
+        schemaVersion: "1.1.0"
+      });
+      const verification = await verifyBackupPackage(currentBackupPackage);
+      if (!verification.valid) throw new Error(`BACKUP_NOT_VERIFIED:${verification.reason}`);
+      const json = JSON.stringify(currentBackupPackage, null, 2);
+      if (generatedObjectUrl) URL.revokeObjectURL(generatedObjectUrl);
+      generatedObjectUrl = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+      const counts = verification.recordCounts;
+      backupSummary.replaceChildren();
+      addSummaryRow(backupSummary, "형식", currentBackupPackage.payload.format);
+      addSummaryRow(backupSummary, "체크섬", currentBackupPackage.manifest.file_checksum);
+      addSummaryRow(backupSummary, "도메인 레코드 수", Object.values(counts).reduce((sum, count) => sum + count, 0));
+      addSummaryRow(backupSummary, "Local Actor snapshot", "포함");
+      backupSummary.hidden = false;
+      downloadBackup.hidden = false;
+      setStatus(backupStatus, "Backup V2 생성 및 전체 payload SHA-256 검증을 완료했습니다.", "success");
+    } catch (error) {
+      setStatus(backupStatus, `백업 생성/검증 실패: ${error.code || error.message}`, "error");
+    } finally {
+      createBackupButton.disabled = false;
+    }
+  });
+
+  downloadBackup.addEventListener("click", () => {
+    if (!generatedObjectUrl) return;
+    const link = document.createElement("a");
+    link.href = generatedObjectUrl;
+    link.download = "brewmap-local-actor-backup-v2.json";
+    document.body.append(link);
+    link.click();
+    link.remove();
+  });
+
+  backupFile.addEventListener("change", () => {
+    validateBackupButton.disabled = !backupFile.files?.length;
+    applyRestoreButton.disabled = true;
+    pendingRestorePackage = null;
+    restoreSummary.hidden = true;
+    setStatus(restoreStatus, "");
+  });
+
+  validateBackupButton.addEventListener("click", async () => {
+    const file = backupFile.files?.[0];
+    if (!file) return;
+    validateBackupButton.disabled = true;
+    applyRestoreButton.disabled = true;
+    pendingRestorePackage = null;
+    restoreSummary.hidden = true;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const verification = await verifyBackupPackage(parsed);
+      if (!verification.valid) {
+        setStatus(restoreStatus, `체크섬/패키지 검증 실패: ${verification.reason}`, "error");
+        return;
+      }
+      if (parsed.payload.format !== "BREWMAP_JSON_BACKUP_V2") {
+        setStatus(restoreStatus, "V1 백업의 형식과 체크섬은 확인했지만, Local Actor snapshot이 없는 V1은 이 Preview에서 프로필 복구에 사용할 수 없습니다.", "warning");
+        return;
+      }
+      const dryRun = await restoreBackupDryRun({
+        backupPackage: parsed,
+        validateRecord: recordValidator,
+        validateClientState: clientStateValidator
+      });
+      restoreSummary.replaceChildren();
+      addSummaryRow(restoreSummary, "패키지 checksum", verification.reason);
+      addSummaryRow(restoreSummary, "전체 도메인 레코드", dryRun.sourceRecordCount);
+      addSummaryRow(restoreSummary, "검증된 Local Actor snapshot", dryRun.readyClientStateCount);
+      addSummaryRow(restoreSummary, "쓰기 횟수", dryRun.writeCount);
+      restoreSummary.hidden = false;
+      if (dryRun.status !== "READY_FOR_REVIEW") {
+        setStatus(restoreStatus, `Dry-run 거부: ${describeIssues(dryRun.issues)}`, "error");
+        return;
+      }
+      pendingRestorePackage = parsed;
+      applyRestoreButton.disabled = false;
+      setStatus(restoreStatus, "전체 패키지 Dry-run 통과. 아직 저장 공간에는 아무것도 쓰지 않았습니다.", "success");
+    } catch (error) {
+      setStatus(restoreStatus, `검증 실패: ${error.code || error.message}`, "error");
+    } finally {
+      validateBackupButton.disabled = !backupFile.files?.length;
+    }
+  });
+
+  applyRestoreButton.addEventListener("click", async () => {
+    if (!pendingRestorePackage || !localActorStore) return;
+    applyRestoreButton.disabled = true;
+    try {
+      const result = await restoreBackupClientState({
+        backupPackage: pendingRestorePackage,
+        localActorStore,
+        validateRecord: recordValidator
+      });
+      const actor = localActorStore.getCurrent();
+      if (actor) showProfile(actor, "백업의 Local Actor 프로필을 확인했습니다.");
+      setStatus(restoreStatus, `복구 결과: ${result.status}. 내부 식별자는 표시하지 않습니다.`, "success");
+    } catch (error) {
+      const code = error.code || error.message;
+      setStatus(restoreStatus, `복구 실패: ${code}. 원본 백업 파일은 변경하지 않았습니다. 저장 공간 오류라면 공간을 확보한 뒤 재시도할 수 있습니다.`, "error");
+      applyRestoreButton.disabled = code.includes("LOCAL_ACTOR_RESTORE_CONFLICT");
+    }
+  });
+</script>
+</body>
+</html>
