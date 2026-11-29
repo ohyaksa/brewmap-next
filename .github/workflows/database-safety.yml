@@ -35,6 +35,8 @@ jobs:
         run: npm test
       - name: Pinned Local Actor Store browser-storage contract tests
         run: node --test ../../.deps/local-actor/tools/local-actor/test/local-actor-store.test.mjs
+      - name: Browser localStorage SecurityError and QuotaExceededError tests
+        run: node --test test/local-actor-browser-storage.integration.mjs
       - name: Local Actor backup integration against PR #32 source
         run: node --test test/local-actor-backup-adapter.integration.mjs
       - name: Firestore and Auth Emulator tests
