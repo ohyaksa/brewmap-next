@@ -75,7 +75,11 @@ function buildAdapter({ authUid = "uid-a", initialActorStatus = async () => "ACT
       userAccountsByOwnerUserIdQuery: ({ ownerUserId }) => querySpec("user_accounts", "owner_user_id", ownerUserId),
       userAccountsByActorIdQuery: ({ actorId: id }) => querySpec("user_accounts", "actor_id", id),
       actorMasterDocument: ({ actorId: id }) => "actors/" + id,
-      actorMasterDocumentName: ({ actorId: id }) => `projects/${projectId}/databases/${databaseId}/documents/actors/${id}`
+      actorMasterDocumentName: ({ actorId: id }) => `projects/${projectId}/databases/${databaseId}/documents/actors/${id}`,
+      identityCrosswalkByAuthUidQuery: ({ authUid: id }) =>
+        querySpec("identity_crosswalks", "auth_uid", id),
+      identityCrosswalkByOwnerUserIdQuery: ({ ownerUserId: id }) =>
+        querySpec("identity_crosswalks", "owner_user_id", id)
     },
     mappers: {
       userAccountFromDocument: d => ({
@@ -90,16 +94,13 @@ function buildAdapter({ authUid = "uid-a", initialActorStatus = async () => "ACT
       mapActorBindingUpdate: ({ accountDocumentName, actorId: id }) => ({
         update: { name: accountDocumentName, fields: { actor_id: fsString(id) } },
         updateMask: { fieldPaths: ["actor_id"] }
+      }),
+      identityCrosswalkFromDocument: d => ({
+        authUid: d.fields.auth_uid?.stringValue,
+        ownerUserId: d.fields.owner_user_id?.stringValue
       })
     },
     getAuthenticatedUid: async () => authUid,
-    resolveOwnerUserIdInTransaction: async ({ tx, authUid: trustedUid }) => {
-      const docs = await tx.runQuery(querySpec("identity_crosswalks", "auth_uid", trustedUid));
-      if (docs.length !== 1 || !docs[0].fields.owner_user_id?.stringValue) {
-        throw new Error("IDENTITY_CROSSWALK_NOT_UNIQUE");
-      }
-      return docs[0].fields.owner_user_id.stringValue;
-    },
     getInitialActorStatus: initialActorStatus,
     verifyActorStatus: async ({ actorId: id, status, creating }) =>
       statusVerifier({ actorId: id, status, creating }),
