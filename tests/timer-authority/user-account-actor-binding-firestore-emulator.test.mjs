@@ -195,7 +195,9 @@ test("Firestore Emulator: Local Actor linking creates same-ID Actor Master and U
     const actorResponse = await emulatorFetch(
       `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/${localId}`
     );
-    assert.equal(actorResponse.ok, true, await actorResponse.text());
+    if (!actorResponse.ok) {
+      throw new Error("LOCAL_ACTOR_MASTER_READ_FAILED:" + await actorResponse.text());
+    }
     const actor = await actorResponse.json();
     assert.equal(actor.fields.actor_id.stringValue, localId);
     assert.equal(actor.fields.actor_type.stringValue, "person");
