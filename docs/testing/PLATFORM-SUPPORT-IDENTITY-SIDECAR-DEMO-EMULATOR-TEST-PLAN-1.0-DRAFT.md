@@ -129,12 +129,13 @@ Record exact branch/HEAD SHA, Demo project ID, emulator/tool versions, configura
 
 | Test group | Result | Evidence / limitation |
 |---|---|---|
-| JSON Schema Draft 2020-12 syntax/meta validation | JSON syntax PASS; Draft meta-validation NOT RUN | JSON.parse succeeds; an independent Draft 2020-12 meta-schema validator has not been run |
-| Targeted UID pattern fixtures | PASS — 5/5 valid, 8/8 invalid | Static JavaScript regex checks against schema patterns; does not execute a JSON Schema validator or runtime implementation |
+| JSON Schema Draft 2020-12 syntax/meta validation | PASS | Exact GitHub Blob `e223b5fa741fe5d2c8837d0f38f5176ed3365047`; Python `jsonschema` 4.26.0 `Draft202012Validator.check_schema(schema)` PASS. Repro command: `python -c 'import json,jsonschema; s=json.load(open("docs/contracts/platform-support-identity-sidecar-schema-1.0-draft.json", encoding="utf-8")); jsonschema.Draft202012Validator.check_schema(s); print("PASS")'`. JSON load and Draft meta-validation are separate checks. |
+| Targeted UID JSON Schema fixtures | PASS — valid 5/5, invalid 8/8 rejected | Python `Draft202012Validator` against `AuthUid`; covers empty, slash, embedded slash, `.`, `..`, `__reserved__`, `__id0__`, 129-character UID and 128-code-point boundary. Does not prove UTF-8 byte or malformed-surrogate Runtime checks. |
 | Runtime preflight and transactionEntryCount=0 proof | NOT RUN / current PR #38 audit FAIL | Public resolver starts transaction before complete document ID validation; see contract §9.1 |
-| Runtime unpaired-surrogate / 1,501-byte segment validation | NOT RUN | 03_4 runtime implementation required |
-| UUIDv4 schema pattern fixtures | PASS — 1/1 valid, 3/3 invalid; caller-supplied runtime NOT RUN | Schema regex enforces version/variant; D-05 generator is UUIDv4, but supplied requestId is not currently validated |
-| last_error_code schema/source regex alignment | PASS — schema regex/length match D-05 SAFE_REASON; runtime NOT RUN | Both specify /^[A-Z0-9_]{1,64}$/ and lengths 1–64 |
+| JSON Schema boundary: malformed surrogate / UTF-8 byte count | EXPECTED SCHEMA LIMITATION; Runtime NOT RUN | JSON Schema accepts a lone-surrogate Python string and a 376-emoji (1,504-byte) generic segment because schema string length is code points, not UTF-8 bytes. Runtime MUST reject malformed UTF-16 and >1,500 UTF-8 bytes before Transaction. For Auth UID, maxLength=128 code points implies at most 512 UTF-8 bytes, but Runtime must still enforce the explicit byte rule. |
+| owner_user_id canonical-format JSON Schema fixtures | PASS — valid 1/1, invalid 1/1 rejected | Exact 48-char `usr1_` + 43-char unpadded Base64URL pattern; last character restricted to `AEIMQUYcgkosw048`, enforcing canonical trailing pad bits. Runtime HMAC output validation NOT RUN. |
+| UUIDv4 JSON Schema fixtures | PASS — valid 1/1, invalid 3/3 rejected; caller-supplied runtime NOT RUN | Exact schema pattern enforces canonical lowercase UUIDv4, version nibble 4 and variant 8/9/a/b. D-05 generator is UUIDv4, but caller-supplied requestId runtime validation remains unverified. |
+| last_error_code schema/source regex alignment | PASS | JSON Schema `^[A-Z0-9_]{1,64}$`, minLength 1/maxLength 64; D-05 `SAFE_REASON` exact same predicate. Runtime implementation NOT RUN. |
 | Master MFA outside retryable transaction | SOURCE REVIEW PASS | D-05 service invokes assertMasterMfa before requests.claim; not proof of deployed Writer |
 | FAILED lease fencing / atomic two-document rollback | NOT RUN / existing D-05 service gap | Current D-05 finally release omits generation; atomic Writer is not implemented |
 | Demo Firestore Emulator provisioning transaction tests | NOT RUN | No Provisioning Writer is authorized or present in this task |
