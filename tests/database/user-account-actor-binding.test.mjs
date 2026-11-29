@@ -149,3 +149,143 @@ test("same Actor binding retry is idempotent and stages no additional write", as
   assert.equal(result.result.replayed, true);
   assert.equal(writes.length, 0);
 });
+
+
+test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT binding atomically using trusted UID context", async () => {
+  const localActorId = "local-existing-actor-001";
+  const accountDocumentName = "projects/demo-brewmap-next/databases/(default)/documents/user_accounts/account-1";
+  const actorDocumentName = "projects/demo-brewmap-next/databases/(default)/documents/actors/" + localActorId;
+  const accountDocument = {
+    name: accountDocumentName,
+    fields: { owner_user_id: { stringValue: OWNER } }
+  };
+  const pendingWrites = [];
+  let transactionOwnerInput = null;
+  const tx = {
+    async getDocument({ documentPath }) {
+      assert.equal(documentPath, "actors/" + localActorId);
+      return null;
+    },
+    async runQuery(spec) {
+      const field = spec.structuredQuery.where.fieldFilter.field.fieldPath;
+      const value = spec.structuredQuery.where.fieldFilter.value.stringValue;
+      if (spec.collectionId === "user_accounts" && field === "owner_user_id" && value === OWNER) {
+        return [accountDocument];
+      }
+      if (spec.collectionId === "user_accounts" && field === "actor_id") return [];
+      if (spec.collectionId === "identity_crosswalks" && field === "auth_uid" && value === "uid-trusted") {
+        return [{
+          name: "projects/demo-brewmap-next/databases/(default)/documents/identity_crosswalks/xw-1",
+          fields: {
+            auth_uid: { stringValue: "uid-trusted" },
+            owner_user_id: { stringValue: OWNER }
+          }
+        }];
+      }
+      return [];
+    },
+    stageWrite(write) { pendingWrites.push(write); }
+  };
+  const transactionClient = {
+    async runTransaction(work) {
+      const result = await work(tx);
+      return { result, commit: pendingWrites.length ? { ok: true } : null };
+    }
+  };
+  const adapter = createUserAccountActorBindingAdapter({
+    transactionClient,
+    locators: {
+      userAccountsByOwnerUserIdQuery: ({ ownerUserId }) => querySpec("user_accounts", "owner_user_id", ownerUserId),
+      userAccountsByActorIdQuery: ({ actorId }) => querySpec("user_accounts", "actor_id", actorId),
+      actorMasterDocument: ({ actorId }) => "actors/" + actorId,
+      actorMasterDocumentName: ({ actorId }) =>
+        "projects/demo-brewmap-next/databases/(default)/documents/actors/" + actorId
+    },
+    mappers: {
+      userAccountFromDocument: document => ({
+        ownerUserId: document.fields.owner_user_id?.stringValue,
+        actorId: document.fields.actor_id?.stringValue || null
+      }),
+      actorMasterFromDocument: document => ({
+        actorId: document.fields.actor_id?.stringValue,
+        actorType: document.fields.actor_type?.stringValue,
+        status: document.fields.status?.stringValue
+      }),
+      mapActorBindingUpdate: ({ accountDocumentName: name, actorId }) => ({
+        update: { name, fields: { actor_id: { stringValue: actorId } } },
+        updateMask: { fieldPaths: ["actor_id"] }
+      })
+    },
+    getAuthenticatedUid: async () => "uid-trusted",
+    resolveOwnerUserIdInTransaction: async ({ tx: activeTx, authUid }) => {
+      transactionOwnerInput = { tx: activeTx, authUid };
+      const matches = await activeTx.runQuery(querySpec("identity_crosswalks", "auth_uid", authUid));
+      assert.equal(matches.length, 1);
+      return matches[0].fields.owner_user_id.stringValue;
+    },
+    getInitialActorStatus: async ({ actorId }) => {
+      assert.equal(actorId, localActorId);
+      return "ACTIVE";
+    },
+    verifyActorStatus: async ({ actorId, status }) => actorId === localActorId && status === "ACTIVE",
+    assertEmulatorTarget: async () => true,
+    now: () => new Date("2026-11-29T10:00:00.000Z"),
+    writeMode: "emulator-only"
+  });
+
+  const outcome = await adapter.ensureAndBindLocalActor({
+    localActorId,
+    displayName: "Home Profile"
+  });
+
+  assert.deepEqual(outcome.result, {
+    authUid: "uid-trusted",
+    ownerUserId: OWNER,
+    actorId: localActorId,
+    actorCreated: true,
+    bindingCreated: true,
+    replayed: false
+  });
+  assert.equal(transactionOwnerInput.authUid, "uid-trusted");
+  assert.equal(transactionOwnerInput.tx, tx);
+  assert.equal(pendingWrites.length, 2, "Actor Master and account binding must be one atomic write set");
+  const actorWrite = pendingWrites.find(write => write.update.name === actorDocumentName);
+  const accountWrite = pendingWrites.find(write => write.update.name === accountDocumentName);
+  assert.ok(actorWrite);
+  assert.ok(accountWrite);
+  assert.deepEqual(actorWrite.currentDocument, { exists: false });
+  assert.equal(actorWrite.update.fields.actor_id.stringValue, localActorId);
+  assert.equal(actorWrite.update.fields.actor_type.stringValue, "person");
+  assert.equal(actorWrite.update.fields.display_name.stringValue, "Home Profile");
+  assert.equal(actorWrite.update.fields.status.stringValue, "ACTIVE");
+  assert.equal(actorWrite.update.fields.created_at.timestampValue, "2026-11-29T10:00:00.000Z");
+  assert.deepEqual(accountWrite.updateMask.fieldPaths, ["actor_id"]);
+  assert.equal(accountWrite.update.fields.actor_id.stringValue, localActorId);
+});
+
+test("Local Actor account-link ignores caller-supplied owner IDs and fails closed without trusted identity dependencies", async () => {
+  const localActorId = "local-existing-actor-002";
+  const transactionClient = { runTransaction: async () => { throw new Error("transaction must not start"); } };
+  const adapter = createUserAccountActorBindingAdapter({
+    transactionClient,
+    locators: {
+      userAccountsByOwnerUserIdQuery: () => querySpec("user_accounts", "owner_user_id", OWNER),
+      userAccountsByActorIdQuery: () => querySpec("user_accounts", "actor_id", localActorId),
+      actorMasterDocument: () => "actors/" + localActorId,
+      actorMasterDocumentName: () => "projects/demo-brewmap-next/databases/(default)/documents/actors/" + localActorId
+    },
+    mappers: {
+      userAccountFromDocument: () => ({ ownerUserId: OWNER, actorId: null }),
+      actorMasterFromDocument: () => ({ actorId: localActorId, actorType: "person", status: "ACTIVE" }),
+      mapActorBindingUpdate: () => ({})
+    },
+    verifyActorStatus: async () => true,
+    assertEmulatorTarget: async () => true,
+    writeMode: "emulator-only"
+  });
+
+  await assert.rejects(
+    adapter.ensureAndBindLocalActor({ localActorId, displayName: "Home", ownerUserId: "attacker-selected-owner" }),
+    /TRUSTED_AUTH_OWNER_RESOLVER_REQUIRED/
+  );
+});
