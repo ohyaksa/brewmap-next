@@ -63,8 +63,10 @@ function requireActorBindingWrite(write, accountDocumentName, actorId) {
  * explicitly attested demo Firestore Emulator. No physical path is guessed:
  * every locator and mapper is injected by the physical-schema owner.
  *
- * Actor ID issuance and Actor Master creation are deliberately separate ports.
- * The actorId passed here must come from a trusted issuer, never request data.
+ * Local Actor ID continuity follows DEC-D: the actorId passed here must be the
+ * exact pre-existing Local Actor ID obtained by the trusted account-link flow.
+ * It is only an identity handle, never proof of owner scope. Do not mint a
+ * replacement Cloud Actor ID; ownerUserId must come from trusted UID mapping.
  */
 export function createUserAccountActorBindingAdapter({
   transactionClient,
@@ -172,7 +174,7 @@ export function createUserAccountActorBindingAdapter({
 
     async bindActorToUserAccount({ ownerUserId, actorId } = {}) {
       requiredText(ownerUserId, "OWNER_USER_ID_REQUIRED");
-      requiredText(actorId, "TRUSTED_ACTOR_ID_REQUIRED");
+      requiredText(actorId, "LOCAL_ACTOR_ID_REQUIRED");
       if (writeMode !== "emulator-only") {
         throw new Error("USER_ACCOUNT_ACTOR_WRITE_DISABLED_PENDING_SCHEMA_APPROVAL");
       }
