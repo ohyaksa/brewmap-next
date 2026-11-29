@@ -43,15 +43,15 @@ async function seed({ status = "REQUESTED", generation = 0, leaseOwner = null, e
       account_lifecycle_status: "PENDING_ACTIVATION", auth_uid: null, actor_id: null,
       active_provisioning_request_id: leaseOwner ? REQUEST : null,
       provisioning_lease_owner_id: leaseOwner,
-      provisioning_lease_expires_at: expires === null ? null : Firestore.Timestamp.fromMillis(expires),
+      provisioning_lease_expires_at: expires === null ? null : Timestamp.fromMillis(expires),
       provisioning_lease_generation: generation,
-      created_at: Firestore.FieldValue.serverTimestamp(), updated_at: Firestore.FieldValue.serverTimestamp()
+      created_at: FieldValue.serverTimestamp(), updated_at: FieldValue.serverTimestamp()
     });
     tx.create(request, {
       request_id: REQUEST, owner_user_id: OWNER, canonical_user_id: "user123",
       status, auth_uid: null, attempt_count: 0, claim_generation: generation,
-      last_error_code: null, created_at: Firestore.FieldValue.serverTimestamp(),
-      updated_at: Firestore.FieldValue.serverTimestamp(), completed_at: null
+      last_error_code: null, created_at: FieldValue.serverTimestamp(),
+      updated_at: FieldValue.serverTimestamp(), completed_at: null
     });
   });
 }
