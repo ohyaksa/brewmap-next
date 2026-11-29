@@ -64,7 +64,7 @@ async function seed(path, fields) {
   });
   if (!response.ok) throw new Error("EMULATOR_SEED_FAILED:" + await response.text());
 }
-function buildAdapter() {
+function buildAdapter({ authUid = "uid-a", initialActorStatus = async () => "ACTIVE", statusVerifier = async ({ status }) => status === "ACTIVE", now = () => new Date("2026-11-29T10:00:00.000Z") } = {}) {
   const transactionClient = createFirestoreRestTransactionClient({
     projectId, databaseId, getAccessToken: async () => "owner-a-test-token", apiRoot,
     fetchImpl: emulatorFetch
@@ -74,7 +74,8 @@ function buildAdapter() {
     locators: {
       userAccountsByOwnerUserIdQuery: ({ ownerUserId }) => querySpec("user_accounts", "owner_user_id", ownerUserId),
       userAccountsByActorIdQuery: ({ actorId: id }) => querySpec("user_accounts", "actor_id", id),
-      actorMasterDocument: ({ actorId: id }) => "actors/" + id
+      actorMasterDocument: ({ actorId: id }) => "actors/" + id,
+      actorMasterDocumentName: ({ actorId: id }) => `projects/${projectId}/databases/${databaseId}/documents/actors/${id}`
     },
     mappers: {
       userAccountFromDocument: d => ({
@@ -91,8 +92,19 @@ function buildAdapter() {
         updateMask: { fieldPaths: ["actor_id"] }
       })
     },
-    verifyActorStatus: async ({ actorId: id, status }) => id === actorId && status === "ACTIVE",
+    getAuthenticatedUid: async () => authUid,
+    resolveOwnerUserIdInTransaction: async ({ tx, authUid: trustedUid }) => {
+      const docs = await tx.runQuery(querySpec("identity_crosswalks", "auth_uid", trustedUid));
+      if (docs.length !== 1 || !docs[0].fields.owner_user_id?.stringValue) {
+        throw new Error("IDENTITY_CROSSWALK_NOT_UNIQUE");
+      }
+      return docs[0].fields.owner_user_id.stringValue;
+    },
+    getInitialActorStatus: initialActorStatus,
+    verifyActorStatus: async ({ actorId: id, status, creating }) =>
+      statusVerifier({ actorId: id, status, creating }),
     assertEmulatorTarget: async () => projectId.startsWith("demo-"),
+    now,
     writeMode: "emulator-only"
   });
 }
@@ -156,6 +168,129 @@ test("Firestore Emulator: concurrent binding of one Actor to two accounts has ex
     const storedBindings = await Promise.all([readActorId(accountPath), readActorId(otherAccountPath)]);
     assert.equal(storedBindings.filter(value => value === actorId).length, 1,
       "exactly one USER_ACCOUNT document may persist the Actor ID");
+  } finally {
+    await clearDatabase();
+  }
+});
+
+
+test("Firestore Emulator: Local Actor linking creates same-ID Actor Master and USER_ACCOUNT binding atomically, then retries idempotently", async () => {
+  await clearDatabase();
+  const localId = "local-existing-actor-001";
+  const xwalkPath = "identity_crosswalks/xw-a";
+  try {
+    await seed(accountPath, { owner_user_id: fsString(ownerId) });
+    await seed(xwalkPath, { auth_uid: fsString("uid-a"), owner_user_id: fsString(ownerId) });
+
+    const adapter = buildAdapter();
+    const result = await adapter.ensureAndBindLocalActor({
+      localActorId: localId,
+      displayName: "Home Profile"
+    });
+    assert.equal(result.result.actorId, localId);
+    assert.equal(result.result.actorCreated, true);
+    assert.equal(result.result.bindingCreated, true);
+    assert.equal(result.result.replayed, false);
+
+    const actorResponse = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/${localId}`
+    );
+    assert.equal(actorResponse.ok, true, await actorResponse.text());
+    const actor = await actorResponse.json();
+    assert.equal(actor.fields.actor_id.stringValue, localId);
+    assert.equal(actor.fields.actor_type.stringValue, "person");
+    assert.equal(actor.fields.display_name.stringValue, "Home Profile");
+    assert.equal(actor.fields.status.stringValue, "ACTIVE");
+    assert.equal(actor.fields.created_at.timestampValue, "2026-11-29T10:00:00.000Z");
+
+    const accountResponse = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
+    );
+    const account = await accountResponse.json();
+    assert.equal(account.fields.actor_id.stringValue, localId);
+
+    const replay = await adapter.ensureAndBindLocalActor({
+      localActorId: localId,
+      displayName: "Home Profile"
+    });
+    assert.equal(replay.result.replayed, true);
+    assert.equal(replay.result.actorCreated, false);
+    assert.equal(replay.result.bindingCreated, false);
+  } finally {
+    await clearDatabase();
+  }
+});
+
+test("Firestore Emulator: unapproved Actor status blocks Actor Master and USER_ACCOUNT writes", async () => {
+  await clearDatabase();
+  const localId = "local-status-blocked-001";
+  try {
+    await seed(accountPath, { owner_user_id: fsString(ownerId) });
+    await seed("identity_crosswalks/xw-a", {
+      auth_uid: fsString("uid-a"),
+      owner_user_id: fsString(ownerId)
+    });
+
+    const adapter = buildAdapter({
+      initialActorStatus: async () => "UNAPPROVED_STATUS",
+      statusVerifier: async () => false
+    });
+    await assert.rejects(
+      adapter.ensureAndBindLocalActor({ localActorId: localId, displayName: "Home Profile" }),
+      /ACTOR_STATUS_UNVERIFIED/
+    );
+
+    const actorRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/${localId}`
+    );
+    assert.equal(actorRead.status, 404);
+
+    const accountRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
+    );
+    const account = await accountRead.json();
+    assert.equal(account.fields.actor_id, undefined);
+  } finally {
+    await clearDatabase();
+  }
+});
+
+test("Firestore Emulator: concurrent same Local Actor ID linking has exactly one winning account", async () => {
+  await clearDatabase();
+  const localId = "local-concurrent-actor-001";
+  try {
+    await seed(accountPath, { owner_user_id: fsString(ownerId) });
+    await seed(otherAccountPath, { owner_user_id: fsString("owner-b") });
+    await seed("identity_crosswalks/xw-a", {
+      auth_uid: fsString("uid-a"),
+      owner_user_id: fsString(ownerId)
+    });
+    await seed("identity_crosswalks/xw-b", {
+      auth_uid: fsString("uid-b"),
+      owner_user_id: fsString("owner-b")
+    });
+
+    const first = buildAdapter({ authUid: "uid-a" });
+    const second = buildAdapter({ authUid: "uid-b" });
+    const outcomes = await Promise.allSettled([
+      first.ensureAndBindLocalActor({ localActorId: localId, displayName: "First" }),
+      second.ensureAndBindLocalActor({ localActorId: localId, displayName: "Second" })
+    ]);
+
+    assert.equal(outcomes.filter(item => item.status === "fulfilled").length, 1,
+      "only one authenticated owner may claim the same Local Actor ID");
+    const readActorId = async path => {
+      const response = await emulatorFetch(
+        `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${path}`
+      );
+      return response.status === 404 ? null : (await response.json()).fields.actor_id?.stringValue || null;
+    };
+    const accountBindings = await Promise.all([readActorId(accountPath), readActorId(otherAccountPath)]);
+    assert.equal(accountBindings.filter(value => value === localId).length, 1);
+    const actorResponse = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/${localId}`
+    );
+    assert.equal(actorResponse.ok, true);
   } finally {
     await clearDatabase();
   }
