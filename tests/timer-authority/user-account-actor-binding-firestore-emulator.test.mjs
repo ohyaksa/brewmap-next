@@ -64,7 +64,7 @@ async function seed(path, fields) {
   });
   if (!response.ok) throw new Error("EMULATOR_SEED_FAILED:" + await response.text());
 }
-function buildAdapter({ authUid = "uid-a", initialActorStatus = async () => "ACTIVE", statusVerifier = async ({ status }) => status === "ACTIVE", now = () => new Date("2026-11-29T10:00:00.000Z") } = {}) {
+function buildAdapter({ authUid = "uid-a", initialActorStatus = async () => "ACTIVE", statusVerifier = async ({ status }) => status === "ACTIVE", now = () => new Date("2026-11-29T10:00:00.000Z"), accountOwnerQueryField = "owner_user_id", crosswalkForwardQueryField = "auth_uid", crosswalkReverseQueryField = "owner_user_id" } = {}) {
   const transactionClient = createFirestoreRestTransactionClient({
     projectId, databaseId, getAccessToken: async () => "owner-a-test-token", apiRoot,
     fetchImpl: emulatorFetch
@@ -72,14 +72,14 @@ function buildAdapter({ authUid = "uid-a", initialActorStatus = async () => "ACT
   return createUserAccountActorBindingAdapter({
     transactionClient,
     locators: {
-      userAccountsByOwnerUserIdQuery: ({ ownerUserId }) => querySpec("user_accounts", "owner_user_id", ownerUserId),
+      userAccountsByOwnerUserIdQuery: ({ ownerUserId }) => querySpec("user_accounts", accountOwnerQueryField, ownerUserId),
       userAccountsByActorIdQuery: ({ actorId: id }) => querySpec("user_accounts", "actor_id", id),
       actorMasterDocument: ({ actorId: id }) => "actors/" + id,
       actorMasterDocumentName: ({ actorId: id }) => `projects/${projectId}/databases/${databaseId}/documents/actors/${id}`,
       identityCrosswalkByAuthUidQuery: ({ authUid: id }) =>
-        querySpec("identity_crosswalks", "auth_uid", id),
+        querySpec("identity_crosswalks", crosswalkForwardQueryField, id),
       identityCrosswalkByOwnerUserIdQuery: ({ ownerUserId: id }) =>
-        querySpec("identity_crosswalks", "owner_user_id", id)
+        querySpec("identity_crosswalks", crosswalkReverseQueryField, id)
     },
     mappers: {
       userAccountFromDocument: d => ({
@@ -574,6 +574,123 @@ test("Firestore Emulator: missing Actor Master behind USER_ACCOUNT binding block
       `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${actorPath}`
     );
     assert.equal(actorRead.status, 404);
+  } finally {
+    await clearDatabase();
+  }
+});
+
+
+test("Firestore Emulator: Crosswalk forward field mismatch blocks linking without Actor or account writes", async () => {
+  await clearDatabase();
+  const localId = "local_crosswalk_forward_mismatch_001";
+  try {
+    await seed(accountPath, {
+      owner_user_id: fsString(ownerId),
+      account_lifecycle_status: fsString("ACTIVE")
+    });
+    await seed("identity_crosswalks/xw-forward-mismatch", {
+      auth_uid: fsString("uid-other"),
+      lookup_auth_uid: fsString("uid-a"),
+      owner_user_id: fsString(ownerId)
+    });
+
+    const adapter = buildAdapter({
+      authUid: "uid-a",
+      crosswalkForwardQueryField: "lookup_auth_uid"
+    });
+    await assert.rejects(
+      adapter.ensureAndBindLocalActor({ localActorId: localId, displayName: "Forward Mismatch" }),
+      /IDENTITY_CROSSWALK_AUTH_UID_MISMATCH/
+    );
+
+    const actorRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/${localId}`
+    );
+    assert.equal(actorRead.status, 404);
+    const accountRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
+    );
+    const account = await accountRead.json();
+    assert.equal(account.fields.actor_id, undefined);
+  } finally {
+    await clearDatabase();
+  }
+});
+
+test("Firestore Emulator: Crosswalk reverse field mismatch blocks linking without writes", async () => {
+  await clearDatabase();
+  const localId = "local_crosswalk_reverse_mismatch_001";
+  try {
+    await seed(accountPath, {
+      owner_user_id: fsString(ownerId),
+      account_lifecycle_status: fsString("ACTIVE")
+    });
+    await seed("identity_crosswalks/xw-forward-valid", {
+      auth_uid: fsString("uid-a"),
+      owner_user_id: fsString(ownerId)
+    });
+    await seed("identity_crosswalks/xw-reverse-conflict", {
+      auth_uid: fsString("uid-other"),
+      owner_user_id: fsString("owner-other"),
+      reverse_owner_lookup: fsString(ownerId)
+    });
+
+    const adapter = buildAdapter({
+      authUid: "uid-a",
+      crosswalkReverseQueryField: "reverse_owner_lookup"
+    });
+    await assert.rejects(
+      adapter.ensureAndBindLocalActor({ localActorId: localId, displayName: "Reverse Mismatch" }),
+      /IDENTITY_CROSSWALK_REVERSE_MISMATCH/
+    );
+
+    const actorRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/${localId}`
+    );
+    assert.equal(actorRead.status, 404);
+    const accountRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
+    );
+    const account = await accountRead.json();
+    assert.equal(account.fields.actor_id, undefined);
+  } finally {
+    await clearDatabase();
+  }
+});
+
+test("Firestore Emulator: USER_ACCOUNT owner field mismatch blocks linking without Actor or binding writes", async () => {
+  await clearDatabase();
+  const localId = "local_user_account_owner_mismatch_001";
+  try {
+    await seed(accountPath, {
+      owner_user_id: fsString("owner-other"),
+      account_lookup_owner_id: fsString(ownerId),
+      account_lifecycle_status: fsString("ACTIVE")
+    });
+    await seed("identity_crosswalks/xw-account-owner-mismatch", {
+      auth_uid: fsString("uid-a"),
+      owner_user_id: fsString(ownerId)
+    });
+
+    const adapter = buildAdapter({
+      authUid: "uid-a",
+      accountOwnerQueryField: "account_lookup_owner_id"
+    });
+    await assert.rejects(
+      adapter.ensureAndBindLocalActor({ localActorId: localId, displayName: "Account Owner Mismatch" }),
+      /USER_ACCOUNT_OWNER_MISMATCH/
+    );
+
+    const actorRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/${localId}`
+    );
+    assert.equal(actorRead.status, 404);
+    const accountRead = await emulatorFetch(
+      `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
+    );
+    const account = await accountRead.json();
+    assert.equal(account.fields.actor_id, undefined);
+    assert.equal(account.fields.owner_user_id.stringValue, "owner-other");
   } finally {
     await clearDatabase();
   }
