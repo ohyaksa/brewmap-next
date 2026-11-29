@@ -72,7 +72,7 @@ jobs:
           npx firebase emulators:exec
           --only firestore
           --project demo-brewmap-next
-          --config ../../firebase.emulator.json
+          --config firebase.emulator.json
           "node --test ../../.deps/identity-resolver/tests/timer-authority/host-session-authority-firestore-emulator.test.mjs && node --test ../../.deps/identity-resolver/tests/timer-authority/user-account-actor-binding-firestore-emulator.test.mjs"
       - name: Firestore and Auth Emulator tests
         run: npm run test:emulator
