@@ -241,7 +241,7 @@ export function verifyBackupPackage(backupPackage) {
       valid: true,
       reason: "CHECKSUM_VERIFIED",
       recordCounts: counts,
-      hasClientState: payload.format === "BREWMAP_JSON_BACKUP_V2"
+      ...(payload.format === "BREWMAP_JSON_BACKUP_V2" ? { hasClientState: true } : {})
     });
   } catch (error) {
     return Object.freeze({
