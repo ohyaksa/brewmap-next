@@ -30,8 +30,8 @@
 |---|---|---|
 | DS-P01 | Create USER_ACCOUNT + REQUESTED child request | Both commit atomically |
 | DS-P02 | Exact same request replay | Same IDs, no duplicate writes |
-| DS-P03 | HMAC allocator same canonical ID | Stable same owner_user_id |
-| DS-P04 | HMAC allocator distinct canonical IDs | Distinct test-vector outputs |
+| DS-P03 | Approved v1 HMAC allocator same canonical ID | Stable same owner_user_id; exact `usr1_` + 43-character unpadded base64url output |
+| DS-P04 | Approved v1 HMAC allocator distinct canonical IDs | Distinct test-vector outputs; no client or random allocator path |
 | DS-P05 | Claim request | Lease generation / attempt_count increment |
 | DS-P06 | Expired lease takeover | Generation increments; stale worker fenced |
 | DS-P07 | Bind Auth UID | Crosswalk + account back-pointer + Request update commit together |
@@ -46,7 +46,8 @@
 | Label | Scenario | Expected |
 |---|---|---|
 | DS-N01 | Client supplies owner_user_id | Reject/ignore; trusted allocator wins |
-| DS-N02 | Invalid canonical ID or missing alias config | No writes |
+| DS-N02 | Invalid canonical ID or missing/unapproved Alias Domain config | No writes |
+| DS-N23 | Placeholder/unapproved Alias Domain supplied | Provisioning blocked; zero account/request/Auth writes |
 | DS-N03 | Reuse request ID for different canonical ID | Conflict |
 | DS-N04 | Existing account has different immutable identity | Conflict |
 | DS-N05 | Same UID mapped to another owner | UID_ALREADY_MAPPED; zero writes |
@@ -67,6 +68,9 @@
 | DS-N20 | Concurrent one UID → two owners | Exactly one winner |
 | DS-N21 | Forced transaction precondition failure | All staged writes roll back |
 | DS-N22 | Tampered backup/checksum/count/reference | Dry-run rejects, writeCount=0 |
+| DS-N24 | Stale worker attempts FAILED cleanup after a newer claim | Zero writes; active request and current lease remain untouched |
+| DS-N25 | FAILED transition with matching current request/lease and no unresolved external side effect | Request becomes terminal FAILED and parent active request/lease clear atomically |
+| DS-N26 | FAILED attempted while Auth/Crosswalk side effect remains unresolved | Reject; retain PARTIAL / RESPONSE_UNKNOWN and lock for reconciliation |
 
 ## 5. Concurrency / crash recovery
 
@@ -75,6 +79,7 @@
 3. Race two workers claiming one request; one current lease generation.
 4. Worker A lease expires; B claims N+1; A cannot mutate or release N.
 5. Inject ABORTED; adapter retries on a fresh transaction and re-reads all invariants.
+6. Trigger a retryable transaction abort and confirm Master MFA verification is not repeated inside the retried callback; all transaction reads are repeated in the fresh transaction.
 6. Crash after account/request create; same request resumes.
 7. Crash after Auth create before UID persist; marker reconciliation avoids duplicate Auth user.
 8. Crash after Crosswalk commit; exact retry is no-op.
