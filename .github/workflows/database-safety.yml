@@ -55,6 +55,18 @@ jobs:
           repository: ohyaksa/brewmap-next
           ref: 6a2bb31608e053ae0c4b45686ae290aa02ee289e
           path: .deps/identity-resolver/.deps/03_4-host
+      - name: Checkout pinned PR #12 Timer Authority modules for PR #38 integration tests
+        uses: actions/checkout@v4
+        with:
+          repository: ohyaksa/brewmap-next
+          ref: 995a174f58c02ded92dfa0b0a34c5798db0e71a2
+          path: .deps/03_4
+      - name: Stage Timer Authority modules into pinned Resolver workspace
+        run: |
+          mkdir -p ../../.deps/identity-resolver/tools/timer-authority/src ../../.deps/identity-resolver/public/brewmotion
+          cp ../../.deps/03_4/tools/timer-authority/src/timer-authority-service.mjs ../../.deps/identity-resolver/tools/timer-authority/src/
+          cp ../../.deps/03_4/tools/timer-authority/src/host-session-gate.mjs ../../.deps/identity-resolver/tools/timer-authority/src/
+          cp ../../.deps/03_4/public/brewmotion/timer-core.mjs ../../.deps/identity-resolver/public/brewmotion/
       - name: Unit tests
         run: npm test
       - name: PR #38 Resolver Unit tests at pinned SHA
