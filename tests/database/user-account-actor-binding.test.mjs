@@ -160,7 +160,7 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
     fields: { owner_user_id: { stringValue: OWNER } }
   };
   const pendingWrites = [];
-  let transactionOwnerInput = null;
+  const transactionQueries = [];
   const tx = {
     async getDocument({ documentPath }) {
       assert.equal(documentPath, "actors/" + localActorId);
@@ -169,11 +169,14 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
     async runQuery(spec) {
       const field = spec.structuredQuery.where.fieldFilter.field.fieldPath;
       const value = spec.structuredQuery.where.fieldFilter.value.stringValue;
+      transactionQueries.push({ collectionId: spec.collectionId, field, value });
       if (spec.collectionId === "user_accounts" && field === "owner_user_id" && value === OWNER) {
         return [accountDocument];
       }
       if (spec.collectionId === "user_accounts" && field === "actor_id") return [];
-      if (spec.collectionId === "identity_crosswalks" && field === "auth_uid" && value === "uid-trusted") {
+      if (spec.collectionId === "identity_crosswalks" &&
+          ((field === "auth_uid" && value === "uid-trusted") ||
+           (field === "owner_user_id" && value === OWNER))) {
         return [{
           name: "projects/demo-brewmap-next/databases/(default)/documents/identity_crosswalks/xw-1",
           fields: {
@@ -199,7 +202,11 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
       userAccountsByActorIdQuery: ({ actorId }) => querySpec("user_accounts", "actor_id", actorId),
       actorMasterDocument: ({ actorId }) => "actors/" + actorId,
       actorMasterDocumentName: ({ actorId }) =>
-        "projects/demo-brewmap-next/databases/(default)/documents/actors/" + actorId
+        "projects/demo-brewmap-next/databases/(default)/documents/actors/" + actorId,
+      identityCrosswalkByAuthUidQuery: ({ authUid }) =>
+        querySpec("identity_crosswalks", "auth_uid", authUid),
+      identityCrosswalkByOwnerUserIdQuery: ({ ownerUserId }) =>
+        querySpec("identity_crosswalks", "owner_user_id", ownerUserId)
     },
     mappers: {
       userAccountFromDocument: document => ({
@@ -214,15 +221,13 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
       mapActorBindingUpdate: ({ accountDocumentName: name, actorId }) => ({
         update: { name, fields: { actor_id: { stringValue: actorId } } },
         updateMask: { fieldPaths: ["actor_id"] }
+      }),
+      identityCrosswalkFromDocument: document => ({
+        authUid: document.fields.auth_uid?.stringValue,
+        ownerUserId: document.fields.owner_user_id?.stringValue
       })
     },
     getAuthenticatedUid: async () => "uid-trusted",
-    resolveOwnerUserIdInTransaction: async ({ tx: activeTx, authUid }) => {
-      transactionOwnerInput = { tx: activeTx, authUid };
-      const matches = await activeTx.runQuery(querySpec("identity_crosswalks", "auth_uid", authUid));
-      assert.equal(matches.length, 1);
-      return matches[0].fields.owner_user_id.stringValue;
-    },
     getInitialActorStatus: async ({ actorId }) => {
       assert.equal(actorId, localActorId);
       return "ACTIVE";
@@ -246,8 +251,12 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
     bindingCreated: true,
     replayed: false
   });
-  assert.equal(transactionOwnerInput.authUid, "uid-trusted");
-  assert.equal(transactionOwnerInput.tx, tx);
+  assert.ok(transactionQueries.some(query =>
+    query.collectionId === "identity_crosswalks" && query.field === "auth_uid" && query.value === "uid-trusted"
+  ));
+  assert.ok(transactionQueries.some(query =>
+    query.collectionId === "identity_crosswalks" && query.field === "owner_user_id" && query.value === OWNER
+  ));
   assert.equal(pendingWrites.length, 2, "Actor Master and account binding must be one atomic write set");
   const actorWrite = pendingWrites.find(write => write.update.name === actorDocumentName);
   const accountWrite = pendingWrites.find(write => write.update.name === accountDocumentName);
@@ -286,6 +295,6 @@ test("Local Actor account-link ignores caller-supplied owner IDs and fails close
 
   await assert.rejects(
     adapter.ensureAndBindLocalActor({ localActorId, displayName: "Home", ownerUserId: "attacker-selected-owner" }),
-    /TRUSTED_AUTH_OWNER_RESOLVER_REQUIRED/
+    /IDENTITY_CROSSWALK_PHYSICAL_ADAPTER_REQUIRED/
   );
 });
