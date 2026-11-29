@@ -8,8 +8,9 @@ const databaseId = "(default)";
 const emulatorRoot = "http://127.0.0.1:8080";
 const apiRoot = emulatorRoot + "/v1";
 const ownerId = "usr1_" + "A".repeat(43);
+const otherOwnerId = "usr1_" + "B".repeat(42) + "A";
 const accountPath = "user_accounts/" + ownerId;
-const otherAccountPath = "user_accounts/account-b";
+const otherAccountPath = "user_accounts/" + otherOwnerId;
 const actorPath = "actors/actor-a";
 const actorId = "actor-a";
 
@@ -70,10 +71,16 @@ async function seed(path, fields) {
   });
   if (!response.ok) throw new Error("EMULATOR_SEED_FAILED:" + await response.text());
 }
-function buildAdapter({ authUid = "uid-a", initialActorStatus = async () => "ACTIVE", statusVerifier = async ({ status }) => status === "ACTIVE", now = () => new Date("2026-11-29T10:00:00.000Z") } = {}) {
+function buildAdapter({ authUid = "uid-a", initialActorStatus = async () => "ACTIVE", statusVerifier = async ({ status }) => status === "ACTIVE", now = () => new Date("2026-11-29T10:00:00.000Z"), requestCounts = null } = {}) {
+  const transactionFetch = async (url, init) => {
+    const requestUrl = String(url);
+    if (requestCounts && requestUrl.includes(":beginTransaction")) requestCounts.beginTransactionCount += 1;
+    if (requestCounts && requestUrl.includes(":commit")) requestCounts.commitCount += 1;
+    return emulatorFetch(url, init);
+  };
   const transactionClient = createFirestoreRestTransactionClient({
     projectId, databaseId, getAccessToken: async () => "owner-a-test-token", apiRoot,
-    fetchImpl: emulatorFetch
+    fetchImpl: transactionFetch
   });
   return createUserAccountActorBindingAdapter({
     transactionClient,
@@ -119,6 +126,30 @@ function buildAdapter({ authUid = "uid-a", initialActorStatus = async () => "ACT
   });
 }
 
+
+test("Firestore Emulator: invalid Auth UID inputs are rejected before REST transaction begin", async () => {
+  const invalidUids = [
+    "",
+    "/",
+    ".",
+    "..",
+    "__reserved__",
+    "x".repeat(129),
+    "\uD800",
+    "\uDC00"
+  ];
+  for (const authUid of invalidUids) {
+    const requestCounts = { beginTransactionCount: 0, commitCount: 0 };
+    const adapter = buildAdapter({ authUid, requestCounts });
+    await assert.rejects(
+      adapter.resolveByAuthenticatedUid({ authUid }),
+      /AUTHENTICATED_UID_INVALID/
+    );
+    assert.equal(requestCounts.beginTransactionCount, 0);
+    assert.equal(requestCounts.commitCount, 0);
+  }
+});
+
 test("Firestore Emulator: A binding writes USER_ACCOUNT.actor_id transactionally and resolves it", async () => {
   const fetchImpl = globalThis.fetch;
   await clearDatabase();
@@ -139,7 +170,7 @@ test("Firestore Emulator: duplicate actor binding is rejected and no second acco
   await clearDatabase();
   try {
     await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("ACTIVE") });
-    await seed(otherAccountPath, { owner_user_id: fsString("owner-b"), account_lifecycle_status: fsString("ACTIVE"), actor_id: fsString(actorId) });
+    await seed(otherAccountPath, { owner_user_id: fsString(otherOwnerId), account_lifecycle_status: fsString("ACTIVE"), actor_id: fsString(actorId) });
     await seed(actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("ACTIVE") });
     const adapter = buildAdapter();
     await assert.rejects(adapter.bindActorToUserAccount({ ownerUserId: ownerId, actorId }),
@@ -157,13 +188,13 @@ test("Firestore Emulator: concurrent binding of one Actor to two accounts has ex
   await clearDatabase();
   try {
     await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("ACTIVE") });
-    await seed(otherAccountPath, { owner_user_id: fsString("owner-b"), account_lifecycle_status: fsString("ACTIVE") });
+    await seed(otherAccountPath, { owner_user_id: fsString(otherOwnerId), account_lifecycle_status: fsString("ACTIVE") });
     await seed(actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("ACTIVE") });
     const adapter = buildAdapter();
 
     const outcomes = await Promise.allSettled([
       adapter.bindActorToUserAccount({ ownerUserId: ownerId, actorId }),
-      adapter.bindActorToUserAccount({ ownerUserId: "owner-b", actorId })
+      adapter.bindActorToUserAccount({ ownerUserId: otherOwnerId, actorId })
     ]);
 
     assert.equal(outcomes.filter(item => item.status === "fulfilled").length, 1,
@@ -272,14 +303,14 @@ test("Firestore Emulator: concurrent same Local Actor ID linking has exactly one
   const localId = "local_concurrent_actor-001";
   try {
     await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("ACTIVE") });
-    await seed(otherAccountPath, { owner_user_id: fsString("owner-b"), account_lifecycle_status: fsString("ACTIVE") });
+    await seed(otherAccountPath, { owner_user_id: fsString(otherOwnerId), account_lifecycle_status: fsString("ACTIVE") });
     await seed("identity_crosswalks/xw-a", {
       auth_uid: fsString("uid-a"),
       owner_user_id: fsString(ownerId)
     });
     await seed("identity_crosswalks/xw-b", {
       auth_uid: fsString("uid-b"),
-      owner_user_id: fsString("owner-b")
+      owner_user_id: fsString(otherOwnerId)
     });
 
     const first = buildAdapter({ authUid: "uid-a" });

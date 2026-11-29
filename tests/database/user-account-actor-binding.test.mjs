@@ -1,8 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createUserAccountActorBindingAdapter } from "../../tools/database/src/user-account-actor-binding.mjs";
+import {
+  createUserAccountActorBindingAdapter,
+  assertFirestoreDocumentIdSegment,
+  assertFirebaseAuthUidDocumentId,
+  assertCanonicalOwnerUserId,
+  assertProvisioningRequestId,
+  assertSafeErrorCode,
+  assertProvisioningRequestIdentity
+} from "../../tools/database/src/user-account-actor-binding.mjs";
 
 const OWNER = "usr1_" + "A".repeat(43);
+const OTHER_OWNER = "usr1_" + "B".repeat(42) + "A";
 const ACTOR = "actor-1";
 const ACCOUNT_PATH = "user_accounts/" + OWNER;
 const ACTOR_PATH = "actors/actor-1";
@@ -18,7 +27,8 @@ function querySpec(collectionId, fieldPath, value) {
 }
 
 function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ status }) => status === "ACTIVE",
-  writeMode = "disabled", attestation = async () => true, duplicateActorOwner = null } = {}) {
+  writeMode = "disabled", attestation = async () => true, duplicateActorOwner = null,
+  authenticatedUid = "uid-1" } = {}) {
   const account = { name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACCOUNT_PATH,
     fields: {
       owner_user_id: { stringValue: OWNER },
@@ -29,11 +39,18 @@ function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ s
     } };
   const actor = { name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACTOR_PATH,
     fields: { actor_id: { stringValue: ACTOR }, actor_type: { stringValue: "person" }, status: { stringValue: actorStatus } } };
-  const docs = new Map([[ACCOUNT_PATH, account], [ACTOR_PATH, actor]]);
+  const crosswalkPath = "identity_crosswalks/uid-1";
+  const crosswalk = {
+    name: "projects/demo-brewmap-next/databases/(default)/documents/" + crosswalkPath,
+    fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: OWNER } }
+  };
+  const docs = new Map([[ACCOUNT_PATH, account], [ACTOR_PATH, actor], [crosswalkPath, crosswalk]]);
   const writes = [];
   const calls = [];
+  const counters = { transactionEntryCount: 0, writeCount: 0, uidProviderCallCount: 0 };
   const txClient = {
     async runTransaction(work) {
+      counters.transactionEntryCount += 1;
       const pending = [];
       const tx = {
         async getDocument({ documentPath }) { calls.push(["get", documentPath]); return docs.get(documentPath) || null; },
@@ -49,7 +66,7 @@ function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ s
                 }
               }] : [];
           const extra = duplicateActorOwner && filter.field.fieldPath === "actor_id"
-            ? [{ name: "projects/demo-brewmap-next/databases/(default)/documents/user_accounts/other",
+            ? [{ name: "projects/demo-brewmap-next/databases/(default)/documents/user_accounts/" + duplicateActorOwner,
                 fields: { owner_user_id: { stringValue: duplicateActorOwner }, account_lifecycle_status: { stringValue: "ACTIVE" }, actor_id: { stringValue: ACTOR } } }]
             : [];
           return all.concat(extra).filter(d => d.fields[filter.field.fieldPath]?.stringValue === filter.value.stringValue);
@@ -58,6 +75,7 @@ function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ s
       };
       const result = await work(tx);
       writes.push(...pending);
+      counters.writeCount += pending.length;
       return { result, commit: pending.length ? { ok: true } : null };
     }
   };
@@ -94,10 +112,169 @@ function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ s
     },
     verifyActorStatus: verifier,
     assertEmulatorTarget: attestation,
+    getAuthenticatedUid: async () => {
+      counters.uidProviderCallCount += 1;
+      return authenticatedUid;
+    },
     writeMode
   });
-  return { adapter, docs, writes, calls };
+  return { adapter, docs, writes, calls, counters };
 }
+
+
+test("Auth UID Runtime preflight rejects invalid values before transaction entry", async () => {
+  const invalidUids = [
+    "",
+    "/",
+    "contains/slash",
+    ".",
+    "..",
+    "__reserved__",
+    "x".repeat(129),
+    "\uD800",
+    "\uDC00"
+  ];
+  for (const authUid of invalidUids) {
+    const { adapter, writes, counters } = fixture({ actorId: ACTOR, authenticatedUid: authUid });
+    await assert.rejects(
+      adapter.resolveByAuthenticatedUid({ authUid }),
+      /AUTHENTICATED_UID_INVALID/,
+      "must reject " + JSON.stringify(authUid)
+    );
+    assert.equal(counters.transactionEntryCount, 0);
+    assert.equal(counters.writeCount, 0);
+    assert.equal(writes.length, 0);
+  }
+});
+
+test("Valid Auth UID enters one transaction and preserves the composite Actor proof", async () => {
+  const { adapter, counters, writes } = fixture({ actorId: ACTOR });
+  const resolved = await adapter.resolveByAuthenticatedUid({ authUid: "uid-1" });
+  assert.equal(resolved.result.authUid, "uid-1");
+  assert.equal(resolved.result.oneToOneVerified, true);
+  assert.equal(resolved.result.identityMappingVerified, true);
+  assert.equal(resolved.result.actorOwnershipVerified, true);
+  assert.equal(counters.transactionEntryCount, 1);
+  assert.equal(counters.writeCount, 0);
+  assert.equal(writes.length, 0);
+});
+
+test("Auth UID Runtime preflight accepts 128 Unicode code points and preserves exact input", () => {
+  const uid = "😀".repeat(128);
+  assert.equal(assertFirebaseAuthUidDocumentId(uid), uid);
+  assert.equal(assertFirebaseAuthUidDocumentId(" uid "), " uid ");
+  assert.equal(Array.from(assertFirebaseAuthUidDocumentId(uid)).length, 128);
+  assert.throws(() => assertFirebaseAuthUidDocumentId("😀".repeat(129)), /AUTHENTICATED_UID_INVALID/);
+});
+
+test("Firestore document ID segment enforces UTF-8 byte length and well-formed UTF-16", () => {
+  const exactly1500Bytes = "a".repeat(1500);
+  const oneByteOver = "a".repeat(1499) + "é";
+  assert.equal(assertFirestoreDocumentIdSegment(exactly1500Bytes), exactly1500Bytes);
+  assert.throws(() => assertFirestoreDocumentIdSegment(oneByteOver), /FIRESTORE_DOCUMENT_ID_SEGMENT_INVALID/);
+  assert.equal(assertFirestoreDocumentIdSegment("😀"), "😀");
+  assert.throws(() => assertFirestoreDocumentIdSegment("\uD800"), /FIRESTORE_DOCUMENT_ID_SEGMENT_INVALID/);
+  assert.throws(() => assertFirestoreDocumentIdSegment("\uDC00"), /FIRESTORE_DOCUMENT_ID_SEGMENT_INVALID/);
+});
+
+test("owner_user_id enforces canonical HMAC Base64URL final pad bits", async () => {
+  const prefix = "usr1_" + "A".repeat(42);
+  const validFinalCharacters = "AEIMQUYcgkosw048";
+  const base64UrlAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  for (const finalCharacter of validFinalCharacters) {
+    assert.equal(assertCanonicalOwnerUserId(prefix + finalCharacter), prefix + finalCharacter);
+  }
+  for (const finalCharacter of base64UrlAlphabet) {
+    if (!validFinalCharacters.includes(finalCharacter)) {
+      assert.throws(() => assertCanonicalOwnerUserId(prefix + finalCharacter), /OWNER_USER_ID_FORMAT_INVALID/);
+    }
+  }
+  assert.throws(() => assertCanonicalOwnerUserId("usr1_short"), /OWNER_USER_ID_FORMAT_INVALID/);
+
+  const { adapter, counters, writes } = fixture();
+  await assert.rejects(adapter.resolveByOwnerUserId({ ownerUserId: "owner-b" }), /OWNER_USER_ID_FORMAT_INVALID/);
+  assert.equal(counters.transactionEntryCount, 0);
+  assert.equal(counters.writeCount, 0);
+  assert.equal(writes.length, 0);
+});
+
+test("Crosswalk owner_user_id is validated before constructing the USER_ACCOUNT document path", async () => {
+  const invalidOwner = "usr1_" + "A".repeat(42) + "B";
+  const crosswalkPath = "identity_crosswalks/uid-1";
+  const reads = [];
+  const { adapter } = fixture();
+  await assert.rejects(
+    adapter.resolveIdentityMappingInTransaction({
+      tx: {
+        async getDocument({ documentPath }) {
+          reads.push(documentPath);
+          if (documentPath !== crosswalkPath) return null;
+          return {
+            name: "projects/demo-brewmap-next/databases/(default)/documents/" + crosswalkPath,
+            fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: invalidOwner } }
+          };
+        }
+      },
+      authUid: "uid-1"
+    }),
+    /IDENTITY_CROSSWALK_OWNER_USER_ID_FORMAT_INVALID/
+  );
+  assert.deepEqual(reads, [crosswalkPath]);
+});
+
+test("Provisioning Request ID and owner_user_id are validated together", () => {
+  const valid = assertProvisioningRequestIdentity({
+    requestId: "prv_12345678-1234-4abc-8def-1234567890ab",
+    ownerUserId: OWNER,
+    lastErrorCode: "SAFE_REASON_1"
+  });
+  assert.deepEqual(valid, {
+    requestId: "prv_12345678-1234-4abc-8def-1234567890ab",
+    ownerUserId: OWNER,
+    lastErrorCode: "SAFE_REASON_1"
+  });
+  assert.throws(() => assertProvisioningRequestIdentity({
+    requestId: "prv_12345678-1234-1abc-8def-1234567890ab",
+    ownerUserId: OWNER
+  }), /PROVISIONING_REQUEST_ID_INVALID/);
+  assert.throws(() => assertProvisioningRequestIdentity({
+    requestId: "prv_12345678-1234-4abc-8def-1234567890ab",
+    ownerUserId: "bad-owner"
+  }), /OWNER_USER_ID_FORMAT_INVALID/);
+  assert.throws(() => assertProvisioningRequestIdentity({
+    requestId: "prv_12345678-1234-4abc-8def-1234567890ab",
+    ownerUserId: OWNER,
+    lastErrorCode: "bad reason"
+  }), /SAFE_ERROR_CODE_INVALID/);
+});
+
+test("Provisioning Request ID validator requires canonical lowercase UUIDv4", () => {
+  const base = "prv_12345678-1234-4abc-8def-1234567890ab";
+  assert.equal(assertProvisioningRequestId(base), base);
+  for (const variant of "89ab") {
+    const value = "prv_12345678-1234-4abc-" + variant + "def-1234567890ab";
+    assert.equal(assertProvisioningRequestId(value), value);
+  }
+  for (const invalid of [
+    "prv_12345678-1234-1abc-8def-1234567890ab",
+    "prv_12345678-1234-4abc-cdef-1234567890ab",
+    "PRV_12345678-1234-4abc-8def-1234567890ab",
+    "12345678-1234-4abc-8def-1234567890ab",
+    base.toUpperCase(),
+    base + "x"
+  ]) {
+    assert.throws(() => assertProvisioningRequestId(invalid), /PROVISIONING_REQUEST_ID_INVALID/);
+  }
+});
+
+test("SafeErrorCode validator matches the Sidecar 1.0.1 contract", () => {
+  const valid = "A_".repeat(32);
+  assert.equal(assertSafeErrorCode(valid), valid);
+  assert.equal(assertSafeErrorCode("A"), "A");
+  for (const invalid of ["", "lowercase", "HAS SPACE", "A".repeat(65), "A-B"]) {
+    assert.throws(() => assertSafeErrorCode(invalid), /SAFE_ERROR_CODE_INVALID/);
+  }
+});
 
 test("A mapping Reader resolves USER_ACCOUNT.actor_id and checks Actor Master in one transaction", async () => {
   const { adapter, writes, calls } = fixture({ actorId: ACTOR });
@@ -115,7 +292,7 @@ test("missing USER_ACCOUNT.actor_id fails closed without writes", async () => {
 });
 
 test("duplicate Actor binding across USER_ACCOUNT records fails closed", async () => {
-  const { adapter, writes } = fixture({ actorId: ACTOR, duplicateActorOwner: "owner-2" });
+  const { adapter, writes } = fixture({ actorId: ACTOR, duplicateActorOwner: OTHER_OWNER });
   await assert.rejects(adapter.resolveByOwnerUserId({ ownerUserId: OWNER }), /USER_ACCOUNT_ACTOR_BINDING_NOT_UNIQUE/);
   assert.equal(writes.length, 0);
 });
@@ -143,7 +320,7 @@ test("Emulator-only binding write checks uniqueness and stages only actor_id", a
 });
 
 test("Actor already assigned to another account is rejected", async () => {
-  const { adapter, writes } = fixture({ writeMode: "emulator-only", duplicateActorOwner: "owner-2" });
+  const { adapter, writes } = fixture({ writeMode: "emulator-only", duplicateActorOwner: OTHER_OWNER });
   await assert.rejects(adapter.bindActorToUserAccount({ ownerUserId: OWNER, actorId: ACTOR }),
     /ACTOR_ALREADY_BOUND_TO_DIFFERENT_USER_ACCOUNT/);
   assert.equal(writes.length, 0);
@@ -183,6 +360,7 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
   };
   const pendingWrites = [];
   const transactionQueries = [];
+  const counters = { transactionEntryCount: 0, transactionCallbackInvocationCount: 0, uidProviderCallCount: 0 };
   const tx = {
     async getDocument({ documentPath }) {
       assert.equal(documentPath, "actors/" + localActorId);
@@ -213,7 +391,12 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
   };
   const transactionClient = {
     async runTransaction(work) {
-      const result = await work(tx);
+      counters.transactionEntryCount += 1;
+      counters.transactionCallbackInvocationCount += 1;
+      let result = await work(tx);
+      pendingWrites.length = 0; // discard first attempt to simulate an aborted/retried callback
+      counters.transactionCallbackInvocationCount += 1;
+      result = await work(tx);
       return { result, commit: pendingWrites.length ? { ok: true } : null };
     }
   };
@@ -250,7 +433,11 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
         ownerUserId: document.fields.owner_user_id?.stringValue
       })
     },
-    getAuthenticatedUid: async () => "uid-trusted",
+    getAuthenticatedUid: async () => {
+      assert.equal(counters.transactionEntryCount, 0, "Auth UID must be acquired before transaction entry");
+      counters.uidProviderCallCount += 1;
+      return "uid-trusted";
+    },
     getInitialActorStatus: async ({ actorId }) => {
       assert.equal(actorId, localActorId);
       return "ACTIVE";
@@ -285,6 +472,9 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
   const accountWrite = pendingWrites.find(write => write.update.name === accountDocumentName);
   assert.ok(actorWrite);
   assert.ok(accountWrite);
+  assert.equal(counters.transactionEntryCount, 1);
+  assert.equal(counters.transactionCallbackInvocationCount, 2, "test simulates retryable callback re-entry");
+  assert.equal(counters.uidProviderCallCount, 1, "Auth UID must not be reacquired on callback retry");
   assert.deepEqual(actorWrite.currentDocument, { exists: false });
   assert.equal(actorWrite.update.fields.actor_id.stringValue, localActorId);
   assert.equal(actorWrite.update.fields.actor_type.stringValue, "person");
@@ -313,7 +503,11 @@ test("Local Actor account-link ignores caller-supplied owner IDs and fails close
     },
     verifyActorStatus: async () => true,
     assertEmulatorTarget: async () => true,
-    getAuthenticatedUid: async () => "uid-trusted",
+    getAuthenticatedUid: async () => {
+      assert.equal(counters.transactionEntryCount, 0, "Auth UID must be acquired before transaction entry");
+      counters.uidProviderCallCount += 1;
+      return "uid-trusted";
+    },
     writeMode: "emulator-only"
   });
 
