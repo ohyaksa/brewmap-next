@@ -13,7 +13,8 @@ import { createUserAccountActorBindingAdapter } from "../src/user-account-actor-
 
 const PROJECT_ID = "demo-brewmap-next";
 const DATABASE_ID = "(default)";
-const TEST_ACCESS_TOKEN = "brewmap-demo-emulator-test-token";
+// Firebase Emulator-only admin token; never use against a Production project.
+const TEST_ACCESS_TOKEN = "owner";
 
 function fsString(value) {
   return { stringValue: value };
