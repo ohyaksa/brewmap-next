@@ -1,0 +1,35 @@
+name: BrewMap Local Actor Backup V2 Integration
+
+on:
+  pull_request:
+    paths:
+      - "tools/local-actor/**"
+      - "tools/database/src/backup-package.js"
+      - "public/modules/local-actor-store.mjs"
+      - "public/modules/backup-v2-client.mjs"
+      - "public/local-actor-backup-preview.html"
+      - ".github/workflows/local-actor-backup-integration.yml"
+  push:
+    branches:
+      - "feat/local-actor-backup-v2-preview-integration-20261129"
+    paths:
+      - "tools/local-actor/**"
+      - "tools/database/src/backup-package.js"
+      - "public/modules/local-actor-store.mjs"
+      - "public/modules/backup-v2-client.mjs"
+      - "public/local-actor-backup-preview.html"
+      - ".github/workflows/local-actor-backup-integration.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  local-actor-backup-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run Local Actor, Backup V2, and Preview integration tests
+        run: node --test tools/local-actor/test/*.test.mjs
