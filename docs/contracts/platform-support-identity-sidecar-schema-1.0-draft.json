@@ -300,7 +300,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 1500,
-      "pattern": "^(?!\\.{1,2}(?![\\s\\S]))(?!__[\\s\\S]*__(?![\\s\\S]))[^/]{1,1500}(?![\\s\\S])",
+      "pattern": "^(?!\\.{1,2}(?![\\s\\S]))(?!__[\\\\s\\\\S]*__(?![\\s\\S]))[^/]{1,1500}(?![\\s\\S])",
       "description": "Single Firestore document ID segment: non-empty, no slash, not exactly . or .., not matching __.*__, <=1,500 Unicode characters. Runtime must additionally verify well-formed UTF-16/UTF-8 and UTF-8 byte count <=1,500."
     }
   }
