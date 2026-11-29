@@ -137,7 +137,7 @@ test("Demo Emulator test plan distinguishes HMAC, missing alias domain and stale
 });
 
 test("test-only alias fixture is never an approved runtime domain", () => {
-  assert.match(contract, /no operating domain is selected or approved/i);
+  assert.match(contract, /no operating alias domain is selected or approved/i);
   assert.match(contract, /account provisioning is blocked/);
   assert.match(contract, /No domain may be inferred/);
 });
