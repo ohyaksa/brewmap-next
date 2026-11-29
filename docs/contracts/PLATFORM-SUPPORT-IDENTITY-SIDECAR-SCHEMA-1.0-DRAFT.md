@@ -33,9 +33,9 @@ These identifiers are not interchangeable:
 | actor_id | BM-SDB Actor identity | Separate Actor Master Writer/ID/status proof; blocked |
 | request_id | Stable provisioning intent / idempotency key | Trusted server-side request issuer |
 
-### 2.1 owner_user_id allocator — recommendation, not an approved implementation
+### 2.1 owner_user_id allocator — approved deterministic allocation contract
 
-Recommended deterministic v1 algorithm:
+Approved deterministic v1 algorithm (design contract only):
 
     canonical_user_id = normalizeUserId(input.userId)
     digest = HMAC-SHA-256(
@@ -53,7 +53,7 @@ Rules:
 - Missing key/configuration blocks provisioning. No random fallback.
 - Key provisioning, rotation and disaster recovery are operational prerequisites and are not implemented here.
 
-This HMAC proposal is a 02 recommendation in this DRAFT. 00_11 must approve it or select another deterministic, trusted server-side allocator before implementation.
+00_11 approved this HMAC-SHA-256 deterministic allocator as the owner_user_id design contract on 2026-11-29. Approval is limited to the algorithm and identifier format. It does not authorize provisioning, real account creation, secret issuance or storage, Production secret registration, or any Firestore write. Secret custody, backup/recovery, rotation and version migration remain separate operational approvals. Missing or unverified key configuration must fail closed; no random fallback is permitted.
 
 ### 2.2 request_id and auth_uid
 
@@ -72,7 +72,7 @@ All fields below are required to exist in the document. A nullable field must ex
 | Field | Firestore type | Required | Nullable | Constraint / authority |
 |---|---|---:|---:|---|
 | owner_user_id | string | Yes | No | Immutable; equals document ID and allocator output |
-| canonical_user_id | string | Yes | No | Immutable; lowercase ASCII [a-z0-9]{4,24}; not an ownership proof |
+| canonical_user_id | string | Yes | No | Immutable; normalized lowercase ASCII [a-z0-9]{4,24}; derived by the existing D-05 normalizeUserId rule; not an ownership proof |
 | internal_alias | string | Yes | No | Server-only; deterministic alias for canonical_user_id + separately approved alias domain; never expose/log |
 | account_lifecycle_status | string | Yes | No | Lifecycle authority; v1 writer may emit only PENDING_ACTIVATION, ACTIVATING, ACTIVE |
 | auth_uid | string | Yes | Yes | Null until verified; thereafter immutable; exact Crosswalk reverse pointer |
@@ -93,7 +93,7 @@ USER_ACCOUNT invariants:
 6. Only one unresolved provisioning request may hold the account lock.
 7. All client writes to USER_ACCOUNT are denied. A valid Auth session is not authority to update it.
 
-Alias domain is not yet approved. Until approved runtime configuration exists, internal_alias cannot be constructed and account provisioning is blocked.
+Alias Domain remains unapproved. D-05 ALL-007 and PR #1 explicitly leave the operating domain unselected; aliasDomain is a required runtime configuration input, not an approved domain value. No domain may be inferred from repository names, test fixtures, or placeholder values. Until an explicit domain is separately approved and configured, internal_alias cannot be constructed and account provisioning is blocked with zero writes.
 
 ## 4. IdentityCrosswalk field dictionary
 
@@ -125,7 +125,7 @@ Path: user_accounts/{owner_user_id}/provisioning_requests/{request_id}
 | auth_uid | string | Yes | Yes | Null until verified; thereafter matches USER_ACCOUNT and Crosswalk |
 | attempt_count | integer | Yes | No | Starts 0; increments per successful claim |
 | claim_generation | integer | Yes | No | Fencing generation copied from parent lease |
-| last_error_code | string | Yes | Yes | Null or bounded uppercase safe code; no raw provider error |
+| last_error_code | string | Yes | Yes | Null or /^[A-Z0-9_]{1,64}$/; no raw provider error (matches the existing D-05 SAFE_REASON allowlist) |
 | created_at | Firestore Timestamp | Yes | No | Server-generated; immutable |
 | updated_at | Firestore Timestamp | Yes | No | Server-generated |
 | completed_at | Firestore Timestamp | Yes | Yes | Null until COMPLETED |
@@ -158,6 +158,13 @@ Allowed transitions:
 - RESPONSE_UNKNOWN → AUTH_CREATED, CROSSWALK_CREATED, COMPLETED, FAILED
 - FAILED and COMPLETED are terminal.
 
+FAILED cleanup rule (mandatory):
+- FAILED may be written only after a definitive failure is established and no external Auth/Crosswalk side effect remains unresolved. An unknown Auth result, existing Auth UID without fully reconciled binding, or partially committed Crosswalk is PARTIAL / RESPONSE_UNKNOWN, not FAILED.
+- The FAILED transition and account-lock cleanup occur in one caller-owned Firestore transaction. Before writes, re-read the parent USER_ACCOUNT and request and verify request_id, active_provisioning_request_id, lease owner, and claim_generation still match the current claim.
+- Only that matching current request/lease generation may set request.status=FAILED, clear USER_ACCOUNT.active_provisioning_request_id, clear lease owner/expiry, and update timestamps atomically.
+- A stale worker, mismatched request, or mismatched generation must perform zero writes and must never clear a newer request's lock.
+- Never delete/reassign a Crosswalk or automatically delete an Auth user as a cleanup shortcut. If an external side effect cannot be proven resolved, retain a recoverable state and escalate/manual reconcile.
+
 These match existing tools/provisioning/src/provisioning-state.js and must not be widened without a versioned decision.
 
 ### 6.2 Account Lifecycle is a different state machine
@@ -187,8 +194,8 @@ Proposed 02 contracts for 03_4 / 05; these are not already deployed APIs.
       ownerUserId,
       canonicalUserId,
       accountLifecycleStatus,
-      actorId,             // null until separately verified
-      oneToOneVerified: true
+      actorIdCandidate,    // nullable; not trusted until separate Actor proof
+      identityMappingVerified: true
     }
 
 Inside the exact caller-owned Firestore transaction:
@@ -200,7 +207,7 @@ Inside the exact caller-owned Firestore transaction:
 6. Check all identity fields are well-formed and no conflict exists.
 7. Return identity only after both sides match.
 
-oneToOneVerified means only that the Auth UID ↔ owner_user_id mapping is verified. It does not prove Actor.status, Actor ID issuance or BrewSession locator. 03_4 must retain separate Actor and BrewSession verification gates.
+identityMappingVerified means only that the Auth UID ↔ owner_user_id mapping is verified inside this caller-owned transaction. It does not prove Actor.status, Actor ID issuance, actor ownership, or BrewSession locator. It must not be copied directly to HostSessionAuthority.oneToOneVerified. HostSessionAuthority's existing oneToOneVerified remains satisfied only by the composite trusted Actor result after Sidecar identity mapping, Actor ownership/status verification, and the existing HostSession trust checks have all passed. 03_4 must retain separate Actor and BrewSession verification gates; do not weaken verifiedActor() or any fail-closed guard.
 
 ### 7.2 ProvisioningRepository
 
@@ -225,16 +232,19 @@ Global rules:
 
 ### T0 — Create account and request
 
-In one transaction:
-1. Verify trusted Master authority/MFA before mutation.
-2. Normalize canonical_user_id and derive owner_user_id on the trusted server.
-3. Derive internal_alias only when approved alias configuration exists.
-4. Read user_accounts/{owner_user_id} and nested provisioning_requests/{request_id}.
-5. If both absent, create parent USER_ACCOUNT and child REQUESTED request atomically. Account starts PENDING_ACTIVATION, auth_uid=null, actor_id=null, active_provisioning_request_id=request_id, lease=null, generation=0.
-6. Exact existing account/request with same immutable identity is idempotent replay. One without the other, field mismatch or request-ID reuse is an integrity conflict.
-7. Reject a second different unresolved request while active_provisioning_request_id is non-null.
+Trusted pre-transaction checks (performed once, not inside a retryable transaction callback):
+1. Verify trusted Master authority/MFA before any mutation.
+2. Normalize canonical_user_id using the existing D-05 rule and derive owner_user_id using the approved v1 HMAC allocator on trusted server code.
+3. Resolve internal_alias only from an explicitly approved runtime Alias Domain. If absent, invalid, or placeholder, stop with zero writes.
+4. Generate/validate the stable request_id.
 
-No Auth operation occurs inside this transaction.
+In one Firestore transaction:
+1. Read user_accounts/{owner_user_id} and nested provisioning_requests/{request_id}.
+2. If both absent, create parent USER_ACCOUNT and child REQUESTED request atomically. Account starts PENDING_ACTIVATION, auth_uid=null, actor_id=null, active_provisioning_request_id=request_id, lease=null, generation=0.
+3. Exact existing account/request with the same immutable identity is idempotent replay. One without the other, field mismatch, or request-ID reuse is an integrity conflict.
+4. Reject a second different unresolved request while active_provisioning_request_id is non-null.
+
+No Firebase Auth, email, external network, MFA proof verification, or other external side effect occurs inside this transaction callback, which may be retried.
 
 ### T1 — Claim / lease / fencing
 
@@ -376,8 +386,8 @@ Server code uses a dedicated least-privilege service identity, without private k
 | Item | Status / owner |
 |---|---|
 | USER_ACCOUNT / Crosswalk / Request field contract | DRAFT defined here; 00_11 review, 03_4/05 feedback |
-| owner_user_id HMAC key and allocator | Recommendation only; 00_11 approval + 05 secret provisioning/rotation |
-| Alias domain | Unapproved; 00_11/05 must configure before provisioning |
+| owner_user_id HMAC key and allocator | Algorithm approved 2026-11-29; key custody/secret operations and provisioning still blocked |
+| Alias domain | Unapproved; D-05/PR #1 contain no approved domain; explicit user decision required before runtime configuration |
 | Account lifecycle physical behavior/readback | Field draft only; 05 implementation + 06_3 verification |
 | Audit mapping | BLOCKED: partial compatibility only; 00_11 must resolve without guessing fields |
 | Actor Master locator/Writer/ID/status | BLOCKED; separate evidence and approval |
@@ -387,7 +397,14 @@ Server code uses a dedicated least-privilege service identity, without private k
 | 03_4 Worker resolver/runtime wiring | Not proven; 03_4 exact source/runtime trace required |
 | Production E2E | Not ready / prohibited by current decision |
 
-## 14. Non-negotiable protections
+## 14. D-05 evidence and unresolved operational approvals
+
+- D-05 v0.3 requires a 4–24 character ASCII alphanumeric general-user ID; the existing PR #1 `tools/provisioning/src/identity.js` `normalizeUserId()` trims and lowercases it. This supports the canonical_user_id constraint above.
+- D-05 ALL-007 (`AUTH_IMPLEMENTATION_BOUNDARY_ALL005.md`) states that `aliasDomain` is an explicit required input and that no operating alias domain is selected or approved. PR #1 also states no alias domain was selected. Therefore no concrete Alias Domain is approved by this contract.
+- D-05 account lifecycle logical states are PENDING_ACTIVATION → ACTIVATING → ACTIVE. Inactive physical tokens remain unverified; do not invent or store inactive enum values.
+- `tools/provisioning/src/provisioning-service.js` defines the current SAFE_REASON allowlist as `/^[A-Z0-9_]{1,64}$/`; the Sidecar `last_error_code` contract and JSON Schema must match this safe-code boundary.
+
+## 15. Non-negotiable protections
 
 - BM-SDB Schema v1.1.0 unchanged.
 - DB Design v2.4 unchanged.
@@ -395,4 +412,5 @@ Server code uses a dedicated least-privilege service identity, without private k
 - No Actor.status, Actor Writer, Actor ID issuance or BrewSession locator guesses.
 - No new Audit collection/field/outbox/queue.
 - No Production Firebase/Firestore/Rules/Indexes/IAM access or changes.
+- No Provisioning Writer or real account provisioning until Alias Domain configuration and secret-operational approvals are separately completed.
 - No migration, PR merge or deploy.
