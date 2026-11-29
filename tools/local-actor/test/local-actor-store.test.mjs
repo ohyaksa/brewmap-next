@@ -103,7 +103,7 @@ test("rejects unsupported versions and unexpected fields without rewriting", () 
   assert.equal(storage.getItem(LOCAL_ACTOR_STORAGE_KEY), raw);
 });
 
-test("rejects Cloud Actor and caller-supplied IDs in the Local Actor namespace", () => {
+test("rejects an issued ID that does not satisfy the persisted Local Actor ID contract", () => {
   const storage = new MemoryStorage();
   const store = createLocalActorStore({
     storage,
