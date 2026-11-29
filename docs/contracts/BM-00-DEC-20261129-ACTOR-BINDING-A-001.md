@@ -151,3 +151,37 @@ Next required integration gates:
 4. Implement and verify the BrewSession logical Session ID → physical documentId locator and owner_actor_id FK validation.
 5. Connect the owner resolver to 03_4 HostSessionAuthority create flow and verify same-transaction identity/OPEN Gate behavior in Emulator.
 6. Add Local Actor state to the canonical BrewMap backup package and verify restore continuity before any migration or production use.
+
+
+## 9. HostSessionAuthority integration verification — 2026-11-29 20:09 KST
+
+Latest tested PR HEAD: `9e39076e035a08607971f4e84e8a930f8ca6d481`.
+
+The current test branch injects `resolveOwnerActorInTransaction` from this adapter directly into the actual 03_4 `createHostSessionAuthority()` and 02 `createFirestoreRestHostSessionPersistence()` path. The HostSession persistence adapter calls the resolver with its exact active Firestore REST transaction and the authenticated UID provider.
+
+Verified in demo Firestore Emulator:
+- Existing Local Actor ID is read from a synthetic USER_ACCOUNT binding and used unchanged as `BrewSession.owner_actor_id`.
+- BrewSession parent and initial OPEN HostSessionGate are committed in the same transaction.
+- Logical `sessionId` may map to a distinct physical BrewSession documentId; the HostSession result and Gate point to the physical record while the stored `brew_session_id` preserves the logical ID.
+- `PENDING_ACTIVATION` USER_ACCOUNT fails before parent or Gate writes.
+- Existing Host Cancel / Timer START race and rollback tests continue to pass.
+
+Exact-SHA CI:
+- Timer Authority Worker Run #107 / 46256585597: Unit 48 PASS; Worker Emulator 3 PASS; HostSessionAuthority Emulator 5 PASS; A-binding Emulator 9 PASS.
+- DB Safety Run #265 / 46256585509: Unit 82 PASS; Auth/Firestore Emulator 2 PASS.
+- Combined: 149 PASS / 0 FAIL.
+
+### Remaining source and physical gaps
+
+This successful integration consumes synthetic demo documents through injected locators. It is not production physical mapping evidence. Re-opened authoritative source checks show:
+
+- BM-SDB Schema v1.1.0 contains `actors` and `audit_events`, but no `USER_ACCOUNT`, `IdentityCrosswalk`, or `account_lifecycle_status` collection/property definition.
+- BrewMap DB Design v2.4 (modified 2) describes the 9 coffee-domain logical areas and does not define `USER_ACCOUNT`, `IdentityCrosswalk`, `account_lifecycle_status`, `actor_id`, or `owner_actor_id` as its field definitions.
+- D-05 logical contract v0.2/v0.3 defines account/identity/access management as logical concepts and requires lifecycle to belong to USER_ACCOUNT, but expressly says physical Collection/Document/Field mapping remains separately designed and approved. D-05 physical verification v0.1 found no actual locator, persisted field, Writer, or Rules evidence.
+- The prior physical evidence note records that the 9 logical coffee-domain areas do not provide an evidenced placement for USER_ACCOUNT / IdentityCrosswalk / Audit. Do not silently equate the two different 9-area taxonomies.
+
+Accordingly:
+1. `user_accounts`, `identity_crosswalks`, `account_lifecycle_status`, and `USER_ACCOUNT.actor_id` used in this PR's demo tests are synthetic emulator fixtures / injected physical contracts only.
+2. No production schema amendment or new production Collection has been made.
+3. The next DB design deliverable is a reconciliation package: existing D-05 account/access logical concepts vs the 9 BrewMap coffee-domain areas vs the 25 required / 5 optional physical BM-SDB collection definitions; viable storage alternatives; exact schema impacts; access-control and backup/restore effects; migration/rollback plan.
+4. Until the storage placement and Actor.status writer/token are approved, Production user identity writes remain disabled.
