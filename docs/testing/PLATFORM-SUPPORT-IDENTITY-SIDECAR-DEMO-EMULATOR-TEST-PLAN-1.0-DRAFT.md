@@ -80,11 +80,11 @@
 | DS-N30 | Auth UID is exactly `.` | Reject before transaction; transactionEntryCount=0; writeCount=0 |
 | DS-N31 | Auth UID is exactly `..` | Reject before transaction; transactionEntryCount=0; writeCount=0 |
 | DS-N32 | Auth UID is `__reserved__` | Reject Firestore reserved form before transaction; transactionEntryCount=0; writeCount=0 |
-| DS-N33 | Auth UID is `__id0__` | Reject Firestore reserved form before transaction; transactionEntryCount=0; writeCount=0 |
+| DS-N33 | Auth UID is `__id0__` or `____` | Reject Firestore reserved form before transaction; transactionEntryCount=0; writeCount=0 |
 | DS-N34 | Auth UID exceeds 128 characters | Reject before transaction; transactionEntryCount=0; writeCount=0 |
 | DS-N35 | Auth UID has an unpaired UTF-16 surrogate | Runtime rejects before UTF-8 encoding/transaction; transactionEntryCount=0; writeCount=0 |
 | DS-N36 | Generic Firestore document ID segment has 1,501 UTF-8 bytes | Segment validator rejects; no path/transaction/write |
-| DS-N37 | Invalid path-segment boundary values, including whitespace-only and malformed Unicode | Reject per contract; for Auth UID, transactionEntryCount=0 and writeCount=0 |
+| DS-N37 | Verified Auth UID contains leading/trailing or Unicode whitespace | Preserve exact UID without trim/normalization; accept only when documented Auth/Firestore constraints pass |
 | DS-N38 | request_id with UUID version nibble !=4, variant outside 8/9/a/b, uppercase or malformed format | Reject before transaction; transactionEntryCount=0; writeCount=0 |
 | DS-N39 | last_error_code lowercase, punctuation, empty string or >64 chars | JSON Schema and runtime both reject; null or exact safe regex only |
 
@@ -129,12 +129,12 @@ Record exact branch/HEAD SHA, Demo project ID, emulator/tool versions, configura
 
 | Test group | Result | Evidence / limitation |
 |---|---|---|
-| Existing PR #37 JSON Schema Draft 2020-12 parse/meta validation | PENDING re-run against v1.0.1 final HEAD | Do not inherit earlier v1.0 result |
-| UID schema acceptance/rejection fixtures (DS-P13/P14, DS-N27–N34, N37) | PENDING | Schema supplement has just been staged; runtime byte/UTF-16 checks are not expressed by JSON Schema alone |
+| JSON Schema Draft 2020-12 syntax/meta validation | JSON syntax PASS; Draft meta-validation NOT RUN | JSON.parse succeeds; an independent Draft 2020-12 meta-schema validator has not been run |
+| Targeted UID pattern fixtures | PASS — 5/5 valid, 8/8 invalid | Static JavaScript regex checks against schema patterns; does not execute a JSON Schema validator or runtime implementation |
 | Runtime preflight and transactionEntryCount=0 proof | NOT RUN / current PR #38 audit FAIL | Public resolver starts transaction before complete document ID validation; see contract §9.1 |
 | Runtime unpaired-surrogate / 1,501-byte segment validation | NOT RUN | 03_4 runtime implementation required |
-| UUIDv4 schema and caller-supplied runtime validation | Schema predicate defined; runtime NOT RUN | D-05 generator is UUIDv4, but supplied requestId is not currently validated |
-| last_error_code schema/source regex alignment | Static source comparison PENDING final schema test | D-05 SAFE_REASON is /^[A-Z0-9_]{1,64}$/ |
+| UUIDv4 schema pattern fixtures | PASS — 1/1 valid, 3/3 invalid; caller-supplied runtime NOT RUN | Schema regex enforces version/variant; D-05 generator is UUIDv4, but supplied requestId is not currently validated |
+| last_error_code schema/source regex alignment | PASS — schema regex/length match D-05 SAFE_REASON; runtime NOT RUN | Both specify /^[A-Z0-9_]{1,64}$/ and lengths 1–64 |
 | Master MFA outside retryable transaction | SOURCE REVIEW PASS | D-05 service invokes assertMasterMfa before requests.claim; not proof of deployed Writer |
 | FAILED lease fencing / atomic two-document rollback | NOT RUN / existing D-05 service gap | Current D-05 finally release omits generation; atomic Writer is not implemented |
 | Demo Firestore Emulator provisioning transaction tests | NOT RUN | No Provisioning Writer is authorized or present in this task |
