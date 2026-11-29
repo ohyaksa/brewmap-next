@@ -34,7 +34,14 @@ function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ s
         async runQuery({ collectionId, structuredQuery }) {
           calls.push(["query", collectionId, structuredQuery.where.fieldFilter.field.fieldPath]);
           const filter = structuredQuery.where.fieldFilter;
-          const all = collectionId === "user_accounts" ? [account] : [];
+          const all = collectionId === "user_accounts" ? [account]
+            : collectionId === "identity_crosswalks" ? [{
+                name: "projects/demo-brewmap-next/databases/(default)/documents/identity_crosswalks/xw-1",
+                fields: {
+                  auth_uid: { stringValue: "uid-1" },
+                  owner_user_id: { stringValue: OWNER }
+                }
+              }] : [];
           const extra = duplicateActorOwner && filter.field.fieldPath === "actor_id"
             ? [{ name: "projects/demo-brewmap-next/databases/(default)/documents/user_accounts/other",
                 fields: { owner_user_id: { stringValue: duplicateActorOwner }, account_lifecycle_status: { stringValue: "ACTIVE" }, actor_id: { stringValue: ACTOR } } }]
@@ -53,7 +60,9 @@ function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ s
     locators: {
       userAccountsByOwnerUserIdQuery: ({ ownerUserId }) => querySpec("user_accounts", "owner_user_id", ownerUserId),
       userAccountsByActorIdQuery: ({ actorId: id }) => querySpec("user_accounts", "actor_id", id),
-      actorMasterDocument: ({ actorId: id }) => "actors/" + id
+      actorMasterDocument: ({ actorId: id }) => "actors/" + id,
+      identityCrosswalkByAuthUidQuery: ({ authUid }) => querySpec("identity_crosswalks", "auth_uid", authUid),
+      identityCrosswalkByOwnerUserIdQuery: ({ ownerUserId }) => querySpec("identity_crosswalks", "owner_user_id", ownerUserId)
     },
     mappers: {
       userAccountFromDocument: d => ({
@@ -69,6 +78,10 @@ function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ s
       mapActorBindingUpdate: ({ accountDocumentName, actorId: id }) => ({
         update: { name: accountDocumentName, fields: { actor_id: { stringValue: id } } },
         updateMask: { fieldPaths: ["actor_id"] }
+      }),
+      identityCrosswalkFromDocument: d => ({
+        authUid: d.fields.auth_uid?.stringValue,
+        ownerUserId: d.fields.owner_user_id?.stringValue
       })
     },
     verifyActorStatus: verifier,
