@@ -40,7 +40,7 @@ Invariants:
 3. Binding is immutable after first successful assignment; same-pair retry is idempotent.
 4. Conflicting, missing, duplicated, malformed, or unverified records fail closed.
 5. BrewSession.owner_actor_id must equal the Actor ID resolved from the authenticated owner context.
-6. A Local Actor ID is never accepted as a substitute for this Cloud Actor ID.
+6. Before account linking, a Local Actor ID cannot satisfy the cloud ownership gate. After verified linking, the exact same ID is used as Actor.actor_id; it is never replaced by a different ID.
 
 ## 4. Physical adapter contract (paths deliberately unresolved)
 
@@ -104,12 +104,12 @@ New cases on this SHA:
 Evidence limits:
 - All new USER_ACCOUNT/Actor documents and physical locators are synthetic demo fixtures and injected test dependencies.
 - The concurrent test is an Emulator test, not a production contention test.
-- The tests do not establish a production USER_ACCOUNT collection/document path, persisted `actor_id` field, trusted Actor ID issuer, Actor Master Writer, approved Actor.status token, BrewSession documentId locator, or live Security Rules.
+- The tests do not establish a production USER_ACCOUNT collection/document path, persisted `actor_id` field, Actor Master Writer, approved Actor.status token, BrewSession documentId locator, or live Security Rules.
 - The official BM-SDB Schema v1.1.0 and DB v2.4 files have not been modified by this PR.
 
 Next prerequisites:
 1. 02 must provide evidence for the existing USER_ACCOUNT and Crosswalk physical locators/mappers, or a precise design package for the minimum new physical structure.
-2. Identify or implement the trusted Actor ID issuer and Actor Master Writer; do not take actor_id from client/request payload.
+2. Implement the trusted account-link / Actor Master Writer using the exact Local Actor ID from PR #32; that ID is not ownership evidence and must not be replaced. Derive owner_user_id only from trusted authenticated UID mapping.
 3. Approve Actor.status creation/use policy based on actual persisted data or a new policy decision.
 4. Prove BrewSession sessionId-to-documentId mapping and owner_actor_id FK validation in the HostSession transaction.
 5. Integrate the resolver into HostSessionAuthority and run no-write/fail-closed and successful-create Emulator tests against that exact code path.
