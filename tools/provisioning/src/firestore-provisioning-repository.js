@@ -1,6 +1,91 @@
 const SAFE_ERROR_CODE = /^[A-Z0-9_]{1,64}$/;
+const OWNER_USER_ID_PATTERN = /^usr1_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
+const REQUEST_ID_PATTERN = /^prv_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const CANONICAL_USER_ID_PATTERN = /^[a-z0-9]{4,24}$/;
 const TERMINAL = new Set(["FAILED", "COMPLETED"]);
 const ALLOWED_TO_FAILED = new Set(["REQUESTED", "AUTH_CREATED", "PARTIAL", "RESPONSE_UNKNOWN"]);
+
+function isWellFormedUtf16(value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      index += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function utf8ByteLength(value) {
+  let bytes = 0;
+  for (const character of value) {
+    const codePoint = character.codePointAt(0);
+    if (codePoint <= 0x7f) bytes += 1;
+    else if (codePoint <= 0x7ff) bytes += 2;
+    else if (codePoint <= 0xffff) bytes += 3;
+    else bytes += 4;
+  }
+  return bytes;
+}
+
+function assertCanonicalOwnerUserId(value) {
+  if (typeof value !== "string" || value.length !== 48 || !OWNER_USER_ID_PATTERN.test(value)) {
+    throw new TypeError("OWNER_USER_ID_FORMAT_INVALID");
+  }
+  return value;
+}
+
+function assertProvisioningRequestId(value) {
+  if (typeof value !== "string" || value.length !== 40 || !REQUEST_ID_PATTERN.test(value)) {
+    throw new TypeError("REQUEST_ID_FORMAT_INVALID");
+  }
+  return value;
+}
+
+function assertCanonicalUserId(value) {
+  if (typeof value !== "string" || value.length < 4 || value.length > 24 ||
+      !CANONICAL_USER_ID_PATTERN.test(value)) {
+    throw new TypeError("CANONICAL_USER_ID_INVALID");
+  }
+  return value;
+}
+
+function assertFirebaseAuthUidDocumentId(value) {
+  if (typeof value !== "string" || value.length === 0 || value.trim() !== value ||
+      !isWellFormedUtf16(value)) {
+    throw new TypeError("AUTH_UID_DOCUMENT_ID_INVALID");
+  }
+  const codePointCount = Array.from(value).length;
+  const reserved = value.length >= 4 && value.startsWith("__") && value.endsWith("__");
+  if (codePointCount > 128 || utf8ByteLength(value) > 1500 ||
+      value.includes("/") || value === "." || value === ".." || reserved) {
+    throw new TypeError("AUTH_UID_DOCUMENT_ID_INVALID");
+  }
+  return value;
+}
+
+function serverNowMs(clock) {
+  const value = clock();
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new TypeError("TRUSTED_SERVER_CLOCK_INVALID");
+  }
+  return value;
+}
+
+function assertParentRequestIdentity(account, request, { ownerUserId, requestId }) {
+  if (account.owner_user_id !== ownerUserId ||
+      request.owner_user_id !== ownerUserId ||
+      request.request_id !== requestId) {
+    throw new Error("PARENT_REQUEST_IDENTITY_MISMATCH");
+  }
+  const canonicalUserId = assertCanonicalUserId(account.canonical_user_id);
+  if (request.canonical_user_id !== canonicalUserId) {
+    throw new Error("PARENT_REQUEST_CANONICAL_ID_MISMATCH");
+  }
+}
 
 function requiredText(value, code) {
   if (typeof value !== "string" || value.length === 0 || value.trim() !== value) {
@@ -26,7 +111,9 @@ function assertPathId(snapshot, expectedId, field, code) {
   }
 }
 
-function assertCurrentLease(account, request, { ownerUserId, requestId, leaseOwnerId, generation }) {
+function assertCurrentLease(account, request, {
+  ownerUserId, requestId, leaseOwnerId, generation, nowMs
+}) {
   if (account.owner_user_id !== ownerUserId ||
       account.active_provisioning_request_id !== requestId ||
       account.provisioning_lease_owner_id !== leaseOwnerId ||
@@ -36,13 +123,22 @@ function assertCurrentLease(account, request, { ownerUserId, requestId, leaseOwn
       request.claim_generation !== generation) {
     throw new Error("LEASE_FENCE_MISMATCH");
   }
+  const expiresAt = account.provisioning_lease_expires_at;
+  if (!expiresAt || typeof expiresAt.toMillis !== "function") {
+    throw new Error("LEASE_EXPIRY_INVALID");
+  }
+  const expiresAtMs = expiresAt.toMillis();
+  if (!Number.isSafeInteger(expiresAtMs) || expiresAtMs <= nowMs) {
+    throw new Error("LEASE_EXPIRED");
+  }
 }
 
 export function createFirestoreProvisioningRepository({
   firestore,
   timestampFromMillis,
   serverTimestamp,
-  now = () => Date.now()
+  now = () => Date.now(),
+  verifyNoExternalSideEffect
 } = {}) {
   if (!firestore || typeof firestore.doc !== "function" || typeof firestore.runTransaction !== "function") {
     throw new TypeError("FIRESTORE_CLIENT_REQUIRED");
@@ -52,13 +148,17 @@ export function createFirestoreProvisioningRepository({
   }
   if (typeof now !== "function") throw new TypeError("CLOCK_REQUIRED");
 
-  const accountRef = (ownerUserId) => firestore.doc("user_accounts/" + requiredText(ownerUserId, "OWNER_USER_ID_REQUIRED"));
+  const accountRef = (ownerUserId) =>
+    firestore.doc("user_accounts/" + assertCanonicalOwnerUserId(ownerUserId));
   const requestRef = (ownerUserId, requestId) =>
-    firestore.doc("user_accounts/" + requiredText(ownerUserId, "OWNER_USER_ID_REQUIRED") +
-      "/provisioning_requests/" + requiredText(requestId, "REQUEST_ID_REQUIRED"));
-  const crosswalkRef = (authUid) => firestore.doc("identity_crosswalks/" + requiredText(authUid, "AUTH_UID_REQUIRED"));
+    firestore.doc("user_accounts/" + assertCanonicalOwnerUserId(ownerUserId) +
+      "/provisioning_requests/" + assertProvisioningRequestId(requestId));
+  const crosswalkRef = (authUid) =>
+    firestore.doc("identity_crosswalks/" + assertFirebaseAuthUidDocumentId(authUid));
 
   async function claim({ ownerUserId, requestId, leaseOwnerId, leaseMs }) {
+    assertCanonicalOwnerUserId(ownerUserId);
+    assertProvisioningRequestId(requestId);
     requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
     if (!Number.isSafeInteger(leaseMs) || leaseMs < 1) throw new RangeError("LEASE_DURATION_INVALID");
     const parent = accountRef(ownerUserId);
@@ -70,32 +170,44 @@ export function createFirestoreProvisioningRepository({
       assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
       const account = parentSnap.data();
       const request = requestSnap.data();
-      if (request.owner_user_id !== ownerUserId ||
-          request.canonical_user_id !== account.canonical_user_id) {
-        throw new Error("REQUEST_ACCOUNT_IDENTITY_MISMATCH");
+      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      if (TERMINAL.has(request.status)) {
+        return { acquired: false, reasonCode: "REQUEST_TERMINAL", request };
       }
-      if (TERMINAL.has(request.status)) return { acquired: false, reasonCode: "REQUEST_TERMINAL", request };
 
-      const activeRequestId = account.active_provisioning_request_id ?? null;
-      if (activeRequestId !== null && activeRequestId !== requestId) {
-        return { acquired: false, reasonCode: "ACCOUNT_LOCKED_BY_OTHER_REQUEST" };
+      // createOrReadRequest must have established the Parent lock first.
+      // Claim must not manufacture or steal that lock when it is null/foreign.
+      if (account.active_provisioning_request_id !== requestId) {
+        throw new Error("PARENT_REQUEST_LOCK_MISMATCH");
+      }
+
+      const parentGeneration = requiredGeneration(account.provisioning_lease_generation);
+      const requestGeneration = requiredGeneration(request.claim_generation);
+      if (parentGeneration !== requestGeneration) {
+        throw new Error("LEASE_GENERATION_STATE_MISMATCH");
       }
 
       const currentOwner = account.provisioning_lease_owner_id ?? null;
       const currentExpiry = account.provisioning_lease_expires_at ?? null;
-      const nowMs = now();
-      const expiryMs = currentExpiry && typeof currentExpiry.toMillis === "function" ? currentExpiry.toMillis() : 0;
-      if (currentOwner !== null && expiryMs > nowMs) {
-        return { acquired: false, reasonCode: "LEASE_HELD" };
+      if ((currentOwner === null) !== (currentExpiry === null)) {
+        throw new Error("LEASE_STATE_INCONSISTENT");
+      }
+      const nowMs = serverNowMs(now);
+      if (currentOwner !== null) {
+        if (typeof currentExpiry.toMillis !== "function") {
+          throw new Error("LEASE_EXPIRY_INVALID");
+        }
+        const expiryMs = currentExpiry.toMillis();
+        if (!Number.isSafeInteger(expiryMs)) throw new Error("LEASE_EXPIRY_INVALID");
+        if (expiryMs > nowMs) return { acquired: false, reasonCode: "LEASE_HELD" };
       }
 
-      const previousGeneration = requiredGeneration(account.provisioning_lease_generation);
-      const generation = previousGeneration + 1;
+      const generation = parentGeneration + 1;
+      if (!Number.isSafeInteger(generation)) throw new Error("LEASE_GENERATION_EXHAUSTED");
       const attemptCount = request.attempt_count;
       if (!Number.isSafeInteger(attemptCount) || attemptCount < 0) throw new Error("ATTEMPT_COUNT_INVALID");
 
       tx.update(parent, {
-        active_provisioning_request_id: requestId,
         provisioning_lease_owner_id: leaseOwnerId,
         provisioning_lease_expires_at: timestampFromMillis(nowMs + leaseMs),
         provisioning_lease_generation: generation,
@@ -111,6 +223,8 @@ export function createFirestoreProvisioningRepository({
   }
 
   async function release({ ownerUserId, requestId, leaseOwnerId, claimGeneration }) {
+    assertCanonicalOwnerUserId(ownerUserId);
+    assertProvisioningRequestId(requestId);
     requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
     const generation = requiredGeneration(claimGeneration);
     const parent = accountRef(ownerUserId);
@@ -122,7 +236,10 @@ export function createFirestoreProvisioningRepository({
       assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
       const account = parentSnap.data();
       const request = requestSnap.data();
-      assertCurrentLease(account, request, { ownerUserId, requestId, leaseOwnerId, generation });
+      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      assertCurrentLease(account, request, {
+        ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
+      });
       tx.update(parent, {
         provisioning_lease_owner_id: null,
         provisioning_lease_expires_at: null,
@@ -133,15 +250,27 @@ export function createFirestoreProvisioningRepository({
   }
 
   async function markFailed({
-    ownerUserId, requestId, leaseOwnerId, expectedGeneration,
-    safeErrorCode, definitiveNoExternalSideEffect
+    ownerUserId, requestId, leaseOwnerId, expectedGeneration, safeErrorCode
   }) {
+    assertCanonicalOwnerUserId(ownerUserId);
+    assertProvisioningRequestId(requestId);
     requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
     const generation = requiredGeneration(expectedGeneration);
     assertSafeErrorCode(safeErrorCode);
-    if (definitiveNoExternalSideEffect !== true) {
-      throw new Error("FAILED_REQUIRES_DEFINITIVE_NO_EXTERNAL_SIDE_EFFECT");
+
+    // This verifier is injected only by trusted server-side Auth reconciliation.
+    // It runs outside the retryable Firestore transaction and is never client input.
+    if (typeof verifyNoExternalSideEffect !== "function") {
+      throw new Error("SERVER_SIDE_EXTERNAL_EFFECT_VERIFIER_REQUIRED");
     }
+    const proof = await verifyNoExternalSideEffect({ ownerUserId, requestId });
+    if (!proof || proof.verified !== true || !Object.prototype.hasOwnProperty.call(proof, "authUid")) {
+      throw new Error("FAILED_EXTERNAL_SIDE_EFFECT_UNVERIFIED");
+    }
+    const reconciledAuthUid = proof.authUid === null
+      ? null
+      : assertFirebaseAuthUidDocumentId(proof.authUid);
+
     const parent = accountRef(ownerUserId);
     const child = requestRef(ownerUserId, requestId);
 
@@ -151,15 +280,24 @@ export function createFirestoreProvisioningRepository({
       assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
       const account = parentSnap.data();
       const request = requestSnap.data();
+      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
       assertCurrentLease(account, request, {
-        ownerUserId, requestId, leaseOwnerId, generation
+        ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
       });
       if (!ALLOWED_TO_FAILED.has(request.status)) throw new Error("FAILED_TRANSITION_NOT_ALLOWED");
       if (account.auth_uid !== null && account.auth_uid !== undefined) {
+        assertFirebaseAuthUidDocumentId(account.auth_uid);
         throw new Error("FAILED_EXTERNAL_IDENTITY_STILL_LINKED");
       }
-      if (request.auth_uid !== null && request.auth_uid !== undefined) {
-        const crosswalkSnap = await tx.get(crosswalkRef(request.auth_uid));
+
+      const requestAuthUid = request.auth_uid === null || request.auth_uid === undefined
+        ? null
+        : assertFirebaseAuthUidDocumentId(request.auth_uid);
+      if (requestAuthUid !== reconciledAuthUid) {
+        throw new Error("FAILED_AUTH_RECONCILIATION_MISMATCH");
+      }
+      if (requestAuthUid !== null) {
+        const crosswalkSnap = await tx.get(crosswalkRef(requestAuthUid));
         if (crosswalkSnap.exists) throw new Error("FAILED_CROSSWALK_SIDE_EFFECT_EXISTS");
       }
 
