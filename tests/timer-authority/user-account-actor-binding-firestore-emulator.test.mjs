@@ -114,14 +114,11 @@ test("Firestore Emulator: A binding writes USER_ACCOUNT.actor_id transactionally
 });
 
 test("Firestore Emulator: duplicate actor binding is rejected and no second account is written", async () => {
-  const fetchImpl = globalThis.fetch;
-  await clear(fetchImpl, accountPath);
-  await clear(fetchImpl, otherAccountPath);
-  await clear(fetchImpl, actorPath);
+  await clearDatabase();
   try {
-    await seed(fetchImpl, accountPath, { owner_user_id: fsString(ownerId) });
+    await seed(accountPath, { owner_user_id: fsString(ownerId) });
     await seed(otherAccountPath, { owner_user_id: fsString("owner-b"), actor_id: fsString(actorId) });
-    await seed(fetchImpl, actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("ACTIVE") });
+    await seed(actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("ACTIVE") });
     const adapter = buildAdapter();
     await assert.rejects(adapter.bindActorToUserAccount({ ownerUserId: ownerId, actorId }),
       /ACTOR_ALREADY_BOUND_TO_DIFFERENT_USER_ACCOUNT/);
@@ -129,8 +126,6 @@ test("Firestore Emulator: duplicate actor binding is rejected and no second acco
     const data = await account.json();
     assert.equal(data.fields.actor_id, undefined);
   } finally {
-    await clear(fetchImpl, accountPath);
-    await clear(fetchImpl, otherAccountPath);
-    await clear(fetchImpl, actorPath);
+    await clearDatabase();
   }
 });
