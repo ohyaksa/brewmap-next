@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import {
   createBackupPackage, verifyBackupPackage, restoreBackupDryRun,
-  writeBackupPackageFile, readBackupPackageFile, restoreBackupToEmulator
+  writeBackupPackageFile, readBackupPackageFile, restoreBackupToEmulator,
+  restoreBackupClientState
 } from "../src/index.js";
 
 const recordsByCollection = {
