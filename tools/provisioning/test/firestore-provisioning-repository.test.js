@@ -15,13 +15,22 @@ function refs() {
     request: firestore.doc(`user_accounts/${OWNER}/provisioning_requests/${REQUEST}`)
   };
 }
-function repository(counter = null) {
+function repository(counter = null, options = {}) {
+  const {
+    verifyNoExternalSideEffect = async () => ({ verified: true, authUid: null })
+  } = options;
   const countedFirestore = counter ? {
     doc: (...args) => firestore.doc(...args),
     runTransaction: (work) => firestore.runTransaction((tx) => work(new Proxy(tx, {
       get(target, property) {
         if (property === "update" || property === "create" || property === "set" || property === "delete") {
-          return (...args) => { counter.writeCount += 1; return target[property](...args); };
+          return (...args) => {
+            counter.writeCount += 1;
+            if (counter.failOnWriteNumber === counter.writeCount) {
+              throw new Error("FORCED_WRITE_ABORT");
+            }
+            return target[property](...args);
+          };
         }
         const value = target[property];
         return typeof value === "function" ? value.bind(target) : value;
@@ -32,7 +41,8 @@ function repository(counter = null) {
     firestore: countedFirestore,
     timestampFromMillis: (ms) => Timestamp.fromMillis(ms),
     serverTimestamp: () => FieldValue.serverTimestamp(),
-    now: () => NOW
+    now: () => NOW,
+    verifyNoExternalSideEffect
   });
 }
 async function seed({ status = "REQUESTED", generation = 0, leaseOwner = null, expires = null } = {}) {
@@ -41,7 +51,7 @@ async function seed({ status = "REQUESTED", generation = 0, leaseOwner = null, e
     tx.create(account, {
       owner_user_id: OWNER, canonical_user_id: "user123", internal_alias: "synthetic-only",
       account_lifecycle_status: "PENDING_ACTIVATION", auth_uid: null, actor_id: null,
-      active_provisioning_request_id: leaseOwner ? REQUEST : null,
+      active_provisioning_request_id: REQUEST,
       provisioning_lease_owner_id: leaseOwner,
       provisioning_lease_expires_at: expires === null ? null : Timestamp.fromMillis(expires),
       provisioning_lease_generation: generation,
@@ -117,13 +127,44 @@ test("stale worker FAILED attempt is zero-write and preserves newer lock", async
   assert.equal(counter.writeCount, 0);
 });
 
+test("claim rejects missing Parent request lock before any write", async () => {
+  await seed();
+  const { account } = refs();
+  await account.update({ active_provisioning_request_id: null });
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).claim({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A", leaseMs: 30_000
+  }), /PARENT_REQUEST_LOCK_MISMATCH/);
+  assert.equal(counter.writeCount, 0);
+});
+
+test("claim rejects Parent and Request generation mismatch before any write", async () => {
+  await seed();
+  const { account } = refs();
+  await account.update({ provisioning_lease_generation: 1 });
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).claim({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A", leaseMs: 30_000
+  }), /LEASE_GENERATION_STATE_MISMATCH/);
+  assert.equal(counter.writeCount, 0);
+});
+
+test("mutation identifiers are validated before Firestore transaction entry", async () => {
+  const repo = repository();
+  await assert.rejects(() => repo.claim({
+    ownerUserId: "invalid-owner", requestId: REQUEST, leaseOwnerId: "worker-A", leaseMs: 30_000
+  }), /OWNER_USER_ID_FORMAT_INVALID/);
+  await assert.rejects(() => repo.release({
+    ownerUserId: OWNER, requestId: "not-a-request-id", leaseOwnerId: "worker-A", claimGeneration: 0
+  }), /REQUEST_ID_FORMAT_INVALID/);
+});
+
 test("FAILED status and parent lock release commit atomically", async () => {
   await seed({ generation: 3, leaseOwner: "worker-A", expires: NOW + 60_000 });
   const counter = { writeCount: 0 };
   const result = await repository(counter).markFailed({
     ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
-    expectedGeneration: 3, safeErrorCode: "DEFINITIVE_FAILURE",
-    definitiveNoExternalSideEffect: true
+    expectedGeneration: 3, safeErrorCode: "DEFINITIVE_FAILURE"
   });
   assert.equal(result.failed, true);
   assert.equal(counter.writeCount, 2);
@@ -136,13 +177,28 @@ test("FAILED status and parent lock release commit atomically", async () => {
   assert.equal(state.account.provisioning_lease_generation, 3);
 });
 
+test("FAILED transaction abort leaves Request and Parent unchanged", async () => {
+  await seed({ generation: 3, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const before = await readState();
+  const counter = { writeCount: 0, failOnWriteNumber: 2 };
+  await assert.rejects(() => repository(counter).markFailed({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    expectedGeneration: 3, safeErrorCode: "DEFINITIVE_FAILURE"
+  }), /FORCED_WRITE_ABORT/);
+  assert.deepEqual(await readState(), before);
+});
+
 test("FAILED refuses unknown external side-effect reconciliation before transaction", async () => {
   await seed({ generation: 2, leaseOwner: "worker-A", expires: NOW + 60_000 });
-  await assert.rejects(() => repository().markFailed({
+  const deniedRepository = repository(null, {
+    verifyNoExternalSideEffect: async () => ({ verified: false, authUid: null })
+  });
+  await assert.rejects(() => deniedRepository.markFailed({
     ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
     expectedGeneration: 2, safeErrorCode: "DEFINITIVE_FAILURE",
-    definitiveNoExternalSideEffect: false
-  }), /FAILED_REQUIRES_DEFINITIVE_NO_EXTERNAL_SIDE_EFFECT/);
+    // A client-supplied flag must not override the server-side reconciliation result.
+    definitiveNoExternalSideEffect: true
+  }), /FAILED_EXTERNAL_SIDE_EFFECT_UNVERIFIED/);
   const state = await readState();
   assert.equal(state.request.status, "REQUESTED");
   assert.equal(state.account.active_provisioning_request_id, REQUEST);
