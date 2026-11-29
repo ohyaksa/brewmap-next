@@ -204,7 +204,7 @@ test("Firestore Emulator: Local Actor linking creates same-ID Actor Master and U
     assert.equal(actor.fields.actor_type.stringValue, "person");
     assert.equal(actor.fields.display_name.stringValue, "Home Profile");
     assert.equal(actor.fields.status.stringValue, "ACTIVE");
-    assert.equal(actor.fields.created_at.timestampValue, "2026-11-29T10:00:00.000Z");
+    assert.equal(Date.parse(actor.fields.created_at.timestampValue), Date.parse("2026-11-29T10:00:00.000Z"));
 
     const accountResponse = await emulatorFetch(
       `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
