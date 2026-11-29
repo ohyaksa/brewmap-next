@@ -4,7 +4,7 @@ import { Firestore, FieldValue, Timestamp } from "@google-cloud/firestore";
 import { createFirestoreProvisioningRepository } from "../src/firestore-provisioning-repository.js";
 
 const PROJECT = "demo-brewmap-next";
-const OWNER = "usr1_test_owner";
+const OWNER = "usr1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const REQUEST = "prv_11111111-1111-4111-8111-111111111111";
 const NOW = 1_800_000_000_000;
 let firestore;
