@@ -35,13 +35,13 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ohyaksa/brewmap-next
-          ref: ffa6bc2c1ed5ce6dda5982beade2a6dcc4490c99
+          ref: 0a562f6ade96384e4c0bfd768b9e1b442cb4653b
           path: .deps/identity-sidecar
       - name: Checkout PR #38 Sidecar Resolver (exact SHA)
         uses: actions/checkout@v4
         with:
           repository: ohyaksa/brewmap-next
-          ref: fade04a9152e960a5886052c5346e8088763c369
+          ref: 40ccdfd92b4bbc53d0cb04f7205d71522c99bf9d
           path: .deps/identity-resolver
       - name: Checkout PR #39 Backup V2 Preview (exact SHA)
         uses: actions/checkout@v4
