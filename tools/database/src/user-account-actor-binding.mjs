@@ -101,6 +101,33 @@ function assertDocumentNameMatches(document, documentPath, code) {
   }
 }
 
+function requireIdentityCrosswalkDocument(document, expectedAuthUid) {
+  const fields = document?.fields;
+  const authUid = fields?.auth_uid?.stringValue;
+  if (authUid !== expectedAuthUid) {
+    throw new Error("IDENTITY_CROSSWALK_AUTH_UID_MISMATCH");
+  }
+
+  const ownerUserId = assertCanonicalOwnerUserId(
+    fields?.owner_user_id?.stringValue,
+    "IDENTITY_CROSSWALK_OWNER_USER_ID_FORMAT_INVALID"
+  );
+  assertProvisioningRequestId(
+    fields?.provisioning_request_id?.stringValue,
+    "IDENTITY_CROSSWALK_PROVISIONING_REQUEST_ID_INVALID"
+  );
+
+  // Firestore REST represents native Timestamp values with timestampValue.
+  // A stringValue containing an ISO date is not an acceptable substitute.
+  const createdAt = fields?.created_at?.timestampValue;
+  if (typeof createdAt !== "string" || !createdAt.trim() ||
+      !Number.isFinite(Date.parse(createdAt))) {
+    throw new Error("IDENTITY_CROSSWALK_CREATED_AT_INVALID");
+  }
+
+  return Object.freeze({ authUid, ownerUserId, createdAt });
+}
+
 function requireQuerySpec(value, label) {
   if (!value || typeof value !== "object" ||
       (value.parentDocumentPath !== undefined && typeof value.parentDocumentPath !== "string") ||
@@ -471,14 +498,8 @@ export function createUserAccountActorBindingAdapter({
       "IDENTITY_CROSSWALK_DOCUMENT_ID_MISMATCH"
     );
 
-    const crosswalk = mappers.identityCrosswalkFromDocument(crosswalkDocument);
-    if (!crosswalk || crosswalk.authUid !== verifiedUid) {
-      throw new Error("IDENTITY_CROSSWALK_AUTH_UID_MISMATCH");
-    }
-    const ownerUserId = assertCanonicalOwnerUserId(
-      crosswalk.ownerUserId,
-      "IDENTITY_CROSSWALK_OWNER_USER_ID_FORMAT_INVALID"
-    );
+    const crosswalk = requireIdentityCrosswalkDocument(crosswalkDocument, verifiedUid);
+    const ownerUserId = crosswalk.ownerUserId;
 
     // Read USER_ACCOUNT by its approved owner_user_id document ID in the
     // same caller-owned transaction, then verify the reverse auth_uid pointer.
