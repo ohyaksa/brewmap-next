@@ -80,13 +80,13 @@
 4. Worker A lease expires; B claims N+1; A cannot mutate or release N.
 5. Inject ABORTED; adapter retries on a fresh transaction and re-reads all invariants.
 6. Trigger a retryable transaction abort and confirm Master MFA verification is not repeated inside the retried callback; all transaction reads are repeated in the fresh transaction.
-6. Crash after account/request create; same request resumes.
-7. Crash after Auth create before UID persist; marker reconciliation avoids duplicate Auth user.
-8. Crash after Crosswalk commit; exact retry is no-op.
-9. Crash after ACTIVATING; inspect Auth disabled state before proceeding.
-10. Auth enable succeeds but response times out; stay ACTIVATING until Auth state readback.
-11. Restore with a lease: quiesce workers, invalidate generation, reconcile same request before resume.
-12. Corrupt/orphan Crosswalk discovered: escalate; never auto-reassign.
+7. Crash after account/request create; same request resumes.
+8. Crash after Auth create before UID persist; marker reconciliation avoids duplicate Auth user.
+9. Crash after Crosswalk commit; exact retry is no-op.
+10. Crash after ACTIVATING; inspect Auth disabled state before proceeding.
+11. Auth enable succeeds but response times out; stay ACTIVATING until Auth state readback.
+12. Restore with a lease: quiesce workers, invalidate generation, reconcile same request before resume.
+13. Corrupt/orphan Crosswalk discovered: escalate; never auto-reassign.
 
 ## 6. Rules / IAM separation
 
