@@ -15,9 +15,9 @@ The selected logical relation is:
 
 - IdentityCrosswalk remains limited to Auth UID ↔ owner_user_id.
 - USER_ACCOUNT remains the authority for internal account identity and Account Lifecycle.
-- `USER_ACCOUNT.actor_id` is the proposed one-to-one reference to the existing Actor Master.
-- Local Actor ID, Auth UID, owner_user_id, and Cloud Actor ID remain distinct namespaces.
-- The client/request body cannot choose owner_user_id or actor_id. The binding operation must receive a trusted owner context and a server-issued Actor ID.
+- `USER_ACCOUNT.actor_id` is the proposed one-to-one reference to the existing Actor Master; after linking, its value must equal the pre-existing `local_actor_id`.
+- The existing Local Actor ID is retained unchanged and is used as the remote `actors/{actor_id}` key after verified account linking (DEC-D). It remains distinct from Firebase Auth UID and owner_user_id. No replacement Cloud Actor ID is minted.
+- The client/request body cannot choose or prove owner_user_id. The binding operation must use the exact persisted Local Actor ID from the approved Local Actor Store, but that ID alone is not ownership evidence; the server must verify the authenticated UID → owner_user_id chain, both-direction uniqueness, and the remote Actor record before setting oneToOneVerified.
 
 ## 2. Current approval boundary
 
@@ -58,9 +58,19 @@ The mapping adapter verifies exact-one USER_ACCOUNT match, exact-one reverse act
 
 The actual USER_ACCOUNT collection/document path, field names, and production mapper remain unresolved and must be approved by the physical schema owner before any non-Emulator integration.
 
-## 5. Actor ID issuance / Actor Master Writer
+## 5. Local Actor ID continuity / Actor Master Writer
 
-This adapter does not create Actor Master records or issue IDs. A separate trusted Actor ID issuer / Actor Master Writer must be identified or designed against the existing Actor Master contract. Caller-supplied IDs are not trusted. This remains a distinct dependency and must be proven before end-to-end cloud ownership can be marked PASS.
+The Local Actor Store is the approved issuer and durable holder of the Local Actor ID. The ID is created once on the client and must be retained unchanged through account linking; the linking flow must use that exact value as the remote `actors/{actor_id}` key. No separate replacement Cloud Actor ID is issued.
+
+The client-provided Local Actor ID is only a requested identity handle, not proof of ownership. A trusted server-side Actor Master Writer / account-link transaction must:
+- derive owner_user_id only from the authenticated UID through the existing IdentityCrosswalk;
+- verify the USER_ACCOUNT belongs to that owner and is not already bound to a different actor;
+- verify the Local Actor ID has no conflicting Actor Master or reverse account binding;
+- create the remote Actor Master with exactly that same actor_id, using an approved Actor.status policy;
+- bind USER_ACCOUNT.actor_id atomically or through a recoverable idempotent sequence; and
+- report oneToOneVerified=true only after the complete chain is verified.
+
+The Actor Master Writer is still not present in the reviewed source. Actor.status remains unapproved, so no remote Actor record may yet be written. This is a blocker to end-to-end cloud ownership, not a reason to mint another ID.
 
 ## 6. Verification and recovery plan
 
