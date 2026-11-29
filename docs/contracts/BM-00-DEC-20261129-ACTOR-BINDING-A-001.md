@@ -54,7 +54,7 @@ Required injected mappers:
 - `actorMasterFromDocument(document) → { actorId, actorType, status }`
 - `mapActorBindingUpdate({ accountDocumentName, actorId }) → Firestore REST Write`
 
-The mapping adapter verifies exact-one USER_ACCOUNT match, exact-one reverse actor binding, Actor Master existence and a separately approved Actor.status verifier. It stages the binding update in the same Firestore transaction as the uniqueness reads. The write mapper is restricted to the single `actor_id` field and exact account document.
+The legacy binding adapter verifies exact-one USER_ACCOUNT match, exact-one reverse actor binding, Actor Master existence and a separately approved Actor.status verifier. The new ensureAndBindLocalActor path derives owner_user_id from a trusted server-side Auth UID provider and verifies both forward and reverse IdentityCrosswalk cardinality inside the same Firestore transaction. It verifies USER_ACCOUNT and reverse Actor binding uniqueness, creates the remote Actor Master with the exact existing Local Actor ID, and stages the Actor Master create-if-absent plus USER_ACCOUNT.actor_id update in the same transaction. The USER_ACCOUNT write mapper is restricted to the single actor_id field and exact account document.
 
 The actual USER_ACCOUNT collection/document path, field names, and production mapper remain unresolved and must be approved by the physical schema owner before any non-Emulator integration.
 
@@ -70,13 +70,13 @@ The client-provided Local Actor ID is only a requested identity handle, not proo
 - bind USER_ACCOUNT.actor_id atomically or through a recoverable idempotent sequence; and
 - report oneToOneVerified=true only after the complete chain is verified.
 
-The Actor Master Writer is still not present in the reviewed source. Actor.status remains unapproved, so no remote Actor record may yet be written. This is a blocker to end-to-end cloud ownership, not a reason to mint another ID.
+The demo-Emulator-only Actor Master Writer is now implemented by ensureAndBindLocalActor in this PR. It uses the exact Local Actor ID, derives owner_user_id from the authenticated UID → IdentityCrosswalk chain, and writes the Actor Master and USER_ACCOUNT link atomically. The actual Auth token verifier/provider, production USER_ACCOUNT and IdentityCrosswalk locators/mappers, and an approved Actor.status policy are not yet present or proven. All initial-status and status-verifier implementations used in tests are synthetic fixtures. Therefore this implementation cannot be enabled for Production; no Production Actor record may be written yet.
 
 ## 6. Verification and recovery plan
 
-- Unit: exact-one owner lookup; missing actor_id; duplicate reverse mapping; missing Actor; status verifier false/throw; immutable conflict; same-pair idempotency; write disabled by default; mapper cannot write fields other than actor_id.
-- Emulator: demo project only; seed USER_ACCOUNT without actor_id and an existing Actor Master; bind transactionally; resolve through the same transaction-aware adapter; verify duplicate actor binding is rejected without writes.
-- Production: no reads/writes, migration, Rules, indexes, or deploy.
+- Unit: existing binding adapter checks plus same-ID Actor create/write-set checks, exact Auth UID → IdentityCrosswalk forward/reverse lookup requirements, fail-closed missing trusted dependency, idempotent retry, and immutable conflict.
+- Emulator: demo project only; create Actor Master and USER_ACCOUNT.actor_id from same Local Actor ID inside one Firestore transaction; retry same pair without extra writes; reject unapproved status without either write; reject two accounts competing for one Local Actor ID; reject duplicate reverse IdentityCrosswalk mapping.
+- Production: no reads/writes, migration, Rules, indexes, or deploy. The injected Auth UID provider, locator paths, mappers, and status policy are not Production implementations.
 - Recovery: Emulator tests clear only their seeded test documents in finally. Production migration/rollback is out of scope until a schema change and migration plan are separately approved.
 
 ## 7. Status
@@ -84,9 +84,9 @@ The Actor Master Writer is still not present in the reviewed source. Actor.statu
 The code and Emulator tests prove the adapter contract against synthetic demo paths only. They do not prove that the production USER_ACCOUNT path, actor_id field, Actor Writer, or Actor.status vocabulary exists. Physical production mapping remains BLOCKED pending separate schema/physical locator approval.
 
 
-## 8. Verification addendum — 2026-11-29 19:19 KST
+## 8. Verification addendum — 2026-11-29 19:19 KST (historical earlier adapter-only run)
 
-Latest tested branch HEAD: `1f62a11c65d8c8dc2d01ed9eccfee3a3625c5148`.
+Earlier tested branch HEAD: `1f62a11c65d8c8dc2d01ed9eccfee3a3625c5148`.
 
 GitHub Actions on this exact SHA:
 
@@ -114,3 +114,40 @@ Next prerequisites:
 4. Prove BrewSession sessionId-to-documentId mapping and owner_actor_id FK validation in the HostSession transaction.
 5. Integrate the resolver into HostSessionAuthority and run no-write/fail-closed and successful-create Emulator tests against that exact code path.
 6. Complete backup/restore and rollback proof before any non-Emulator data change.
+
+
+## 9. Verification addendum — full same-ID Local Actor create-and-bind path
+
+- Latest tested PR HEAD: `ead653726e7feb2ce9a3c91c5b7fd767ef23be52`
+- Timer Authority Worker Run: [46253632842](https://github.com/ohyaksa/brewmap-next/actions/runs/46253632842) — success
+- DB Safety Run: [46253632846](https://github.com/ohyaksa/brewmap-next/actions/runs/46253632846) — success
+
+| Test suite | Result |
+|---|---:|
+| Timer Authority Worker Unit | 46 PASS / 0 FAIL |
+| Existing Worker Emulator | 3 PASS / 0 FAIL |
+| Existing HostSessionAuthority Emulator | 3 PASS / 0 FAIL |
+| A-binding / Local Actor Emulator | 7 PASS / 0 FAIL |
+| DB Safety Unit | 82 PASS / 0 FAIL |
+| DB Safety Auth/Firestore Emulator | 2 PASS / 0 FAIL |
+| **Total** | **143 PASS / 0 FAIL** |
+
+New Local Actor / A-binding Emulator cases:
+1. Create Actor Master and USER_ACCOUNT.actor_id with the exact same pre-existing Local Actor ID in one transaction; replay is idempotent.
+2. Unapproved Actor.status fails closed and leaves neither Actor Master nor USER_ACCOUNT.actor_id written.
+3. Concurrent account claims for one Local Actor ID result in one winner only.
+4. Duplicate reverse IdentityCrosswalk ownership is rejected without writes.
+
+Evidence boundary:
+- All 143 tests ran in CI against exact HEAD above.
+- The demo test uses synthetic collection names and document paths, injected mappers, a test-only Auth UID provider, and synthetic ACTIVE status verifier. It does not prove Production physical mappings or authorize ACTIVE as a persisted token.
+- No actual Firebase Auth ID token verification, Production IdentityCrosswalk query, Production USER_ACCOUNT document, Actor.status stored-token policy, BrewSession logical sessionId-to-documentId locator, or HostSession create integration through this new resolver is yet proven.
+- PR remains Draft/Open/Unmerged. No BM-SDB Schema v1.1.0 or DB v2.4 amendment was made. No Production data, migration, Rules, indexes or deployment changed.
+
+Next required integration gates:
+1. 02 must evidence/approve actual USER_ACCOUNT and IdentityCrosswalk physical document locators and field mappers, or supply a minimum physical design package.
+2. Integrate the real verified Firebase Auth server context into the getAuthenticatedUid port; never accept caller-supplied owner_user_id.
+3. Approve Actor.status policy from actual Writer/persisted evidence; replace synthetic fixture policy only after approval.
+4. Implement and verify the BrewSession logical Session ID → physical documentId locator and owner_actor_id FK validation.
+5. Connect the owner resolver to 03_4 HostSessionAuthority create flow and verify same-transaction identity/OPEN Gate behavior in Emulator.
+6. Add Local Actor state to the canonical BrewMap backup package and verify restore continuity before any migration or production use.
