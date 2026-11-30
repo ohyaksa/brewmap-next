@@ -90,13 +90,17 @@ async function verifyStoredRecord(record, cryptoProvider) {
     validateFirestoreDocumentId(record.sessionId);
     validateHostOperationId(record.operationId);
     validClockValue(record.createdAtMs, "HOST_CREATE_PENDING_RECORD_CORRUPT");
-    if (record.lastAttemptAtMs !== null) {
+    if (record.state === "PREPARED") {
+      if (record.lastAttemptAtMs !== null || record.committedAtMs !== null) {
+        throw fail("HOST_CREATE_PENDING_RECORD_CORRUPT");
+      }
+    } else {
       validClockValue(record.lastAttemptAtMs, "HOST_CREATE_PENDING_RECORD_CORRUPT");
-    }
-    if (record.state === "COMMITTED") {
-      validClockValue(record.committedAtMs, "HOST_CREATE_PENDING_RECORD_CORRUPT");
-    } else if (record.committedAtMs !== null) {
-      throw fail("HOST_CREATE_PENDING_RECORD_CORRUPT");
+      if (record.state === "COMMITTED") {
+        validClockValue(record.committedAtMs, "HOST_CREATE_PENDING_RECORD_CORRUPT");
+      } else if (record.committedAtMs !== null) {
+        throw fail("HOST_CREATE_PENDING_RECORD_CORRUPT");
+      }
     }
     const payload = record.requestPayload;
     if (!isPlainRecord(payload) ||
@@ -271,7 +275,10 @@ export function createIndexedDbHostCreatePendingStore({
       const existing = await get(sessionId);
       if (existing && existing.payloadFingerprint === payloadFingerprint &&
           existing.requestPayload?.sessionId === sessionId) {
-        return Object.freeze({ status: "EXISTING", record: deepFreeze(existing) });
+        return Object.freeze({
+          status: existing.state === "COMMITTED" ? "ALREADY_COMMITTED" : "EXISTING",
+          record: deepFreeze(existing),
+        });
       }
       throw fail("HOST_CREATE_PENDING_SESSION_CONFLICT");
     }
@@ -294,7 +301,7 @@ export function createIndexedDbHostCreatePendingStore({
           return;
         }
         if (current.state === "COMMITTED") { setResult(current); return; }
-        if (!["PREPARED", "SUBMITTED"].includes(current.state)) {
+        if (current.state !== "SUBMITTED") {
           abort(fail("HOST_CREATE_PENDING_STATE_INVALID"));
           return;
         }
