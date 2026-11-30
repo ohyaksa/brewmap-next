@@ -5,10 +5,10 @@ import { createFirestoreProvisioningRepository } from "../src/firestore-provisio
 import { createProvisioningOrchestrator } from "../src/provisioning-orchestrator.js";
 
 const PROJECT = "demo-brewmap-next";
-const OWNER = "usr1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-const REQUEST = "prv_44444444-4444-4444-8444-444444444444";
-const UID = "synthetic-orchestrator-auth-uid";
-const ALIAS = "user456@synthetic.invalid";
+const OWNER = "usr1_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA";
+const REQUEST = "prv_55555555-5555-4555-8555-555555555555";
+const UID = "synthetic-orchestrator-integration-auth-uid";
+const ALIAS = "user456@orchestrator-test.invalid";
 const NOW = 1_800_000_000_000;
 
 let firestore;
