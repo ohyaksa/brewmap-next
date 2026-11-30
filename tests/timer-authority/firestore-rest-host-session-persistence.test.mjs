@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createFirestoreRestHostSessionPersistence } from "../../tools/timer-authority/src/firestore-rest-host-session-persistence.mjs";
+import { assertBrewSessionDocumentId } from "../../tools/timer-authority/src/brew-session-document-locator.mjs";
 // Option A is validated end-to-end across Host and Timer persistence by the exact-HEAD CI suite.
 
 const projectId = "demo-brewmap-next";
@@ -644,5 +645,22 @@ test("Host Cancel cannot commit after Timer START has won the shared Gate", asyn
       });
     }),
     (error) => error.code === "TIMER_START_WON",
+  );
+});
+
+
+test("Firestore document ID accepts exactly 1,500 UTF-8 bytes and rejects 1,501", () => {
+  const asciiAtLimit = "a".repeat(1500);
+  const multiByteAtLimit = "한".repeat(500); // 500 × 3 UTF-8 bytes = 1,500.
+  const overLimit = "한".repeat(500) + "a";
+
+  assert.equal(new TextEncoder().encode(asciiAtLimit).length, 1500);
+  assert.equal(new TextEncoder().encode(multiByteAtLimit).length, 1500);
+  assert.equal(assertBrewSessionDocumentId(asciiAtLimit), asciiAtLimit);
+  assert.equal(assertBrewSessionDocumentId(multiByteAtLimit), multiByteAtLimit);
+  assert.equal(new TextEncoder().encode(overLimit).length, 1501);
+  assert.throws(
+    () => assertBrewSessionDocumentId(overLimit),
+    error => error.code === "BREW_SESSION_ID_INVALID",
   );
 });
