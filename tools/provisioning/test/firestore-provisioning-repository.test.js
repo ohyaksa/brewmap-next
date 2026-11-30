@@ -55,12 +55,12 @@ function repository(counter = null, options = {}) {
     verifyAuthEnabled
   });
 }
-async function seed({ status = "REQUESTED", generation = 0, leaseOwner = null, expires = null } = {}) {
+async function seed({ status = "REQUESTED", lifecycleStatus = "PENDING_ACTIVATION", generation = 0, leaseOwner = null, expires = null } = {}) {
   const { account, request } = refs();
   await firestore.runTransaction(async tx => {
     tx.create(account, {
-      owner_user_id: OWNER, canonical_user_id: "user123", internal_alias: "synthetic-only",
-      account_lifecycle_status: "PENDING_ACTIVATION", auth_uid: null, actor_id: null,
+      owner_user_id: OWNER, canonical_user_id: "user123", internal_alias: "user123@example.invalid",
+      account_lifecycle_status: lifecycleStatus, auth_uid: null, actor_id: null,
       active_provisioning_request_id: REQUEST,
       provisioning_lease_owner_id: leaseOwner,
       provisioning_lease_expires_at: expires === null ? null : Timestamp.fromMillis(expires),
@@ -127,6 +127,85 @@ test("T0 creates USER_ACCOUNT and REQUESTED child atomically, then exact replay 
   assert.equal(replayCounter.writeCount, 0);
 });
 
+test("T0 rejects malformed internal_alias before Firestore transaction entry", async () => {
+  const invalidAliases = [
+    "",
+    "synthetic-only",
+    "user123@",
+    "@example.invalid",
+    "user 123@example.invalid",
+    "user123@@example.invalid",
+    "user123@example..invalid",
+    "user123@-example.invalid",
+  ];
+  for (const internalAlias of invalidAliases) {
+    const counter = { writeCount: 0, transactionEntryCount: 0 };
+    await assert.rejects(() => repository(counter).createOrReadRequest({
+      ownerUserId: OWNER,
+      canonicalUserId: "user123",
+      internalAlias,
+      requestId: REQUEST,
+    }), /INTERNAL_ALIAS_FORMAT_INVALID/);
+    assert.equal(counter.transactionEntryCount, 0);
+    assert.equal(counter.writeCount, 0);
+  }
+});
+
+test("T0 rejects stored internal_alias that no longer conforms to the Sidecar field contract", async () => {
+  await seed();
+  const { account } = refs();
+  await account.update({ internal_alias: "synthetic-only" });
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).createOrReadRequest({
+    ownerUserId: OWNER,
+    canonicalUserId: "user123",
+    internalAlias: "user123@example.invalid",
+    requestId: REQUEST,
+  }), /INTERNAL_ALIAS_FORMAT_INVALID/);
+  assert.equal(counter.writeCount, 0);
+});
+
+test("T0 rejects unknown Sidecar Provisioning Request status before returning replay", async () => {
+  await seed({ status: "UNKNOWN" });
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).createOrReadRequest({
+    ownerUserId: OWNER,
+    canonicalUserId: "user123",
+    internalAlias: "user123@example.invalid",
+    requestId: REQUEST,
+  }), /PROVISIONING_REQUEST_STATUS_INVALID/);
+  assert.equal(counter.writeCount, 0);
+});
+
+test("T0 rejects unknown Sidecar account lifecycle status before returning replay", async () => {
+  await seed({ lifecycleStatus: "SUSPENDED" });
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).createOrReadRequest({
+    ownerUserId: OWNER,
+    canonicalUserId: "user123",
+    internalAlias: "user123@example.invalid",
+    requestId: REQUEST,
+  }), /ACCOUNT_LIFECYCLE_STATUS_INVALID/);
+  assert.equal(counter.writeCount, 0);
+});
+
+test("Claim rejects unknown persisted Request and Lifecycle values before any write", async () => {
+  for (const fixture of [
+    { status: "NOT_A_SCHEMA_STATUS", lifecycleStatus: "PENDING_ACTIVATION" },
+    { status: "REQUESTED", lifecycleStatus: "SUSPENDED" },
+  ]) {
+    await seed(fixture);
+    const counter = { writeCount: 0 };
+    await assert.rejects(() => repository(counter).claim({
+      ownerUserId: OWNER,
+      requestId: REQUEST,
+      leaseOwnerId: "worker-A",
+      leaseMs: 30_000,
+    }), /(?:PROVISIONING_REQUEST_STATUS_INVALID|ACCOUNT_LIFECYCLE_STATUS_INVALID)/);
+    assert.equal(counter.writeCount, 0);
+  }
+});
+
 test("T0 rejects a second request while the Parent lock is unresolved", async () => {
   await seed();
   const before = await readState();
@@ -134,7 +213,7 @@ test("T0 rejects a second request while the Parent lock is unresolved", async ()
   await assert.rejects(() => repository(counter).createOrReadRequest({
     ownerUserId: OWNER,
     canonicalUserId: "user123",
-    internalAlias: "synthetic-only",
+    internalAlias: "user123@example.invalid",
     requestId: "prv_22222222-2222-4222-8222-222222222222"
   }), /ACCOUNT_HAS_UNRESOLVED_PROVISIONING_REQUEST/);
   assert.equal(counter.writeCount, 0);
