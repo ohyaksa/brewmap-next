@@ -50,6 +50,10 @@ function requireAdapters(adapters) {
       throw new Error("TRUSTED_ADAPTER_REQUIRED:" + group + "." + method);
     }
   }
+  if (typeof adapters?.config?.aliasDomain !== "string" ||
+      !adapters.config.aliasDomain.trim()) {
+    throw new Error("TRUSTED_ALIAS_DOMAIN_CONFIGURATION_REQUIRED");
+  }
 }
 
 function safeErrorCode(error) {
@@ -84,7 +88,12 @@ function toProvisioningResult({ requestId, canonicalUserId, ownerUserId, authUid
 
 export async function provisionUser(input, adapters) {
   const canonicalUserId = normalizeUserId(input?.userId);
-  const internalAlias = createVirtualEmailAlias(canonicalUserId, input?.aliasDomain);
+  requireAdapters(adapters);
+  // Alias Domain is trusted server configuration, never a caller-supplied field.
+  const internalAlias = createVirtualEmailAlias(
+    canonicalUserId,
+    adapters.config.aliasDomain
+  );
   if (typeof input?.actorId !== "string" || !input.actorId.trim()) {
     throw new Error("ACTOR_ID_REQUIRED");
   }
@@ -92,8 +101,6 @@ export async function provisionUser(input, adapters) {
       input.temporaryPassword.length !== TEMP_PASSWORD_LENGTH) {
     throw new Error("TEMPORARY_PASSWORD_EXACTLY_6_REQUIRED");
   }
-  requireAdapters(adapters);
-
   // Master authority is verified once before any repository transaction.
   await adapters.adminAuth.assertMasterMfa({
     actorId: input.actorId,
