@@ -6,6 +6,8 @@ import { createFirestoreProvisioningRepository } from "../src/firestore-provisio
 const PROJECT = "demo-brewmap-next";
 const OWNER = "usr1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const REQUEST = "prv_11111111-1111-4111-8111-111111111111";
+const AUTH_UID = "synthetic-auth-uid";
+const OTHER_AUTH_UID = "other-synthetic-auth-uid";
 const NOW = 1_800_000_000_000;
 let firestore;
 
@@ -17,10 +19,13 @@ function refs() {
 }
 function repository(counter = null, options = {}) {
   const {
-    verifyNoExternalSideEffect = async () => ({ verified: true, authUid: null })
+    verifyNoExternalSideEffect = async () => ({ verified: true, authUid: null }),
+    verifyAuthUidForRequest,
+    verifyAuthEnabled
   } = options;
   const countedFirestore = counter ? {
     doc: (...args) => firestore.doc(...args),
+    collection: (...args) => firestore.collection(...args),
     runTransaction: (work) => {
       counter.transactionEntryCount = (counter.transactionEntryCount || 0) + 1;
       return firestore.runTransaction((tx) => work(new Proxy(tx, {
@@ -45,7 +50,9 @@ function repository(counter = null, options = {}) {
     timestampFromMillis: (ms) => Timestamp.fromMillis(ms),
     serverTimestamp: () => FieldValue.serverTimestamp(),
     now: () => NOW,
-    verifyNoExternalSideEffect
+    verifyNoExternalSideEffect,
+    verifyAuthUidForRequest,
+    verifyAuthEnabled
   });
 }
 async function seed({ status = "REQUESTED", generation = 0, leaseOwner = null, expires = null } = {}) {
@@ -84,10 +91,311 @@ test.before(async () => {
 test.beforeEach(async () => {
   // Each Emulator test uses the same deterministic fixture IDs. Remove prior state
   // before seeding so one test cannot leak documents into the next test.
-  if (firestore) await firestore.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
+  if (firestore) {
+    await firestore.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
+    await firestore.doc("identity_crosswalks/" + AUTH_UID).delete();
+    await firestore.doc("identity_crosswalks/" + OTHER_AUTH_UID).delete();
+  }
 });
 
-test.after(async () => { await firestore?.recursiveDelete(firestore.doc("user_accounts/" + OWNER)); await firestore?.terminate(); });
+
+test("T0 creates USER_ACCOUNT and REQUESTED child atomically, then exact replay is zero-write", async () => {
+  const counter = { writeCount: 0 };
+  const repo = repository(counter);
+  const input = {
+    ownerUserId: OWNER,
+    canonicalUserId: "user123",
+    internalAlias: "user123@example.invalid",
+    requestId: REQUEST
+  };
+  const created = await repo.createOrReadRequest(input);
+  assert.equal(created.created, true);
+  assert.equal(created.replay, false);
+  assert.equal(counter.writeCount, 2);
+  assert.equal(created.account.active_provisioning_request_id, REQUEST);
+  assert.equal(created.account.account_lifecycle_status, "PENDING_ACTIVATION");
+  assert.equal(created.account.auth_uid, null);
+  assert.equal(created.request.status, "REQUESTED");
+  assert.equal(created.request.claim_generation, 0);
+  const state = await readState();
+  assert.equal(state.account.owner_user_id, OWNER);
+  assert.equal(state.request.request_id, REQUEST);
+  const replayCounter = { writeCount: 0 };
+  const replay = await repository(replayCounter).createOrReadRequest(input);
+  assert.equal(replay.created, false);
+  assert.equal(replay.replay, true);
+  assert.equal(replayCounter.writeCount, 0);
+});
+
+test("T0 rejects a second request while the Parent lock is unresolved", async () => {
+  await seed();
+  const before = await readState();
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).createOrReadRequest({
+    ownerUserId: OWNER,
+    canonicalUserId: "user123",
+    internalAlias: "synthetic-only",
+    requestId: "prv_22222222-2222-4222-8222-222222222222"
+  }), /ACCOUNT_HAS_UNRESOLVED_PROVISIONING_REQUEST/);
+  assert.equal(counter.writeCount, 0);
+  assert.deepEqual(await readState(), before);
+});
+
+test("AUTH_CREATED UID is verified outside Firestore and saved under the current lease fence", async () => {
+  await seed({ generation: 1, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  let verifierCalls = 0;
+  const counter = { writeCount: 0 };
+  const repo = repository(counter, {
+    verifyAuthUidForRequest: async input => {
+      verifierCalls += 1;
+      assert.equal(input.authUid, AUTH_UID);
+      assert.equal(input.requestId, REQUEST);
+      return { verified: true, authUid: AUTH_UID, provisioningRequestId: REQUEST };
+    }
+  });
+  const result = await repo.recordAuthCreated({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-A",
+    claimGeneration: 1,
+    authUid: AUTH_UID
+  });
+  assert.deepEqual(result, { recorded: true, replay: false });
+  assert.equal(verifierCalls, 1);
+  assert.equal(counter.transactionEntryCount, 1);
+  assert.equal(counter.writeCount, 1);
+  const state = await readState();
+  assert.equal(state.request.status, "AUTH_CREATED");
+  assert.equal(state.request.auth_uid, AUTH_UID);
+  assert.equal(state.account.auth_uid, null);
+});
+
+test("AUTH_CREATED is an exact no-write replay after T2 Crosswalk commit", async () => {
+  await seed({ status: "CROSSWALK_CREATED", generation: 2, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const { account, request } = refs();
+  await account.update({ auth_uid: AUTH_UID });
+  await request.update({ auth_uid: AUTH_UID });
+  await firestore.doc("identity_crosswalks/" + AUTH_UID).create({
+    auth_uid: AUTH_UID,
+    owner_user_id: OWNER,
+    provisioning_request_id: REQUEST,
+    created_at: Timestamp.fromMillis(NOW)
+  });
+  const counter = { writeCount: 0 };
+  const repo = repository(counter, {
+    verifyAuthUidForRequest: async input => ({
+      verified: input.authUid === AUTH_UID && input.requestId === REQUEST,
+      authUid: AUTH_UID,
+      provisioningRequestId: REQUEST
+    })
+  });
+  const result = await repo.recordAuthCreated({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-A",
+    claimGeneration: 2,
+    authUid: AUTH_UID
+  });
+  assert.deepEqual(result, { recorded: false, replay: true });
+  assert.equal(counter.writeCount, 0);
+  const state = await readState();
+  assert.equal(state.request.status, "CROSSWALK_CREATED");
+  assert.equal(state.account.auth_uid, AUTH_UID);
+});
+
+test("AUTH_CREATED rejects unverified UID before Firestore transaction entry", async () => {
+  await seed({ generation: 1, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const counter = { writeCount: 0, transactionEntryCount: 0 };
+  const repo = repository(counter, {
+    verifyAuthUidForRequest: async () => ({ verified: false, authUid: null, provisioningRequestId: null })
+  });
+  await assert.rejects(() => repo.recordAuthCreated({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-A",
+    claimGeneration: 1,
+    authUid: AUTH_UID
+  }), /AUTH_UID_REQUEST_PROVENANCE_UNVERIFIED/);
+  assert.equal(counter.transactionEntryCount, 0);
+  assert.equal(counter.writeCount, 0);
+});
+
+test("T2 creates Crosswalk, Parent backpointer and Request status in one transaction", async () => {
+  await seed({ status: "AUTH_CREATED", generation: 2, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const { request } = refs();
+  await request.update({ auth_uid: AUTH_UID });
+  const counter = { writeCount: 0 };
+  const result = await repository(counter).persistAuthUidAndCrosswalk({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-A",
+    claimGeneration: 2,
+    authUid: AUTH_UID
+  });
+  assert.deepEqual(result, { linked: true, replay: false });
+  assert.equal(counter.writeCount, 3);
+  const state = await readState();
+  assert.equal(state.account.auth_uid, AUTH_UID);
+  assert.equal(state.request.auth_uid, AUTH_UID);
+  assert.equal(state.request.status, "CROSSWALK_CREATED");
+  const crosswalk = await firestore.doc("identity_crosswalks/" + AUTH_UID).get();
+  assert.equal(crosswalk.get("auth_uid"), AUTH_UID);
+  assert.equal(crosswalk.get("owner_user_id"), OWNER);
+  assert.equal(crosswalk.get("provisioning_request_id"), REQUEST);
+  assert.ok(crosswalk.get("created_at") instanceof Timestamp);
+});
+
+test("T2 transaction abort leaves Crosswalk, Parent and Request unchanged", async () => {
+  await seed({ status: "AUTH_CREATED", generation: 2, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const { request } = refs();
+  await request.update({ auth_uid: AUTH_UID });
+  const before = await readState();
+  const counter = { writeCount: 0, failOnWriteNumber: 2 };
+  await assert.rejects(() => repository(counter).persistAuthUidAndCrosswalk({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-A",
+    claimGeneration: 2,
+    authUid: AUTH_UID
+  }), /FORCED_WRITE_ABORT/);
+  assert.deepEqual(await readState(), before);
+  assert.equal(counter.writeCount, 2);
+  const crosswalk = await firestore.doc("identity_crosswalks/" + AUTH_UID).get();
+  assert.equal(crosswalk.exists, false);
+});
+
+
+test("T2 rejects an orphan reverse Crosswalk for the same owner before any write", async () => {
+  await seed({ status: "AUTH_CREATED", generation: 2, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const { request } = refs();
+  await request.update({ auth_uid: AUTH_UID });
+  await firestore.doc("identity_crosswalks/" + OTHER_AUTH_UID).create({
+    auth_uid: OTHER_AUTH_UID,
+    owner_user_id: OWNER,
+    provisioning_request_id: "prv_33333333-3333-4333-8333-333333333333",
+    created_at: Timestamp.fromMillis(NOW)
+  });
+  const before = await readState();
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).persistAuthUidAndCrosswalk({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-A",
+    claimGeneration: 2,
+    authUid: AUTH_UID
+  }), /OWNER_ALREADY_MAPPED/);
+  assert.equal(counter.writeCount, 0);
+  assert.deepEqual(await readState(), before);
+  const targetCrosswalk = await firestore.doc("identity_crosswalks/" + AUTH_UID).get();
+  assert.equal(targetCrosswalk.exists, false);
+});
+
+test("T2 exact replay does not create additional Crosswalk or Parent/Request writes", async () => {
+  await seed({ status: "CROSSWALK_CREATED", generation: 2, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const { account, request } = refs();
+  await account.update({ auth_uid: AUTH_UID });
+  await request.update({ auth_uid: AUTH_UID });
+  await firestore.doc("identity_crosswalks/" + AUTH_UID).create({
+    auth_uid: AUTH_UID, owner_user_id: OWNER, provisioning_request_id: REQUEST,
+    created_at: Timestamp.fromMillis(NOW)
+  });
+  const counter = { writeCount: 0 };
+  const result = await repository(counter).persistAuthUidAndCrosswalk({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-A",
+    claimGeneration: 2,
+    authUid: AUTH_UID
+  });
+  assert.deepEqual(result, { linked: false, replay: true });
+  assert.equal(counter.writeCount, 0);
+});
+
+test("Lifecycle transition requires the exact Crosswalk and moves only PENDING_ACTIVATION to ACTIVATING", async () => {
+  await seed({ status: "CROSSWALK_CREATED", generation: 4, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const { account, request } = refs();
+  await account.update({ auth_uid: AUTH_UID });
+  await request.update({ auth_uid: AUTH_UID });
+  await firestore.doc("identity_crosswalks/" + AUTH_UID).create({
+    auth_uid: AUTH_UID, owner_user_id: OWNER, provisioning_request_id: REQUEST,
+    created_at: Timestamp.fromMillis(NOW)
+  });
+  const result = await repository().transitionLifecycle({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-A",
+    claimGeneration: 4,
+    expectedStatus: "PENDING_ACTIVATION",
+    nextStatus: "ACTIVATING"
+  });
+  assert.deepEqual(result, { transitioned: true, replay: false });
+  const state = await readState();
+  assert.equal(state.account.account_lifecycle_status, "ACTIVATING");
+  assert.equal(state.request.status, "CROSSWALK_CREATED");
+});
+
+test("completeProvisioning atomically commits ACTIVE, COMPLETED and Parent lock release after Auth proof", async () => {
+  await seed({ status: "CROSSWALK_CREATED", generation: 5, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const { account, request } = refs();
+  await account.update({ account_lifecycle_status: "ACTIVATING", auth_uid: AUTH_UID });
+  await request.update({ auth_uid: AUTH_UID });
+  await firestore.doc("identity_crosswalks/" + AUTH_UID).create({
+    auth_uid: AUTH_UID, owner_user_id: OWNER, provisioning_request_id: REQUEST,
+    created_at: Timestamp.fromMillis(NOW)
+  });
+  let verifierCalls = 0;
+  const counter = { writeCount: 0 };
+  const repo = repository(counter, {
+    verifyAuthEnabled: async input => {
+      verifierCalls += 1;
+      assert.equal(input.authUid, AUTH_UID);
+      assert.equal(input.requestId, REQUEST);
+      return { verified: true, enabled: true, authUid: AUTH_UID, provisioningRequestId: REQUEST };
+    }
+  });
+  const result = await repo.completeProvisioning({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-A",
+    claimGeneration: 5,
+    authUid: AUTH_UID
+  });
+  assert.deepEqual(result, { completed: true, replay: false });
+  assert.equal(verifierCalls, 1);
+  assert.equal(counter.writeCount, 2);
+  const state = await readState();
+  assert.equal(state.account.account_lifecycle_status, "ACTIVE");
+  assert.equal(state.account.active_provisioning_request_id, null);
+  assert.equal(state.account.provisioning_lease_owner_id, null);
+  assert.equal(state.account.provisioning_lease_expires_at, null);
+  assert.equal(state.account.provisioning_lease_generation, 5);
+  assert.equal(state.request.status, "COMPLETED");
+  assert.ok(state.request.completed_at instanceof Timestamp);
+});
+
+test("completeProvisioning refuses unknown Auth enabled state before transaction entry", async () => {
+  await seed({ status: "CROSSWALK_CREATED", generation: 5, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const counter = { writeCount: 0, transactionEntryCount: 0 };
+  const repo = repository(counter, {
+    verifyAuthEnabled: async () => ({ verified: false, enabled: false, authUid: null, provisioningRequestId: null })
+  });
+  await assert.rejects(() => repo.completeProvisioning({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-A",
+    claimGeneration: 5,
+    authUid: AUTH_UID
+  }), /AUTH_ENABLED_STATE_UNVERIFIED/);
+  assert.equal(counter.transactionEntryCount, 0);
+  assert.equal(counter.writeCount, 0);
+});
+
+test.after(async () => {
+  await firestore?.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
+  await firestore?.doc("identity_crosswalks/" + AUTH_UID).delete();
+  await firestore?.doc("identity_crosswalks/" + OTHER_AUTH_UID).delete();
+  await firestore?.terminate();
+});
 
 test("claim increments lease generation and attempt count atomically", async () => {
   await seed();
