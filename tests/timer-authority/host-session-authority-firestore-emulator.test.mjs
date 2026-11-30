@@ -486,6 +486,41 @@ async function seedLocalActorLinkedIdentity(client, {
   });
 }
 
+test("Concurrent Host Create requests with one logical ID produce one BrewSession parent and one OPEN Gate", async () => {
+  const client = createClient();
+  const concurrentSessionId = "host-session-concurrent-" + randomUUID();
+  const { hostAuthority } = createAuthorities(client, concurrentSessionId, "unused-cancel-op");
+  const create = (operationId) => hostAuthority.createBrewSession({
+    sessionId: concurrentSessionId,
+    operationId,
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+
+  const results = await Promise.all([
+    create("concurrent-create-operation-a"),
+    create("concurrent-create-operation-b"),
+  ]);
+  assert.equal(results.length, 2);
+  assert.ok(results.every((result) => result.sessionId === concurrentSessionId));
+  assert.ok(results.every((result) => result.gateStatus === "OPEN"));
+
+  const verified = await client.runTransaction(async (tx) => ({
+    parent: await tx.getDocument({ documentPath: "brew_sessions/" + concurrentSessionId }),
+    gate: await tx.getDocument({
+      documentPath: "brew_sessions/" + concurrentSessionId + "/host_session_gate/current",
+    }),
+  }));
+  assert.ok(verified.result.parent, "one deterministic parent document must exist");
+  assert.ok(verified.result.gate, "one shared OPEN Gate document must exist");
+  const parent = decodeFields(verified.result.parent.fields);
+  const gate = decodeFields(verified.result.gate.fields);
+  assert.equal(parent.brew_session_id, concurrentSessionId);
+  assert.equal(parent.owner_actor_id, ACTOR_ID);
+  assert.equal(gate.brew_session_id, concurrentSessionId);
+  assert.equal(gate.status, "OPEN");
+  assert.equal(gate.owner_actor_id, ACTOR_ID);
+});
+
 test("Local Actor account link uses Option A exact logical ID for the HostSessionAuthority parent path", async () => {
   const client = createClient();
   const localActorId = "local_host_integrated_001";
