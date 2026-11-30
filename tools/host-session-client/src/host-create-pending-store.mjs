@@ -75,6 +75,12 @@ async function sha256Hex(value, cryptoProvider) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function deepFreeze(value) {
+  if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
+
 function validClockValue(value, code) {
   if (!Number.isSafeInteger(value) || value < 0) throw fail(code);
   return value;
@@ -113,7 +119,11 @@ function transact(db, storeName, mode, action) {
     try {
       tx = db.transaction(storeName, mode);
       const store = tx.objectStore(storeName);
-      action(store, (value) => { result = value; });
+      const abort = (error) => {
+        actionError = error || fail("HOST_CREATE_STORE_TRANSACTION_ABORTED");
+        try { tx.abort(); } catch {}
+      };
+      action(store, (value) => { result = value; }, abort);
     } catch (error) {
       try { tx?.abort(); } catch {}
       reject(error);
@@ -153,10 +163,11 @@ export function createIndexedDbHostCreatePendingStore({
   async function get(sessionId) {
     validateFirestoreDocumentId(sessionId);
     const database = await db();
-    return transact(database, storeName, "readonly", (store, setResult) => {
+    const record = await transact(database, storeName, "readonly", (store, setResult) => {
       const request = store.get(sessionId);
       request.onsuccess = () => setResult(request.result || null);
     });
+    return record ? deepFreeze(record) : null;
   }
 
   async function prepare({ sessionId, operationId, sessionDraft } = {}) {
@@ -165,7 +176,9 @@ export function createIndexedDbHostCreatePendingStore({
     if (!isPlainRecord(sessionDraft)) throw fail("HOST_CREATE_SESSION_DRAFT_INVALID");
 
     const requestPayload = canonicalize({ sessionId, operationId, sessionDraft });
-    const serialized = JSON.stringify(requestPayload);
+    // DEC-12B semantic identity deliberately excludes operationId.
+    const semanticPayload = canonicalize({ sessionId, sessionDraft });
+    const serialized = JSON.stringify(semanticPayload);
     const payloadFingerprint = "sha256:" + await sha256Hex(serialized, cryptoProvider);
     const createdAtMs = validClockValue(now(), "HOST_CREATE_CLOCK_INVALID");
     const record = Object.freeze({
@@ -184,7 +197,7 @@ export function createIndexedDbHostCreatePendingStore({
     try {
       await transact(database, storeName, "readwrite", (store, setResult) => {
         const request = store.add(record);
-        request.onsuccess = () => setResult(Object.freeze({ status: "CREATED", record }));
+        request.onsuccess = () => setResult(Object.freeze({ status: "CREATED", record: deepFreeze(record) }));
       });
       return Object.freeze({ status: "CREATED", record });
     } catch (error) {
@@ -194,45 +207,9 @@ export function createIndexedDbHostCreatePendingStore({
       const existing = await get(sessionId);
       if (existing && existing.payloadFingerprint === payloadFingerprint &&
           existing.requestPayload?.sessionId === sessionId) {
-        return Object.freeze({ status: "EXISTING", record: existing });
+        return Object.freeze({ status: "EXISTING", record: deepFreeze(existing) });
       }
       throw fail("HOST_CREATE_PENDING_SESSION_CONFLICT");
-    }
-  }
-
-  async function updateState(sessionId, nextState, timestampField) {
-    validateFirestoreDocumentId(sessionId);
-    const timestamp = validClockValue(now(), "HOST_CREATE_CLOCK_INVALID");
-    const database = await db();
-    return transact(database, storeName, "readwrite", (store, setResult) => {
-      const read = store.get(sessionId);
-      read.onsuccess = () => {
-        const current = read.result;
-        if (!current) {
-          try { txAbort(store); } catch {}
-          return;
-        }
-        if (current.recordVersion !== STORE_VERSION ||
-            !["PREPARED", "SUBMITTED", "COMMITTED"].includes(current.state)) {
-          try { txAbort(store); } catch {}
-          return;
-        }
-        if (current.state === "COMMITTED") {
-          setResult(current);
-          return;
-        }
-        const updated = {
-          ...current,
-          state: nextState,
-          [timestampField]: timestamp,
-        };
-        const write = store.put(updated);
-        write.onsuccess = () => setResult(Object.freeze(updated));
-      };
-    });
-
-    function txAbort() {
-      // This placeholder is replaced by the transaction-scoped abort path below.
     }
   }
 
@@ -240,42 +217,44 @@ export function createIndexedDbHostCreatePendingStore({
     validateFirestoreDocumentId(sessionId);
     const timestamp = validClockValue(now(), "HOST_CREATE_CLOCK_INVALID");
     const database = await db();
-    return transact(database, storeName, "readwrite", (store, setResult) => {
+    const result = await transact(database, storeName, "readwrite", (store, setResult, abort) => {
       const read = store.get(sessionId);
       read.onsuccess = () => {
         const current = read.result;
-        if (!current) throw fail("HOST_CREATE_PENDING_NOT_FOUND");
-        if (current.state === "COMMITTED") {
-          setResult(current);
+        if (!current) { abort(fail("HOST_CREATE_PENDING_NOT_FOUND")); return; }
+        if (current.state === "COMMITTED") { setResult(current); return; }
+        if (!["PREPARED", "SUBMITTED"].includes(current.state)) {
+          abort(fail("HOST_CREATE_PENDING_STATE_INVALID"));
           return;
         }
-        if (!["PREPARED", "SUBMITTED"].includes(current.state)) throw fail("HOST_CREATE_PENDING_STATE_INVALID");
-        const updated = Object.freeze({ ...current, state: "SUBMITTED", lastAttemptAtMs: timestamp });
+        const updated = { ...current, state: "SUBMITTED", lastAttemptAtMs: timestamp };
         const write = store.put(updated);
         write.onsuccess = () => setResult(updated);
       };
     });
+    return deepFreeze(result);
   }
 
   async function markCommitted(sessionId) {
     validateFirestoreDocumentId(sessionId);
     const timestamp = validClockValue(now(), "HOST_CREATE_CLOCK_INVALID");
     const database = await db();
-    return transact(database, storeName, "readwrite", (store, setResult) => {
+    const result = await transact(database, storeName, "readwrite", (store, setResult, abort) => {
       const read = store.get(sessionId);
       read.onsuccess = () => {
         const current = read.result;
-        if (!current) throw fail("HOST_CREATE_PENDING_NOT_FOUND");
-        if (current.state === "COMMITTED") {
-          setResult(current);
+        if (!current) { abort(fail("HOST_CREATE_PENDING_NOT_FOUND")); return; }
+        if (current.state === "COMMITTED") { setResult(current); return; }
+        if (!["PREPARED", "SUBMITTED"].includes(current.state)) {
+          abort(fail("HOST_CREATE_PENDING_STATE_INVALID"));
           return;
         }
-        if (!["PREPARED", "SUBMITTED"].includes(current.state)) throw fail("HOST_CREATE_PENDING_STATE_INVALID");
-        const updated = Object.freeze({ ...current, state: "COMMITTED", committedAtMs: timestamp });
+        const updated = { ...current, state: "COMMITTED", committedAtMs: timestamp };
         const write = store.put(updated);
         write.onsuccess = () => setResult(updated);
       };
     });
+    return deepFreeze(result);
   }
 
   async function listRecoverable() {
@@ -288,7 +267,7 @@ export function createIndexedDbHostCreatePendingStore({
       .filter((row) => row.recordVersion === STORE_VERSION &&
         ["PREPARED", "SUBMITTED"].includes(row.state))
       .sort((left, right) => left.createdAtMs - right.createdAtMs)
-      .map((row) => Object.freeze(row)));
+      .map((row) => deepFreeze(row)));
   }
 
   async function close() {
