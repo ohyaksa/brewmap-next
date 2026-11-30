@@ -567,6 +567,7 @@ test("HostSession resolver uses deterministic Sidecar document IDs inside the ca
     lifecycleStatus: "ACTIVE",
     identityMappingVerified: true,
     actorOwnershipVerified: true,
+    actorStatusVerified: true,
     oneToOneVerified: true
   });
   assert.deepEqual(pointReads.slice(0, 2), [crosswalkPath, accountPath]);
