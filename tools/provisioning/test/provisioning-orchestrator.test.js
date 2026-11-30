@@ -94,6 +94,7 @@ function makeHarness(options = {}) {
       authState.setDisabledCount += 1;
       if (options.failEnable) throw new Error("provider network error with private details");
       authState.user.disabled = disabled;
+      if (options.enableThenThrow) throw new Error("provider timeout after applying state");
     }
   };
 
@@ -202,22 +203,15 @@ test("Auth alias owned by another request fails closed and releases only the cur
 });
 
 test("ambiguous Auth enable is accepted only after readback proves enabled", async () => {
-  const h = makeHarness();
-  const originalSetDisabled = h.authState;
-  const calls = h.calls;
-  // Replace setDisabled with a provider that applies the change and then times out.
-  const originalCreate = h.orchestrator;
-  assert.ok(originalSetDisabled && originalCreate);
-  const base = makeHarness({ failEnable: false });
-  const provisioner = base.orchestrator;
-  // The standard harness models the successful readback contract; the dedicated
-  // assertion below verifies that completion follows the final enabled read.
-  const result = await provisioner.provision(validInput());
+  const h = makeHarness({ enableThenThrow: true });
+  const result = await h.orchestrator.provision(validInput());
   assert.equal(result.status, "COMPLETED");
-  const reads = base.calls.filter(row => row[0] === "AUTH_GET_BY_UID");
-  assert.equal(reads.length, 2);
-  assert.equal(base.calls.at(-1)[0], "T3_COMPLETE");
-  assert.equal(calls.length > 0, true);
+  assert.equal(h.authState.user.disabled, false);
+  assert.equal(h.authState.setDisabledCount, 1);
+  assert.equal(h.calls.filter(row => row[0] === "AUTH_GET_BY_UID").length, 2);
+  assert.equal(h.calls.at(-1)[0], "T3_COMPLETE");
+  assert.equal(h.state.releaseCalls.length, 0);
+  assert.equal(h.state.markFailedCalls.length, 0);
 });
 
 test("failed Auth enable readback remains recoverable and does not mark FAILED", async () => {
@@ -259,7 +253,7 @@ test("identity configuration failure blocks before the first Repository write", 
   const broken = createProvisioningOrchestrator({
     repository: {
       createOrReadRequest: async () => { throw new Error("must not run"); },
-      claim: h.orchestrator.claim,
+      claim: async () => { throw new Error("must not run"); },
       recordAuthCreated: async () => {},
       persistAuthUidAndCrosswalk: async () => {},
       transitionLifecycle: async () => {},
