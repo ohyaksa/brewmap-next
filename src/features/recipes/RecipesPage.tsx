@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { validateManualRecipeInput, validateRecipeInput, type RecipeInput } from "./recipeValidation";
 import type { RecipeView, RecipeVersionView, Slice1ScreenRepository } from "../slice1/slice1Types";
 type ManualRecipeInput = Omit<RecipeInput,"name">;
@@ -19,6 +19,7 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
  const [manualValidated,setManualValidated]=useState(false);
  const [loading,setLoading]=useState(false);
  const [saving,setSaving]=useState(false);
+ const saveLock=useRef(false);
  const [loadError,setLoadError]=useState("");
  const selected=recipes.find((recipe)=>recipe.id===selectedId);
  const latest=selected?.versions[selected.versions.length-1];
@@ -46,10 +47,11 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
  }
  async function saveVersion(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
+  if(saveLock.current)return;
   const validation=validateRecipeInput(form);
   if(validation){setError(validation);return;}
   if(!repository){setError("인증 및 소유자 확인이 완료되어야 저장할 수 있습니다.");return;}
-  setSaving(true);setError("");
+  saveLock.current=true;setSaving(true);setError("");
   try{
    if(selectedId){
     const version:RecipeVersionView=await repository.appendRecipeVersion(selectedId,form);
@@ -62,7 +64,7 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
    }
    setEditing(false);setError("");
   }catch(reason){setError(reason instanceof Error?reason.message:"레시피 저장에 실패했습니다.");}
-  finally{setSaving(false);}
+  finally{saveLock.current=false;setSaving(false);}
  }
  function update<K extends keyof RecipeInput>(key:K,value:RecipeInput[K]){
   setForm((current)=>({...current,[key]:value}));
