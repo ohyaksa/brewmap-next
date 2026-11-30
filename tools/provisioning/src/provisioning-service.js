@@ -207,16 +207,29 @@ export async function provisionUser(input, adapters) {
       }
     }
 
-    // A1: persist AUTH_CREATED + UID in its own fenced transaction.
-    if (request.status !== ProvisioningStatus.CROSSWALK_CREATED) {
+    // If Parent.auth_uid is already set to this exact UID, a prior T2 may
+    // have committed before a later error. Do not re-run the A1 "unbound"
+    // persistence path; ask T2 to verify/replay the immutable Crosswalk.
+    if (account.authUid && account.authUid !== authUid) {
+      throw makeCodedError("ACCOUNT_AUTH_UID_IMMUTABLE_CONFLICT");
+    }
+    if (request.status === ProvisioningStatus.CROSSWALK_CREATED &&
+        account.authUid !== authUid) {
+      throw makeCodedError("CROSSWALK_ACCOUNT_POINTER_MISMATCH");
+    }
+    const crosswalkAlreadyBound = account.authUid === authUid;
+    
+    // A1: persist AUTH_CREATED + UID only while the Parent is not yet bound.
+    if (!crosswalkAlreadyBound &&
+        request.status !== ProvisioningStatus.CROSSWALK_CREATED) {
       request = await repository.recordAuthCreated({
         ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid
       });
     }
 
-    // T2: one atomic transaction creates the immutable Crosswalk and sets the
-    // USER_ACCOUNT back-pointer plus Request CROSSWALK_CREATED state.
-    if (request.status !== ProvisioningStatus.CROSSWALK_CREATED) {
+    // T2: one atomic transaction creates or verifies the immutable Crosswalk
+    // and sets the USER_ACCOUNT back-pointer plus Request CROSSWALK_CREATED.
+    if (request.status !== ProvisioningStatus.CROSSWALK_CREATED || crosswalkAlreadyBound) {
       request = await repository.persistAuthUidAndCrosswalk({
         ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid
       });
@@ -272,9 +285,19 @@ export async function provisionUser(input, adapters) {
         request = latest.request;
         account = latest.account;
 
+        // The final T3 transaction may have committed even if its response
+        // was lost. Reconcile the committed terminal state instead of running
+        // release() against an already-cleared lease or redoing Auth.
+        if (request.status === ProvisioningStatus.COMPLETED &&
+            account.accountLifecycleStatus === "ACTIVE" &&
+            account.activeProvisioningRequestId === null) {
+          completed = true;
+          terminal = true;
+        }
+
         // If Auth was confirmed but the A1 persistence response was ambiguous,
         // replay the fenced write before choosing a recoverable state.
-        if (request.status === ProvisioningStatus.REQUESTED && authUid && !request.authUid) {
+        if (!completed && request.status === ProvisioningStatus.REQUESTED && authUid && !request.authUid) {
           try {
             request = await repository.recordAuthCreated({
               ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid
@@ -284,7 +307,8 @@ export async function provisionUser(input, adapters) {
           }
         }
 
-        if (request.status !== ProvisioningStatus.COMPLETED &&
+        if (!completed &&
+            request.status !== ProvisioningStatus.COMPLETED &&
             request.status !== ProvisioningStatus.FAILED) {
           // A definitive failure can become FAILED only when trusted server-side
           // reconciliation proves that no Auth/Crosswalk side effect remains.
@@ -342,6 +366,11 @@ export async function provisionUser(input, adapters) {
           });
         }
       }
+    }
+    if (completed) {
+      return toProvisioningResult({
+        requestId, canonicalUserId, ownerUserId, authUid
+      });
     }
     throw error;
   }
