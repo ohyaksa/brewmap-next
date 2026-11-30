@@ -55,6 +55,27 @@ try {
     assert.equal(await button.getAttribute("aria-pressed"), "true", key + " must become the selected dripper");
   }
 
+  // Leaving BrewMotion must unmount its canvas; re-entry must create a fresh Renderer canvas.
+  const originalCanvas = await canvas.first().elementHandle();
+  assert.ok(originalCanvas, "desktop Renderer canvas handle must exist");
+  await originalCanvas.evaluate(element => { element.dataset.integrationTestInstance = "first"; });
+  await desktop.getByRole("button", { name: "원두 관리" }).click();
+  await desktop.waitForFunction(() => document.querySelector(".brewmotion-canvas-wrap canvas") === null);
+  assert.equal(await originalCanvas.evaluate(element => element.isConnected), false, "leaving BrewMotion must detach the old canvas");
+
+  await desktop.getByRole("button", { name: "BrewMotion" }).click();
+  const remountedCanvas = desktop.locator(".brewmotion-canvas-wrap canvas");
+  await remountedCanvas.waitFor({ state: "visible" });
+  await desktop.waitForFunction(() => (document.querySelector(".brewmotion-state")?.textContent ?? "").includes("실행 중"), null, { timeout: 15000 });
+  assert.notEqual(await remountedCanvas.getAttribute("data-integration-test-instance"), "first", "re-entry must create a new canvas element");
+  const reentryState = await remountedCanvas.evaluate(element => {
+    const gl = element.getContext("webgl");
+    return { width: element.width, height: element.height, hasWebGL: Boolean(gl), glError: gl?.getError() ?? -1 };
+  });
+  assert.ok(reentryState.width > 0 && reentryState.height > 0, "re-entered Renderer canvas must have a backing resolution");
+  assert.equal(reentryState.hasWebGL, true, "re-entered Renderer must create a WebGL context");
+  assert.equal(reentryState.glError, 0, "re-entered Renderer WebGL must be healthy");
+
   const mobile = await browser.newPage({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
@@ -101,7 +122,7 @@ try {
   await mobile.getByRole("button", { name: "Kalita Wave" }).click();
   assert.equal(await mobile.getByRole("button", { name: "Kalita Wave" }).getAttribute("aria-pressed"), "true");
   assert.deepEqual(pageErrors, [], "React BrewMotion browser session must not throw uncaught errors");
-  console.log(JSON.stringify({ desktopState, mobileState, pageErrors, result: "PASS" }, null, 2));
+  console.log(JSON.stringify({ desktopState, mobileState, reentryState, pageErrors, result: "PASS" }, null, 2));
 } finally {
   await browser.close();
 }
