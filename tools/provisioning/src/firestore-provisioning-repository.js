@@ -137,7 +137,7 @@ export function createFirestoreProvisioningRepository({
   firestore,
   timestampFromMillis,
   serverTimestamp,
-  now = () => Date.now(),
+  now,
   verifyNoExternalSideEffect
 } = {}) {
   if (!firestore || typeof firestore.doc !== "function" || typeof firestore.runTransaction !== "function") {
@@ -146,7 +146,9 @@ export function createFirestoreProvisioningRepository({
   if (typeof timestampFromMillis !== "function" || typeof serverTimestamp !== "function") {
     throw new TypeError("FIRESTORE_TIMESTAMP_FACTORIES_REQUIRED");
   }
-  if (typeof now !== "function") throw new TypeError("CLOCK_REQUIRED");
+  // Lease expiry must use an explicitly supplied trusted server clock.
+  // There is intentionally no Date.now() fallback at this persistence boundary.
+  if (typeof now !== "function") throw new TypeError("TRUSTED_SERVER_CLOCK_REQUIRED");
 
   const accountRef = (ownerUserId) =>
     firestore.doc("user_accounts/" + assertCanonicalOwnerUserId(ownerUserId));
