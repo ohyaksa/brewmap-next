@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import "./brewmotion.css";
 
 type Dripper = "v60" | "blueBottle" | "kalita";
 
