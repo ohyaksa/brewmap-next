@@ -295,6 +295,13 @@ test("Recoverable state is fenced and release retains the unresolved Parent requ
     nextStatus: "RESPONSE_UNKNOWN", safeErrorCode: "AUTH_CREATE_RESPONSE_UNKNOWN"
   });
   assert.equal(changed.status, "RESPONSE_UNKNOWN");
+  const refreshed = await repo.recordRecoverableFailure({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 7, expectedStatus: "RESPONSE_UNKNOWN",
+    nextStatus: "RESPONSE_UNKNOWN", safeErrorCode: "AUTH_CREATE_STILL_UNKNOWN"
+  });
+  assert.equal(refreshed.status, "RESPONSE_UNKNOWN");
+  assert.equal(refreshed.lastErrorCode, "AUTH_CREATE_STILL_UNKNOWN");
   await repo.release({
     ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
     claimGeneration: 7
