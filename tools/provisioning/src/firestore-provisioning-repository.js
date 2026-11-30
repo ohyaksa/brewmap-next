@@ -460,8 +460,15 @@ export function createFirestoreProvisioningRepository({
       const request = requestSnap.data();
       assertParentRequestIdentity(account, request, { ownerUserId, requestId });
 
-      if (request.status === "AUTH_CREATED" && request.auth_uid === verifiedUid &&
-          (account.auth_uid === null || account.auth_uid === undefined)) {
+      if (request.auth_uid === verifiedUid &&
+          ["AUTH_CREATED", "CROSSWALK_CREATED", "COMPLETED"].includes(request.status)) {
+        const parentUid = account.auth_uid === null || account.auth_uid === undefined
+          ? null
+          : assertFirebaseAuthUidDocumentId(account.auth_uid);
+        const expectedParentUid = request.status === "AUTH_CREATED" ? null : verifiedUid;
+        if (parentUid !== expectedParentUid) {
+          throw new Error("AUTH_CREATED_REPLAY_PARENT_UID_CONFLICT");
+        }
         return { recorded: false, replay: true };
       }
       assertCurrentLease(account, request, {
