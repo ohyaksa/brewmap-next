@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { validateCoffeeLotDraft, validatePurchase } from "./beanValidation";
+import {
+  getLocalDateInputValue,
+  validateExistingLotSelection,
+  validatePurchase
+} from "./beanValidation";
 
 const validPurchase = {
   date: "2026-11-30",
@@ -7,37 +11,24 @@ const validPurchase = {
   amount: "18000",
   currency: "KRW",
   roastDate: "2026-11-20",
-  bestBefore: "2027-02-20",
-  lotId: "",
-  validLotIds: []
+  bestBefore: "2027-02-20"
 };
 
-describe("Slice 1 CoffeeLot validation", () => {
-  it("requires explicit confirmation", () => {
-    expect(
-      validateCoffeeLotDraft(
-        { code: "LOT-01", harvestYear: "", cropSeason: "", variety: "", process: "" },
-        false
-      )
-    ).toContain("실제 LOT");
+describe("Slice 1 local date input", () => {
+  it("formats the date using local calendar fields", () => {
+    const localDate = new Date(2026, 10, 30, 0, 5);
+    expect(getLocalDateInputValue(localDate)).toBe("2026-11-30");
+  });
+});
+
+describe("Slice 1 existing CoffeeLot selection", () => {
+  it("allows no LOT selection", () => {
+    expect(validateExistingLotSelection("", [])).toBeNull();
   });
 
-  it("does not register an empty LOT even when confirmed", () => {
-    expect(
-      validateCoffeeLotDraft(
-        { code: "", harvestYear: "", cropSeason: "", variety: "", process: "" },
-        true
-      )
-    ).toContain("하나 이상");
-  });
-
-  it("allows a verified LOT without a code when a descriptor is supplied", () => {
-    expect(
-      validateCoffeeLotDraft(
-        { code: "", harvestYear: "2025", cropSeason: "", variety: "", process: "" },
-        true
-      )
-    ).toBeNull();
+  it("allows only a LOT found in the current bean's list", () => {
+    expect(validateExistingLotSelection("lot-other", ["lot-current"])).toContain("기존 LOT");
+    expect(validateExistingLotSelection("lot-current", ["lot-current"])).toBeNull();
   });
 });
 
@@ -59,16 +50,11 @@ describe("Slice 1 PurchaseRecord validation", () => {
 
   it("rejects a best-before date earlier than the roast date", () => {
     expect(
-      validatePurchase({ ...validPurchase, roastDate: "2026-12-01", bestBefore: "2026-11-30" })
+      validatePurchase({
+        ...validPurchase,
+        roastDate: "2026-12-01",
+        bestBefore: "2026-11-30"
+      })
     ).toContain("소비 권장기한");
-  });
-
-  it("only accepts a LOT belonging to the selected bean", () => {
-    expect(
-      validatePurchase({ ...validPurchase, lotId: "lot-other", validLotIds: ["lot-current"] })
-    ).toContain("LOT");
-    expect(
-      validatePurchase({ ...validPurchase, lotId: "lot-current", validLotIds: ["lot-current"] })
-    ).toBeNull();
   });
 });
