@@ -154,10 +154,10 @@ Option A is approved. Implementation is restricted to the Draft branch and Demo 
 
 ## 9. Option A implementation notes — 2026-11-30
 
-- The Host persistence adapter now has an approved deterministic resolver as its default dependency.
+- HostSession and Timer persistence now share one approved deterministic resolver as their default dependency.
 - The resolver returns an immutable proof with `documentId === sessionId === brewSessionId` and the verified `ownerActorId`.
-- The adapter independently rejects any injected resolver that returns a different physical document ID.
+- Both adapters independently reject any injected resolver that returns a different physical document ID; Timer persistence also verifies the stored `brew_session_id` and `owner_actor_id` before lifecycle access.
 - Firestore document-ID segment validation covers `/`, `.` / `..`, reserved `__.*__` IDs, UTF-8 round-trip validity, and the 1,500-byte UTF-8 limit. No ID normalization or transformation is performed.
 - Parent creation retains the existing transaction-scoped `exists:false` precondition; this deterministic document key is the uniqueness enforcement point. A collision cannot create a second BrewSession under the same logical ID; it fails closed or is accepted only as an exact owner-and-payload replay.
 - The source review found no separate server-side BrewSession ID allocator in the current Host HTTP / Worker composition. Therefore this implementation does not claim collision-free ID generation. It enforces uniqueness at the Firestore collection key and rejects conflicting reuse.
-- Unit and Demo Firestore Emulator tests are being updated to remove the former synthetic alternate physical IDs and exercise the approved mapping.
+- Unit and Demo Firestore Emulator tests now exercise the approved exact-ID mapping across Host Create, Host Cancel, Timer lifecycle, and shared Gate access. The former test that allowed a different Timer physical ID is replaced with a fail-closed regression.
