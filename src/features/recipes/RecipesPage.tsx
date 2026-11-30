@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { validateRecipeInput, type RecipeInput } from "./recipeValidation";
+import { validateManualRecipeInput, validateRecipeInput, type RecipeInput } from "./recipeValidation";
 
 type RecipeVersion = RecipeInput & { id: string; versionNo: number; publishedAt: string };
 type Recipe = { id: string; name: string; versions: RecipeVersion[] };
@@ -16,6 +16,8 @@ export default function RecipesPage() {
   const [form, setForm] = useState<RecipeInput>(emptyInput);
   const [error, setError] = useState("");
   const [manual, setManual] = useState<ManualRecipeInput>(emptyManualInput);
+  const [manualError, setManualError] = useState("");
+  const [manualValidated, setManualValidated] = useState(false);
   const selected = recipes.find((recipe) => recipe.id === selectedId);
   const latest = selected?.versions[selected.versions.length - 1];
   const totalVersions = useMemo(() => recipes.reduce((sum, recipe) => sum + recipe.versions.length, 0), [recipes]);
@@ -50,6 +52,14 @@ export default function RecipesPage() {
   }
   function updateManual<K extends keyof ManualRecipeInput>(key: K, value: ManualRecipeInput[K]) {
     setManual((current) => ({ ...current, [key]: value }));
+    setManualError("");
+    setManualValidated(false);
+  }
+  function validateManual(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const validation = validateManualRecipeInput(manual);
+    setManualError(validation ?? "입력값이 유효합니다. 이 결과는 미리보기이며 저장되지는 않습니다.");
+    setManualValidated(validation === null);
   }
   const recipeFields = (values: RecipeInput, change: <K extends keyof RecipeInput>(key: K, value: RecipeInput[K]) => void, includeName: boolean) => (
     <>
@@ -108,11 +118,13 @@ export default function RecipesPage() {
     </div> : <section className="data-panel manual-panel">
       <div className="panel-heading"><div><p className="eyebrow">ONE-OFF BREW</p><h2>일회성 Manual Recipe</h2></div><span className="count-pill">저장 레시피와 독립</span></div>
       <p className="form-guidance">저장된 Recipe를 만들지 않고 이번 추출에 사용할 조건만 입력합니다. 이 화면은 입력 미리보기이며 BrewSession 시작 및 BrewInputSnapshot 저장은 아직 연결하지 않았습니다.</p>
-      <form className="entry-form" onSubmit={(e) => e.preventDefault()}>
+      <form className="entry-form" onSubmit={validateManual}>
         {recipeFields({ ...manual, name: "" }, (key, value) => {
           if (key !== "name") updateManual(key as keyof ManualRecipeInput, value);
         }, false)}
+        {manualError && <p className={manualValidated ? "action-notice" : "form-error"} role="status">{manualError}</p>}
         <div className="manual-summary"><strong>이번 추출 입력 요약</strong><span>{manual.brewMethod || "추출 방식 미입력"} · 원두 {manual.doseG || "—"}g · 접촉수량 {manual.contactWaterG || "—"}g</span><small>Recipe / RecipeVersion은 생성되지 않습니다.</small></div>
+        <div className="form-actions"><button type="submit" className="primary-action">입력값 검증</button></div>
       </form>
     </section>}
   </div>;
