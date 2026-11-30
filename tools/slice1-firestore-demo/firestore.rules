@@ -5,29 +5,37 @@ service cloud.firestore {
     function identityPath(uid) {
       return /databases/$(database)/documents/demoIdentityCrosswalk/$(uid);
     }
-    function hasIdentity(uid) {
-      return request.auth != null
-        && request.auth.uid == uid
-        && exists(identityPath(uid));
-    }
-    function mappedOwner(uid) {
-      return get(identityPath(uid)).data.ownerUserId;
-    }
     function accountPath(ownerUserId) {
       return /databases/$(database)/documents/demoUserAccounts/$(ownerUserId);
     }
+    function mappedOwner(uid) {
+      return exists(identityPath(uid))
+        ? get(identityPath(uid)).data.ownerUserId
+        : "";
+    }
+    function hasIdentity(uid) {
+      return request.auth != null
+        ? (request.auth.uid == uid && exists(identityPath(uid)))
+        : false;
+    }
     function hasActiveAccount(uid) {
       return hasIdentity(uid)
-        && exists(accountPath(mappedOwner(uid)))
-        && get(accountPath(mappedOwner(uid))).data.lifecycleStatus == "ACTIVE";
+        ? (mappedOwner(uid) is string && mappedOwner(uid).size() > 0
+          ? (exists(accountPath(mappedOwner(uid)))
+            ? get(accountPath(mappedOwner(uid))).data.lifecycleStatus == "ACTIVE"
+            : false)
+          : false)
+        : false;
     }
     function ownsCreate(uid) {
       return hasActiveAccount(uid)
-        && request.resource.data.ownerUserId == mappedOwner(uid);
+        ? request.resource.data.ownerUserId == mappedOwner(uid)
+        : false;
     }
     function ownsExisting(uid) {
       return hasActiveAccount(uid)
-        && resource.data.ownerUserId == mappedOwner(uid);
+        ? resource.data.ownerUserId == mappedOwner(uid)
+        : false;
     }
     function beanPath(uid, beanId) {
       return /databases/$(database)/documents/demoUsers/$(uid)/beanMasters/$(beanId);
@@ -40,17 +48,20 @@ service cloud.firestore {
     }
 
     match /demoIdentityCrosswalk/{authUid} {
-      allow read: if request.auth != null && (
-        resource.data.authUid == request.auth.uid
-        || (hasIdentity(request.auth.uid)
-          && resource.data.ownerUserId == mappedOwner(request.auth.uid))
-      );
+      allow read: if request.auth != null
+        ? (resource.data.authUid == request.auth.uid
+          || (hasIdentity(request.auth.uid)
+            ? resource.data.ownerUserId == mappedOwner(request.auth.uid)
+            : false))
+        : false;
       allow create, update, delete: if false;
     }
     match /demoUserAccounts/{ownerUserId} {
       allow read: if request.auth != null
-        && exists(identityPath(request.auth.uid))
-        && mappedOwner(request.auth.uid) == ownerUserId;
+        ? (hasIdentity(request.auth.uid)
+          ? mappedOwner(request.auth.uid) == ownerUserId
+          : false)
+        : false;
       allow create, update, delete: if false;
     }
 
