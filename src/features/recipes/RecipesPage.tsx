@@ -1,8 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { validateManualRecipeInput, validateRecipeInput, type RecipeInput } from "./recipeValidation";
-
-type RecipeVersion = RecipeInput & { id: string; versionNo: number; publishedAt: string };
-type Recipe = { id: string; name: string; versions: RecipeVersion[] };
+import { appendRecipeVersion, createRecipe, type Recipe } from "./recipeLifecycle";
 type ManualRecipeInput = Omit<RecipeInput, "name">;
 const emptyInput: RecipeInput = { name: "", brewMethod: "", doseG: "15", contactWaterG: "225", bypassWaterG: "", waterTempC: "", brewTimeSeconds: "", grinderSetting: "", grinderScale: "", equipmentNote: "" };
 const emptyManualInput: ManualRecipeInput = { brewMethod: "", doseG: "15", contactWaterG: "225", bypassWaterG: "", waterTempC: "", brewTimeSeconds: "", grinderSetting: "", grinderScale: "", equipmentNote: "" };
@@ -35,13 +33,12 @@ export default function RecipesPage() {
     const validation = validateRecipeInput(form);
     if (validation) { setError(validation); return; }
     const now = new Date().toISOString();
-    const version: RecipeVersion = { ...form, id: crypto.randomUUID(), versionNo: 1, publishedAt: now };
     if (selectedId) {
       setRecipes((current) => current.map((recipe) => recipe.id === selectedId
-        ? { ...recipe, versions: [...recipe.versions, { ...version, versionNo: recipe.versions.length + 1 }] }
+        ? appendRecipeVersion(recipe, form, crypto.randomUUID(), now)
         : recipe));
     } else {
-      const recipe: Recipe = { id: crypto.randomUUID(), name: form.name.trim(), versions: [version] };
+      const recipe = createRecipe(form, crypto.randomUUID(), crypto.randomUUID(), now);
       setRecipes((current) => [...current, recipe]);
       setSelectedId(recipe.id);
     }
