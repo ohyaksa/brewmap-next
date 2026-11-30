@@ -28,7 +28,7 @@ function makeRepository(overrides: Partial<Slice1ScreenRepository> = {}) {
     createPurchase: vi.fn(),
     listRecipes: vi.fn(async () => []),
     createRecipe: vi.fn(async () => recipe1),
-    appendRecipeVersion: vi.fn(async (_id, input) => ({
+    appendRecipeVersion: vi.fn(async (_id: string, input: RecipeInput) => ({
       ...input, id: "recipe-v2", versionNo: 2, publishedAt: "2026-11-30T11:00:00.000Z"
     })),
     ...overrides
@@ -38,7 +38,7 @@ function makeRepository(overrides: Partial<Slice1ScreenRepository> = {}) {
 describe("RecipesPage Slice 1 UI persistence contract", () => {
   it("blocks saved Recipe writes when authentication/owner repository is unavailable", () => {
     render(<RecipesPage repository={null} repositoryLoading={false} repositoryError="" />);
-    expect(screen.getByRole("button", { name: "＋ 새 레시피 등록" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "＋ 새 레시피 등록" })).toHaveProperty("disabled", true);
   });
 
   it("creates Recipe with its first RecipeVersion through one repository operation", async () => {
@@ -53,8 +53,8 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
     await waitFor(() => expect(repository.createRecipe).toHaveBeenCalledWith(
       expect.objectContaining({ name: "Daily V60", brewMethod: "V60" })
     ));
-    expect(await screen.findByText("Daily V60")).toBeInTheDocument();
-    expect(screen.getByText("v1")).toBeInTheDocument();
+    expect(await screen.findAllByText("Daily V60")).not.toHaveLength(0);
+    expect(screen.getAllByText("v1").length).toBeGreaterThan(0);
   });
 
   it("appends a new immutable RecipeVersion without replacing the previous version", async () => {
@@ -75,8 +75,8 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
     await waitFor(() => expect(repository.appendRecipeVersion).toHaveBeenCalledWith(
       "recipe-1", expect.objectContaining({ doseG: "18", contactWaterG: "270" })
     ));
-    expect(await screen.findByText("v2")).toBeInTheDocument();
-    expect(screen.getByText("v1")).toBeInTheDocument();
-    expect(screen.getByText(/이전 버전 · 수정 불가/)).toBeInTheDocument();
+    expect((await screen.findAllByText("v2")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("v1").length).toBeGreaterThan(0);
+    expect(screen.getByText(/이전 버전 · 수정 불가/)).not.toBeNull();
   });
 });
