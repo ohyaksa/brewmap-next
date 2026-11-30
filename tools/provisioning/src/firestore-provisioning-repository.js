@@ -138,7 +138,9 @@ export function createFirestoreProvisioningRepository({
   timestampFromMillis,
   serverTimestamp,
   now,
-  verifyNoExternalSideEffect
+  verifyNoExternalSideEffect,
+  verifyAuthUidForRequest,
+  verifyAuthEnabled
 } = {}) {
   if (!firestore || typeof firestore.doc !== "function" || typeof firestore.runTransaction !== "function") {
     throw new TypeError("FIRESTORE_CLIENT_REQUIRED");
@@ -319,5 +321,368 @@ export function createFirestoreProvisioningRepository({
     });
   }
 
-  return Object.freeze({ claim, release, markFailed });
+
+  async function createOrReadRequest({ ownerUserId, canonicalUserId, internalAlias, requestId } = {}) {
+    assertCanonicalOwnerUserId(ownerUserId);
+    assertCanonicalUserId(canonicalUserId);
+    assertProvisioningRequestId(requestId);
+    requiredText(internalAlias, "INTERNAL_ALIAS_REQUIRED");
+
+    const parent = accountRef(ownerUserId);
+    const child = requestRef(ownerUserId, requestId);
+    return firestore.runTransaction(async (tx) => {
+      const [parentSnap, requestSnap] = await Promise.all([tx.get(parent), tx.get(child)]);
+      const account = parentSnap.exists ? parentSnap.data() : null;
+      const request = requestSnap.exists ? requestSnap.data() : null;
+
+      if (!account && request) throw new Error("REQUEST_PARENT_MISSING");
+      if (!account && !request) {
+        const now = serverTimestamp();
+        const newAccount = {
+          owner_user_id: ownerUserId,
+          canonical_user_id: canonicalUserId,
+          internal_alias: internalAlias,
+          account_lifecycle_status: "PENDING_ACTIVATION",
+          auth_uid: null,
+          actor_id: null,
+          active_provisioning_request_id: requestId,
+          provisioning_lease_owner_id: null,
+          provisioning_lease_expires_at: null,
+          provisioning_lease_generation: 0,
+          created_at: now,
+          updated_at: now
+        };
+        const newRequest = {
+          request_id: requestId,
+          owner_user_id: ownerUserId,
+          canonical_user_id: canonicalUserId,
+          status: "REQUESTED",
+          auth_uid: null,
+          attempt_count: 0,
+          claim_generation: 0,
+          last_error_code: null,
+          created_at: now,
+          updated_at: now,
+          completed_at: null
+        };
+        tx.create(parent, newAccount);
+        tx.create(child, newRequest);
+        return { created: true, replay: false, account: newAccount, request: newRequest };
+      }
+
+      if (account.owner_user_id !== ownerUserId ||
+          account.canonical_user_id !== canonicalUserId ||
+          account.internal_alias !== internalAlias) {
+        throw new Error("ACCOUNT_IMMUTABLE_IDENTITY_CONFLICT");
+      }
+
+      if (request) {
+        assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+        if (request.canonical_user_id !== canonicalUserId) {
+          throw new Error("REQUEST_IMMUTABLE_IDENTITY_CONFLICT");
+        }
+        const activeRequestId = account.active_provisioning_request_id ?? null;
+        if (TERMINAL.has(request.status)) {
+          if (activeRequestId !== null) throw new Error("TERMINAL_REQUEST_PARENT_LOCK_CONFLICT");
+        } else if (activeRequestId !== requestId) {
+          throw new Error("PARENT_REQUEST_LOCK_MISMATCH");
+        }
+        return { created: false, replay: true, account, request };
+      }
+
+      if ((account.active_provisioning_request_id ?? null) !== null ||
+          (account.provisioning_lease_owner_id ?? null) !== null ||
+          (account.provisioning_lease_expires_at ?? null) !== null) {
+        throw new Error("ACCOUNT_HAS_UNRESOLVED_PROVISIONING_REQUEST");
+      }
+      if (account.auth_uid !== null && account.auth_uid !== undefined) {
+        throw new Error("ACCOUNT_ALREADY_LINKED");
+      }
+      if (account.account_lifecycle_status !== "PENDING_ACTIVATION") {
+        throw new Error("ACCOUNT_LIFECYCLE_NOT_REQUESTABLE");
+      }
+
+      const newRequest = {
+        request_id: requestId,
+        owner_user_id: ownerUserId,
+        canonical_user_id: canonicalUserId,
+        status: "REQUESTED",
+        auth_uid: null,
+        attempt_count: 0,
+        claim_generation: account.provisioning_lease_generation,
+        last_error_code: null,
+        created_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+        completed_at: null
+      };
+      tx.create(child, newRequest);
+      tx.update(parent, {
+        active_provisioning_request_id: requestId,
+        updated_at: serverTimestamp()
+      });
+      return {
+        created: true,
+        replay: false,
+        account: { ...account, active_provisioning_request_id: requestId },
+        request: newRequest
+      };
+    });
+  }
+
+  async function recordAuthCreated({
+    ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid
+  } = {}) {
+    assertCanonicalOwnerUserId(ownerUserId);
+    assertProvisioningRequestId(requestId);
+    requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
+    const generation = requiredGeneration(claimGeneration);
+    const verifiedUid = assertFirebaseAuthUidDocumentId(authUid);
+
+    if (typeof verifyAuthUidForRequest !== "function") {
+      throw new Error("SERVER_SIDE_AUTH_UID_VERIFIER_REQUIRED");
+    }
+    const proof = await verifyAuthUidForRequest({ ownerUserId, requestId, authUid: verifiedUid });
+    if (!proof || proof.verified !== true || proof.authUid !== verifiedUid ||
+        proof.provisioningRequestId !== requestId) {
+      throw new Error("AUTH_UID_REQUEST_PROVENANCE_UNVERIFIED");
+    }
+
+    const parent = accountRef(ownerUserId);
+    const child = requestRef(ownerUserId, requestId);
+    return firestore.runTransaction(async (tx) => {
+      const [parentSnap, requestSnap] = await Promise.all([tx.get(parent), tx.get(child)]);
+      assertPathId(parentSnap, ownerUserId, "owner_user_id", "ACCOUNT_NOT_FOUND_OR_ID_MISMATCH");
+      assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
+      const account = parentSnap.data();
+      const request = requestSnap.data();
+      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+
+      if (request.status === "AUTH_CREATED" && request.auth_uid === verifiedUid &&
+          (account.auth_uid === null || account.auth_uid === undefined)) {
+        return { recorded: false, replay: true };
+      }
+      assertCurrentLease(account, request, {
+        ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
+      });
+      if (!new Set(["REQUESTED", "PARTIAL", "RESPONSE_UNKNOWN"]).has(request.status)) {
+        throw new Error("AUTH_CREATED_TRANSITION_NOT_ALLOWED");
+      }
+      if (request.auth_uid !== null && request.auth_uid !== undefined &&
+          request.auth_uid !== verifiedUid) {
+        throw new Error("REQUEST_AUTH_UID_CONFLICT");
+      }
+      if (account.auth_uid !== null && account.auth_uid !== undefined) {
+        throw new Error("ACCOUNT_AUTH_UID_ALREADY_LINKED");
+      }
+      tx.update(child, {
+        status: "AUTH_CREATED",
+        auth_uid: verifiedUid,
+        last_error_code: null,
+        updated_at: serverTimestamp()
+      });
+      return { recorded: true, replay: false };
+    });
+  }
+
+  async function persistAuthUidAndCrosswalk({
+    ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid
+  } = {}) {
+    assertCanonicalOwnerUserId(ownerUserId);
+    assertProvisioningRequestId(requestId);
+    requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
+    const generation = requiredGeneration(claimGeneration);
+    const verifiedUid = assertFirebaseAuthUidDocumentId(authUid);
+    const parent = accountRef(ownerUserId);
+    const child = requestRef(ownerUserId, requestId);
+    const crosswalk = crosswalkRef(verifiedUid);
+
+    return firestore.runTransaction(async (tx) => {
+      const [parentSnap, requestSnap, crosswalkSnap] = await Promise.all([
+        tx.get(parent), tx.get(child), tx.get(crosswalk)
+      ]);
+      assertPathId(parentSnap, ownerUserId, "owner_user_id", "ACCOUNT_NOT_FOUND_OR_ID_MISMATCH");
+      assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
+      const account = parentSnap.data();
+      const request = requestSnap.data();
+      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+
+      if (request.status === "CROSSWALK_CREATED" &&
+          request.auth_uid === verifiedUid &&
+          account.auth_uid === verifiedUid &&
+          crosswalkSnap.exists) {
+        const existing = crosswalkSnap.data();
+        if (existing.auth_uid === verifiedUid &&
+            existing.owner_user_id === ownerUserId &&
+            existing.provisioning_request_id === requestId &&
+            existing.created_at && typeof existing.created_at.toMillis === "function") {
+          return { linked: false, replay: true };
+        }
+        throw new Error("CROSSWALK_REPLAY_CONFLICT");
+      }
+
+      assertCurrentLease(account, request, {
+        ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
+      });
+      if (request.status !== "AUTH_CREATED" || request.auth_uid !== verifiedUid) {
+        throw new Error("CROSSWALK_AUTH_CREATED_STATE_REQUIRED");
+      }
+      if (account.auth_uid !== null && account.auth_uid !== undefined) {
+        throw new Error("OWNER_ALREADY_MAPPED");
+      }
+      if (crosswalkSnap.exists) throw new Error("UID_ALREADY_MAPPED");
+
+      tx.create(crosswalk, {
+        auth_uid: verifiedUid,
+        owner_user_id: ownerUserId,
+        provisioning_request_id: requestId,
+        created_at: serverTimestamp()
+      });
+      tx.update(parent, {
+        auth_uid: verifiedUid,
+        updated_at: serverTimestamp()
+      });
+      tx.update(child, {
+        auth_uid: verifiedUid,
+        status: "CROSSWALK_CREATED",
+        last_error_code: null,
+        updated_at: serverTimestamp()
+      });
+      return { linked: true, replay: false };
+    });
+  }
+
+  async function transitionLifecycle({
+    ownerUserId,
+    requestId,
+    leaseOwnerId,
+    claimGeneration,
+    expectedStatus,
+    nextStatus
+  } = {}) {
+    assertCanonicalOwnerUserId(ownerUserId);
+    assertProvisioningRequestId(requestId);
+    requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
+    const generation = requiredGeneration(claimGeneration);
+    if (expectedStatus !== "PENDING_ACTIVATION" || nextStatus !== "ACTIVATING") {
+      throw new Error("LIFECYCLE_TRANSITION_NOT_ALLOWED");
+    }
+
+    const parent = accountRef(ownerUserId);
+    const child = requestRef(ownerUserId, requestId);
+    return firestore.runTransaction(async (tx) => {
+      const [parentSnap, requestSnap] = await Promise.all([tx.get(parent), tx.get(child)]);
+      assertPathId(parentSnap, ownerUserId, "owner_user_id", "ACCOUNT_NOT_FOUND_OR_ID_MISMATCH");
+      assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
+      const account = parentSnap.data();
+      const request = requestSnap.data();
+      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+
+      if (account.account_lifecycle_status === "ACTIVATING" &&
+          request.status === "CROSSWALK_CREATED" && account.auth_uid === request.auth_uid) {
+        return { transitioned: false, replay: true };
+      }
+      assertCurrentLease(account, request, {
+        ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
+      });
+      if (request.status !== "CROSSWALK_CREATED" ||
+          account.account_lifecycle_status !== expectedStatus ||
+          !request.auth_uid || account.auth_uid !== request.auth_uid) {
+        throw new Error("LIFECYCLE_PRECONDITION_FAILED");
+      }
+      tx.update(parent, {
+        account_lifecycle_status: nextStatus,
+        updated_at: serverTimestamp()
+      });
+      return { transitioned: true, replay: false };
+    });
+  }
+
+  async function completeProvisioning({
+    ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid
+  } = {}) {
+    assertCanonicalOwnerUserId(ownerUserId);
+    assertProvisioningRequestId(requestId);
+    requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
+    const generation = requiredGeneration(claimGeneration);
+    const verifiedUid = assertFirebaseAuthUidDocumentId(authUid);
+
+    if (typeof verifyAuthEnabled !== "function") {
+      throw new Error("SERVER_SIDE_AUTH_ENABLED_VERIFIER_REQUIRED");
+    }
+    const proof = await verifyAuthEnabled({ ownerUserId, requestId, authUid: verifiedUid });
+    if (!proof || proof.verified !== true || proof.enabled !== true ||
+        proof.authUid !== verifiedUid || proof.provisioningRequestId !== requestId) {
+      throw new Error("AUTH_ENABLED_STATE_UNVERIFIED");
+    }
+
+    const parent = accountRef(ownerUserId);
+    const child = requestRef(ownerUserId, requestId);
+    const crosswalk = crosswalkRef(verifiedUid);
+    return firestore.runTransaction(async (tx) => {
+      const [parentSnap, requestSnap, crosswalkSnap] = await Promise.all([
+        tx.get(parent), tx.get(child), tx.get(crosswalk)
+      ]);
+      assertPathId(parentSnap, ownerUserId, "owner_user_id", "ACCOUNT_NOT_FOUND_OR_ID_MISMATCH");
+      assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
+      const account = parentSnap.data();
+      const request = requestSnap.data();
+      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      if (request.status === "COMPLETED" &&
+          account.account_lifecycle_status === "ACTIVE" &&
+          request.auth_uid === verifiedUid && account.auth_uid === verifiedUid &&
+          account.active_provisioning_request_id == null &&
+          account.provisioning_lease_owner_id == null &&
+          account.provisioning_lease_expires_at == null &&
+          crosswalkSnap.exists) {
+        const existing = crosswalkSnap.data();
+        if (existing.auth_uid === verifiedUid && existing.owner_user_id === ownerUserId &&
+            existing.provisioning_request_id === requestId) {
+          return { completed: false, replay: true };
+        }
+        throw new Error("COMPLETION_REPLAY_CROSSWALK_CONFLICT");
+      }
+
+      assertCurrentLease(account, request, {
+        ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
+      });
+      if (account.account_lifecycle_status !== "ACTIVATING" ||
+          request.status !== "CROSSWALK_CREATED" ||
+          request.auth_uid !== verifiedUid || account.auth_uid !== verifiedUid ||
+          !crosswalkSnap.exists) {
+        throw new Error("PROVISIONING_COMPLETION_PRECONDITION_FAILED");
+      }
+      const crosswalkFields = crosswalkSnap.data();
+      if (crosswalkFields.auth_uid !== verifiedUid ||
+          crosswalkFields.owner_user_id !== ownerUserId ||
+          crosswalkFields.provisioning_request_id !== requestId) {
+        throw new Error("PROVISIONING_COMPLETION_CROSSWALK_MISMATCH");
+      }
+
+      tx.update(parent, {
+        account_lifecycle_status: "ACTIVE",
+        active_provisioning_request_id: null,
+        provisioning_lease_owner_id: null,
+        provisioning_lease_expires_at: null,
+        updated_at: serverTimestamp()
+      });
+      tx.update(child, {
+        status: "COMPLETED",
+        completed_at: serverTimestamp(),
+        last_error_code: null,
+        updated_at: serverTimestamp()
+      });
+      return { completed: true, replay: false };
+    });
+  }
+
+  return Object.freeze({
+    createOrReadRequest,
+    claim,
+    recordAuthCreated,
+    persistAuthUidAndCrosswalk,
+    transitionLifecycle,
+    completeProvisioning,
+    release,
+    markFailed
+  });
 }
