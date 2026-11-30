@@ -1,6 +1,6 @@
 # Slice 1 Pre-Galaxy Hardening — 2026-11-30
 
-- Status: Implemented on isolated hardening source; exact-head CI verification pending on the main-based integration candidate
+- Status: Implemented on isolated hardening source; exact-head CI verification required for PR #77 at its current HEAD
 - Parent review snapshot: PR #73, commit `55bd25868e6823f80bb50f37328de25e00a46786`
 - Scope: Demo Emulator Slice 1 only
 
