@@ -131,7 +131,7 @@ test("T0 rejects a second request while the Parent lock is unresolved", async ()
   await assert.rejects(() => repository(counter).createOrReadRequest({
     ownerUserId: OWNER,
     canonicalUserId: "user123",
-    internalAlias: "user123@example.invalid",
+    internalAlias: "synthetic-only",
     requestId: "prv_22222222-2222-4222-8222-222222222222"
   }), /ACCOUNT_HAS_UNRESOLVED_PROVISIONING_REQUEST/);
   assert.equal(counter.writeCount, 0);
