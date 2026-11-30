@@ -28,8 +28,19 @@ export default function BrewMotionPage() {
         const candidate = new StaticSceneRenderer({
           canvas: canvasRef.current,
           dripper,
-          onStatus: (event: { status?: string; reason?: string }) => {
-            if (!cancelled) setStatus(event.status === "stopped" ? `Renderer 중지: ${event.reason ?? "확인 필요"}` : "3D Renderer 실행 중");
+          onStatus: (event: { status?: string; reason?: string; error?: unknown }) => {
+            if (cancelled) return;
+            if (event.status === "stopped") {
+              setStatus(`Renderer 중지: ${event.reason ?? "확인 필요"}`);
+            } else if (event.status === "error") {
+              const message = event.error instanceof Error ? event.error.message : "렌더링 중 오류가 발생했습니다.";
+              setError(message);
+              setStatus("Renderer 오류");
+            } else if (event.status === "running") {
+              setStatus("3D Renderer 실행 중");
+            } else if (event.status === "ready") {
+              setStatus("3D Renderer 준비 완료");
+            }
           },
           getFrameState: () => null,
           getTimerRuntimeProjection: () => null
