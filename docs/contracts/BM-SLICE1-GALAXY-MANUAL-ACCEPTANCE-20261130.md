@@ -2,7 +2,8 @@
 
 - Document ID: BM-SLICE1-GALAXY-MANUAL-ACCEPTANCE-20261130-001
 - Status: Ready for user-operated device verification
-- Target branch: `feat/slice1-ui-emulator-integration-20261130`
+- Target branch: `integration/slice1-pr74-rebased-20261201`
+- Required check: use the latest open PR #77 HEAD; do not test an old feature branch or a stale local checkout.
 - Scope: Slice 1 UI + Auth Emulator + Firestore Emulator only
 - Device profile: physical Samsung Galaxy; Chrome or Samsung Internet
 - Network method: USB ADB reverse; no public tunnel and no LAN listener
@@ -17,10 +18,38 @@ The existing E2E configuration and demo seed script use loopback endpoints. USB 
 
 ## 2. Prerequisites
 
-- Development PC with the repository checked out at `feat/slice1-ui-emulator-integration-20261130`.
+- Development PC with the repository checked out at `integration/slice1-pr74-rebased-20261201` and verified against the current remote branch HEAD.
 - Node.js 22 or later, npm, Android Platform Tools (`adb`), and a USB data cable.
 - Physical Galaxy with Chrome (or Samsung Internet).
 - USB debugging enabled and the PC's RSA debugging authorization accepted on the phone.
+
+Before starting services, update the checkout and verify that the local commit exactly matches the remote integration branch. Run from the repository root:
+
+PowerShell:
+```powershell
+git fetch origin
+git switch integration/slice1-pr74-rebased-20261201
+git pull --ff-only origin integration/slice1-pr74-rebased-20261201
+$localHead = (git rev-parse HEAD).Trim()
+$remoteHead = ((git ls-remote origin refs/heads/integration/slice1-pr74-rebased-20261201) -split '\\s+')[0]
+if ($localHead -ne $remoteHead) { throw "Local HEAD does not match remote branch HEAD." }
+git status --short --branch
+git rev-parse HEAD
+```
+
+macOS / Linux:
+```sh
+git fetch origin
+git switch integration/slice1-pr74-rebased-20261201
+git pull --ff-only origin integration/slice1-pr74-rebased-20261201
+LOCAL_HEAD="$(git rev-parse HEAD)"
+REMOTE_HEAD="$(git ls-remote origin refs/heads/integration/slice1-pr74-rebased-20261201 | awk '{print $1}')"
+test "$LOCAL_HEAD" = "$REMOTE_HEAD" || { echo "Local HEAD does not match remote branch HEAD."; exit 1; }
+git status --short --branch
+git rev-parse HEAD
+```
+
+If the comparison fails, stop. Fetch/pull again or report the mismatch; do not proceed with a stale checkout.
 
 From the repository root, install dependencies if not already installed:
 

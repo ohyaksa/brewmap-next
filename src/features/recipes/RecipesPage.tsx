@@ -20,6 +20,7 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
  const [loading,setLoading]=useState(false);
  const [saving,setSaving]=useState(false);
  const saveLock=useRef(false);
+ const operationIntent=useRef<{fingerprint:string;operationId:string}|null>(null);
  const [loadError,setLoadError]=useState("");
  const selected=recipes.find((recipe)=>recipe.id===selectedId);
  const latest=selected?.versions[selected.versions.length-1];
@@ -40,8 +41,9 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
   return ()=>{active=false;};
  },[repository]);
 
- function beginNew(){setEditing(true);setSelectedId("");setForm(emptyInput);setError("");}
+ function beginNew(){operationIntent.current=null;setEditing(true);setSelectedId("");setForm(emptyInput);setError("");}
  function beginVersion(recipe:RecipeView){
+  operationIntent.current=null;
   const current=recipe.versions[recipe.versions.length-1];
   setSelectedId(recipe.id);setForm({...current,name:recipe.name});setEditing(true);setError("");
  }
@@ -52,16 +54,22 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
   if(validation){setError(validation);return;}
   if(!repository){setError("인증 및 소유자 확인이 완료되어야 저장할 수 있습니다.");return;}
   saveLock.current=true;setSaving(true);setError("");
+  const fingerprint=JSON.stringify({parentId:selectedId||null,form});
+  if(!operationIntent.current||operationIntent.current.fingerprint!==fingerprint){
+   operationIntent.current={fingerprint,operationId:crypto.randomUUID()};
+  }
+  const operationId=operationIntent.current.operationId;
   try{
    if(selectedId){
-    const version:RecipeVersionView=await repository.appendRecipeVersion(selectedId,form);
+    const version:RecipeVersionView=await repository.appendRecipeVersion(selectedId,form,operationId);
     setRecipes((current)=>current.map((recipe)=>recipe.id===selectedId
       ?{...recipe,versions:[...recipe.versions,version]}
       :recipe));
    }else{
-    const recipe=await repository.createRecipe(form);
+    const recipe=await repository.createRecipe(form,operationId);
     setRecipes((current)=>[...current,recipe]);setSelectedId(recipe.id);
    }
+   operationIntent.current=null;
    setEditing(false);setError("");
   }catch(reason){setError(reason instanceof Error?reason.message:"레시피 저장에 실패했습니다.");}
   finally{saveLock.current=false;setSaving(false);}
@@ -107,8 +115,8 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
   {(repositoryLoading||loading)&&<p className="form-guidance" role="status">레시피 데이터를 불러오는 중입니다.</p>}
   {(repositoryError||loadError)&&<p className="form-error" role="alert">{repositoryError||loadError}</p>}
   <div className="recipe-tabs" aria-label="레시피 유형 선택">
-   <button type="button" className={mode==="saved"?"active":""} aria-pressed={mode==="saved"} onClick={()=>{setMode("saved");setEditing(false);}}>저장 레시피</button>
-   <button type="button" className={mode==="manual"?"active":""} aria-pressed={mode==="manual"} onClick={()=>{setMode("manual");setEditing(false);}}>일회성 Manual Recipe</button>
+   <button type="button" className={mode==="saved"?"active":""} aria-pressed={mode==="saved"} onClick={()=>{operationIntent.current=null;setMode("saved");setEditing(false);}}>저장 레시피</button>
+   <button type="button" className={mode==="manual"?"active":""} aria-pressed={mode==="manual"} onClick={()=>{operationIntent.current=null;setMode("manual");setEditing(false);}}>일회성 Manual Recipe</button>
   </div>
   {mode==="saved"?<div className="recipe-layout">
    <section className="data-panel">
@@ -117,7 +125,7 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
     {recipes.length===0?<p className="empty-state large">저장된 레시피가 없습니다. 인증 후 새 레시피를 등록할 수 있습니다.</p>:
      <div className="record-list">{recipes.map((recipe)=>{
       const current=recipe.versions[recipe.versions.length-1];
-      return <button type="button" key={recipe.id} className={"recipe-row "+(selectedId===recipe.id?"selected":"")} aria-pressed={selectedId===recipe.id} onClick={()=>{setSelectedId(recipe.id);setEditing(false);}}>
+      return <button type="button" key={recipe.id} className={"recipe-row "+(selectedId===recipe.id?"selected":"")} aria-pressed={selectedId===recipe.id} onClick={()=>{operationIntent.current=null;setSelectedId(recipe.id);setEditing(false);}}>
        <span><strong>{recipe.name}</strong><small>{current.brewMethod} · {current.doseG}g / {current.contactWaterG}g</small></span><span className="recipe-version">v{current.versionNo}</span>
       </button>;
      })}</div>}
@@ -137,7 +145,7 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
     <form className="entry-form" onSubmit={saveVersion}>
      {recipeFields(form,update,true)}
      {error&&<p className="form-error" role="alert">{error}</p>}
-     <div className="form-actions"><button type="button" className="secondary-action" onClick={()=>setEditing(false)}>취소</button><button className="primary-action" disabled={!repository||saving}>{saving?"저장 중…":selectedId?"새 RecipeVersion 발행":"레시피 저장 및 v1 발행"}</button></div>
+     <div className="form-actions"><button type="button" className="secondary-action" onClick={()=>{operationIntent.current=null;setEditing(false);}}>취소</button><button className="primary-action" disabled={!repository||saving}>{saving?"저장 중…":selectedId?"새 RecipeVersion 발행":"레시피 저장 및 v1 발행"}</button></div>
     </form>
    </section>}
   </div>:<section className="data-panel manual-panel">

@@ -228,6 +228,30 @@ export function createSlice1DomainFirestoreAdapter({ db, authUid } = {}) {
         const parent = plain(parentSnapshot);
         assertOwner(parent, ownerUserId);
         const existingVersion = await transaction.get(versionRef);
+        if (existingVersion.exists()) {
+          const current = plain(existingVersion);
+          assertOwner(current, ownerUserId);
+          const currentVersionNumber = Number(current.versionNumber);
+          const nextVersionNumber = Number(parent.nextVersionNumber);
+          if (current.parentId !== parentId ||
+              !Number.isSafeInteger(currentVersionNumber) || currentVersionNumber < 2 ||
+              !Number.isSafeInteger(nextVersionNumber) || nextVersionNumber <= currentVersionNumber) {
+            throw new Error("DEMO_VERSION_REPLAY_STATE_INVALID");
+          }
+          // The operation ID fixes the version document ID. On a retry, compare
+          // the caller's immutable snapshot using the number already assigned
+          // to that document; the parent's counter has already advanced.
+          const replayPayload = owned(ownerUserId, {
+            ...snapshot,
+            id: versionId,
+            parentId,
+            versionNumber: currentVersionNumber,
+            isImmutable: true,
+            provenance
+          });
+          assertSamePayload(current, replayPayload);
+          return current;
+        }
         const nextVersionNumber = Number(parent.nextVersionNumber);
         if (!Number.isSafeInteger(nextVersionNumber) || nextVersionNumber < 2) {
           throw new Error("DEMO_VERSION_COUNTER_INVALID");
@@ -240,12 +264,6 @@ export function createSlice1DomainFirestoreAdapter({ db, authUid } = {}) {
           isImmutable: true,
           provenance
         });
-        if (existingVersion.exists()) {
-          const current = plain(existingVersion);
-          assertOwner(current, ownerUserId);
-          assertSamePayload(current, proposed);
-          return current;
-        }
         transaction.set(versionRef, proposed);
         transaction.update(parentRef, { nextVersionNumber: nextVersionNumber + 1 });
         return proposed;

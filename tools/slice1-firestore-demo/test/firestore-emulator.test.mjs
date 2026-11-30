@@ -243,14 +243,44 @@ test("Auth Emulator + IdentityCrosswalk + Firestore Emulator persist BeanMaster,
   assert.equal(firstRecipe.version.versionNumber, 1);
   assert.equal(firstRecipe.version.parentId, firstRecipe.parent.id);
 
+  const version2Snapshot = {
+    brewMethod: "V60", doseG: "18", contactWaterG: "270", waterTempC: "92",
+    brewTimeSeconds: "160", grinderSetting: "17", grinderScale: "Demo Scale",
+    bypassWaterG: "", equipmentNote: "", publishedAt: "2026-11-30T11:00:00.000Z"
+  };
+  const version2OperationId = "append-recipe-v2-operation";
   const secondVersion = await firstRuntime.appendRecipeVersion(
-    firstRecipe.parent.id,
-    { brewMethod: "V60", doseG: "18", contactWaterG: "270", waterTempC: "92",
-      brewTimeSeconds: "160", grinderSetting: "17", grinderScale: "Demo Scale",
-      bypassWaterG: "", equipmentNote: "", publishedAt: "2026-11-30T11:00:00.000Z" },
-    "append-recipe-v2-operation"
+    firstRecipe.parent.id, version2Snapshot, version2OperationId
   );
   assert.equal(secondVersion.versionNumber, 2);
+
+  // A retry after a successful commit must return the original version,
+  // not calculate v3 from the already-incremented parent counter.
+  const secondVersionReplay = await firstRuntime.appendRecipeVersion(
+    firstRecipe.parent.id, version2Snapshot, version2OperationId
+  );
+  assert.equal(secondVersionReplay.id, secondVersion.id);
+  assert.equal(secondVersionReplay.versionNumber, 2);
+
+  const parentRef = doc(authenticatedDb, "demoUsers", authUid, "recipes", firstRecipe.parent.id);
+  assert.equal((await getDoc(parentRef)).data().nextVersionNumber, 3);
+
+  // Reusing the same operation ID with a changed payload must still conflict.
+  await assert.rejects(
+    firstRuntime.appendRecipeVersion(
+      firstRecipe.parent.id, { ...version2Snapshot, doseG: "19" }, version2OperationId
+    ),
+    /DEMO_IDEMPOTENCY_CONFLICT/
+  );
+
+  // A distinct operation ID advances the version exactly once to v3.
+  const thirdVersion = await firstRuntime.appendRecipeVersion(
+    firstRecipe.parent.id,
+    { ...version2Snapshot, doseG: "20", contactWaterG: "300", publishedAt: "2026-11-30T12:00:00.000Z" },
+    "append-recipe-v3-operation"
+  );
+  assert.equal(thirdVersion.versionNumber, 3);
+  assert.equal((await getDoc(parentRef)).data().nextVersionNumber, 4);
 
   const versionRef = doc(authenticatedDb, "demoUsers", authUid, "recipeVersions", secondVersion.id);
   await assertFails(updateDoc(versionRef, { versionNumber: 99 }));
@@ -266,7 +296,7 @@ test("Auth Emulator + IdentityCrosswalk + Firestore Emulator persist BeanMaster,
   assert.equal(purchases.some((item) => item.id === purchase.id), true);
   const reloadedRecipe = recipes.find((item) => item.id === firstRecipe.parent.id);
   assert.ok(reloadedRecipe);
-  assert.deepEqual(reloadedRecipe.versions.map((item) => item.versionNumber), [1, 2]);
+  assert.deepEqual(reloadedRecipe.versions.map((item) => item.versionNumber), [1, 2, 3]);
   assert.equal(reloadedRecipe.versions[0].isImmutable, true);
 });
 

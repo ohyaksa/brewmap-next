@@ -21,6 +21,8 @@ export default function BeansPage({repository,repositoryLoading,repositoryError}
   const [loadError,setLoadError]=useState("");
   const [saving,setSaving]=useState(false);
   const saveLock=useRef(false);
+  const beanIntent=useRef<{fingerprint:string;operationId:string}|null>(null);
+  const purchaseIntent=useRef<{fingerprint:string;operationId:string}|null>(null);
   const [dataLoading,setDataLoading]=useState(false);
 
   const active=beans.find((item)=>item.id===selected);
@@ -65,8 +67,13 @@ export default function BeansPage({repository,repositoryLoading,repositoryError}
     if(!bean.name.trim()){setBeanError("원두명은 필수입니다.");return;}
     if(!repository){setBeanError("인증 및 소유자 확인이 완료되어야 저장할 수 있습니다.");return;}
     saveLock.current=true;setSaving(true);setBeanError("");
+    const fingerprint=JSON.stringify(bean);
+    if(!beanIntent.current||beanIntent.current.fingerprint!==fingerprint){
+      beanIntent.current={fingerprint,operationId:crypto.randomUUID()};
+    }
     try{
-      const saved=await repository.createBean(bean);
+      const saved=await repository.createBean(bean,beanIntent.current.operationId);
+      beanIntent.current=null;
       setBeans((current)=>[...current,saved]);setSelected(saved.id);setSelectedLotId("");
       setBean({name:"",country:"",region:"",farm:"",producer:"",varieties:"",process:"",altitude:""});
     }catch(error){setBeanError(error instanceof Error?error.message:"원두 저장에 실패했습니다.");}
@@ -90,12 +97,18 @@ export default function BeansPage({repository,repositoryLoading,repositoryError}
     });
     if(validationError){setPurchaseError(validationError);return;}
     saveLock.current=true;setSaving(true);setPurchaseError("");
+    const payload={
+      beanId:selected,coffeeLotId:selectedLotId||null,date:purchase.date,quantity:Number(purchase.quantity),
+      unit:purchase.unit,seller:purchase.seller,product:purchase.product,amount:purchase.amount,
+      currency:purchase.currency,roastDate:purchase.roastDate,bestBefore:purchase.bestBefore,memo:purchase.memo
+    };
+    const fingerprint=JSON.stringify(payload);
+    if(!purchaseIntent.current||purchaseIntent.current.fingerprint!==fingerprint){
+      purchaseIntent.current={fingerprint,operationId:crypto.randomUUID()};
+    }
     try{
-      const saved=await repository.createPurchase({
-        beanId:selected,coffeeLotId:selectedLotId||null,date:purchase.date,quantity:Number(purchase.quantity),
-        unit:purchase.unit,seller:purchase.seller,product:purchase.product,amount:purchase.amount,
-        currency:purchase.currency,roastDate:purchase.roastDate,bestBefore:purchase.bestBefore,memo:purchase.memo
-      });
+      const saved=await repository.createPurchase(payload,purchaseIntent.current.operationId);
+      purchaseIntent.current=null;
       setPurchases((current)=>[...current,saved]);
       setPurchase((current)=>({...current,seller:"",product:"",amount:"",roastDate:"",bestBefore:"",memo:""}));
       setPurchaseError("");
