@@ -21,21 +21,24 @@ function repository(counter = null, options = {}) {
   } = options;
   const countedFirestore = counter ? {
     doc: (...args) => firestore.doc(...args),
-    runTransaction: (work) => firestore.runTransaction((tx) => work(new Proxy(tx, {
-      get(target, property) {
-        if (property === "update" || property === "create" || property === "set" || property === "delete") {
-          return (...args) => {
-            counter.writeCount += 1;
-            if (counter.failOnWriteNumber === counter.writeCount) {
-              throw new Error("FORCED_WRITE_ABORT");
-            }
-            return target[property](...args);
-          };
+    runTransaction: (work) => {
+      counter.transactionEntryCount = (counter.transactionEntryCount || 0) + 1;
+      return firestore.runTransaction((tx) => work(new Proxy(tx, {
+        get(target, property) {
+          if (property === "update" || property === "create" || property === "set" || property === "delete") {
+            return (...args) => {
+              counter.writeCount += 1;
+              if (counter.failOnWriteNumber === counter.writeCount) {
+                throw new Error("FORCED_WRITE_ABORT");
+              }
+              return target[property](...args);
+            };
+          }
+          const value = target[property];
+          return typeof value === "function" ? value.bind(target) : value;
         }
-        const value = target[property];
-        return typeof value === "function" ? value.bind(target) : value;
-      }
-    })))
+      })));
+    }
   } : firestore;
   return createFirestoreProvisioningRepository({
     firestore: countedFirestore,
@@ -150,13 +153,28 @@ test("claim rejects Parent and Request generation mismatch before any write", as
 });
 
 test("mutation identifiers are validated before Firestore transaction entry", async () => {
-  const repo = repository();
+  const counter = { writeCount: 0, transactionEntryCount: 0 };
+  const repo = repository(counter);
   await assert.rejects(() => repo.claim({
     ownerUserId: "invalid-owner", requestId: REQUEST, leaseOwnerId: "worker-A", leaseMs: 30_000
   }), /OWNER_USER_ID_FORMAT_INVALID/);
   await assert.rejects(() => repo.release({
     ownerUserId: OWNER, requestId: "not-a-request-id", leaseOwnerId: "worker-A", claimGeneration: 0
   }), /REQUEST_ID_FORMAT_INVALID/);
+  await assert.rejects(() => repo.markFailed({
+    ownerUserId: OWNER, requestId: "not-a-request-id", leaseOwnerId: "worker-A",
+    expectedGeneration: 0, safeErrorCode: "DEFINITIVE_FAILURE"
+  }), /REQUEST_ID_FORMAT_INVALID/);
+  assert.equal(counter.transactionEntryCount, 0);
+  assert.equal(counter.writeCount, 0);
+});
+
+test("repository requires an explicitly injected trusted server clock", () => {
+  assert.throws(() => createFirestoreProvisioningRepository({
+    firestore,
+    timestampFromMillis: ms => Timestamp.fromMillis(ms),
+    serverTimestamp: () => FieldValue.serverTimestamp()
+  }), /TRUSTED_SERVER_CLOCK_REQUIRED/);
 });
 
 test("FAILED status and parent lock release commit atomically", async () => {
