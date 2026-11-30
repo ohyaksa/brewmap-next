@@ -505,8 +505,6 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
     databaseId: DATABASE_ID,
     getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
-    verifyActorStatus: ({ actorId, status }) =>
-      actorId === localActorId && status === "ACTIVE",
     resolveBrewSessionDocumentIdInTransaction: async ({ tx, sessionId: logicalId, ownerActorId }) => {
       if (!tx || logicalId !== sessionId || ownerActorId !== localActorId) {
         throw new Error("LOCAL_ACTOR_SESSION_LOCATOR_FIXTURE_MISMATCH");
@@ -574,8 +572,6 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
     databaseId: DATABASE_ID,
     getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
-    verifyActorStatus: ({ actorId, status }) =>
-      actorId === localActorId && status === "ACTIVE",
     resolveBrewSessionDocumentIdInTransaction: async ({ sessionId: logicalId, ownerActorId }) => ({
       mappingVerified: true,
       sessionId: logicalId,
