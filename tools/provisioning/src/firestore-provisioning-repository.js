@@ -410,13 +410,32 @@ export function createFirestoreProvisioningRepository({
 
       if (crosswalkSnap.exists) {
         assertCrosswalkMatches(crosswalkSnap, { ownerUserId, requestId, authUid: verifiedUid });
-        if (account.auth_uid !== verifiedUid || request.status !== "CROSSWALK_CREATED") {
+        if (account.auth_uid !== verifiedUid || request.auth_uid !== verifiedUid) {
           throw new Error("CROSSWALK_REPLAY_STATE_MISMATCH");
         }
+        if (request.status === "CROSSWALK_CREATED") {
+          return Object.freeze({
+            ...mapRequestSnapshot(requestSnap),
+            status: "CROSSWALK_CREATED",
+            replayed: true
+          });
+        }
+        // T2 may have committed successfully while a later T3/Auth response
+        // became ambiguous and the Request was recorded as PARTIAL/UNKNOWN.
+        // An exact immutable Crosswalk replay may safely restore the derived
+        // Request state to CROSSWALK_CREATED under the current lease fence.
+        if (!ALLOWED_REQUEST_TRANSITIONS.get(request.status)?.has("CROSSWALK_CREATED")) {
+          throw new Error("CROSSWALK_REPLAY_STATE_MISMATCH");
+        }
+        tx.update(child, {
+          status: "CROSSWALK_CREATED",
+          updated_at: serverTimestamp()
+        });
         return Object.freeze({
           ...mapRequestSnapshot(requestSnap),
           status: "CROSSWALK_CREATED",
-          replayed: true
+          replayed: true,
+          stateRestored: true
         });
       }
 
@@ -514,18 +533,25 @@ export function createFirestoreProvisioningRepository({
       const account = parentSnap.data();
       const request = requestSnap.data();
       assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      // Exact T3 finalization replay is valid after the original transaction
+      // already cleared the lock and lease. Check this before lease fencing.
+      if (account.account_lifecycle_status === "ACTIVE" &&
+          expectedStatus === "ACTIVATING" && nextStatus === "ACTIVE" &&
+          request.status === "COMPLETED" &&
+          account.active_provisioning_request_id === null &&
+          account.provisioning_lease_owner_id === null &&
+          account.provisioning_lease_expires_at === null &&
+          account.provisioning_lease_generation === generation &&
+          request.claim_generation === generation) {
+        return Object.freeze({
+          ownerUserId, requestId, accountLifecycleStatus: "ACTIVE",
+          requestStatus: "COMPLETED", replayed: true
+        });
+      }
       assertCurrentLease(account, request, {
         ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
       });
       if (account.account_lifecycle_status !== expectedStatus) {
-        if (account.account_lifecycle_status === nextStatus &&
-            nextStatus === "ACTIVE" && request.status === "COMPLETED" &&
-            account.active_provisioning_request_id === null) {
-          return Object.freeze({
-            ownerUserId, requestId, accountLifecycleStatus: "ACTIVE",
-            requestStatus: "COMPLETED", replayed: true
-          });
-        }
         throw new Error("ACCOUNT_LIFECYCLE_EXPECTED_STATE_MISMATCH");
       }
       if (request.status !== "CROSSWALK_CREATED" || !request.auth_uid ||
