@@ -58,7 +58,7 @@ test("Sidecar rejects missing required fields and unexpected properties", () => 
 test("Sidecar rejects malformed identifiers and unapproved lifecycle/status tokens", () => {
   const validate = ajv.compile(schema);
   const badOwner = structuredClone(validRecords[0]);
-  badOwner.record.owner_user_id = "usr1_" + "A".repeat(43);
+  badOwner.record.owner_user_id = "usr1_" + "A".repeat(42) + "B";
   assert.equal(validate(badOwner), false);
   const badUid = structuredClone(validRecords[1]);
   badUid.record.auth_uid = "bad/uid";
