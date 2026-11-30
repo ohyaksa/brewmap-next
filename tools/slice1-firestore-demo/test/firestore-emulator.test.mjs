@@ -115,6 +115,24 @@ test("Firestore Rules deny unauthenticated access and another Auth UID cannot re
   }));
 });
 
+
+test("Firestore Rules deny direct reads and writes for mapped but non-ACTIVE accounts", async () => {
+  await env.clearFirestore();
+  const uid = "slice1-rules-pending";
+  const ownerUserId = "owner-pending-direct";
+  await seedIdentity(uid, ownerUserId, "PENDING_ACTIVATION");
+  await env.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "demoUsers", uid, "beanMasters", "pending-private"), {
+      id: "pending-private", ownerUserId, name: "Pending private bean"
+    });
+  });
+  const pendingDb = testDb(uid);
+  await assertFails(getDoc(doc(pendingDb, "demoUsers", uid, "beanMasters", "pending-private")));
+  await assertFails(setDoc(doc(pendingDb, "demoUsers", uid, "beanMasters", "pending-forged"), {
+    id: "pending-forged", ownerUserId, name: "Pending forged bean"
+  }));
+});
+
 test("PR #3 owner resolver rejects missing, duplicate, reverse-duplicate and non-ACTIVE identities", async () => {
   await env.clearFirestore();
   const uid = "slice1-owner-check";
