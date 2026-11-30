@@ -193,6 +193,40 @@ test("T2 atomically creates Crosswalk, Parent auth_uid and Request CROSSWALK_CRE
   assert.ok(crosswalk.get("created_at") instanceof Timestamp);
 });
 
+test("T2 exact Crosswalk replay restores CROSSWALK_CREATED after recoverable status", async () => {
+  await seed({ status: "AUTH_CREATED", generation: 2, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const { request } = refs();
+  await request.update({ auth_uid: "uid-a" });
+  const repo = repository();
+  await repo.persistAuthUidAndCrosswalk({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 2, authUid: "uid-a"
+  });
+  await repo.recordRecoverableFailure({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 2, expectedStatus: "CROSSWALK_CREATED",
+    nextStatus: "PARTIAL", safeErrorCode: "LIFECYCLE_STEP_INTERRUPTED"
+  });
+  await repo.release({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 2
+  });
+  const nextClaim = await repo.claim({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-B", leaseMs: 30_000
+  });
+  assert.equal(nextClaim.generation, 3);
+  const replay = await repo.persistAuthUidAndCrosswalk({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-B",
+    claimGeneration: 3, authUid: "uid-a"
+  });
+  assert.equal(replay.status, "CROSSWALK_CREATED");
+  assert.equal(replay.stateRestored, true);
+  const state = await readState();
+  assert.equal(state.account.auth_uid, "uid-a");
+  assert.equal(state.request.auth_uid, "uid-a");
+  assert.equal(state.request.status, "CROSSWALK_CREATED");
+});
+
 test("T3 final transaction commits ACTIVE, COMPLETED and Parent lock/lease release together", async () => {
   await seed({ status: "CROSSWALK_CREATED", generation: 5, leaseOwner: "worker-A", expires: NOW + 60_000 });
   const { account, request } = refs();
@@ -224,6 +258,13 @@ test("T3 final transaction commits ACTIVE, COMPLETED and Parent lock/lease relea
   assert.equal(state.account.provisioning_lease_generation, 5);
   assert.equal(state.request.status, "COMPLETED");
   assert.ok(state.request.completed_at instanceof Timestamp);
+
+  const replay = await repo.transitionLifecycle({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 5, expectedStatus: "ACTIVATING", nextStatus: "ACTIVE"
+  });
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.requestStatus, "COMPLETED");
 });
 
 test("Recoverable state is fenced and release retains the unresolved Parent request lock", async () => {
