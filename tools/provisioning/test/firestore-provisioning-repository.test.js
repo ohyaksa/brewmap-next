@@ -269,6 +269,11 @@ test("Claim rejects unknown persisted Request and Lifecycle values before any wr
     { status: "NOT_A_SCHEMA_STATUS", lifecycleStatus: "PENDING_ACTIVATION" },
     { status: "REQUESTED", lifecycleStatus: "SUSPENDED" },
   ]) {
+    // This loop contains multiple fixtures within one Node test; isolate their
+    // deterministic document IDs just as the top-level beforeEach does.
+    await firestore.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
+    await firestore.doc("identity_crosswalks/" + AUTH_UID).delete();
+    await firestore.doc("identity_crosswalks/" + OTHER_AUTH_UID).delete();
     await seed(fixture);
     const counter = { writeCount: 0 };
     await assert.rejects(() => repository(counter).claim({
