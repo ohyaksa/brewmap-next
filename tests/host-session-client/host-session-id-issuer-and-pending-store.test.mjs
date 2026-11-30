@@ -206,7 +206,11 @@ test("Pending store persists PREPARED before exposing a recoverable request and 
   assert.ok(Number.isSafeInteger(submitted.lastAttemptAtMs));
   assert.equal((await store.listRecoverable()).length, 1);
 
-  const committed = await store.markCommitted(prepared.record.sessionId);
+  const committed = await store.markCommitted(prepared.record.sessionId, {
+    sessionId: prepared.record.sessionId,
+    gateStatus: "OPEN",
+    replay: false,
+  });
   assert.equal(committed.state, "COMMITTED");
   assert.ok(Number.isSafeInteger(committed.committedAtMs));
   assert.equal((await store.listRecoverable()).length, 0);
