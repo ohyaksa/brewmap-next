@@ -170,6 +170,39 @@ test("AUTH_CREATED UID is verified outside Firestore and saved under the current
   assert.equal(state.account.auth_uid, null);
 });
 
+test("AUTH_CREATED is an exact no-write replay after T2 Crosswalk commit", async () => {
+  await seed({ status: "CROSSWALK_CREATED", generation: 2, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const { account, request } = refs();
+  await account.update({ auth_uid: AUTH_UID });
+  await request.update({ auth_uid: AUTH_UID });
+  await firestore.doc("identity_crosswalks/" + AUTH_UID).create({
+    auth_uid: AUTH_UID,
+    owner_user_id: OWNER,
+    provisioning_request_id: REQUEST,
+    created_at: Timestamp.fromMillis(NOW)
+  });
+  const counter = { writeCount: 0 };
+  const repo = repository(counter, {
+    verifyAuthUidForRequest: async input => ({
+      verified: input.authUid === AUTH_UID && input.requestId === REQUEST,
+      authUid: AUTH_UID,
+      provisioningRequestId: REQUEST
+    })
+  });
+  const result = await repo.recordAuthCreated({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-A",
+    claimGeneration: 2,
+    authUid: AUTH_UID
+  });
+  assert.deepEqual(result, { recorded: false, replay: true });
+  assert.equal(counter.writeCount, 0);
+  const state = await readState();
+  assert.equal(state.request.status, "CROSSWALK_CREATED");
+  assert.equal(state.account.auth_uid, AUTH_UID);
+});
+
 test("AUTH_CREATED rejects unverified UID before Firestore transaction entry", async () => {
   await seed({ generation: 1, leaseOwner: "worker-A", expires: NOW + 60_000 });
   const counter = { writeCount: 0, transactionEntryCount: 0 };
