@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "../../auth/AuthProvider";
 import { firebaseDb, firebaseDemoEmulatorEnabled } from "../../firebase";
-import type { BeanMasterView, CoffeeLotView, PurchaseRecordView, RecipeInput, RecipeView, RecipeVersionView, Slice1ScreenRepository } from "./slice1Types";
+import type { BeanMasterView, CoffeeLotView, PurchaseRecordView, RecipeView, RecipeVersionView, Slice1ScreenRepository } from "./slice1Types";
+import type { RecipeInput } from "../recipes/recipeValidation";
 
 type RuntimeState = { repository:Slice1ScreenRepository|null; loading:boolean; error:string; retry:()=>void };
 const Context = createContext<RuntimeState>({repository:null,loading:false,error:"",retry:()=>undefined});
@@ -64,11 +65,12 @@ export function Slice1RuntimeProvider({children}:{children:ReactNode}) {
  useEffect(()=>{
   let active=true;
   setRepository(null);setError("");
-  if(!firebaseDemoEmulatorEnabled||!firebaseDb||!user?.uid){setLoading(false);return;}
+  const db = firebaseDb;
+  if(!firebaseDemoEmulatorEnabled||!db||!user?.uid){setLoading(false);return;}
   setLoading(true);
   void import("../../../tools/slice1-firestore-demo/src/create-slice1-domain-runtime.mjs")
    .then(({createSlice1DomainRuntime})=>{
-    const domain=createSlice1DomainRuntime({db:firebaseDb}).forAuthUid(user.uid);
+    const domain=createSlice1DomainRuntime({db}).forAuthUid(user.uid);
     return domain.probe().then(()=>domain);
    })
    .then((domain)=>{if(!active)return;setRepository(screenRepository(domain));setLoading(false);setError("");})
