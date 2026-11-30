@@ -1,11 +1,12 @@
 {
   "name": "brewmap-slice1-firestore-demo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "npm run test:emulator",
-    "test:emulator": "firebase emulators:exec --only firestore --project demo-brewmap-next --config firebase.emulator.json \"node --test test/firestore-emulator.test.mjs\""
+    "test:emulator": "firebase emulators:exec --only auth,firestore --project demo-brewmap-next --config firebase.emulator.json \"node --test test/firestore-emulator.test.mjs\"",
+    "seed:demo-user": "node scripts/seed-demo-identity.mjs"
   },
   "dependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",
