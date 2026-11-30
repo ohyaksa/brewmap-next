@@ -28,6 +28,9 @@ try {
     return {
       width: canvas?.width ?? 0,
       height: canvas?.height ?? 0,
+      clientWidth: canvas?.clientWidth ?? 0,
+      clientHeight: canvas?.clientHeight ?? 0,
+      rect: canvas ? (() => { const r = canvas.getBoundingClientRect(); return { x:r.x, y:r.y, width:r.width, height:r.height }; })() : null,
       hasWebGL: Boolean(gl),
       glError: gl?.getError() ?? -1,
       status: document.querySelector(".brewmotion-state")?.textContent ?? "",
@@ -35,7 +38,7 @@ try {
     };
   });
   await desktop.screenshot({ path: "/tmp/brewmap-react-brewmotion-desktop.png", fullPage: true });
-  assert.ok(desktopState.width > 0 && desktopState.height > 0, "React BrewMotion canvas must have a backing resolution");
+  assert.ok(desktopState.width > 0 && desktopState.height > 0, "React BrewMotion canvas must have a backing resolution; diagnostics: " + JSON.stringify(desktopState));
   assert.equal(desktopState.hasWebGL, true, "React BrewMotion must create a WebGL context");
   assert.equal(desktopState.glError, 0, "WebGL must not report an error after mounting");
   assert.match(desktopState.status, /3D Renderer 실행 중/, "Renderer must reach running state; diagnostics: " + JSON.stringify(desktopState));
