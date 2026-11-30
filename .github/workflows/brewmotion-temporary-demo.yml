@@ -1,7 +1,16 @@
-name: BrewMotion Temporary Demo
+name: LEGACY - BrewMotion Temporary Demo
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm_legacy_deploy:
+        description: "임시 정적 BrewMotion 데모를 배포하려면 yes를 선택하세요."
+        required: true
+        type: choice
+        options:
+          - no
+          - yes
+        default: no
 
 permissions:
   contents: read
@@ -9,26 +18,27 @@ permissions:
   id-token: write
 
 concurrency:
-  group: brew-motion-temporary-demo
-  cancel-in-progress: true
+  group: github-pages-deployment
+  cancel-in-progress: false
 
 jobs:
   deploy:
+    if: inputs.confirm_legacy_deploy == 'yes'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - name: Check out isolated demo branch
+      - name: Check out preserved isolated demo branch
         uses: actions/checkout@v4
         with:
           ref: demo/brewmotion-preview-20261128
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-      - name: Upload static demo from public/
+      - name: Upload preserved temporary demo
         uses: actions/upload-pages-artifact@v3
         with:
           path: public
-      - name: Deploy temporary demo
+      - name: Restore legacy temporary BrewMotion demo
         id: deployment
         uses: actions/deploy-pages@v4
