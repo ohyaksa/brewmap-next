@@ -16,3 +16,31 @@
 @media(max-width:520px){.data-panel{padding:17px}.form-grid.two{grid-template-columns:1fr}.form-grid.three{grid-template-columns:1fr 1fr}.panel-heading h2{font-size:19px}}
 
 .secondary-action{border:1px solid #c9d0c2;border-radius:7px;background:#eef1e9;color:#42523f;padding:10px 13px;font-size:11px;font-weight:600;cursor:pointer}.secondary-action:hover{background:#e3e9dc}
+
+
+/* Slice 1 Recipes UX */
+.recipes-workspace{display:grid;gap:14px}.recipe-tabs{display:flex;gap:6px;border-bottom:1px solid #e5e1d8;padding-bottom:10px}.recipe-tabs button{border:0;background:transparent;color:#858a80;padding:9px 13px;border-radius:7px;font-size:11px;cursor:pointer}.recipe-tabs button.active{background:#354536;color:#fff}.recipe-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px;align-items:start}.full-action{width:100%}.recipe-row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 10px;border:1px solid transparent;border-bottom-color:#efede7;background:transparent;text-align:left;cursor:pointer}.recipe-row.selected{background:#f3f2eb;border-color:#e4e3d9;border-radius:8px}.recipe-row strong{display:block;font-size:12px;color:#343a32}.recipe-row small{display:block;margin-top:4px;font-size:10px;color:#8a8f84}.recipe-version{font-size:10px;color:#68745f;background:#eef0e9;padding:5px 8px;border-radius:12px}.recipe-detail{border-top:1px solid #ece9e1;margin-top:18px;padding-top:17px}.detail-heading{display:flex;justify-content:space-between;align-items:center}.detail-heading h3{font-family:Georgia,"Noto Sans KR",serif;font-size:19px;font-weight:500;margin:0}.recipe-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:15px 0}.recipe-metrics div{background:#f5f3ed;border-radius:8px;padding:11px}.recipe-metrics small{display:block;color:#858a80;font-size:9px;margin-bottom:5px}.recipe-metrics strong{font-size:12px}.detail-note,.form-guidance{font-size:11px;line-height:1.7;color:#7e8379}.version-history{margin-top:17px;border-top:1px solid #ece9e1;padding-top:12px}.version-history>strong{font-size:11px}.version-history>div{display:grid;grid-template-columns:40px 1fr auto;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid #f0eee8}.version-history span{font-size:11px;font-weight:700;color:#68745f}.version-history small,.version-history em{font-size:9px;color:#92968c;font-style:normal}.form-actions{display:flex;justify-content:flex-end;gap:8px}.manual-panel{max-width:850px}.manual-summary{display:grid;gap:6px;background:#f3f2eb;border-radius:9px;padding:15px;color:#4d5949;font-size:11px}.manual-summary small{color:#8a8f84}.recipe-layout .data-panel{min-width:0}
+@media(max-width:900px){.recipe-layout{grid-template-columns:1fr}}
+@media(max-width:520px){.recipe-tabs button{flex:1;padding:9px 6px}.recipe-metrics{gap:5px}.recipe-metrics div{padding:9px 7px}.version-history>div{grid-template-columns:34px 1fr}.version-history em{grid-column:2}.form-actions button{flex:1}}
+
+/* Recipes mobile form and version history refinements */
+.recipe-row:focus-visible,.recipe-tabs button:focus-visible,.entry-form button:focus-visible{outline:2px solid #78896f;outline-offset:2px}
+.version-history .history-count{float:right;font-size:10px;font-weight:500;color:#8a8f84}
+.version-history-row small{min-width:0;display:grid;gap:4px;line-height:1.45}
+.version-spec{font-size:10px;color:#6f766b;overflow-wrap:anywhere}
+.version-history-row em{white-space:normal;line-height:1.45}
+@media(max-width:520px){
+  .recipes-workspace .data-panel{padding:15px}
+  .recipe-layout{gap:12px}
+  .entry-form{gap:14px}
+  .entry-form input,.entry-form textarea{min-height:42px;font-size:16px}
+  .entry-form textarea{min-height:76px}
+  .form-grid.three{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 8px}
+  .form-grid.three>label:last-child:nth-child(odd){grid-column:1/-1}
+  .recipe-metrics strong{font-size:11px;overflow-wrap:anywhere}
+  .version-history-row{grid-template-columns:34px minmax(0,1fr)!important;gap:6px}
+  .version-history-row>small{font-size:10px;overflow-wrap:anywhere}
+  .version-history-row>em{grid-column:2;font-size:10px}
+  .form-actions{position:sticky;bottom:0;background:#fffefa;padding:9px 0 max(9px,env(safe-area-inset-bottom));z-index:1}
+  .form-actions button{min-height:44px}
+}

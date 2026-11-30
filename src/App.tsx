@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAuth } from "./auth/AuthProvider";
 import { isPageId, navigationItems, type PageId } from "./lib/navigation";
 import BeansPage from "./features/beans/BeansPage";
+import RecipesPage from "./features/recipes/RecipesPage";
 
 const pageCopy: Record<PageId, { title: string; description: string }> = {
   dashboard: { title: "나의 커피 워크스페이스", description: "원두와 추출 경험을 한곳에서 관리합니다." },
@@ -40,14 +41,14 @@ export default function App() {
       </header>
       <div className="content">
         <div className="page-heading"><div><p className="eyebrow">BREWMAP NEXT / {page.toUpperCase()}</p><h1>{current.title}</h1><p className="page-description">{current.description}</p></div><div className="today-chip">MY COFFEE JOURNAL</div></div>
-        {page === "beans" ? <BeansPage /> : page === "dashboard" ? <>
+        {page === "beans" ? <BeansPage /> : page === "recipes" ? <RecipesPage /> : page === "dashboard" ? <>
           <section className="welcome-panel"><div><p className="eyebrow light">YOUR COFFEE, ORGANIZED</p><h2>좋은 커피 경험을<br />차곡차곡 기록하세요.</h2><p>원두부터 구매, 레시피, 추출 노트까지 하나의 흐름으로 관리합니다.</p></div><div className="cup-art" aria-hidden="true"><div className="cup-steam">～</div><div className="cup">B</div><div className="cup-shadow" /></div></section>
           <section className="summary-grid">
             <article className="summary-card"><span>BEAN MASTER</span><strong>원두 관리</strong><p>원두 기본 정보와 구매 로트를 연결합니다.</p><button onClick={() => navigate("beans")} type="button">원두 관리 열기 ↗</button></article>
             <article className="summary-card"><span>BREW RECIPES</span><strong>레시피 관리</strong><p>나에게 맞는 추출 조건을 저장합니다.</p><button onClick={() => navigate("recipes")} type="button">레시피 열기 ↗</button></article>
             <article className="summary-card"><span>BREW LOG</span><strong>추출 기록</strong><p>추출 결과와 감각 평가를 축적합니다.</p><button onClick={() => navigate("brewlog")} type="button">기록 열기 ↗</button></article>
           </section>
-        </> : <section className="placeholder-panel"><div className="placeholder-icon">{page === "recipes" ? "02" : page === "brewlog" ? "03" : page === "brewiq" ? "04" : "05"}</div><div><p className="eyebrow">IMPLEMENTATION QUEUE</p><h2>{current.title} 화면 기반 준비 완료</h2><p>공통 앱 프레임에 연결된 화면입니다. 실제 데이터 입력과 저장 기능은 기존 데이터 구조 및 승인된 계약을 확인한 뒤 순서대로 구현합니다.</p></div></section>}
+        </> : <section className="placeholder-panel"><div className="placeholder-icon">{page === "brewlog" ? "03" : page === "brewiq" ? "04" : "05"}</div><div><p className="eyebrow">IMPLEMENTATION QUEUE</p><h2>{current.title} 화면 기반 준비 완료</h2><p>공통 앱 프레임에 연결된 화면입니다. 실제 데이터 입력과 저장 기능은 기존 데이터 구조 및 승인된 계약을 확인한 뒤 순서대로 구현합니다.</p></div></section>}
         <footer className="content-footer"><span>BREWMAP NEXT · APPLICATION FOUNDATION</span><span>기존 데이터 보호 · 단계별 구현</span></footer>
       </div>
     </main>
