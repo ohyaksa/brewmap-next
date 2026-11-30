@@ -466,12 +466,14 @@ async function seedLocalActorLinkedIdentity(client, {
     tx.stageWrite({
       update: {
         name: documentName("identity_crosswalks/" + authUid),
-        fields: encodeFields({
-          auth_uid: authUid,
-          owner_user_id: ownerUserId,
-          provisioning_request_id: "prv_00000000-0000-4000-8000-000000000001",
-          created_at: new Date(NOW_MS).toISOString()
-        })
+        fields: {
+          ...encodeFields({
+            auth_uid: authUid,
+            owner_user_id: ownerUserId,
+            provisioning_request_id: "prv_00000000-0000-4000-8000-000000000001"
+          }),
+          created_at: { timestampValue: new Date(NOW_MS).toISOString() }
+        }
       },
       currentDocument: { exists: false }
     });
