@@ -196,12 +196,16 @@ export function createProvisioningOrchestrator({
 
           try {
             const reconciled = await authAdmin.findByEmail(internalAlias);
+            if (!reconciled) {
+              throw fail(createError ? "AUTH_CREATE_RESPONSE_UNKNOWN" : "AUTH_CREATE_READBACK_UNVERIFIED");
+            }
             authUser = requireAuthUser(reconciled, requestId);
             if (createResult?.uid && createResult.uid !== authUser.uid) {
               throw fail("AUTH_CREATE_UID_RECONCILIATION_MISMATCH");
             }
           } catch (error) {
-            if (error?.code === "AUTH_PROVISIONING_MARKER_MISMATCH") {
+            if (["AUTH_PROVISIONING_MARKER_MISMATCH", "AUTH_CREATE_UID_RECONCILIATION_MISMATCH",
+                 "AUTH_CREATE_RESPONSE_UNKNOWN", "AUTH_CREATE_READBACK_UNVERIFIED"].includes(error?.code)) {
               throw error;
             }
             throw fail(createError ? "AUTH_CREATE_RESPONSE_UNKNOWN" : "AUTH_CREATE_READBACK_UNVERIFIED");
