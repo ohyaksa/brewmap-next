@@ -40,10 +40,11 @@ Manual Pour practice is intentionally not enabled in this React page until its H
 
 ## Verification evidence
 
-Latest verified integration test commit: `adfacc231cdddecb236de253dc307732e6e766a3`.
+Latest verified integration commit: `4d60ba9a90eb7c8ba00d93905be47e9269c9eaf4`.
 
-- React + BrewMotion Integration Push Run #46373159475: **SUCCESS**.
-- Application Foundation PR Run #46373166567: **SUCCESS**.
+- React + BrewMotion Integration Push Run #46373385624: **SUCCESS**.
+- Application Foundation PR Run #46373385636: **SUCCESS**.
+- Browser integration test includes desktop/mobile WebGL and desktop navigation teardown/re-entry.
 - React unit suite: 4 test files / 19 tests passed.
 - BrewMotion Node suite: 165 tests passed / 0 failed.
 - Vite TypeScript production build: **SUCCESS**.
