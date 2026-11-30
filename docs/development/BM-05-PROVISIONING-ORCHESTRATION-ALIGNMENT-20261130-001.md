@@ -1,12 +1,12 @@
 # BM-05 Provisioning Orchestration ↔ Repository Alignment
 
 - Document ID: BM-05-PROVISIONING-ORCHESTRATION-ALIGNMENT-20261130-001
-- Version: 0.1 DRAFT — 00_11 implementation proposal
+- Version: 0.1 — 00_11 implementation adapter addendum (approved for Demo implementation)
 - Date: 2026-11-30 (Asia/Seoul)
 - Related implementation: PR #41 Repository / Lease / FAILED
 - Related contract: Platform-Support Identity Sidecar Schema v1.0.1 DRAFT
 - Protected baselines: BM-SDB Schema v1.1.0 / DB Design v2.4
-- Status: **Static mismatch confirmed / implementation contract proposed / code not modified**
+- Status: **Static mismatch confirmed / adapter addendum approved by 00_11 / implementation and Emulator validation pending**
 
 ## 1. Purpose and decision boundary
 
@@ -262,17 +262,65 @@ Remove the old arbitrary Request `get()/save()` writes and separate Crosswalk `f
 - Preserve existing password safety, Master MFA and existing D-05 state machine.
 - Run regression tests for existing service-core mocks and new Repository integration fixtures.
 
-## 7. Open implementation-contract decisions
+## 7. 00_11 implementation adapter addendum v0.1 — decisions
 
-The following should be closed in the versioned adapter addendum before implementing the separate orchestration integration PR:
+00_11 has resolved the implementation-contract gaps without changing the Sidecar physical schema or its field dictionary.
 
-1. **A1 operation name and return contract:** confirm the explicit `recordAuthCreated()` operation or define an exact alternative for the required AUTH_CREATED + UID transaction.
-2. **Recoverable status operation:** confirm the explicit `recordRecoverableFailure()` operation or define an exact alternative for PARTIAL / RESPONSE_UNKNOWN persistence.
-3. **Final T3 behavior:** confirm that `transitionLifecycle(ACTIVATING, ACTIVE)` atomically writes Request COMPLETED and clears Parent active request lock/lease in the same transaction.
-4. **T0 allocator injection:** define the trusted owner allocator interface without exposing or storing HMAC key material. Actual key custody and Production registration remain separate blocked items.
-5. **Alias Domain input:** keep explicit and unset for Production until a separately approved domain is configured.
+### 7.1 Required Repository operations
 
-No Schema v1.0.1 field, path, state, entity, collection or version change is proposed. These are implementation adapter semantics only.
+Keep all five §7.2 operations and their existing parameter meanings. In addition:
+
+6. `markFailed({ ownerUserId, requestId, leaseOwnerId, expectedGeneration, safeErrorCode })` remains a separate terminal operation as previously decided by 00_11 from §6.1 MUST. It requires trusted server-side Auth reconciliation; no client boolean is accepted.
+7. `recordAuthCreated({ ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid })` is required by §8 Auth creation. In one transaction it validates the current lease tuple and allowed Request state, then writes Request.auth_uid, status AUTH_CREATED and updated_at. It does not update USER_ACCOUNT.auth_uid, create Crosswalk, change Lifecycle or create Actor data.
+8. `recordRecoverableFailure({ ownerUserId, requestId, leaseOwnerId, claimGeneration, expectedStatus, nextStatus, safeErrorCode })` persists only permitted PARTIAL / RESPONSE_UNKNOWN transitions and last_error_code in one fenced transaction. It must not clear the Parent active request lock. The subsequent `release()` clears only the current lease tuple; the unresolved request lock remains.
+
+These operations do not add stored fields or collections. They formalize transactions already required by the existing state machine and §8.
+
+### 7.2 T3 finalization rule
+
+Keep the existing `transitionLifecycle()` entry point.
+
+- `PENDING_ACTIVATION -> ACTIVATING`: update only the account lifecycle after T2 Crosswalk/account UID verification.
+- `ACTIVATING -> ACTIVE`: in the same caller-owned transaction, verify the lease tuple and Crosswalk/account UID pair; set USER_ACCOUNT lifecycle ACTIVE; set Request status COMPLETED and completed_at; clear Parent active_provisioning_request_id, provisioning_lease_owner_id and provisioning_lease_expires_at. Preserve provisioning_lease_generation.
+- An Auth enable call must occur outside the Firestore transaction and must be confirmed before the final transition.
+- Ambiguous Auth enable remains ACTIVATING and recoverable.
+
+No independent completion or unfenced cleanup operation is permitted.
+
+### 7.3 T0 owner allocator and alias inputs
+
+`createOrReadRequest()` receives canonicalUserId, internalAlias and requestId as in §7.2.
+
+- The owner_user_id allocator is a required trusted dependency injected into the server-side Repository factory. It must derive the canonical 48-character owner ID from the exact approved allocator algorithm and must be deterministic for the same canonical user ID.
+- The allocator runs before entering the retryable transaction callback. Its output is validated before path creation.
+- No HMAC key bytes, secret, secret identifier or key material is stored in Firestore, source code, test fixtures or logs.
+- Demo Emulator tests use a synthetic injected allocator only. Production HMAC key custody/registration remains blocked.
+- internalAlias must be explicitly supplied by trusted server configuration. Alias Domain remains unapproved for Production; missing/placeholder configuration blocks live provisioning with zero writes.
+
+### 7.4 Service-to-Repository mapping
+
+The Orchestrator must stop using untyped `requests.get()/save()` for Sidecar persistence and must not split Crosswalk uniqueness into a separate read followed by write.
+
+- `normalizedUserId` maps to canonicalUserId.
+- `uid` maps to auth_uid.
+- leaseOwner maps to leaseOwnerId.
+- The generation returned by Claim is retained and passed unchanged to every later mutation.
+- All Request status changes are typed, fenced Repository operations.
+- Auth create/find/enable and Master MFA verification remain outside retryable transaction callbacks.
+- Audit append is separate from Sidecar transaction writes and uses only the existing approved Audit adapter boundary.
+
+### 7.5 Required integration acceptance
+
+The separate implementation PR must demonstrate T0/T1/A1/T2/T3, recoverable transitions, release fencing and FAILED reconciliation on Demo Emulator at one exact SHA. It must include replay, concurrent claim, stale worker, transaction abort/rollback, ambiguous Auth response, Crosswalk conflict, lifecycle completion and no-write tests.
+
+This addendum is an implementation API clarification only. No Schema v1.0.1 field, path, state, entity, collection or version changes are made. BM-SDB Schema v1.1.0 and DB Design v2.4 remain immutable.
+
+## 8. Execution boundary and status
+
+- Status: **Adapter addendum approved by 00_11; implementation and Emulator validation pending.**
+- PR #41 claim/release/markFailed slice remains separate and retains its own independent QA gate.
+- The separate orchestration integration implementation must be a new Draft PR stacked on the exact PR #41 baseline.
+- Production Firebase/Auth, real accounts, Rules/Indexes/IAM, Migration, Merge and Deploy remain outside scope.
 
 ## 8. Execution boundary and status
 
