@@ -454,6 +454,7 @@ test("Firestore Emulator: HostSession owner resolver reads UID, Crosswalk, USER_
       lifecycleStatus: "ACTIVE",
       identityMappingVerified: true,
       actorOwnershipVerified: true,
+      actorStatusVerified: true,
       oneToOneVerified: true
     });
     assert.equal(outcome.commit, null, "identity resolution must remain read-only");
