@@ -22,21 +22,23 @@ try {
     return status.includes("실행 중") || Boolean(document.querySelector('.brewmotion-error[role="alert"]'));
   }, null, { timeout: 15000 });
 
-  const desktopState = await desktop.evaluate(() => {
-    const canvas = document.querySelector('canvas[aria-label="BrewMotion 3D 드리퍼 장면"]');
-    const gl = canvas?.getContext("webgl");
+  const desktopState = await canvas.evaluate(element => {
+    const gl = element.getContext("webgl");
+    const rect = element.getBoundingClientRect();
     return {
-      width: canvas?.width ?? 0,
-      height: canvas?.height ?? 0,
-      clientWidth: canvas?.clientWidth ?? 0,
-      clientHeight: canvas?.clientHeight ?? 0,
-      rect: canvas ? (() => { const r = canvas.getBoundingClientRect(); return { x:r.x, y:r.y, width:r.width, height:r.height }; })() : null,
+      width: element.width,
+      height: element.height,
+      clientWidth: element.clientWidth,
+      clientHeight: element.clientHeight,
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
       hasWebGL: Boolean(gl),
-      glError: gl?.getError() ?? -1,
-      status: document.querySelector(".brewmotion-state")?.textContent ?? "",
-      error: document.querySelector('.brewmotion-error[role="alert"]')?.textContent ?? ""
+      glError: gl?.getError() ?? -1
     };
   });
+  desktopState.status = await desktop.locator(".brewmotion-state").innerText();
+  desktopState.error = await desktop.locator(".brewmotion-error").count()
+    ? await desktop.locator(".brewmotion-error").innerText()
+    : "";
   await desktop.screenshot({ path: "/tmp/brewmap-react-brewmotion-desktop.png", fullPage: true });
   assert.ok(desktopState.width > 0 && desktopState.height > 0, "React BrewMotion canvas must have a backing resolution; diagnostics: " + JSON.stringify(desktopState));
   assert.equal(desktopState.hasWebGL, true, "React BrewMotion must create a WebGL context");
@@ -67,19 +69,22 @@ try {
     const status = document.querySelector(".brewmotion-state")?.textContent ?? "";
     return status.includes("실행 중") || Boolean(document.querySelector('.brewmotion-error[role="alert"]'));
   }, null, { timeout: 15000 });
-  const mobileState = await mobile.evaluate(() => {
-    const canvas = document.querySelector('canvas[aria-label="BrewMotion 3D 드리퍼 장면"]');
-    const gl = canvas?.getContext("webgl");
+  const mobileState = await mobileCanvas.evaluate(element => {
+    const gl = element.getContext("webgl");
+    const rect = element.getBoundingClientRect();
     return {
-      width: canvas?.width ?? 0,
-      height: canvas?.height ?? 0,
-      cssWidth: canvas?.clientWidth ?? 0,
-      cssHeight: canvas?.clientHeight ?? 0,
-      hasWebGL: Boolean(gl),
-      status: document.querySelector(".brewmotion-state")?.textContent ?? "",
-      error: document.querySelector('.brewmotion-error[role="alert"]')?.textContent ?? ""
+      width: element.width,
+      height: element.height,
+      cssWidth: element.clientWidth,
+      cssHeight: element.clientHeight,
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      hasWebGL: Boolean(gl)
     };
   });
+  mobileState.status = await mobile.locator(".brewmotion-state").innerText();
+  mobileState.error = await mobile.locator(".brewmotion-error").count()
+    ? await mobile.locator(".brewmotion-error").innerText()
+    : "";
   await mobile.screenshot({ path: "/tmp/brewmap-react-brewmotion-mobile.png", fullPage: true });
   assert.equal(mobileState.hasWebGL, true, "mobile React BrewMotion must create a WebGL context");
   assert.match(mobileState.status, /3D Renderer 실행 중/, "Mobile Renderer must reach running state; diagnostics: " + JSON.stringify(mobileState));
