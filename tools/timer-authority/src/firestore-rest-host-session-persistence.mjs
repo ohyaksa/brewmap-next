@@ -20,6 +20,45 @@ function requiredDocumentId(value, code) {
   return id;
 }
 
+// Firestore document IDs are single path segments, at most 1,500 UTF-8 bytes,
+// and may not be "." / ".." or match the reserved "__.*__" pattern.
+// Round-tripping through UTF-8 also rejects lone UTF-16 surrogates.
+function requiredFirestoreDocumentId(value, code) {
+  const id = requiredText(value, code);
+  let roundTrip;
+  let byteLength;
+  try {
+    const bytes = new TextEncoder().encode(id);
+    byteLength = bytes.length;
+    roundTrip = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw fail(code);
+  }
+  if (id === "." || id === ".." || id.includes("/") ||
+      /^__[\\s\\S]*__$/.test(id) || byteLength > 1500 || roundTrip !== id) {
+    throw fail(code);
+  }
+  return id;
+}
+
+function resolveApprovedBrewSessionDocumentIdInTransaction({
+  tx, sessionId, ownerUserId, ownerActorId,
+} = {}) {
+  if (typeof tx?.getDocument !== "function" || typeof tx?.stageWrite !== "function") {
+    throw fail("HOST_SESSION_REST_TRANSACTION_REQUIRED");
+  }
+  const logicalId = requiredFirestoreDocumentId(sessionId, "BREW_SESSION_ID_INVALID");
+  requiredText(ownerUserId, "OWNER_USER_ID_REQUIRED");
+  const actorId = requiredDocumentId(ownerActorId, "ACTOR_ID_INVALID");
+  return Object.freeze({
+    mappingVerified: true,
+    sessionId: logicalId,
+    brewSessionId: logicalId,
+    documentId: logicalId,
+    ownerActorId: actorId,
+  });
+}
+
 function firestoreDocumentName(projectId, databaseId, relativePath) {
   return "projects/" + projectId + "/databases/" + databaseId + "/documents/" + relativePath;
 }
@@ -126,7 +165,7 @@ export function createFirestoreRestHostSessionPersistence({
   });
 
   const sessionPath = (documentId) =>
-    "brew_sessions/" + requiredDocumentId(documentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
+    "brew_sessions/" + requiredFirestoreDocumentId(documentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
 
   function requireTransaction(tx) {
     if (typeof tx?.getDocument !== "function" || typeof tx?.stageWrite !== "function") {
@@ -178,7 +217,7 @@ export function createFirestoreRestHostSessionPersistence({
   }
 
   async function resolveSessionDocument(tx, sessionId, identity) {
-    const logicalId = requiredText(sessionId, "SESSION_ID_REQUIRED");
+    const logicalId = requiredFirestoreDocumentId(sessionId, "BREW_SESSION_ID_INVALID");
     const locator = await resolveBrewSessionDocumentIdInTransaction({
       tx,
       sessionId: logicalId,
@@ -188,6 +227,7 @@ export function createFirestoreRestHostSessionPersistence({
     if (!locator || locator.mappingVerified !== true ||
         locator.sessionId !== logicalId ||
         locator.brewSessionId !== logicalId ||
+        locator.documentId !== logicalId ||
         locator.ownerActorId !== identity.ownerActorId) {
       throw fail("BREW_SESSION_LOCATOR_UNVERIFIED");
     }
@@ -244,6 +284,7 @@ export function createFirestoreRestHostSessionPersistence({
           );
           if (existing) {
             const existingFields = decodeFields(existing.fields || {});
+            assertMappedBrewSession(existingFields, sessionId, identity.ownerActorId);
             // Different operationIds still replay when the mapped record is
             // semantically identical; no Create operation marker is persisted.
             if (!sameValue(existingFields, record)) throw fail("BREW_SESSION_IDEMPOTENCY_CONFLICT");
