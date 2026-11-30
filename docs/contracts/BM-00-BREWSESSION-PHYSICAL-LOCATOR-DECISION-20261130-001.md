@@ -3,7 +3,7 @@
 - Report ID: BM-00-BREWSESSION-PHYSICAL-LOCATOR-DECISION-20261130-001
 - Date: 2026-11-30 (Asia/Seoul)
 - Owner: 00 Project Governance
-- Status: SOURCE AUDIT COMPLETE / DESIGN PROPOSAL PENDING 00 APPROVAL
+- Status: OPTION A APPROVED BY 00 / IMPLEMENTATION IN PROGRESS
 - Protected baseline: DB Design v2.4 / BM-SDB Schema v1.1.0 unchanged
 - Related: PR #3, #4, #18, #19, #20, #31, #38, #55, #57, #58
 
@@ -139,8 +139,10 @@ If approved, the implementation must prove on Demo Firestore Emulator:
 ## 7. 00 decision record
 
 Decision requested:
-- [ ] Approve Option A: `documentId === brew_session_id`, subject to exact segment validation and global uniqueness.
+- [x] **APPROVED (00, 2026-11-30): Option A — `documentId === brew_session_id`.**
 - [ ] Reject Option A and require a different mapping proposal.
 - [ ] Defer physical mapping and retain the current fail-closed injected locator.
+
+Approval conditions remain mandatory acceptance criteria: exact single-segment Firestore document-ID validation, canonical logical-ID validation, and global uniqueness of `brew_session_id` within `brew_sessions`. No normalization or transformation is permitted. Implementation is restricted to a Draft PR and Demo Firestore Emulator; Production, merge, and deployment remain prohibited.
 
 Until an explicit decision is recorded, implementation remains blocked and the locator stays mandatory/fail-closed.
