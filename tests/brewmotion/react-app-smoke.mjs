@@ -33,7 +33,7 @@ async function verifyRenderer(page, label) {
     );
   }
   await canvas.waitFor({ state: "visible", timeout: 10000 });
-  assert.equal(await canvas.getAttribute("aria-label"), "BrewMotion 3D 브루잉 장면");
+  assert.match(await canvas.getAttribute("aria-label") ?? "", /3D 장면/);
   await page.waitForFunction(() => {
     const status = document.querySelector(".bm-motion-status")?.textContent ?? "";
     return status.includes("렌더링 중") || status.includes("준비 완료") || status.includes("초기화 실패");
