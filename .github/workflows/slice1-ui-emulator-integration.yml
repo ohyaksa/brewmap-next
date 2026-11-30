@@ -1,0 +1,61 @@
+name: BrewMap Slice 1 UI + Auth Emulator Integration
+
+on:
+  push:
+    branches:
+      - feat/slice1-ui-emulator-integration-20261130
+    paths:
+      - "src/**"
+      - "tools/database/**"
+      - "tools/brewmap-domain/**"
+      - "tools/slice1-firestore-demo/**"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
+      - "tsconfig*.json"
+      - ".github/workflows/slice1-ui-emulator-integration.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "tools/database/**"
+      - "tools/brewmap-domain/**"
+      - "tools/slice1-firestore-demo/**"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
+      - "tsconfig*.json"
+      - ".github/workflows/slice1-ui-emulator-integration.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  app-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install application dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run existing application regression tests
+        run: npm test
+      - name: Build React application
+        run: npm run build
+
+  demo-emulator-integration:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/slice1-firestore-demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install isolated emulator dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run Auth + Firestore Emulator integration tests
+        run: npm test
