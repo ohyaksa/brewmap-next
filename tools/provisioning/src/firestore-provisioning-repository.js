@@ -461,7 +461,13 @@ export function createFirestoreProvisioningRepository({
       assertParentRequestIdentity(account, request, { ownerUserId, requestId });
 
       if (request.auth_uid === verifiedUid &&
-          ["AUTH_CREATED", "CROSSWALK_CREATED", "COMPLETED"].includes(request.status)) {
+          ["AUTH_CREATED", "CROSSWALK_CREATED"].includes(request.status)) {
+        // A nonterminal replay may let the Orchestrator proceed to later work.
+        // Recheck the current fence before acknowledging it to prevent stale workers
+        // from crossing the external Auth boundary after lease takeover.
+        assertCurrentLease(account, request, {
+          ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
+        });
         const parentUid = account.auth_uid === null || account.auth_uid === undefined
           ? null
           : assertFirebaseAuthUidDocumentId(account.auth_uid);
@@ -522,6 +528,11 @@ export function createFirestoreProvisioningRepository({
           request.auth_uid === verifiedUid &&
           account.auth_uid === verifiedUid &&
           crosswalkSnap.exists) {
+        // T2 replay is nonterminal; only the current fenced worker may use it
+        // as permission to continue the provisioning sequence.
+        assertCurrentLease(account, request, {
+          ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
+        });
         const existing = crosswalkSnap.data();
         if (existing.auth_uid === verifiedUid &&
             existing.owner_user_id === ownerUserId &&
@@ -604,6 +615,12 @@ export function createFirestoreProvisioningRepository({
         throw new Error("LIFECYCLE_CROSSWALK_MISMATCH");
       }
       if (account.account_lifecycle_status === "ACTIVATING") {
+        // ACTIVATING replay is followed by an external Auth enable/readback step.
+        // Require the active lease here as well; a stale worker must not cross
+        // that external side-effect boundary.
+        assertCurrentLease(account, request, {
+          ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
+        });
         return { transitioned: false, replay: true };
       }
       assertCurrentLease(account, request, {
