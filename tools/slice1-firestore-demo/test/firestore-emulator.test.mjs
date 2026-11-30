@@ -2,7 +2,7 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { initializeTestEnvironment, assertFails } from "@firebase/rules-unit-testing";
+import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
 import { deleteApp, initializeApp } from "firebase/app";
 import {
   connectAuthEmulator, createUserWithEmailAndPassword, getAuth
@@ -69,6 +69,18 @@ async function createAuthEmulatorUser() {
   );
   return credential.user.uid;
 }
+
+test("Demo IdentityCrosswalk and USER_ACCOUNT rules can read their seeded owner documents", async () => {
+  await env.clearFirestore();
+  const uid = "slice1-debug-owner";
+  const ownerUserId = "owner-debug-internal";
+  await seedIdentity(uid, ownerUserId, "ACTIVE");
+  const db = testDb(uid);
+  const crosswalk = await assertSucceeds(getDoc(doc(db, "demoIdentityCrosswalk", uid)));
+  assert.equal(crosswalk.data().ownerUserId, ownerUserId);
+  const account = await assertSucceeds(getDoc(doc(db, "demoUserAccounts", ownerUserId)));
+  assert.equal(account.data().lifecycleStatus, "ACTIVE");
+});
 
 test("BeanMaster demo fixture retains idempotent create and owner-scoped reads", async () => {
   await env.clearFirestore();
