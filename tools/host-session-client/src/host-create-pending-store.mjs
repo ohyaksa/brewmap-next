@@ -81,6 +81,53 @@ function deepFreeze(value) {
   return Object.freeze(value);
 }
 
+async function verifyStoredRecord(record, cryptoProvider) {
+  if (!isPlainRecord(record) || record.recordVersion !== STORE_VERSION ||
+      !["PREPARED", "SUBMITTED", "COMMITTED"].includes(record.state)) {
+    throw fail("HOST_CREATE_PENDING_RECORD_CORRUPT");
+  }
+  try {
+    validateFirestoreDocumentId(record.sessionId);
+    validateHostOperationId(record.operationId);
+    validClockValue(record.createdAtMs, "HOST_CREATE_PENDING_RECORD_CORRUPT");
+    if (record.lastAttemptAtMs !== null) {
+      validClockValue(record.lastAttemptAtMs, "HOST_CREATE_PENDING_RECORD_CORRUPT");
+    }
+    if (record.state === "COMMITTED") {
+      validClockValue(record.committedAtMs, "HOST_CREATE_PENDING_RECORD_CORRUPT");
+    } else if (record.committedAtMs !== null) {
+      throw fail("HOST_CREATE_PENDING_RECORD_CORRUPT");
+    }
+    const payload = record.requestPayload;
+    if (!isPlainRecord(payload) ||
+        Object.keys(payload).sort().join("|") !== "operationId|sessionDraft|sessionId" ||
+        payload.sessionId !== record.sessionId ||
+        payload.operationId !== record.operationId ||
+        !isPlainRecord(payload.sessionDraft)) {
+      throw fail("HOST_CREATE_PENDING_RECORD_CORRUPT");
+    }
+    const forbiddenIdentityKeys = [
+      "owner_actor_id", "ownerActorId", "owner_user_id", "ownerUserId",
+      "owner_scope_id", "ownerScopeId", "actor_id", "actorId", "auth_uid", "authUid",
+    ];
+    if (forbiddenIdentityKeys.some((key) => Object.hasOwn(payload.sessionDraft, key))) {
+      throw fail("HOST_CREATE_PENDING_RECORD_CORRUPT");
+    }
+    const semanticPayload = canonicalize({
+      sessionId: payload.sessionId,
+      sessionDraft: payload.sessionDraft,
+    });
+    const fingerprint = "sha256:" + await sha256Hex(JSON.stringify(semanticPayload), cryptoProvider);
+    if (record.payloadFingerprint !== fingerprint) {
+      throw fail("HOST_CREATE_PENDING_FINGERPRINT_MISMATCH");
+    }
+    return deepFreeze(record);
+  } catch (error) {
+    if (error?.code === "HOST_CREATE_PENDING_FINGERPRINT_MISMATCH") throw error;
+    throw fail("HOST_CREATE_PENDING_RECORD_CORRUPT");
+  }
+}
+
 function validClockValue(value, code) {
   if (!Number.isSafeInteger(value) || value < 0) throw fail(code);
   return value;
@@ -167,7 +214,7 @@ export function createIndexedDbHostCreatePendingStore({
       const request = store.get(sessionId);
       request.onsuccess = () => setResult(request.result || null);
     });
-    return record ? deepFreeze(record) : null;
+    return record ? verifyStoredRecord(record, cryptoProvider) : null;
   }
 
   async function prepare(input = {}) {
@@ -231,6 +278,8 @@ export function createIndexedDbHostCreatePendingStore({
 
   async function markSubmitted(sessionId) {
     validateFirestoreDocumentId(sessionId);
+    const verifiedBeforeWrite = await get(sessionId);
+    if (!verifiedBeforeWrite) throw fail("HOST_CREATE_PENDING_NOT_FOUND");
     const timestamp = validClockValue(now(), "HOST_CREATE_CLOCK_INVALID");
     const database = await db();
     const result = await transact(database, storeName, "readwrite", (store, setResult, abort) => {
@@ -238,6 +287,11 @@ export function createIndexedDbHostCreatePendingStore({
       read.onsuccess = () => {
         const current = read.result;
         if (!current) { abort(fail("HOST_CREATE_PENDING_NOT_FOUND")); return; }
+        if (current.payloadFingerprint !== verifiedBeforeWrite.payloadFingerprint ||
+            canonicalJson(current.requestPayload) !== canonicalJson(verifiedBeforeWrite.requestPayload)) {
+          abort(fail("HOST_CREATE_PENDING_RECORD_CHANGED"));
+          return;
+        }
         if (current.state === "COMMITTED") { setResult(current); return; }
         if (!["PREPARED", "SUBMITTED"].includes(current.state)) {
           abort(fail("HOST_CREATE_PENDING_STATE_INVALID"));
@@ -253,6 +307,8 @@ export function createIndexedDbHostCreatePendingStore({
 
   async function markCommitted(sessionId) {
     validateFirestoreDocumentId(sessionId);
+    const verifiedBeforeWrite = await get(sessionId);
+    if (!verifiedBeforeWrite) throw fail("HOST_CREATE_PENDING_NOT_FOUND");
     const timestamp = validClockValue(now(), "HOST_CREATE_CLOCK_INVALID");
     const database = await db();
     const result = await transact(database, storeName, "readwrite", (store, setResult, abort) => {
@@ -260,6 +316,11 @@ export function createIndexedDbHostCreatePendingStore({
       read.onsuccess = () => {
         const current = read.result;
         if (!current) { abort(fail("HOST_CREATE_PENDING_NOT_FOUND")); return; }
+        if (current.payloadFingerprint !== verifiedBeforeWrite.payloadFingerprint ||
+            canonicalJson(current.requestPayload) !== canonicalJson(verifiedBeforeWrite.requestPayload)) {
+          abort(fail("HOST_CREATE_PENDING_RECORD_CHANGED"));
+          return;
+        }
         if (current.state === "COMMITTED") { setResult(current); return; }
         if (!["PREPARED", "SUBMITTED"].includes(current.state)) {
           abort(fail("HOST_CREATE_PENDING_STATE_INVALID"));
@@ -279,11 +340,10 @@ export function createIndexedDbHostCreatePendingStore({
       const request = store.getAll();
       request.onsuccess = () => setResult(request.result || []);
     });
-    return Object.freeze(rows
-      .filter((row) => row.recordVersion === STORE_VERSION &&
-        ["PREPARED", "SUBMITTED"].includes(row.state))
-      .sort((left, right) => left.createdAtMs - right.createdAtMs)
-      .map((row) => deepFreeze(row)));
+    const verifiedRows = await Promise.all(rows.map((row) => verifyStoredRecord(row, cryptoProvider)));
+    return Object.freeze(verifiedRows
+      .filter((row) => ["PREPARED", "SUBMITTED"].includes(row.state))
+      .sort((left, right) => left.createdAtMs - right.createdAtMs));
   }
 
   async function close() {
