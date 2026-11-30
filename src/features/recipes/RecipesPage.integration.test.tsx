@@ -1,0 +1,134 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import RecipesPage from "./RecipesPage";
+import type { RecipeInput } from "./recipeValidation";
+import type { RecipeView, Slice1ScreenRepository } from "../slice1/slice1Types";
+
+afterEach(cleanup);
+
+const recipeInput: RecipeInput = {
+  name: "Daily V60", brewMethod: "V60", doseG: "15", contactWaterG: "225",
+  bypassWaterG: "", waterTempC: "93", brewTimeSeconds: "150",
+  grinderSetting: "18", grinderScale: "Demo Scale", equipmentNote: ""
+};
+const version1 = {
+  ...recipeInput, id: "recipe-v1", versionNo: 1, publishedAt: "2026-11-30T10:00:00.000Z"
+};
+const recipe1: RecipeView = {
+  id: "recipe-1", name: "Daily V60", versions: [version1]
+};
+
+function makeRepository(overrides: Partial<Slice1ScreenRepository> = {}) {
+  return {
+    listBeans: vi.fn(async () => []),
+    createBean: vi.fn(),
+    listLots: vi.fn(async () => []),
+    listPurchases: vi.fn(async () => []),
+    createPurchase: vi.fn(),
+    listRecipes: vi.fn(async () => []),
+    createRecipe: vi.fn(async (_input: RecipeInput, _operationId: string) => recipe1),
+    appendRecipeVersion: vi.fn(async (_id: string, input: RecipeInput, _operationId: string) => ({
+      ...input, id: "recipe-v2", versionNo: 2, publishedAt: "2026-11-30T11:00:00.000Z"
+    })),
+    ...overrides
+  } as unknown as Slice1ScreenRepository;
+}
+
+describe("RecipesPage Slice 1 UI persistence contract", () => {
+  it("blocks saved Recipe writes when authentication/owner repository is unavailable", () => {
+    render(<RecipesPage repository={null} repositoryLoading={false} repositoryError="" />);
+    expect(screen.getByRole("button", { name: "＋ 새 레시피 등록" })).toHaveProperty("disabled", true);
+  });
+
+  it("creates Recipe with its first RecipeVersion through one repository operation", async () => {
+    const repository = makeRepository();
+    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+
+    fireEvent.click(screen.getByRole("button", { name: "＋ 새 레시피 등록" }));
+    fireEvent.change(screen.getByLabelText(/레시피 이름/), { target: { value: recipeInput.name } });
+    fireEvent.change(screen.getByLabelText(/추출 방식/), { target: { value: recipeInput.brewMethod } });
+    fireEvent.click(screen.getByRole("button", { name: "레시피 저장 및 v1 발행" }));
+
+    await waitFor(() => expect(repository.createRecipe).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Daily V60", brewMethod: "V60" }),
+      expect.any(String)
+    ));
+    expect(await screen.findAllByText("Daily V60")).not.toHaveLength(0);
+    expect(screen.getAllByText("v1").length).toBeGreaterThan(0);
+  });
+
+  it("appends a new immutable RecipeVersion without replacing the previous version", async () => {
+    const repository = makeRepository({
+      listRecipes: vi.fn(async () => [recipe1]),
+      appendRecipeVersion: vi.fn(async (_id: string, input: RecipeInput, _operationId: string) => ({
+        ...input, id: "recipe-v2", versionNo: 2, publishedAt: "2026-11-30T11:00:00.000Z"
+      }))
+    });
+    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Daily V60/ }));
+    fireEvent.click(screen.getByRole("button", { name: "새 버전 만들기" }));
+    fireEvent.change(screen.getByLabelText(/원두량/), { target: { value: "18" } });
+    fireEvent.change(screen.getByLabelText(/접촉수량/), { target: { value: "270" } });
+    fireEvent.click(screen.getByRole("button", { name: "새 RecipeVersion 발행" }));
+
+    await waitFor(() => expect(repository.appendRecipeVersion).toHaveBeenCalledWith(
+      "recipe-1", expect.objectContaining({ doseG: "18", contactWaterG: "270" }), expect.any(String)
+    ));
+    expect((await screen.findAllByText("v2")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("v1").length).toBeGreaterThan(0);
+    expect(screen.getByText(/이전 버전 · 수정 불가/)).not.toBeNull();
+  });
+
+  it("reuses the same Recipe create operation ID after an ambiguous failed request", async () => {
+    let attempts = 0;
+    const repository = makeRepository({
+      createRecipe: vi.fn(async (_input: RecipeInput, _operationId: string) => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("network response unavailable");
+        return recipe1;
+      })
+    });
+    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    fireEvent.click(screen.getByRole("button", { name: "＋ 새 레시피 등록" }));
+    fireEvent.change(screen.getByLabelText(/레시피 이름/), { target: { value: recipeInput.name } });
+    fireEvent.change(screen.getByLabelText(/추출 방식/), { target: { value: recipeInput.brewMethod } });
+    fireEvent.click(screen.getByRole("button", { name: "레시피 저장 및 v1 발행" }));
+    expect(await screen.findByText("network response unavailable")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "레시피 저장 및 v1 발행" }));
+    await waitFor(() => expect(repository.createRecipe).toHaveBeenCalledTimes(2));
+    const calls = vi.mocked(repository.createRecipe).mock.calls;
+    expect(calls[0][1]).toBe(calls[1][1]);
+  });
+
+  it("reuses the same RecipeVersion operation ID after an ambiguous append retry", async () => {
+    let attempts = 0;
+    const repository = makeRepository({
+      listRecipes: vi.fn(async () => [recipe1]),
+      appendRecipeVersion: vi.fn(async (_id: string, input: RecipeInput, _operationId: string) => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("network response unavailable");
+        return { ...input, id: "recipe-v2", versionNo: 2, publishedAt: "2026-11-30T11:00:00.000Z" };
+      })
+    });
+    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Daily V60/ }));
+    fireEvent.click(screen.getByRole("button", { name: "새 버전 만들기" }));
+    fireEvent.change(screen.getByLabelText(/원두량/), { target: { value: "18" } });
+    fireEvent.click(screen.getByRole("button", { name: "새 RecipeVersion 발행" }));
+    expect(await screen.findByText("network response unavailable")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "새 RecipeVersion 발행" }));
+    await waitFor(() => expect(repository.appendRecipeVersion).toHaveBeenCalledTimes(2));
+    const calls = vi.mocked(repository.appendRecipeVersion).mock.calls;
+    expect(calls[0][2]).toBe(calls[1][2]);
+  });
+
+  it("drops the prior owner's rendered Recipe data when the keyed page switches owner", async () => {
+    const repository = makeRepository({ listRecipes: vi.fn(async () => [recipe1]) });
+    const { rerender } = render(<RecipesPage key="auth-uid-A" repository={repository} repositoryLoading={false} repositoryError="" />);
+    expect(await screen.findByRole("button", { name: /Daily V60/ })).not.toBeNull();
+    rerender(<RecipesPage key="signed-out" repository={null} repositoryLoading={false} repositoryError="" />);
+    expect(screen.queryByRole("button", { name: /Daily V60/ })).toBeNull();
+  });
+});
