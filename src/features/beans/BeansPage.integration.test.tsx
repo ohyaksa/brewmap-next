@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import BeansPage from "./BeansPage";
-import type { Slice1ScreenRepository } from "../slice1/slice1Types";
+import type { PurchaseRecordView, Slice1ScreenRepository } from "../slice1/slice1Types";
 
 afterEach(cleanup);
 
@@ -22,7 +22,7 @@ function makeRepository(overrides: Partial<Slice1ScreenRepository> = {}) {
     createBean: vi.fn(async (input: Record<string, any>) => ({ ...bean, ...input, id: "bean-created" })),
     listLots: vi.fn(async () => []),
     listPurchases: vi.fn(async () => []),
-    createPurchase: vi.fn(async (input: Record<string, any>) => ({ ...input, id: "purchase-created" })),
+    createPurchase: vi.fn(async (input: Omit<PurchaseRecordView, "id">): Promise<PurchaseRecordView> => ({ ...input, id: "purchase-created" })),
     listRecipes: vi.fn(async () => []),
     createRecipe: vi.fn(),
     appendRecipeVersion: vi.fn(),
