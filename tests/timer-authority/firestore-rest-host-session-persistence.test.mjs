@@ -40,6 +40,8 @@ function fixture({
   omitActorStatusVerifier = false,
   verifyActorStatus = async ({ actorId: verifiedActorId, status }) =>
     verifiedActorId === actorId && status === "ACTIVE", // Test-only stub; not production policy evidence.
+  getAuthenticatedUid = async () => "auth-uid-1",
+  transactionRetries = 0,
 } = {}) {
   const documents = new Map();
   const committedWrites = [];
@@ -57,37 +59,46 @@ function fixture({
   });
 
   let transactionCount = 0;
+  const uidProviderTransactionEntryCounts = [];
+  const resolverAuthUids = [];
   const client = {
     async runTransaction(work) {
-      transactionCount += 1;
-      const pending = [];
-      const tx = {
-        transactionId: "tx-" + transactionCount,
-        async getDocument({ documentPath }) {
-          return documents.get(documentPath) || null;
-        },
-        stageWrite(write) {
-          if (failSecondWrite && pending.length === 1) throw new Error("INJECTED_GATE_STAGE_FAILURE");
-          pending.push(write);
-        },
-      };
-      const result = await work(tx);
-      for (const write of pending) {
-        const relative = write.update.name.split("/documents/")[1];
-        const current = documents.get(relative);
-        if (write.currentDocument?.exists === false && current) {
-          const error = new Error("ALREADY_EXISTS");
-          error.code = "ALREADY_EXISTS";
-          throw error;
+      for (let attempt = 0; attempt <= transactionRetries; attempt += 1) {
+        transactionCount += 1;
+        const currentTransactionCount = transactionCount;
+        const pending = [];
+        const tx = {
+          transactionId: "tx-" + currentTransactionCount,
+          async getDocument({ documentPath }) {
+            return documents.get(documentPath) || null;
+          },
+          stageWrite(write) {
+            if (failSecondWrite && pending.length === 1) throw new Error("INJECTED_GATE_STAGE_FAILURE");
+            pending.push(write);
+          },
+        };
+        const result = await work(tx);
+        // Simulate a Firestore retry: discard this attempt's staged writes and
+        // invoke the callback again with a fresh transaction object.
+        if (attempt < transactionRetries) continue;
+        for (const write of pending) {
+          const relative = write.update.name.split("/documents/")[1];
+          const current = documents.get(relative);
+          if (write.currentDocument?.exists === false && current) {
+            const error = new Error("ALREADY_EXISTS");
+            error.code = "ALREADY_EXISTS";
+            throw error;
+          }
+          documents.set(relative, {
+            name: write.update.name,
+            fields: write.update.fields,
+            updateTime: "2026-11-28T14:00:" + String(currentTransactionCount).padStart(2, "0") + "Z",
+          });
+          committedWrites.push({ transactionId: tx.transactionId, path: relative, fields: decodeFields(write.update.fields) });
         }
-        documents.set(relative, {
-          name: write.update.name,
-          fields: write.update.fields,
-          updateTime: "2026-11-28T14:00:" + String(transactionCount).padStart(2, "0") + "Z",
-        });
-        committedWrites.push({ transactionId: tx.transactionId, path: relative, fields: decodeFields(write.update.fields) });
+        return { result, commit: { writeResults: pending.map(() => ({})) } };
       }
-      return { result, commit: { writeResults: pending.map(() => ({})) } };
+      throw new Error("TEST_TRANSACTION_RETRY_EXHAUSTED");
     },
   };
 
@@ -95,8 +106,12 @@ function fixture({
     client,
     projectId,
     databaseId,
-    getAuthenticatedUid: async () => "auth-uid-1",
+    getAuthenticatedUid: async () => {
+      uidProviderTransactionEntryCounts.push(transactionCount);
+      return getAuthenticatedUid();
+    },
     resolveOwnerActorInTransaction: async ({ tx, authUid }) => {
+      resolverAuthUids.push(authUid);
       assert.ok(tx.transactionId);
       return {
         authUid,
@@ -136,8 +151,100 @@ function fixture({
     }),
   });
 
-  return { adapter, documents, committedWrites, client };
+  return {
+    adapter,
+    documents,
+    committedWrites,
+    client,
+    uidProviderTransactionEntryCounts,
+    resolverAuthUids,
+    get transactionEntryCount() { return transactionCount; },
+  };
 }
+
+test("Host Create and Host Cancel reject malformed UIDs before transaction entry", async () => {
+  const invalidUids = [
+    "",
+    "auth/uid",
+    "x".repeat(129),
+    "\uD800",
+    "__reserved__",
+  ];
+
+  for (const invalidUid of invalidUids) {
+    const createFixture = fixture({ getAuthenticatedUid: async () => invalidUid });
+    await assert.rejects(
+      createFixture.adapter.runCreateBrewSessionTransaction(async () => "must-not-run"),
+      /AUTHENTICATED_UID_INVALID/,
+    );
+    assert.equal(createFixture.transactionEntryCount, 0);
+
+    const cancelFixture = fixture({ getAuthenticatedUid: async () => invalidUid });
+    await assert.rejects(
+      cancelFixture.adapter.runHostCancelTransaction(async () => "must-not-run"),
+      /AUTHENTICATED_UID_INVALID/,
+    );
+    assert.equal(cancelFixture.transactionEntryCount, 0);
+  }
+});
+
+test("Host Create and Host Cancel stop before transaction entry when verified UID provider fails", async () => {
+  const providerError = new Error("AUTH_PROVIDER_UNAVAILABLE");
+  for (const operation of ["create", "cancel"]) {
+    const { adapter, transactionEntryCount } = fixture({
+      getAuthenticatedUid: async () => { throw providerError; },
+    });
+    const execute = operation === "create"
+      ? () => adapter.runCreateBrewSessionTransaction(async () => "must-not-run")
+      : () => adapter.runHostCancelTransaction(async () => "must-not-run");
+    await assert.rejects(execute, /AUTH_PROVIDER_UNAVAILABLE/);
+    assert.equal(transactionEntryCount, 0);
+  }
+});
+
+test("Host Create captures one preflight UID and reuses it across transaction retries", async () => {
+  const {
+    adapter,
+    uidProviderTransactionEntryCounts,
+    resolverAuthUids,
+    transactionEntryCount,
+  } = fixture({ transactionRetries: 1 });
+
+  const result = await adapter.runCreateBrewSessionTransaction(async (tx) =>
+    tx.resolveOwnerActor()
+  );
+
+  assert.equal(result.authUid, "auth-uid-1");
+  assert.deepEqual(uidProviderTransactionEntryCounts, [0]);
+  assert.deepEqual(resolverAuthUids, ["auth-uid-1", "auth-uid-1"]);
+  assert.equal(transactionEntryCount, 2);
+});
+
+test("Host Cancel captures one preflight UID and reuses it across transaction retries", async () => {
+  const {
+    adapter,
+    documents,
+    uidProviderTransactionEntryCounts,
+    resolverAuthUids,
+    transactionEntryCount,
+  } = fixture({ transactionRetries: 1 });
+
+  const sessionPath = "brew_sessions/" + documentId;
+  documents.set(sessionPath, {
+    name: "projects/" + projectId + "/databases/" + databaseId + "/documents/" + sessionPath,
+    fields: encodeFields({ brew_session_id: sessionId, owner_actor_id: actorId }),
+    updateTime: now,
+  });
+
+  const result = await adapter.runHostCancelTransaction(async (tx) =>
+    tx.assertSessionOwner({ sessionId })
+  );
+
+  assert.equal(result.authorized, true);
+  assert.deepEqual(uidProviderTransactionEntryCounts, [0]);
+  assert.deepEqual(resolverAuthUids, ["auth-uid-1", "auth-uid-1"]);
+  assert.equal(transactionEntryCount, 2);
+});
 
 test("Host create adapter writes BrewSession and OPEN Gate in one REST transaction", async () => {
   const { adapter, documents, committedWrites } = fixture();
