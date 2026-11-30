@@ -367,12 +367,7 @@ export async function provisionUser(input, adapters) {
         }
       }
     }
-    if (completed) {
-      return toProvisioningResult({
-        requestId, canonicalUserId, ownerUserId, authUid
-      });
-    }
-    throw error;
+    if (!completed) throw error;
   }
 
   const result = toProvisioningResult({
