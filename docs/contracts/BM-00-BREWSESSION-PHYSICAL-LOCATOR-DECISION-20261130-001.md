@@ -3,11 +3,15 @@
 - Report ID: BM-00-BREWSESSION-PHYSICAL-LOCATOR-DECISION-20261130-001
 - Date: 2026-11-30 (Asia/Seoul)
 - Owner: 00 Project Governance
-- Status: OPTION A APPROVED BY 00 / IMPLEMENTATION PENDING SOURCE-LEVEL REVIEW
+- Status: OPTION A APPROVED BY 00 / IMPLEMENTATION IN PROGRESS
 - Protected baseline: DB Design v2.4 / BM-SDB Schema v1.1.0 unchanged
 - Related: PR #3, #4, #18, #19, #20, #31, #38, #55, #57, #58
 
-## 1. Decision needed
+## 1. Approved decision
+
+00 approved Option A on 2026-11-30: Firestore `documentId` equals the exact canonical `brew_session_id`. The implementation must validate a legal single Firestore document-ID segment, reject alternate locators, and preserve create-only uniqueness at the deterministic document path.
+
+## 2. Decision record
 
 Approve or reject the physical document locator for an already logical Host BrewSession ID.
 
@@ -15,7 +19,7 @@ The current Host persistence requires an injected `resolveBrewSessionDocumentIdI
 
 This packet proposes the smallest schema-preserving mapping for 00 review. It does not implement the locator and does not authorize Production writes.
 
-## 2. Source evidence
+## 3. Source evidence
 
 ### 2.1 Approved physical schema facts
 
@@ -43,7 +47,7 @@ The PR #3 draft explicitly marks BrewSession identity and physical storage mappi
 
 Existing Host unit/Emulator fixtures inject synthetic locators and synthetic document IDs. These prove Host transaction behavior after a locator returns a verified mapping. They do not prove a Production or approved DB mapping rule.
 
-## 3. Candidate options
+## 4. Candidate options
 
 ### Option A — Firestore documentId equals BrewSession.brew_session_id (RECOMMENDED FOR APPROVAL)
 
@@ -96,7 +100,7 @@ Risks:
 
 Disposition: reject unless Option A's Firestore segment validation proves insufficient and 00 separately approves a versioned derivation policy.
 
-## 4. Recommended contract if Option A is approved
+## 5. Implemented contract (in progress)
 
 `resolveBrewSessionDocumentIdInTransaction({ tx, sessionId, ownerUserId, ownerActorId })` must:
 
@@ -114,7 +118,7 @@ Disposition: reject unless Option A's Firestore segment validation proves insuff
 7. On ID/owner/payload mismatch, fail closed with zero writes.
 8. Never use Auth UID or owner_user_id as a substitute for owner_actor_id.
 
-## 5. Required acceptance tests
+## 6. Required acceptance tests
 
 If approved, the implementation must prove on Demo Firestore Emulator:
 - Exact ID mapping: documentId equals brew_session_id without transformation.
@@ -128,7 +132,7 @@ If approved, the implementation must prove on Demo Firestore Emulator:
 - Different logical IDs produce distinct physical documents.
 - All checks use the same transaction and preserve Timer Core / HostSessionGate authority.
 
-## 6. Explicit non-goals
+## 7. Explicit non-goals
 
 - No schema field, collection, index, ID registry or status enum addition.
 - No changes to DB Design v2.4 or BM-SDB Schema v1.1.0.
@@ -136,7 +140,7 @@ If approved, the implementation must prove on Demo Firestore Emulator:
 - No local/offline BrewSession creation or Local Actor ownership bypass.
 - No Production Firebase reads/writes, Rules/IAM/index changes, migration, merge or deployment.
 
-## 7. 00 decision record
+## 8. 00 decision record
 
 Decision requested:
 - [x] **APPROVED (00, 2026-11-30): Option A — `documentId === brew_session_id`.**
@@ -145,4 +149,15 @@ Decision requested:
 
 Approval conditions remain mandatory acceptance criteria: exact single-segment Firestore document-ID validation, canonical logical-ID validation, and global uniqueness of `brew_session_id` within `brew_sessions`. No normalization or transformation is permitted. Implementation is restricted to a Draft PR and Demo Firestore Emulator; Production, merge, and deployment remain prohibited.
 
-Until an explicit decision is recorded, implementation remains blocked and the locator stays mandatory/fail-closed.
+Option A is approved. Implementation is restricted to the Draft branch and Demo Firestore Emulator until the complete acceptance evidence is reported.
+
+
+## 9. Option A implementation notes — 2026-11-30
+
+- The Host persistence adapter now has an approved deterministic resolver as its default dependency.
+- The resolver returns an immutable proof with `documentId === sessionId === brewSessionId` and the verified `ownerActorId`.
+- The adapter independently rejects any injected resolver that returns a different physical document ID.
+- Firestore document-ID segment validation covers `/`, `.` / `..`, reserved `__.*__` IDs, UTF-8 round-trip validity, and the 1,500-byte UTF-8 limit. No ID normalization or transformation is performed.
+- Parent creation retains the existing transaction-scoped `exists:false` precondition; this deterministic document key is the uniqueness enforcement point. A collision cannot create a second BrewSession under the same logical ID; it fails closed or is accepted only as an exact owner-and-payload replay.
+- The source review found no separate server-side BrewSession ID allocator in the current Host HTTP / Worker composition. Therefore this implementation does not claim collision-free ID generation. It enforces uniqueness at the Firestore collection key and rejects conflicting reuse.
+- Unit and Demo Firestore Emulator tests are being updated to remove the former synthetic alternate physical IDs and exercise the approved mapping.
