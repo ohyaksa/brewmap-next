@@ -402,6 +402,7 @@ export function createFirestoreProvisioningRepository({
         throw new Error("ACCOUNT_LIFECYCLE_NOT_REQUESTABLE");
       }
 
+      const currentGeneration = requiredGeneration(account.provisioning_lease_generation);
       const newRequest = {
         request_id: requestId,
         owner_user_id: ownerUserId,
@@ -409,7 +410,7 @@ export function createFirestoreProvisioningRepository({
         status: "REQUESTED",
         auth_uid: null,
         attempt_count: 0,
-        claim_generation: account.provisioning_lease_generation,
+        claim_generation: currentGeneration,
         last_error_code: null,
         created_at: serverTimestamp(),
         updated_at: serverTimestamp(),
@@ -576,17 +577,26 @@ export function createFirestoreProvisioningRepository({
       const account = parentSnap.data();
       const request = requestSnap.data();
       assertParentRequestIdentity(account, request, { ownerUserId, requestId });
-
-      if (account.account_lifecycle_status === "ACTIVATING" &&
-          request.status === "CROSSWALK_CREATED" && account.auth_uid === request.auth_uid) {
+      if (request.status !== "CROSSWALK_CREATED" || !request.auth_uid ||
+          account.auth_uid !== request.auth_uid) {
+        throw new Error("LIFECYCLE_PRECONDITION_FAILED");
+      }
+      const verifiedUid = assertFirebaseAuthUidDocumentId(request.auth_uid);
+      const crosswalkSnap = await tx.get(crosswalkRef(verifiedUid));
+      if (!crosswalkSnap.exists) throw new Error("LIFECYCLE_CROSSWALK_MISSING");
+      const crosswalkFields = crosswalkSnap.data();
+      if (crosswalkFields.auth_uid !== verifiedUid ||
+          crosswalkFields.owner_user_id !== ownerUserId ||
+          crosswalkFields.provisioning_request_id !== requestId) {
+        throw new Error("LIFECYCLE_CROSSWALK_MISMATCH");
+      }
+      if (account.account_lifecycle_status === "ACTIVATING") {
         return { transitioned: false, replay: true };
       }
       assertCurrentLease(account, request, {
         ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
       });
-      if (request.status !== "CROSSWALK_CREATED" ||
-          account.account_lifecycle_status !== expectedStatus ||
-          !request.auth_uid || account.auth_uid !== request.auth_uid) {
+      if (account.account_lifecycle_status !== expectedStatus) {
         throw new Error("LIFECYCLE_PRECONDITION_FAILED");
       }
       tx.update(parent, {
