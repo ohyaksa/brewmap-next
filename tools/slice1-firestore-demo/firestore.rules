@@ -54,7 +54,7 @@ service cloud.firestore {
       allow create: if ownsCreate(uid)
         && request.resource.data.id == versionId
         && request.resource.data.isImmutable == true
-        && exists(/databases/$(database)/documents/demoUsers/$(uid)/recipes/$(request.resource.data.recipeId));
+        && existsAfter(/databases/$(database)/documents/demoUsers/$(uid)/recipes/$(request.resource.data.recipeId));
       // Published RecipeVersion records are append-only.
       allow update, delete: if false;
     }
