@@ -71,9 +71,9 @@ test("Pixel 7: authentication, BeanMaster, PurchaseRecord, RecipeVersion and rel
   // Reload the browser and verify Auth plus all persisted data is restored.
   await page.reload();
   await expect(page.getByText("인증 UID:", { exact: false })).toBeVisible();
-  await expect(page.getByText("Demo Emulator · Firestore 저장 연결").first()).toBeVisible();
 
   await openMobilePage(page, "추출 레시피");
+  await expect(page.getByText("Demo Emulator · Firestore 저장 연결").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /E2E Daily V60/ })).toBeVisible();
   await page.getByRole("button", { name: /E2E Daily V60/ }).click();
   await expect(page.locator(".version-history-row")).toHaveCount(2);
