@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createFirestoreRestHostSessionPersistence } from "../../tools/timer-authority/src/firestore-rest-host-session-persistence.mjs";
+// Option A is validated end-to-end across Host and Timer persistence by the exact-HEAD CI suite.
 
 const projectId = "demo-brewmap-next";
 const databaseId = "(default)";
