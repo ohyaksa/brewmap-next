@@ -219,14 +219,15 @@ export function createIndexedDbHostCreatePendingStore({
 
   async function prepare(input = {}) {
     if (!isPlainRecord(input)) throw fail("HOST_CREATE_PENDING_INPUT_INVALID");
-    const inputKeys = Object.keys(input).sort();
+    const normalizedInput = canonicalize(input);
+    const inputKeys = Object.keys(normalizedInput).sort();
     if (inputKeys.length !== 3 ||
         inputKeys[0] !== "operationId" ||
         inputKeys[1] !== "sessionDraft" ||
         inputKeys[2] !== "sessionId") {
       throw fail("HOST_CREATE_PENDING_INPUT_INVALID");
     }
-    const { sessionId, operationId, sessionDraft } = input;
+    const { sessionId, operationId, sessionDraft } = normalizedInput;
     validateFirestoreDocumentId(sessionId);
     validateHostOperationId(operationId);
     if (!isPlainRecord(sessionDraft)) throw fail("HOST_CREATE_SESSION_DRAFT_INVALID");
@@ -305,8 +306,13 @@ export function createIndexedDbHostCreatePendingStore({
     return deepFreeze(result);
   }
 
-  async function markCommitted(sessionId) {
+  async function markCommitted(sessionId, confirmation) {
     validateFirestoreDocumentId(sessionId);
+    if (!confirmation || confirmation.sessionId !== sessionId ||
+        !["OPEN", "START_COMMITTED", "CANCEL_COMMITTED"].includes(confirmation.gateStatus) ||
+        typeof confirmation.replay !== "boolean") {
+      throw fail("HOST_CREATE_COMMIT_CONFIRMATION_UNVERIFIED");
+    }
     const verifiedBeforeWrite = await get(sessionId);
     if (!verifiedBeforeWrite) throw fail("HOST_CREATE_PENDING_NOT_FOUND");
     const timestamp = validClockValue(now(), "HOST_CREATE_CLOCK_INVALID");
