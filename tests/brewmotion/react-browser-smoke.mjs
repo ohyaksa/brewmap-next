@@ -16,7 +16,11 @@ try {
   await desktop.getByRole("button", { name: "BrewMotion" }).click();
   const canvas = desktop.locator('canvas[aria-label="BrewMotion 3D 드리퍼 장면"]');
   await canvas.waitFor({ state: "visible" });
-  await desktop.getByText("3D Renderer 실행 중 · 정적 장면 미리보기").waitFor({ state: "visible" });
+  await desktop.locator(".brewmotion-state").waitFor({ state: "visible" });
+  await desktop.waitForFunction(() => {
+    const status = document.querySelector(".brewmotion-state")?.textContent ?? "";
+    return status.includes("실행 중") || Boolean(document.querySelector('.brewmotion-error[role="alert"]'));
+  }, null, { timeout: 15000 });
 
   const desktopState = await desktop.evaluate(() => {
     const canvas = document.querySelector('canvas[aria-label="BrewMotion 3D 드리퍼 장면"]');
@@ -26,21 +30,21 @@ try {
       height: canvas?.height ?? 0,
       hasWebGL: Boolean(gl),
       glError: gl?.getError() ?? -1,
-      status: document.querySelector(".brewmotion-state")?.textContent ?? ""
+      status: document.querySelector(".brewmotion-state")?.textContent ?? "",
+      error: document.querySelector('.brewmotion-error[role="alert"]')?.textContent ?? ""
     };
   });
+  await desktop.screenshot({ path: "/tmp/brewmap-react-brewmotion-desktop.png", fullPage: true });
   assert.ok(desktopState.width > 0 && desktopState.height > 0, "React BrewMotion canvas must have a backing resolution");
   assert.equal(desktopState.hasWebGL, true, "React BrewMotion must create a WebGL context");
   assert.equal(desktopState.glError, 0, "WebGL must not report an error after mounting");
-  assert.match(desktopState.status, /3D Renderer 실행 중/, "Renderer must reach running state");
+  assert.match(desktopState.status, /3D Renderer 실행 중/, "Renderer must reach running state; diagnostics: " + JSON.stringify(desktopState));
 
   for (const [label, key] of [["Hario V60", "v60"], ["Blue Bottle", "blueBottle"], ["Kalita Wave", "kalita"]]) {
     const button = desktop.getByRole("button", { name: label });
     await button.click();
     assert.equal(await button.getAttribute("aria-pressed"), "true", key + " must become the selected dripper");
   }
-
-  await desktop.screenshot({ path: "/tmp/brewmap-react-brewmotion-desktop.png", fullPage: true });
 
   const mobile = await browser.newPage({
     viewport: { width: 390, height: 844 },
@@ -55,7 +59,11 @@ try {
   await mobile.getByRole("button", { name: "BrewMotion" }).click();
   const mobileCanvas = mobile.locator('canvas[aria-label="BrewMotion 3D 드리퍼 장면"]');
   await mobileCanvas.waitFor({ state: "visible" });
-  await mobile.getByText("3D Renderer 실행 중 · 정적 장면 미리보기").waitFor({ state: "visible" });
+  await mobile.locator(".brewmotion-state").waitFor({ state: "visible" });
+  await mobile.waitForFunction(() => {
+    const status = document.querySelector(".brewmotion-state")?.textContent ?? "";
+    return status.includes("실행 중") || Boolean(document.querySelector('.brewmotion-error[role="alert"]'));
+  }, null, { timeout: 15000 });
   const mobileState = await mobile.evaluate(() => {
     const canvas = document.querySelector('canvas[aria-label="BrewMotion 3D 드리퍼 장면"]');
     const gl = canvas?.getContext("webgl");
@@ -64,16 +72,18 @@ try {
       height: canvas?.height ?? 0,
       cssWidth: canvas?.clientWidth ?? 0,
       cssHeight: canvas?.clientHeight ?? 0,
-      hasWebGL: Boolean(gl)
+      hasWebGL: Boolean(gl),
+      status: document.querySelector(".brewmotion-state")?.textContent ?? "",
+      error: document.querySelector('.brewmotion-error[role="alert"]')?.textContent ?? ""
     };
   });
+  await mobile.screenshot({ path: "/tmp/brewmap-react-brewmotion-mobile.png", fullPage: true });
   assert.equal(mobileState.hasWebGL, true, "mobile React BrewMotion must create a WebGL context");
+  assert.match(mobileState.status, /3D Renderer 실행 중/, "Mobile Renderer must reach running state; diagnostics: " + JSON.stringify(mobileState));
   assert.ok(mobileState.width > 0 && mobileState.height > 0, "mobile canvas must have a backing resolution");
   assert.ok(mobileState.width <= mobileState.cssWidth * 2 + 2, "mobile canvas DPR must respect the Renderer 2x cap");
   await mobile.getByRole("button", { name: "Kalita Wave" }).click();
   assert.equal(await mobile.getByRole("button", { name: "Kalita Wave" }).getAttribute("aria-pressed"), "true");
-  await mobile.screenshot({ path: "/tmp/brewmap-react-brewmotion-mobile.png", fullPage: true });
-
   assert.deepEqual(pageErrors, [], "React BrewMotion browser session must not throw uncaught errors");
   console.log(JSON.stringify({ desktopState, mobileState, pageErrors, result: "PASS" }, null, 2));
 } finally {
