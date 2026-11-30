@@ -11,6 +11,7 @@ function requiredText(value, code) {
   return value;
 }
 
+// DEC-00 approved Option A: the physical document ID is the logical BrewSession ID.
 // Firestore document IDs are single path segments, at most 1,500 UTF-8 bytes,
 // and may not be "." / ".." or match the reserved "__.*__" pattern.
 // Round-tripping through UTF-8 also rejects lone UTF-16 surrogates.
