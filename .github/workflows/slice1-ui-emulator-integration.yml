@@ -13,6 +13,8 @@ on:
       - "package-lock.json"
       - "vite.config.ts"
       - "tsconfig*.json"
+      - "playwright.config.ts"
+      - "e2e/**"
       - ".github/workflows/slice1-ui-emulator-integration.yml"
   pull_request:
     paths:
@@ -24,6 +26,8 @@ on:
       - "package-lock.json"
       - "vite.config.ts"
       - "tsconfig*.json"
+      - "playwright.config.ts"
+      - "e2e/**"
       - ".github/workflows/slice1-ui-emulator-integration.yml"
 
 concurrency:
@@ -62,3 +66,33 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run Auth + Firestore Emulator integration tests
         run: npm test
+
+  mobile-browser-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install application and Playwright dependencies
+        run: npm install --no-audit --no-fund
+      - name: Install Playwright Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Install isolated Demo Emulator dependencies
+        run: npm --prefix tools/slice1-firestore-demo install --no-audit --no-fund
+      - name: Run Pixel 7 browser E2E against Demo Emulator
+        run: npm --prefix tools/slice1-firestore-demo run test:browser
+        env:
+          CI: "true"
+          AUTH_EMULATOR_EMAIL: brewmap-e2e@example.test
+          AUTH_EMULATOR_PASSWORD: BrewMap-E2E!2026
+      - name: Upload Playwright report and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slice1-mobile-browser-e2e
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
