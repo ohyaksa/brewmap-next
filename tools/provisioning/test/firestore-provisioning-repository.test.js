@@ -120,6 +120,17 @@ test("T0 createOrReadRequest atomically creates Parent and Request, then exact r
   assert.equal(counter.writeCount, 2);
 });
 
+test("T0 rejects Request ID reuse for a different canonical user", async () => {
+  await repository().createOrReadRequest({
+    canonicalUserId: "user123", internalAlias: "synthetic-only", requestId: REQUEST
+  });
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).createOrReadRequest({
+    canonicalUserId: "user456", internalAlias: "synthetic-only", requestId: REQUEST
+  }), /REQUEST_ID_REUSED_FOR_DIFFERENT_USER/);
+  assert.equal(counter.writeCount, 0);
+});
+
 test("T0 rejects a Parent without its Request before staging any write", async () => {
   const { account } = refs();
   await account.create({
