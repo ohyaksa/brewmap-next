@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Firestore, FieldValue, Timestamp } from "@google-cloud/firestore";
+import { initializeApp, deleteApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { createFirestoreProvisioningRepository } from "../src/firestore-provisioning-repository.js";
 import { createProvisioningOrchestrator } from "../src/provisioning-orchestrator.js";
 import { deriveProvisioningAuthUid } from "../src/identity.js";
+import { createFirebaseAdminAuthProvisioningAdapter } from "../src/firebase-admin-auth-adapter.js";
 
 const PROJECT = "demo-brewmap-next";
 const OWNER = "usr1_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA";
