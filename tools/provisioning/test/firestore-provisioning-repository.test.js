@@ -84,9 +84,12 @@ test.before(async () => {
   firestore = new Firestore({ projectId: PROJECT, host: host.split(":")[0], port: Number(host.split(":")[1]), ssl: false });
 });
 test.beforeEach(async () => {
-  // Each Emulator test uses the same deterministic fixture IDs. Remove prior state
-  // before seeding so one test cannot leak documents into the next test.
-  if (firestore) await firestore.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
+  // Each Emulator test uses deterministic fixture IDs. Remove prior Parent,
+  // Request and Crosswalk state so one case cannot leak into the next.
+  if (firestore) {
+    await firestore.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
+    await firestore.recursiveDelete(firestore.doc("identity_crosswalks/uid-a"));
+  }
 });
 
 test.after(async () => { await firestore?.recursiveDelete(firestore.doc("user_accounts/" + OWNER)); await firestore?.terminate(); });
