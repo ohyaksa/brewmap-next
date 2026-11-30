@@ -1,8 +1,8 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
-import { doc, getDoc, updateDoc } from "firebase/firestore";
+import { initializeTestEnvironment, assertFails } from "@firebase/rules-unit-testing";
+import { doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
 import { createSlice1DemoRepository } from "../src/demo-firestore-repository.mjs";
 
 const projectId = "demo-brewmap-next";
@@ -27,10 +27,7 @@ test("BeanMaster owner CRUD and stable idempotent create", async () => {
   assert.equal(replay.replay, true);
   assert.equal((await repo.get("BeanMaster", "bean-001")).canonicalName, "Ethiopia Guji");
   assert.equal((await repo.list("BeanMaster")).length, 1);
-  await assert.rejects(
-    repo.createBeanMaster({ ...input, canonicalName: "Different payload" }),
-    /DEMO_IDEMPOTENCY_CONFLICT/
-  );
+  await assert.rejects(repo.createBeanMaster({ ...input, canonicalName: "Different payload" }), /DEMO_IDEMPOTENCY_CONFLICT/);
 });
 
 test("Firestore Rules prevent another Auth UID from reading or forging owner scope", async () => {
@@ -43,11 +40,9 @@ test("Firestore Rules prevent another Auth UID from reading or forging owner sco
 
   const attackerDb = env.authenticatedContext(attacker).firestore();
   await assertFails(getDoc(doc(attackerDb, "demoUsers", owner, "beanMasters", "private-bean")));
-  await assertFails(assertSucceeds(Promise.resolve()).then(() => import("firebase/firestore").then(({ setDoc }) =>
-    setDoc(doc(attackerDb, "demoUsers", owner, "beanMasters", "forged"), {
-      id: "forged", ownerUserId: owner, canonicalName: "Forged", createdAt: "2026-11-30T10:00:00.000Z"
-    })
-  )));
+  await assertFails(setDoc(doc(attackerDb, "demoUsers", owner, "beanMasters", "forged"), {
+    id: "forged", ownerUserId: owner, canonicalName: "Forged", createdAt: "2026-11-30T10:00:00.000Z"
+  }));
 });
 
 test("CoffeeLot and PurchaseRecord enforce same-owner bean/lot relationships", async () => {
@@ -58,14 +53,11 @@ test("CoffeeLot and PurchaseRecord enforce same-owner bean/lot relationships", a
   await repo.createBeanMaster({ id: "bean-a", canonicalName: "Bean A", createdAt: "2026-11-30T10:00:00.000Z" });
   await repo.createBeanMaster({ id: "bean-b", canonicalName: "Bean B", createdAt: "2026-11-30T10:00:00.000Z" });
   await repo.createCoffeeLot({ id: "lot-a", beanId: "bean-a", createdAt: "2026-11-30T10:00:00.000Z" });
-  await assert.rejects(
-    repo.createPurchaseRecord({
-      id: "purchase-invalid", beanId: "bean-b", coffeeLotId: "lot-a", vendorId: "vendor-1",
-      purchaseDate: "2026-11-30", purchasedWeightG: 200, purchasePrice: 18000,
-      createdAt: "2026-11-30T10:00:00.000Z"
-    }),
-    /DEMO_COFFEE_LOT_REFERENCE_INVALID/
-  );
+  await assert.rejects(repo.createPurchaseRecord({
+    id: "purchase-invalid", beanId: "bean-b", coffeeLotId: "lot-a", vendorId: "vendor-1",
+    purchaseDate: "2026-11-30", purchasedWeightG: 200, purchasePrice: 18000,
+    createdAt: "2026-11-30T10:00:00.000Z"
+  }), /DEMO_COFFEE_LOT_REFERENCE_INVALID/);
   const valid = await repo.createPurchaseRecord({
     id: "purchase-valid", beanId: "bean-a", coffeeLotId: "lot-a", vendorId: "vendor-1",
     purchaseDate: "2026-11-30", purchasedWeightG: 200, purchasePrice: 18000,
@@ -79,17 +71,14 @@ test("Recipe and first immutable RecipeVersion commit atomically; later versions
   const uid = "slice1-user-c";
   const db = env.authenticatedContext(uid).firestore();
   const repo = createSlice1DemoRepository({ db, authUid: uid });
-  const initial = await repo.createRecipeWithFirstVersion({
+  const args = {
     recipeId: "recipe-001", versionId: "recipe-001-v1", name: "Daily V60",
     parameters: { dose: 15, waterTotal: 225, waterTemperature: 93, grind: "18", targetTotalTime: 150, brewRatio: 15 },
     pourEvents: [], publishedAt: "2026-11-30T10:00:00.000Z"
-  });
+  };
+  const initial = await repo.createRecipeWithFirstVersion(args);
   assert.equal(initial.replay, false);
-  const replay = await repo.createRecipeWithFirstVersion({
-    recipeId: "recipe-001", versionId: "recipe-001-v1", name: "Daily V60",
-    parameters: { dose: 15, waterTotal: 225, waterTemperature: 93, grind: "18", targetTotalTime: 150, brewRatio: 15 },
-    pourEvents: [], publishedAt: "2026-11-30T10:00:00.000Z"
-  });
+  const replay = await repo.createRecipeWithFirstVersion(args);
   assert.equal(replay.replay, true);
   const next = await repo.appendRecipeVersion({
     recipeId: "recipe-001", versionId: "recipe-001-v2",
