@@ -45,6 +45,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Update npm to repository-supported npm 11
+        run: npm install --global npm@11
       - name: Install application dependencies
         run: npm install --no-audit --no-fund
       - name: Run existing application regression tests
@@ -62,6 +64,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Update npm to repository-supported npm 11
+        run: npm install --global npm@11
       - name: Install isolated emulator dependencies
         run: npm install --no-audit --no-fund
       - name: Run Auth + Firestore Emulator integration tests
@@ -75,6 +79,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Update npm to repository-supported npm 11
+        run: npm install --global npm@11
       - name: Install application and Playwright dependencies
         run: npm install --no-audit --no-fund
       - name: Install Playwright Chromium and system dependencies
