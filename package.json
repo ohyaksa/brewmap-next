@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run && node --test tests/brewmotion/*.test.mjs",
     "test:ui": "vitest run",
-    "test:brewmotion": "node --test tests/brewmotion/*.test.mjs"
+    "test:brewmotion": "node --test tests/brewmotion/*.test.mjs",
+    "test:browser": "node tests/brewmotion/react-app-smoke.mjs"
   },
   "dependencies": {
     "firebase": "^12.6.0",
