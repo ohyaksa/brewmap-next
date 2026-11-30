@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 type Bean={id:string;name:string;country:string;region:string;farm:string;producer:string;varieties:string;process:string;altitude:string};
-type Purchase={id:string;date:string;quantity:number;unit:string;seller:string;product:string;amount:string;currency:string};
+type Purchase={id:string;beanId:string;date:string;quantity:number;unit:string;seller:string;product:string;amount:string;currency:string};
 export default function BeansPage(){
  const [beans,setBeans]=useState<Bean[]>([]),[purchases,setPurchases]=useState<Purchase[]>([]);
  const [selected,setSelected]=useState("");
