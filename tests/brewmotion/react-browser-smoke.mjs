@@ -14,7 +14,7 @@ try {
   desktop.on("pageerror", error => pageErrors.push(error.message));
   await desktop.goto(baseUrl, { waitUntil: "networkidle" });
   await desktop.getByRole("button", { name: "BrewMotion" }).click();
-  const canvas = desktop.locator('canvas[aria-label="BrewMotion 3D 드리퍼 장면"]');
+  const canvas = desktop.locator(".brewmotion-canvas-wrap canvas");
   await canvas.waitFor({ state: "visible" });
   await desktop.locator(".brewmotion-state").waitFor({ state: "visible" });
   await desktop.waitForFunction(() => {
@@ -22,7 +22,11 @@ try {
     return status.includes("실행 중") || Boolean(document.querySelector('.brewmotion-error[role="alert"]'));
   }, null, { timeout: 15000 });
 
-  const desktopState = await canvas.evaluate(element => {
+  const desktopCanvasCount = await canvas.count();
+  if (desktopCanvasCount !== 1) {
+    throw new Error("Expected one React BrewMotion canvas after initialization; count=" + desktopCanvasCount + "; page=" + (await desktop.locator("body").innerText()));
+  }
+  const desktopState = await canvas.first().evaluate(element => {
     const gl = element.getContext("webgl");
     const rect = element.getBoundingClientRect();
     return {
@@ -62,14 +66,18 @@ try {
   await mobile.goto(baseUrl, { waitUntil: "networkidle" });
   await mobile.getByRole("button", { name: "메뉴 열기" }).click();
   await mobile.getByRole("button", { name: "BrewMotion" }).click();
-  const mobileCanvas = mobile.locator('canvas[aria-label="BrewMotion 3D 드리퍼 장면"]');
+  const mobileCanvas = mobile.locator(".brewmotion-canvas-wrap canvas");
   await mobileCanvas.waitFor({ state: "visible" });
   await mobile.locator(".brewmotion-state").waitFor({ state: "visible" });
   await mobile.waitForFunction(() => {
     const status = document.querySelector(".brewmotion-state")?.textContent ?? "";
     return status.includes("실행 중") || Boolean(document.querySelector('.brewmotion-error[role="alert"]'));
   }, null, { timeout: 15000 });
-  const mobileState = await mobileCanvas.evaluate(element => {
+  const mobileCanvasCount = await mobileCanvas.count();
+  if (mobileCanvasCount !== 1) {
+    throw new Error("Expected one mobile React BrewMotion canvas after initialization; count=" + mobileCanvasCount + "; page=" + (await mobile.locator("body").innerText()));
+  }
+  const mobileState = await mobileCanvas.first().evaluate(element => {
     const gl = element.getContext("webgl");
     const rect = element.getBoundingClientRect();
     return {
