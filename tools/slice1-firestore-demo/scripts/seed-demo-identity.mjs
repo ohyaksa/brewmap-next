@@ -1,4 +1,4 @@
-import { initializeApp } from "firebase/app";
+import { deleteApp, initializeApp } from "firebase/app";
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signInWithEmailAndPassword } from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator, doc, setDoc } from "firebase/firestore";
 import { initializeTestEnvironment } from "@firebase/rules-unit-testing";
@@ -34,10 +34,33 @@ try {
     const adminDb = context.firestore();
     await setDoc(doc(adminDb, "demoIdentityCrosswalk", uid), { authUid: uid, ownerUserId });
     await setDoc(doc(adminDb, "demoUserAccounts", ownerUserId), { ownerUserId, lifecycleStatus: "ACTIVE" });
+    // Stable, isolated fixtures make an existing CoffeeLot selectable in the UI E2E flow.
+    await setDoc(doc(adminDb, "demoUsers", uid, "beanMasters", "e2e-seed-bean"), {
+      id: "e2e-seed-bean",
+      ownerUserId,
+      name: "E2E Seed Bean",
+      country: "Ethiopia",
+      region: "Guji",
+      farm: "E2E Fixture Farm",
+      producer: "E2E Fixture Producer",
+      varieties: "74110",
+      process: "Honey",
+      altitude: "1900"
+    });
+    await setDoc(doc(adminDb, "demoUsers", uid, "coffeeLots", "e2e-seed-lot"), {
+      id: "e2e-seed-lot",
+      ownerUserId,
+      beanId: "e2e-seed-bean",
+      code: "E2E-LOT-001",
+      harvestYear: "2026",
+      cropSeason: "2026",
+      variety: "74110",
+      process: "Honey"
+    });
   });
 } finally {
   await env.cleanup();
   await auth.signOut();
-  await app.delete();
+  await deleteApp(app);
 }
 process.stdout.write(JSON.stringify({ email, authUid: uid, ownerUserId, projectId }, null, 2) + "\\n");
