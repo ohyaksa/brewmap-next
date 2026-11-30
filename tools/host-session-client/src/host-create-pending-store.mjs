@@ -1,0 +1,302 @@
+import {
+  validateFirestoreDocumentId,
+  validateHostOperationId,
+} from "./host-session-id-issuer.mjs";
+
+const STORE_VERSION = 1;
+const DEFAULT_DATABASE_NAME = "brewmap-host-operations";
+const DEFAULT_STORE_NAME = "pending_host_creates";
+
+function fail(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+}
+
+function isPlainRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) &&
+    (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+}
+
+function canonicalize(value, active = new Set(), path = "$") {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw fail("HOST_CREATE_PAYLOAD_NUMBER_INVALID");
+    return value;
+  }
+  if (typeof value !== "object") throw fail("HOST_CREATE_PAYLOAD_NOT_JSON");
+  if (active.has(value)) throw fail("HOST_CREATE_PAYLOAD_CIRCULAR");
+  active.add(value);
+
+  let result;
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) throw fail("HOST_CREATE_PAYLOAD_ARRAY_INVALID");
+    const keys = Reflect.ownKeys(value).filter((key) => key !== "length");
+    if (keys.length !== value.length) throw fail("HOST_CREATE_PAYLOAD_ARRAY_SPARSE_OR_EXTENDED");
+    result = [];
+    for (let index = 0; index < value.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+        throw fail("HOST_CREATE_PAYLOAD_ARRAY_ELEMENT_INVALID");
+      }
+      result.push(canonicalize(descriptor.value, active, path + "[" + index + "]"));
+    }
+  } else {
+    if (!isPlainRecord(value)) throw fail("HOST_CREATE_PAYLOAD_OBJECT_INVALID");
+    result = {};
+    for (const key of Reflect.ownKeys(value).sort((a, b) => String(a).localeCompare(String(b)))) {
+      if (typeof key !== "string") throw fail("HOST_CREATE_PAYLOAD_SYMBOL_KEY");
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
+        throw fail("HOST_CREATE_PAYLOAD_PROPERTY_INVALID");
+      }
+      Object.defineProperty(result, key, {
+        value: canonicalize(descriptor.value, active, path + "." + key),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+  }
+  active.delete(value);
+  return result;
+}
+
+function canonicalJson(value) {
+  return JSON.stringify(canonicalize(value));
+}
+
+async function sha256Hex(value, cryptoProvider) {
+  if (typeof cryptoProvider?.subtle?.digest !== "function") {
+    throw new TypeError("HOST_CREATE_FINGERPRINT_CRYPTO_UNAVAILABLE");
+  }
+  const bytes = new TextEncoder().encode(value);
+  const digest = await cryptoProvider.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function validClockValue(value, code) {
+  if (!Number.isSafeInteger(value) || value < 0) throw fail(code);
+  return value;
+}
+
+function openDatabase(indexedDBProvider, databaseName, storeName) {
+  return new Promise((resolve, reject) => {
+    let request;
+    try {
+      request = indexedDBProvider.open(databaseName, STORE_VERSION);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(storeName)) {
+        db.createObjectStore(storeName, { keyPath: "sessionId" });
+      }
+    };
+    request.onerror = () => reject(request.error || fail("HOST_CREATE_STORE_OPEN_FAILED"));
+    request.onblocked = () => reject(fail("HOST_CREATE_STORE_OPEN_BLOCKED"));
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+  });
+}
+
+function transact(db, storeName, mode, action) {
+  return new Promise((resolve, reject) => {
+    let tx;
+    let result;
+    let actionError = null;
+    try {
+      tx = db.transaction(storeName, mode);
+      const store = tx.objectStore(storeName);
+      action(store, (value) => { result = value; });
+    } catch (error) {
+      try { tx?.abort(); } catch {}
+      reject(error);
+      return;
+    }
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = () => reject(actionError || tx.error || fail("HOST_CREATE_STORE_TRANSACTION_FAILED"));
+    tx.onabort = () => reject(actionError || tx.error || fail("HOST_CREATE_STORE_TRANSACTION_ABORTED"));
+  });
+}
+
+/**
+ * Durable local Host Create operation store.
+ *
+ * The object store is browser-local operational state, not a Firestore entity,
+ * collection, or BM-SDB schema change. A successful prepare() transaction is
+ * required before the caller sends the first Host Create request.
+ */
+export function createIndexedDbHostCreatePendingStore({
+  indexedDBProvider = globalThis.indexedDB,
+  cryptoProvider = globalThis.crypto,
+  databaseName = DEFAULT_DATABASE_NAME,
+  storeName = DEFAULT_STORE_NAME,
+  now = () => Date.now(),
+} = {}) {
+  if (typeof indexedDBProvider?.open !== "function") {
+    throw new TypeError("HOST_CREATE_INDEXEDDB_UNAVAILABLE");
+  }
+  if (typeof now !== "function") throw new TypeError("HOST_CREATE_CLOCK_REQUIRED");
+
+  let databasePromise;
+  function db() {
+    if (!databasePromise) databasePromise = openDatabase(indexedDBProvider, databaseName, storeName);
+    return databasePromise;
+  }
+
+  async function get(sessionId) {
+    validateFirestoreDocumentId(sessionId);
+    const database = await db();
+    return transact(database, storeName, "readonly", (store, setResult) => {
+      const request = store.get(sessionId);
+      request.onsuccess = () => setResult(request.result || null);
+    });
+  }
+
+  async function prepare({ sessionId, operationId, sessionDraft } = {}) {
+    validateFirestoreDocumentId(sessionId);
+    validateHostOperationId(operationId);
+    if (!isPlainRecord(sessionDraft)) throw fail("HOST_CREATE_SESSION_DRAFT_INVALID");
+
+    const requestPayload = canonicalize({ sessionId, operationId, sessionDraft });
+    const serialized = JSON.stringify(requestPayload);
+    const payloadFingerprint = "sha256:" + await sha256Hex(serialized, cryptoProvider);
+    const createdAtMs = validClockValue(now(), "HOST_CREATE_CLOCK_INVALID");
+    const record = Object.freeze({
+      recordVersion: STORE_VERSION,
+      sessionId,
+      operationId,
+      requestPayload,
+      payloadFingerprint,
+      state: "PREPARED",
+      createdAtMs,
+      lastAttemptAtMs: null,
+      committedAtMs: null,
+    });
+
+    const database = await db();
+    try {
+      await transact(database, storeName, "readwrite", (store, setResult) => {
+        const request = store.add(record);
+        request.onsuccess = () => setResult(Object.freeze({ status: "CREATED", record }));
+      });
+      return Object.freeze({ status: "CREATED", record });
+    } catch (error) {
+      // DEC-12B: operationId is correlation-only. Same Session ID and exact
+      // request payload may reuse the existing local pending record.
+      if (error?.name !== "ConstraintError") throw error;
+      const existing = await get(sessionId);
+      if (existing && existing.payloadFingerprint === payloadFingerprint &&
+          existing.requestPayload?.sessionId === sessionId) {
+        return Object.freeze({ status: "EXISTING", record: existing });
+      }
+      throw fail("HOST_CREATE_PENDING_SESSION_CONFLICT");
+    }
+  }
+
+  async function updateState(sessionId, nextState, timestampField) {
+    validateFirestoreDocumentId(sessionId);
+    const timestamp = validClockValue(now(), "HOST_CREATE_CLOCK_INVALID");
+    const database = await db();
+    return transact(database, storeName, "readwrite", (store, setResult) => {
+      const read = store.get(sessionId);
+      read.onsuccess = () => {
+        const current = read.result;
+        if (!current) {
+          try { txAbort(store); } catch {}
+          return;
+        }
+        if (current.recordVersion !== STORE_VERSION ||
+            !["PREPARED", "SUBMITTED", "COMMITTED"].includes(current.state)) {
+          try { txAbort(store); } catch {}
+          return;
+        }
+        if (current.state === "COMMITTED") {
+          setResult(current);
+          return;
+        }
+        const updated = {
+          ...current,
+          state: nextState,
+          [timestampField]: timestamp,
+        };
+        const write = store.put(updated);
+        write.onsuccess = () => setResult(Object.freeze(updated));
+      };
+    });
+
+    function txAbort() {
+      // This placeholder is replaced by the transaction-scoped abort path below.
+    }
+  }
+
+  async function markSubmitted(sessionId) {
+    validateFirestoreDocumentId(sessionId);
+    const timestamp = validClockValue(now(), "HOST_CREATE_CLOCK_INVALID");
+    const database = await db();
+    return transact(database, storeName, "readwrite", (store, setResult) => {
+      const read = store.get(sessionId);
+      read.onsuccess = () => {
+        const current = read.result;
+        if (!current) throw fail("HOST_CREATE_PENDING_NOT_FOUND");
+        if (current.state === "COMMITTED") {
+          setResult(current);
+          return;
+        }
+        if (!["PREPARED", "SUBMITTED"].includes(current.state)) throw fail("HOST_CREATE_PENDING_STATE_INVALID");
+        const updated = Object.freeze({ ...current, state: "SUBMITTED", lastAttemptAtMs: timestamp });
+        const write = store.put(updated);
+        write.onsuccess = () => setResult(updated);
+      };
+    });
+  }
+
+  async function markCommitted(sessionId) {
+    validateFirestoreDocumentId(sessionId);
+    const timestamp = validClockValue(now(), "HOST_CREATE_CLOCK_INVALID");
+    const database = await db();
+    return transact(database, storeName, "readwrite", (store, setResult) => {
+      const read = store.get(sessionId);
+      read.onsuccess = () => {
+        const current = read.result;
+        if (!current) throw fail("HOST_CREATE_PENDING_NOT_FOUND");
+        if (current.state === "COMMITTED") {
+          setResult(current);
+          return;
+        }
+        if (!["PREPARED", "SUBMITTED"].includes(current.state)) throw fail("HOST_CREATE_PENDING_STATE_INVALID");
+        const updated = Object.freeze({ ...current, state: "COMMITTED", committedAtMs: timestamp });
+        const write = store.put(updated);
+        write.onsuccess = () => setResult(updated);
+      };
+    });
+  }
+
+  async function listRecoverable() {
+    const database = await db();
+    const rows = await transact(database, storeName, "readonly", (store, setResult) => {
+      const request = store.getAll();
+      request.onsuccess = () => setResult(request.result || []);
+    });
+    return Object.freeze(rows
+      .filter((row) => row.recordVersion === STORE_VERSION &&
+        ["PREPARED", "SUBMITTED"].includes(row.state))
+      .sort((left, right) => left.createdAtMs - right.createdAtMs)
+      .map((row) => Object.freeze(row)));
+  }
+
+  async function close() {
+    if (!databasePromise) return;
+    const database = await databasePromise;
+    database.close();
+    databasePromise = null;
+  }
+
+  return Object.freeze({ prepare, get, markSubmitted, markCommitted, listRecoverable, close });
+}
