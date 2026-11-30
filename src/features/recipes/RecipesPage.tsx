@@ -110,7 +110,7 @@ export default function RecipesPage() {
       <p className="form-guidance">저장된 Recipe를 만들지 않고 이번 추출에 사용할 조건만 입력합니다. 이 화면은 입력 미리보기이며 BrewSession 시작 및 BrewInputSnapshot 저장은 아직 연결하지 않았습니다.</p>
       <form className="entry-form" onSubmit={(e) => e.preventDefault()}>
         {recipeFields({ ...manual, name: "" }, (key, value) => {
-          if (key !== "name") updateManual(key, value as ManualRecipeInput[typeof key]);
+          if (key !== "name") updateManual(key as keyof ManualRecipeInput, value);
         }, false)}
         <div className="manual-summary"><strong>이번 추출 입력 요약</strong><span>{manual.brewMethod || "추출 방식 미입력"} · 원두 {manual.doseG || "—"}g · 접촉수량 {manual.contactWaterG || "—"}g</span><small>Recipe / RecipeVersion은 생성되지 않습니다.</small></div>
       </form>
