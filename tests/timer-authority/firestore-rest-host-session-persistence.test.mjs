@@ -260,7 +260,7 @@ test("Option A rejects invalid Firestore document ID segments with zero writes",
     "x".repeat(1501),
     " padded-session",
     "padded-session ",
-    "\\uD800",
+    "\uD800",
   ];
   for (const invalidId of invalidIds) {
     const { adapter, documents, committedWrites } = fixture();
