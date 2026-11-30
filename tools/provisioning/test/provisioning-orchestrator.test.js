@@ -1,16 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createProvisioningOrchestrator } from "../src/provisioning-orchestrator.js";
+import { deriveProvisioningAuthUid } from "../src/identity.js";
 
 const OWNER = "usr1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const REQUEST = "prv_11111111-1111-4111-8111-111111111111";
 const OTHER_REQUEST = "prv_22222222-2222-4222-8222-222222222222";
-const UID = "synthetic-auth-uid";
+const UID = deriveProvisioningAuthUid(REQUEST);
+const OTHER_UID = deriveProvisioningAuthUid(OTHER_REQUEST);
+const EMAIL = "user123@synthetic.invalid";
 
 function makeHarness(options = {}) {
   const calls = [];
   const authState = {
-    user: options.initialAuthUser ?? null,
+    user: options.initialAuthUser ? { ...options.initialAuthUser } : null,
+    aliasUser: options.initialAliasUser ? { ...options.initialAliasUser } : null,
     createCount: 0,
     setDisabledCount: 0
   };
@@ -71,18 +75,21 @@ function makeHarness(options = {}) {
   const authAdmin = {
     async findByEmail(email) {
       calls.push(["AUTH_FIND_BY_ALIAS", email]);
-      return authState.user;
+      if (authState.aliasUser) return { ...authState.aliasUser };
+      if (authState.user?.email === email) return { ...authState.user };
+      return null;
     },
     async createUser(input) {
       calls.push(["AUTH_CREATE", { ...input, password: "[REDACTED]" }]);
       authState.createCount += 1;
       authState.user = {
-        uid: UID,
-        provisioningRequestId: input.provisioningRequestId,
-        disabled: true
+        uid: input.uid,
+        email: input.email,
+        disabled: input.disabled
       };
+      authState.aliasUser = authState.user;
       if (options.unknownCreate) throw new Error("provider timeout with private details");
-      return { uid: UID };
+      return { uid: input.uid };
     },
     async getUserByUid(uid) {
       calls.push(["AUTH_GET_BY_UID", uid]);
@@ -93,6 +100,7 @@ function makeHarness(options = {}) {
       calls.push(["AUTH_SET_DISABLED", { uid, disabled }]);
       authState.setDisabledCount += 1;
       if (options.failEnable) throw new Error("provider network error with private details");
+      if (!authState.user || authState.user.uid !== uid) throw new Error("AUTH_USER_MISSING");
       authState.user.disabled = disabled;
       if (options.enableThenThrow) throw new Error("provider timeout after applying state");
     }
@@ -138,7 +146,7 @@ function errorCode(promise, expected) {
   return assert.rejects(promise, error => error?.code === expected && error.message === expected);
 }
 
-test("orchestrates T0 -> claim -> Auth -> T2 -> lifecycle -> Auth enable -> T3 in order", async () => {
+test("orchestrates T0 -> claim -> deterministic Auth UID -> T2 -> lifecycle -> Auth enable -> T3 in order", async () => {
   const h = makeHarness();
   const result = await h.orchestrator.provision(validInput());
   assert.deepEqual(result, { status: "COMPLETED", requestId: REQUEST, replay: false });
@@ -149,9 +157,10 @@ test("orchestrates T0 -> claim -> Auth -> T2 -> lifecycle -> Auth enable -> T3 i
     "ALIAS_RESOLVE",
     "T0",
     "CLAIM",
+    "AUTH_GET_BY_UID",
     "AUTH_FIND_BY_ALIAS",
     "AUTH_CREATE",
-    "AUTH_FIND_BY_ALIAS",
+    "AUTH_GET_BY_UID",
     "AUTH_CREATED",
     "T2",
     "ACTIVATING",
@@ -166,29 +175,39 @@ test("orchestrates T0 -> claim -> Auth -> T2 -> lifecycle -> Auth enable -> T3 i
   assert.equal(h.state.releaseCalls.length, 0);
   assert.equal(h.state.markFailedCalls.length, 0);
   const createCall = h.calls.find(row => row[0] === "AUTH_CREATE")[1];
-  assert.equal(createCall.email, "user123@synthetic.invalid");
+  assert.equal(createCall.uid, UID);
+  assert.equal(createCall.email, EMAIL);
+  assert.equal(createCall.disabled, true);
+  assert.equal(Object.hasOwn(createCall, "provisioningRequestId"), false);
   assert.equal(Object.hasOwn(createCall, "ownerUserId"), false);
   assert.equal(Object.hasOwn(createCall, "authUid"), false);
+  const recordCall = h.calls.find(row => row[0] === "AUTH_CREATED")[1];
+  assert.equal(recordCall.authUid, UID);
+  assert.equal(recordCall.internalAlias, EMAIL);
+  const completionCall = h.calls.find(row => row[0] === "T3_COMPLETE")[1];
+  assert.equal(completionCall.authUid, UID);
+  assert.equal(completionCall.internalAlias, EMAIL);
 });
 
-test("ambiguous Auth create is reconciled by the same alias and never blindly repeated", async () => {
+test("ambiguous Auth create is reconciled by the same expected UID and never blindly repeated", async () => {
   const h = makeHarness({ unknownCreate: true });
   const result = await h.orchestrator.provision(validInput());
   assert.equal(result.status, "COMPLETED");
   assert.equal(h.authState.createCount, 1);
   assert.equal(h.calls.filter(row => row[0] === "AUTH_CREATE").length, 1);
-  assert.equal(h.calls.filter(row => row[0] === "AUTH_FIND_BY_ALIAS").length, 2);
+  assert.equal(h.calls.filter(row => row[0] === "AUTH_GET_BY_UID").length, 4);
+  assert.equal(h.calls.filter(row => row[0] === "AUTH_FIND_BY_ALIAS").length, 1);
 });
 
-test("Auth alias owned by another request fails closed and releases only the current lease", async () => {
+test("an alias already owned by a different Auth UID fails closed before create", async () => {
   const h = makeHarness({
-    initialAuthUser: {
-      uid: UID,
-      provisioningRequestId: OTHER_REQUEST,
+    initialAliasUser: {
+      uid: OTHER_UID,
+      email: EMAIL,
       disabled: true
     }
   });
-  await errorCode(h.orchestrator.provision(validInput()), "AUTH_PROVISIONING_MARKER_MISMATCH");
+  await errorCode(h.orchestrator.provision(validInput()), "AUTH_ALIAS_UID_CONFLICT");
   assert.equal(h.authState.createCount, 0);
   assert.equal(h.calls.some(row => row[0] === "AUTH_CREATED"), false);
   assert.equal(h.calls.some(row => row[0] === "T2"), false);
@@ -202,13 +221,39 @@ test("Auth alias owned by another request fails closed and releases only the cur
   assert.equal(h.state.markFailedCalls.length, 0);
 });
 
+test("the expected Auth UID cannot be adopted when its email does not match the immutable alias", async () => {
+  const h = makeHarness({
+    initialAuthUser: {
+      uid: UID,
+      email: "different@synthetic.invalid",
+      disabled: true
+    }
+  });
+  await errorCode(h.orchestrator.provision(validInput()), "AUTH_UID_EMAIL_READBACK_MISMATCH");
+  assert.equal(h.authState.createCount, 0);
+  assert.equal(h.calls.some(row => row[0] === "AUTH_FIND_BY_ALIAS"), false);
+  assert.equal(h.calls.some(row => row[0] === "AUTH_CREATED"), false);
+  assert.equal(h.state.releaseCalls.length, 1);
+});
+
+test("an existing expected UID and exact alias are reconciled without creating another Auth user", async () => {
+  const h = makeHarness({
+    initialAuthUser: { uid: UID, email: EMAIL, disabled: true }
+  });
+  const result = await h.orchestrator.provision(validInput());
+  assert.equal(result.status, "COMPLETED");
+  assert.equal(h.authState.createCount, 0);
+  assert.equal(h.calls.some(row => row[0] === "AUTH_FIND_BY_ALIAS"), false);
+  assert.equal(h.calls.some(row => row[0] === "AUTH_CREATE"), false);
+});
+
 test("ambiguous Auth enable is accepted only after readback proves enabled", async () => {
   const h = makeHarness({ enableThenThrow: true });
   const result = await h.orchestrator.provision(validInput());
   assert.equal(result.status, "COMPLETED");
   assert.equal(h.authState.user.disabled, false);
   assert.equal(h.authState.setDisabledCount, 1);
-  assert.equal(h.calls.filter(row => row[0] === "AUTH_GET_BY_UID").length, 2);
+  assert.equal(h.calls.filter(row => row[0] === "AUTH_GET_BY_UID").length, 4);
   assert.equal(h.calls.at(-1)[0], "T3_COMPLETE");
   assert.equal(h.state.releaseCalls.length, 0);
   assert.equal(h.state.markFailedCalls.length, 0);
@@ -231,6 +276,15 @@ test("completed T0 replay returns without claiming or calling Firebase Auth", as
   assert.equal(h.calls.some(row => row[0].startsWith("AUTH_")), false);
 });
 
+test("malformed Request ID is rejected before Master MFA, Repository and Auth", async () => {
+  const h = makeHarness();
+  await errorCode(
+    h.orchestrator.provision({ ...validInput(), requestId: "not-a-request" }),
+    "REQUEST_ID_FORMAT_INVALID"
+  );
+  assert.equal(h.calls.length, 0);
+});
+
 test("Master MFA failure occurs before owner allocation, T0 and Auth", async () => {
   const h = makeHarness({ failMfa: true });
   await errorCode(h.orchestrator.provision(validInput()), "MASTER_MFA_REQUIRED");
@@ -249,7 +303,6 @@ test("caller-supplied owner, Auth UID or internal alias is rejected", async () =
 });
 
 test("identity configuration failure blocks before the first Repository write", async () => {
-  const h = makeHarness();
   const broken = createProvisioningOrchestrator({
     repository: {
       createOrReadRequest: async () => { throw new Error("must not run"); },

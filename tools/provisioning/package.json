@@ -12,6 +12,7 @@
     "plan": "node ./src/cli.js --plan"
   },
   "dependencies": {
-    "@google-cloud/firestore": "^7.11.0"
+    "@google-cloud/firestore": "^7.11.0",
+    "firebase-admin": "14.5.1"
   }
 }

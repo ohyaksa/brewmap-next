@@ -16,9 +16,9 @@ This package is an isolated Node.js tool foundation for the approved administrat
 
 ## Safety boundary
 
-**Live execution is disabled.** This package does not initialize Firebase Admin, create Auth users, write Firestore documents, change Security Rules, or migrate existing data.
+**Production execution remains disabled.** The source now includes injectable Firebase Admin Auth and Firestore Repository adapters, but no Production project, service credential, application bootstrap, or privileged runtime composition is configured here. The adapters perform mutations only when explicitly supplied with a privileged SDK client. CI invokes them only against the `demo-brewmap-next` Auth and Firestore Emulators.
 
-The `--execute` flag is intentionally rejected. A later implementation must add a separately reviewed trusted execution adapter, explicit environment allowlisting, MFA/administrator authorization, credential handling, audit persistence, and failure recovery before live use.
+The `--execute` flag remains intentionally rejected. Any non-Emulator runtime still requires separately reviewed environment allowlisting, Master MFA/administrator authorization, credential handling, Audit persistence, recovery, physical locator evidence, and a distinct release approval.
 
 Never place service-account JSON, private keys, passwords, tokens, or real user records in this repository.
 
@@ -69,7 +69,10 @@ ALL-007 physical verification confirms that the physical USER_ACCOUNT locator/fi
 The orchestration requires injected trusted adapters. In particular:
 
 - `requests.claim({requestId, normalizedUserId, leaseOwner, leaseMs})` must atomically claim a request and reject concurrent claims; `release` must be lease-owner scoped.
-- `auth.createUser` must persist the immutable `provisioningRequestId` marker as Auth custom metadata. After an unknown create response, the service re-reads by alias and accepts only the matching marker.
+- Derive Firebase Auth UID deterministically from the immutable Request ID using the versioned `bma1_` prefix and canonical UUIDv4 suffix. The expected UID is the provisioning retry identity.
+- Read the existing Auth user by expected UID first, then verify its exact internal alias. If the alias exists under a different UID, fail closed; never adopt or rebind it.
+- Create a new Auth user with documented `uid`, `email`, `password`, and `disabled: true` fields. After success or an ambiguous response, read back by the same expected UID; do not blindly create again.
+- Do not use a `provisioningRequestId` custom metadata / custom-claims marker. The UID derivation is checked again by the Repository before its Firestore transaction.
 - `ownerIds.getOrAllocateForRequest({requestId, normalizedUserId})` must be idempotent for the same request.
 - `crosswalk.createImmutablePair` must atomically enforce uniqueness in both UID and owner_user_id directions. The in-memory pre-check is not a substitute for transactional uniqueness.
 - `adminAuth.assertMasterMfa` must verify a fresh, server-verifiable Master MFA proof; a caller-supplied boolean is not sufficient.

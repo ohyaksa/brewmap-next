@@ -27,7 +27,7 @@ jobs:
       - name: Run Provisioning unit and Firestore Emulator tests
         run: |
           npx --yes firebase-tools@14.22.0 emulators:exec \
-            --only firestore \
+            --only firestore,auth \
             --project demo-brewmap-next \
             --config tools/provisioning/firebase.emulator.json \
             "npm --prefix tools/provisioning test"

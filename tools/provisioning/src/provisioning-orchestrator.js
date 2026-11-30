@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { normalizeUserId, createProvisioningRequestId } from "./identity.js";
+import { normalizeUserId, createProvisioningRequestId, deriveProvisioningAuthUid } from "./identity.js";
 
-const REQUEST_ID_PATTERN = /^prv_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SAFE_ERROR_CODE = /^[A-Z0-9_]{1,64}$/;
 const TEMP_PASSWORD_LENGTH = 6;
 const DEFAULT_LEASE_MS = 60_000;
@@ -18,14 +17,14 @@ function requireFunction(target, method, label) {
   }
 }
 
-function requireAuthUser(user, requestId) {
-  if (!user || typeof user.uid !== "string" || !user.uid ||
-      user.provisioningRequestId !== requestId) {
-    throw fail("AUTH_PROVISIONING_MARKER_MISMATCH");
+function requireAuthUser(user, expectedAuthUid, internalAlias) {
+  if (!user || user.uid !== expectedAuthUid ||
+      user.email !== internalAlias || typeof user.disabled !== "boolean") {
+    throw fail("AUTH_UID_EMAIL_READBACK_MISMATCH");
   }
   return Object.freeze({
     uid: user.uid,
-    provisioningRequestId: user.provisioningRequestId,
+    email: user.email,
     disabled: user.disabled
   });
 }
@@ -103,7 +102,10 @@ export function createProvisioningOrchestrator({
       }
 
       const requestId = input.requestId ?? createRequestId();
-      if (typeof requestId !== "string" || !REQUEST_ID_PATTERN.test(requestId)) {
+      let expectedAuthUid;
+      try {
+        expectedAuthUid = deriveProvisioningAuthUid(requestId);
+      } catch {
         throw fail("REQUEST_ID_FORMAT_INVALID");
       }
 
@@ -175,51 +177,76 @@ export function createProvisioningOrchestrator({
         const claimGeneration = claim.generation;
 
         // External Auth calls are deliberately outside every Firestore transaction.
-        let authUser = await authAdmin.findByEmail(internalAlias);
+        // The deterministic UID is the retry identity; email is a second conflict check.
+        let authUser;
+        try {
+          authUser = await authAdmin.getUserByUid(expectedAuthUid);
+        } catch {
+          throw fail("AUTH_UID_LOOKUP_UNAVAILABLE");
+        }
+
         if (authUser) {
-          authUser = requireAuthUser(authUser, requestId);
+          authUser = requireAuthUser(authUser, expectedAuthUid, internalAlias);
         } else {
+          let aliasOwner;
+          try {
+            aliasOwner = await authAdmin.findByEmail(internalAlias);
+          } catch {
+            throw fail("AUTH_ALIAS_LOOKUP_UNAVAILABLE");
+          }
+          if (aliasOwner) {
+            throw fail(aliasOwner.uid === expectedAuthUid
+              ? "AUTH_UID_READBACK_INCONSISTENT"
+              : "AUTH_ALIAS_UID_CONFLICT");
+          }
+
           let createResult = null;
-          let createError = null;
+          let createError = false;
           try {
             createResult = await authAdmin.createUser({
+              uid: expectedAuthUid,
               email: internalAlias,
               password: input.temporaryPassword,
-              disabled: true,
-              provisioningRequestId: requestId
+              disabled: true
             });
           } catch {
-            // Creation response may be ambiguous. Reconcile by the same alias;
-            // never blindly issue a second create operation.
+            // Creation response may be ambiguous. Read the same expected UID;
+            // never issue a second create for this request.
             createError = true;
           }
 
+          if (createResult?.uid && createResult.uid !== expectedAuthUid) {
+            throw fail("AUTH_CREATE_UID_RECONCILIATION_MISMATCH");
+          }
+
+          let reconciled;
           try {
-            const reconciled = await authAdmin.findByEmail(internalAlias);
-            if (!reconciled) {
-              throw fail(createError ? "AUTH_CREATE_RESPONSE_UNKNOWN" : "AUTH_CREATE_READBACK_UNVERIFIED");
+            reconciled = await authAdmin.getUserByUid(expectedAuthUid);
+          } catch {
+            throw fail("AUTH_CREATE_READBACK_UNKNOWN");
+          }
+          if (!reconciled) {
+            let aliasAfterCreate;
+            try {
+              aliasAfterCreate = await authAdmin.findByEmail(internalAlias);
+            } catch {
+              throw fail("AUTH_CREATE_READBACK_UNKNOWN");
             }
-            authUser = requireAuthUser(reconciled, requestId);
-            if (createResult?.uid && createResult.uid !== authUser.uid) {
-              throw fail("AUTH_CREATE_UID_RECONCILIATION_MISMATCH");
-            }
-          } catch (error) {
-            if (["AUTH_PROVISIONING_MARKER_MISMATCH", "AUTH_CREATE_UID_RECONCILIATION_MISMATCH",
-                 "AUTH_CREATE_RESPONSE_UNKNOWN", "AUTH_CREATE_READBACK_UNVERIFIED"].includes(error?.code)) {
-              throw error;
-            }
+            if (aliasAfterCreate) throw fail("AUTH_ALIAS_UID_CONFLICT");
             throw fail(createError ? "AUTH_CREATE_RESPONSE_UNKNOWN" : "AUTH_CREATE_READBACK_UNVERIFIED");
           }
+          authUser = requireAuthUser(reconciled, expectedAuthUid, internalAlias);
         }
 
-        // AUTH_CREATED + UID: Repository performs a second trusted UID/request
-        // provenance check before opening its transaction.
+        // Repository independently checks the UID derivation and performs a trusted
+        // Auth readback verification before its transaction starts.
         await repository.recordAuthCreated({
           ownerUserId,
           requestId,
           leaseOwnerId,
           claimGeneration,
-          authUid: authUser.uid
+          authUid: authUser.uid,
+          internalAlias
         });
 
         // T2: Crosswalk, Parent auth_uid and Request status commit atomically.
@@ -245,8 +272,9 @@ export function createProvisioningOrchestrator({
         let currentAuthUser;
         try {
           currentAuthUser = requireAuthUser(
-            await authAdmin.getUserByUid(authUser.uid),
-            requestId
+            await authAdmin.getUserByUid(expectedAuthUid),
+            expectedAuthUid,
+            internalAlias
           );
         } catch {
           throw fail("AUTH_ENABLE_STATE_UNVERIFIED");
@@ -265,8 +293,9 @@ export function createProvisioningOrchestrator({
         let enabledUser;
         try {
           enabledUser = requireAuthUser(
-            await authAdmin.getUserByUid(authUser.uid),
-            requestId
+            await authAdmin.getUserByUid(expectedAuthUid),
+            expectedAuthUid,
+            internalAlias
           );
         } catch {
           throw fail("AUTH_ENABLE_RESULT_UNKNOWN");
@@ -283,7 +312,8 @@ export function createProvisioningOrchestrator({
           requestId,
           leaseOwnerId,
           claimGeneration,
-          authUid: authUser.uid
+          authUid: authUser.uid,
+          internalAlias
         });
         if (!result || (result.completed !== true && result.replay !== true)) {
           throw fail("PROVISIONING_COMPLETION_UNVERIFIED");

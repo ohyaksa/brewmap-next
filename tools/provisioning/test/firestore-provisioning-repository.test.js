@@ -2,12 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Firestore, FieldValue, Timestamp } from "@google-cloud/firestore";
 import { createFirestoreProvisioningRepository } from "../src/firestore-provisioning-repository.js";
+import { deriveProvisioningAuthUid } from "../src/identity.js";
 
 const PROJECT = "demo-brewmap-next";
 const OWNER = "usr1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const REQUEST = "prv_11111111-1111-4111-8111-111111111111";
-const AUTH_UID = "synthetic-auth-uid";
-const OTHER_AUTH_UID = "other-synthetic-auth-uid";
+const AUTH_UID = deriveProvisioningAuthUid(REQUEST);
+const OTHER_AUTH_UID = deriveProvisioningAuthUid("prv_33333333-3333-4333-8333-333333333333");
+const INTERNAL_ALIAS = "user123@example.invalid";
 const NOW = 1_800_000_000_000;
 let firestore;
 
@@ -59,7 +61,7 @@ async function seed({ status = "REQUESTED", generation = 0, leaseOwner = null, e
   const { account, request } = refs();
   await firestore.runTransaction(async tx => {
     tx.create(account, {
-      owner_user_id: OWNER, canonical_user_id: "user123", internal_alias: "synthetic-only",
+      owner_user_id: OWNER, canonical_user_id: "user123", internal_alias: INTERNAL_ALIAS,
       account_lifecycle_status: "PENDING_ACTIVATION", auth_uid: null, actor_id: null,
       active_provisioning_request_id: REQUEST,
       provisioning_lease_owner_id: leaseOwner,
@@ -134,7 +136,7 @@ test("T0 rejects a second request while the Parent lock is unresolved", async ()
   await assert.rejects(() => repository(counter).createOrReadRequest({
     ownerUserId: OWNER,
     canonicalUserId: "user123",
-    internalAlias: "synthetic-only",
+    internalAlias: INTERNAL_ALIAS,
     requestId: "prv_22222222-2222-4222-8222-222222222222"
   }), /ACCOUNT_HAS_UNRESOLVED_PROVISIONING_REQUEST/);
   assert.equal(counter.writeCount, 0);
@@ -150,7 +152,7 @@ test("AUTH_CREATED UID is verified outside Firestore and saved under the current
       verifierCalls += 1;
       assert.equal(input.authUid, AUTH_UID);
       assert.equal(input.requestId, REQUEST);
-      return { verified: true, authUid: AUTH_UID, provisioningRequestId: REQUEST };
+      return { verified: true, authUid: AUTH_UID, email: INTERNAL_ALIAS, disabled: true };
     }
   });
   const result = await repo.recordAuthCreated({
@@ -158,7 +160,8 @@ test("AUTH_CREATED UID is verified outside Firestore and saved under the current
     requestId: REQUEST,
     leaseOwnerId: "worker-A",
     claimGeneration: 1,
-    authUid: AUTH_UID
+    authUid: AUTH_UID,
+    internalAlias: INTERNAL_ALIAS
   });
   assert.deepEqual(result, { recorded: true, replay: false });
   assert.equal(verifierCalls, 1);
@@ -168,6 +171,29 @@ test("AUTH_CREATED UID is verified outside Firestore and saved under the current
   assert.equal(state.request.status, "AUTH_CREATED");
   assert.equal(state.request.auth_uid, AUTH_UID);
   assert.equal(state.account.auth_uid, null);
+});
+
+test("AUTH_CREATED rejects a UID not deterministically derived from the Request ID before Auth verifier or transaction", async () => {
+  await seed({ generation: 1, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  let verifierCalls = 0;
+  const counter = { writeCount: 0, transactionEntryCount: 0 };
+  const repo = repository(counter, {
+    verifyAuthUidForRequest: async () => {
+      verifierCalls += 1;
+      return { verified: true, authUid: OTHER_AUTH_UID, email: INTERNAL_ALIAS, disabled: true };
+    }
+  });
+  await assert.rejects(() => repo.recordAuthCreated({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-A",
+    claimGeneration: 1,
+    authUid: OTHER_AUTH_UID,
+    internalAlias: INTERNAL_ALIAS
+  }), /AUTH_UID_REQUEST_DERIVATION_MISMATCH/);
+  assert.equal(verifierCalls, 0);
+  assert.equal(counter.transactionEntryCount, 0);
+  assert.equal(counter.writeCount, 0);
 });
 
 test("AUTH_CREATED is an exact no-write replay after T2 Crosswalk commit", async () => {
@@ -184,9 +210,11 @@ test("AUTH_CREATED is an exact no-write replay after T2 Crosswalk commit", async
   const counter = { writeCount: 0 };
   const repo = repository(counter, {
     verifyAuthUidForRequest: async input => ({
-      verified: input.authUid === AUTH_UID && input.requestId === REQUEST,
+      verified: input.authUid === AUTH_UID && input.requestId === REQUEST &&
+        input.internalAlias === INTERNAL_ALIAS,
       authUid: AUTH_UID,
-      provisioningRequestId: REQUEST
+      email: INTERNAL_ALIAS,
+      disabled: true
     })
   });
   const result = await repo.recordAuthCreated({
@@ -194,7 +222,8 @@ test("AUTH_CREATED is an exact no-write replay after T2 Crosswalk commit", async
     requestId: REQUEST,
     leaseOwnerId: "worker-A",
     claimGeneration: 2,
-    authUid: AUTH_UID
+    authUid: AUTH_UID,
+    internalAlias: INTERNAL_ALIAS
   });
   assert.deepEqual(result, { recorded: false, replay: true });
   assert.equal(counter.writeCount, 0);
@@ -207,14 +236,15 @@ test("AUTH_CREATED rejects unverified UID before Firestore transaction entry", a
   await seed({ generation: 1, leaseOwner: "worker-A", expires: NOW + 60_000 });
   const counter = { writeCount: 0, transactionEntryCount: 0 };
   const repo = repository(counter, {
-    verifyAuthUidForRequest: async () => ({ verified: false, authUid: null, provisioningRequestId: null })
+    verifyAuthUidForRequest: async () => ({ verified: false, authUid: null, email: null, disabled: null })
   });
   await assert.rejects(() => repo.recordAuthCreated({
     ownerUserId: OWNER,
     requestId: REQUEST,
     leaseOwnerId: "worker-A",
     claimGeneration: 1,
-    authUid: AUTH_UID
+    authUid: AUTH_UID,
+    internalAlias: INTERNAL_ALIAS
   }), /AUTH_UID_REQUEST_PROVENANCE_UNVERIFIED/);
   assert.equal(counter.transactionEntryCount, 0);
   assert.equal(counter.writeCount, 0);
@@ -304,12 +334,13 @@ test("stale worker cannot replay AUTH_CREATED after a newer lease takeover", asy
   const counter = { writeCount: 0 };
   const repo = repository(counter, {
     verifyAuthUidForRequest: async () => ({
-      verified: true, authUid: AUTH_UID, provisioningRequestId: REQUEST
+      verified: true, authUid: AUTH_UID, email: INTERNAL_ALIAS, disabled: true
     })
   });
   await assert.rejects(() => repo.recordAuthCreated({
     ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
-    claimGeneration: 2, authUid: AUTH_UID
+    claimGeneration: 2, authUid: AUTH_UID,
+    internalAlias: INTERNAL_ALIAS
   }), /LEASE_FENCE_MISMATCH/);
   assert.equal(counter.writeCount, 0);
 });
@@ -412,7 +443,7 @@ test("completeProvisioning atomically commits ACTIVE, COMPLETED and Parent lock 
       verifierCalls += 1;
       assert.equal(input.authUid, AUTH_UID);
       assert.equal(input.requestId, REQUEST);
-      return { verified: true, enabled: true, authUid: AUTH_UID, provisioningRequestId: REQUEST };
+      return { verified: true, enabled: true, authUid: AUTH_UID, email: INTERNAL_ALIAS };
     }
   });
   const result = await repo.completeProvisioning({
@@ -420,7 +451,8 @@ test("completeProvisioning atomically commits ACTIVE, COMPLETED and Parent lock 
     requestId: REQUEST,
     leaseOwnerId: "worker-A",
     claimGeneration: 5,
-    authUid: AUTH_UID
+    authUid: AUTH_UID,
+    internalAlias: INTERNAL_ALIAS
   });
   assert.deepEqual(result, { completed: true, replay: false });
   assert.equal(verifierCalls, 1);
@@ -439,14 +471,15 @@ test("completeProvisioning refuses unknown Auth enabled state before transaction
   await seed({ status: "CROSSWALK_CREATED", generation: 5, leaseOwner: "worker-A", expires: NOW + 60_000 });
   const counter = { writeCount: 0, transactionEntryCount: 0 };
   const repo = repository(counter, {
-    verifyAuthEnabled: async () => ({ verified: false, enabled: false, authUid: null, provisioningRequestId: null })
+    verifyAuthEnabled: async () => ({ verified: false, enabled: false, authUid: null, email: null })
   });
   await assert.rejects(() => repo.completeProvisioning({
     ownerUserId: OWNER,
     requestId: REQUEST,
     leaseOwnerId: "worker-A",
     claimGeneration: 5,
-    authUid: AUTH_UID
+    authUid: AUTH_UID,
+    internalAlias: INTERNAL_ALIAS
   }), /AUTH_ENABLED_STATE_UNVERIFIED/);
   assert.equal(counter.transactionEntryCount, 0);
   assert.equal(counter.writeCount, 0);
