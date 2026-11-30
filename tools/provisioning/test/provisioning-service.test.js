@@ -259,7 +259,7 @@ function makeAdapters({
 
 const input = (requestId, extra = {}) => ({
   userId: "User123",
-  aliasDomain: "auth.fixture.test",
+  aliasDomain: "auth.fixture.com",
   actorId: "master-1",
   mfaProof: "verified-mfa",
   temporaryPassword: "123456",
