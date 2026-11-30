@@ -5,6 +5,7 @@ import { createFirestoreProvisioningRepository } from "../src/firestore-provisio
 
 const PROJECT = "demo-brewmap-next";
 const OWNER = "usr1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const OTHER_OWNER = "usr1_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB";
 const REQUEST = "prv_11111111-1111-4111-8111-111111111111";
 const NOW = 1_800_000_000_000;
 let firestore;
@@ -22,6 +23,7 @@ function repository(counter = null, options = {}) {
   } = options;
   const countedFirestore = counter ? {
     doc: (...args) => firestore.doc(...args),
+    collectionGroup: (...args) => firestore.collectionGroup(...args),
     runTransaction: (work) => {
       counter.transactionEntryCount = (counter.transactionEntryCount || 0) + 1;
       return firestore.runTransaction((tx) => work(new Proxy(tx, {
@@ -88,6 +90,7 @@ test.beforeEach(async () => {
   // Request and Crosswalk state so one case cannot leak into the next.
   if (firestore) {
     await firestore.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
+    await firestore.recursiveDelete(firestore.doc("user_accounts/" + OTHER_OWNER));
     await firestore.recursiveDelete(firestore.doc("identity_crosswalks/uid-a"));
   }
 });
@@ -121,6 +124,22 @@ test("T0 createOrReadRequest atomically creates Parent and Request, then exact r
   assert.equal(replay.replayed, true);
   assert.equal(replay.request.requestId, REQUEST);
   assert.equal(counter.writeCount, 2);
+});
+
+test("T0 rejects a globally reused Request ID under a different Owner ID", async () => {
+  await repository().createOrReadRequest({
+    canonicalUserId: "user123", internalAlias: "synthetic-only", requestId: REQUEST
+  });
+  const counter = { writeCount: 0 };
+  const repo = repository(counter, {
+    ownerUserIdFromCanonicalUserId: async ({ canonicalUserId }) =>
+      canonicalUserId === "user123" ? OWNER : OTHER_OWNER
+  });
+  await assert.rejects(() => repo.createOrReadRequest({
+    canonicalUserId: "user456", internalAlias: "synthetic-only", requestId: REQUEST
+  }), /REQUEST_ID_REUSED_FOR_DIFFERENT_USER/);
+  assert.equal(counter.writeCount, 0);
+  assert.equal((await firestore.doc("user_accounts/" + OTHER_OWNER).get()).exists, false);
 });
 
 test("T0 rejects Request ID reuse for a different canonical user", async () => {
