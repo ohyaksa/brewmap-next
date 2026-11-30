@@ -100,7 +100,7 @@ export default function RecipesPage() {
           <div className="recipe-metrics"><div><small>원두량</small><strong>{numberLabel(latest.doseG, "g")}</strong></div><div><small>접촉수량</small><strong>{numberLabel(latest.contactWaterG, "g")}</strong></div><div><small>추출 시간</small><strong>{numberLabel(latest.brewTimeSeconds, "초")}</strong></div></div>
           <p className="detail-note">{latest.brewMethod} · 물 {numberLabel(latest.waterTempC, "°C")} · 그라인더 {latest.grinderSetting || "—"} {latest.grinderScale}</p>
           <button type="button" className="secondary-action" onClick={() => beginVersion(selected)}>새 버전 만들기</button>
-          <div className="version-history"><strong>버전 이력</strong>{selected.versions.map((version) => <div key={version.id}><span>v{version.versionNo}</span><small>{new Date(version.publishedAt).toLocaleString("ko-KR")}</small><em>발행됨 · 수정 불가</em></div>)}</div>
+          <div className="version-history" aria-label="RecipeVersion 발행 이력"><strong>버전 이력 <span className="history-count">{selected.versions.length}개</span></strong>{[...selected.versions].reverse().map((version, index) => <div className="version-history-row" key={version.id}><span>v{version.versionNo}</span><small><time dateTime={version.publishedAt}>{new Date(version.publishedAt).toLocaleString("ko-KR")}</time><span className="version-spec">{version.doseG}g 원두 · 물 {version.contactWaterG}g · {version.brewMethod}</span></small><em>{index === 0 ? "현재 버전" : "이전 버전 · 수정 불가"}</em></div>)}</div>
         </div>}
       </section>
       {editing && <section className="data-panel">
