@@ -43,3 +43,8 @@ Never place Admin SDK credentials or service-account private keys in Vite enviro
 ## Repository visibility
 
 This repository is intentionally **Public**, as confirmed by the project owner on 2026-11-30. Do not commit secrets or personal data.
+
+
+## Legacy Hosting placeholder
+
+The original `public/index.html` is retained unchanged for source-history safety. Vite's `publicDir` is disabled in this foundation slice so that the legacy Firebase placeholder cannot overwrite the new application entry in `dist/index.html`. Static asset migration will be handled separately.
