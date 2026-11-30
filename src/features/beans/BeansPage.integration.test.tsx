@@ -64,7 +64,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
 
     fireEvent.change(screen.getByLabelText(/구매량/), { target: { value: "-1" } });
     fireEvent.click(screen.getByRole("button", { name: "구매 이력 저장" }));
-    expect(await screen.findByText("구매일과 0보다 큰 구매량을 입력해 주세요.")).toBeInTheDocument();
+    expect(await screen.findByText("구매일과 0보다 큰 구매량을 입력해 주세요.")).not.toBeNull();
     expect(repository.createPurchase).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByLabelText(/구매량/), { target: { value: "200" } });
