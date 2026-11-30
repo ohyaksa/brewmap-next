@@ -103,7 +103,7 @@ service cloud.firestore {
       allow create: if ownsCreate(uid)
         && request.resource.data.id == recipeId
         && request.resource.data.nextVersionNumber == 2;
-      allow update: if ownsExisting(uid)
+      allow update: if ownsExisting(uid, recipePath(uid, recipeId))
         && request.resource.data.ownerUserId == mappedOwner(uid)
         && request.resource.data.id == resource.data.id
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["nextVersionNumber"])
