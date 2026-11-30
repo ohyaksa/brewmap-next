@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import Ajv2020 from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
 import { Firestore, FieldValue, Timestamp } from "@google-cloud/firestore";
 import { createFirestoreProvisioningRepository } from "../src/firestore-provisioning-repository.js";
 
@@ -9,6 +13,29 @@ const REQUEST = "prv_11111111-1111-4111-8111-111111111111";
 const AUTH_UID = "synthetic-auth-uid";
 const OTHER_AUTH_UID = "other-synthetic-auth-uid";
 const NOW = 1_800_000_000_000;
+const sidecarSchemaPath = new URL("../../../docs/contracts/platform-support-identity-sidecar-schema-1.0-draft.json", import.meta.url);
+const sidecarSchema = JSON.parse(await readFile(fileURLToPath(sidecarSchemaPath), "utf8"));
+const sidecarAjv = new Ajv2020({ allErrors: true, strict: false });
+addFormats(sidecarAjv);
+const validateSidecarRecord = sidecarAjv.compile(sidecarSchema);
+
+function toSidecarJson(value) {
+  if (value instanceof Timestamp) return value.toDate().toISOString();
+  if (Array.isArray(value)) return value.map(toSidecarJson);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, toSidecarJson(item)]));
+  }
+  return value;
+}
+
+function assertSidecarRecord(recordType, record) {
+  const envelope = { record_type: recordType, record: toSidecarJson(record) };
+  assert.equal(
+    validateSidecarRecord(envelope),
+    true,
+    JSON.stringify(validateSidecarRecord.errors),
+  );
+}
 let firestore;
 
 function refs() {
@@ -55,12 +82,12 @@ function repository(counter = null, options = {}) {
     verifyAuthEnabled
   });
 }
-async function seed({ status = "REQUESTED", generation = 0, leaseOwner = null, expires = null } = {}) {
+async function seed({ status = "REQUESTED", lifecycleStatus = "PENDING_ACTIVATION", generation = 0, leaseOwner = null, expires = null } = {}) {
   const { account, request } = refs();
   await firestore.runTransaction(async tx => {
     tx.create(account, {
-      owner_user_id: OWNER, canonical_user_id: "user123", internal_alias: "synthetic-only",
-      account_lifecycle_status: "PENDING_ACTIVATION", auth_uid: null, actor_id: null,
+      owner_user_id: OWNER, canonical_user_id: "user123", internal_alias: "user123@example.invalid",
+      account_lifecycle_status: lifecycleStatus, auth_uid: null, actor_id: null,
       active_provisioning_request_id: REQUEST,
       provisioning_lease_owner_id: leaseOwner,
       provisioning_lease_expires_at: expires === null ? null : Timestamp.fromMillis(expires),
@@ -127,6 +154,138 @@ test("T0 creates USER_ACCOUNT and REQUESTED child atomically, then exact replay 
   assert.equal(replayCounter.writeCount, 0);
 });
 
+test("Repository T0/T2 persisted records conform to the pinned Sidecar JSON Schema", async () => {
+  const repo = repository(null, {
+    verifyAuthUidForRequest: async ({ authUid, requestId }) => ({
+      verified: authUid === AUTH_UID && requestId === REQUEST,
+      authUid,
+      provisioningRequestId: requestId,
+    }),
+  });
+  await repo.createOrReadRequest({
+    ownerUserId: OWNER,
+    canonicalUserId: "user123",
+    internalAlias: "user123@example.invalid",
+    requestId: REQUEST,
+  });
+
+  let state = await readState();
+  assertSidecarRecord("USER_ACCOUNT", state.account);
+  assertSidecarRecord("PROVISIONING_REQUEST", state.request);
+
+  const claim = await repo.claim({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-schema",
+    leaseMs: 30_000,
+  });
+  assert.equal(claim.acquired, true);
+  await repo.recordAuthCreated({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-schema",
+    claimGeneration: claim.generation,
+    authUid: AUTH_UID,
+  });
+  await repo.persistAuthUidAndCrosswalk({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-schema",
+    claimGeneration: claim.generation,
+    authUid: AUTH_UID,
+  });
+
+  state = await readState();
+  assertSidecarRecord("USER_ACCOUNT", state.account);
+  assertSidecarRecord("PROVISIONING_REQUEST", state.request);
+  const crosswalk = await firestore.doc("identity_crosswalks/" + AUTH_UID).get();
+  assertSidecarRecord("IDENTITY_CROSSWALK", crosswalk.data());
+});
+
+test("T0 rejects malformed internal_alias before Firestore transaction entry", async () => {
+  const invalidAliases = [
+    "",
+    "synthetic-only",
+    "user123@",
+    "@example.invalid",
+    "user 123@example.invalid",
+    "user123@@example.invalid",
+    "user123@example..invalid",
+    "user123@-example.invalid",
+  ];
+  for (const internalAlias of invalidAliases) {
+    const counter = { writeCount: 0, transactionEntryCount: 0 };
+    await assert.rejects(() => repository(counter).createOrReadRequest({
+      ownerUserId: OWNER,
+      canonicalUserId: "user123",
+      internalAlias,
+      requestId: REQUEST,
+    }), /INTERNAL_ALIAS_FORMAT_INVALID/);
+    assert.equal(counter.transactionEntryCount, 0);
+    assert.equal(counter.writeCount, 0);
+  }
+});
+
+test("T0 rejects stored internal_alias that no longer conforms to the Sidecar field contract", async () => {
+  await seed();
+  const { account } = refs();
+  await account.update({ internal_alias: "synthetic-only" });
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).createOrReadRequest({
+    ownerUserId: OWNER,
+    canonicalUserId: "user123",
+    internalAlias: "user123@example.invalid",
+    requestId: REQUEST,
+  }), /INTERNAL_ALIAS_FORMAT_INVALID/);
+  assert.equal(counter.writeCount, 0);
+});
+
+test("T0 rejects unknown Sidecar Provisioning Request status before returning replay", async () => {
+  await seed({ status: "UNKNOWN" });
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).createOrReadRequest({
+    ownerUserId: OWNER,
+    canonicalUserId: "user123",
+    internalAlias: "user123@example.invalid",
+    requestId: REQUEST,
+  }), /PROVISIONING_REQUEST_STATUS_INVALID/);
+  assert.equal(counter.writeCount, 0);
+});
+
+test("T0 rejects unknown Sidecar account lifecycle status before returning replay", async () => {
+  await seed({ lifecycleStatus: "SUSPENDED" });
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).createOrReadRequest({
+    ownerUserId: OWNER,
+    canonicalUserId: "user123",
+    internalAlias: "user123@example.invalid",
+    requestId: REQUEST,
+  }), /ACCOUNT_LIFECYCLE_STATUS_INVALID/);
+  assert.equal(counter.writeCount, 0);
+});
+
+test("Claim rejects unknown persisted Request and Lifecycle values before any write", async () => {
+  for (const fixture of [
+    { status: "NOT_A_SCHEMA_STATUS", lifecycleStatus: "PENDING_ACTIVATION" },
+    { status: "REQUESTED", lifecycleStatus: "SUSPENDED" },
+  ]) {
+    // This loop contains multiple fixtures within one Node test; isolate their
+    // deterministic document IDs just as the top-level beforeEach does.
+    await firestore.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
+    await firestore.doc("identity_crosswalks/" + AUTH_UID).delete();
+    await firestore.doc("identity_crosswalks/" + OTHER_AUTH_UID).delete();
+    await seed(fixture);
+    const counter = { writeCount: 0 };
+    await assert.rejects(() => repository(counter).claim({
+      ownerUserId: OWNER,
+      requestId: REQUEST,
+      leaseOwnerId: "worker-A",
+      leaseMs: 30_000,
+    }), /(?:PROVISIONING_REQUEST_STATUS_INVALID|ACCOUNT_LIFECYCLE_STATUS_INVALID)/);
+    assert.equal(counter.writeCount, 0);
+  }
+});
+
 test("T0 rejects a second request while the Parent lock is unresolved", async () => {
   await seed();
   const before = await readState();
@@ -134,7 +293,7 @@ test("T0 rejects a second request while the Parent lock is unresolved", async ()
   await assert.rejects(() => repository(counter).createOrReadRequest({
     ownerUserId: OWNER,
     canonicalUserId: "user123",
-    internalAlias: "synthetic-only",
+    internalAlias: "user123@example.invalid",
     requestId: "prv_22222222-2222-4222-8222-222222222222"
   }), /ACCOUNT_HAS_UNRESOLVED_PROVISIONING_REQUEST/);
   assert.equal(counter.writeCount, 0);

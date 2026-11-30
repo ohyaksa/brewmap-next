@@ -3,6 +3,13 @@ const OWNER_USER_ID_PATTERN = /^usr1_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 const REQUEST_ID_PATTERN = /^prv_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const CANONICAL_USER_ID_PATTERN = /^[a-z0-9]{4,24}$/;
 const TERMINAL = new Set(["FAILED", "COMPLETED"]);
+const ACCOUNT_LIFECYCLE_STATUSES = new Set([
+  "PENDING_ACTIVATION", "ACTIVATING", "ACTIVE"
+]);
+const PROVISIONING_REQUEST_STATUSES = new Set([
+  "REQUESTED", "AUTH_CREATED", "CROSSWALK_CREATED", "PARTIAL",
+  "RESPONSE_UNKNOWN", "FAILED", "COMPLETED"
+]);
 const ALLOWED_TO_FAILED = new Set(["REQUESTED", "AUTH_CREATED", "PARTIAL", "RESPONSE_UNKNOWN"]);
 
 function isWellFormedUtf16(value) {
@@ -94,6 +101,44 @@ function requiredText(value, code) {
   return value;
 }
 
+function assertAccountLifecycleStatus(value) {
+  if (typeof value !== "string" || !ACCOUNT_LIFECYCLE_STATUSES.has(value)) {
+    throw new Error("ACCOUNT_LIFECYCLE_STATUS_INVALID");
+  }
+  return value;
+}
+
+function assertProvisioningRequestStatus(value) {
+  if (typeof value !== "string" || !PROVISIONING_REQUEST_STATUSES.has(value)) {
+    throw new Error("PROVISIONING_REQUEST_STATUS_INVALID");
+  }
+  return value;
+}
+
+function assertInternalAlias(value) {
+  const alias = requiredText(value, "INTERNAL_ALIAS_FORMAT_INVALID");
+  const at = alias.indexOf("@");
+  if (alias.length < 3 || at < 1 || at !== alias.lastIndexOf("@")) {
+    throw new Error("INTERNAL_ALIAS_FORMAT_INVALID");
+  }
+
+  // Sidecar internal_alias is a system-generated ASCII mailbox. Keep the
+  // persisted value aligned with JSON Schema format=email without accepting
+  // whitespace, quoted/comment syntax, malformed labels, or empty components.
+  const local = alias.slice(0, at);
+  const domain = alias.slice(at + 1);
+  const localPattern = /^[A-Za-z0-9.!#$%&'*+/=?^`{|}~-]+$/;
+  const domainLabelPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+  const labels = domain.split(".");
+  if (local.length > 64 || !localPattern.test(local) ||
+      local.startsWith(".") || local.endsWith(".") || local.includes("..") ||
+      domain.length > 253 || labels.length === 0 ||
+      labels.some(label => !domainLabelPattern.test(label))) {
+    throw new Error("INTERNAL_ALIAS_FORMAT_INVALID");
+  }
+  return alias;
+}
+
 function requiredGeneration(value) {
   if (!Number.isSafeInteger(value) || value < 0) throw new TypeError("LEASE_GENERATION_INVALID");
   return value;
@@ -176,6 +221,11 @@ export function createFirestoreProvisioningRepository({
       const account = parentSnap.data();
       const request = requestSnap.data();
       assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      assertAccountLifecycleStatus(account.account_lifecycle_status);
+      assertProvisioningRequestStatus(request.status);
+      if (!TERMINAL.has(request.status) && account.account_lifecycle_status === "ACTIVE") {
+        throw new Error("REQUEST_ACCOUNT_LIFECYCLE_CONFLICT");
+      }
       if (TERMINAL.has(request.status)) {
         return { acquired: false, reasonCode: "REQUEST_TERMINAL", request };
       }
@@ -328,7 +378,7 @@ export function createFirestoreProvisioningRepository({
     assertCanonicalOwnerUserId(ownerUserId);
     assertCanonicalUserId(canonicalUserId);
     assertProvisioningRequestId(requestId);
-    requiredText(internalAlias, "INTERNAL_ALIAS_REQUIRED");
+    assertInternalAlias(internalAlias);
 
     const parent = accountRef(ownerUserId);
     const child = requestRef(ownerUserId, requestId);
@@ -372,6 +422,8 @@ export function createFirestoreProvisioningRepository({
         return { created: true, replay: false, account: newAccount, request: newRequest };
       }
 
+      assertAccountLifecycleStatus(account.account_lifecycle_status);
+      assertInternalAlias(account.internal_alias);
       if (account.owner_user_id !== ownerUserId ||
           account.canonical_user_id !== canonicalUserId ||
           account.internal_alias !== internalAlias) {
@@ -379,6 +431,7 @@ export function createFirestoreProvisioningRepository({
       }
 
       if (request) {
+        assertProvisioningRequestStatus(request.status);
         assertParentRequestIdentity(account, request, { ownerUserId, requestId });
         if (request.canonical_user_id !== canonicalUserId) {
           throw new Error("REQUEST_IMMUTABLE_IDENTITY_CONFLICT");
