@@ -14,16 +14,26 @@ async function verifyRenderer(page, label) {
   , null, { timeout: 5000 });
   const feature = page.locator(".bm-motion");
   await feature.waitFor({ state: "visible", timeout: 5000 });
-  const canvas = page.locator('canvas[aria-label="BrewMotion 3D 브루잉 장면"]');
+  const canvas = page.locator(".bm-motion-stage canvas");
   const canvasCount = await canvas.count();
   if (canvasCount !== 1) {
+    const inventory = await page.locator("canvas").evaluateAll(nodes =>
+      nodes.map(node => ({
+        ariaLabel: node.getAttribute("aria-label"),
+        className: node.className,
+        width: node.width,
+        height: node.height
+      }))
+    );
     throw new Error(
-      `${label}: BrewMotion route mounted without the expected canvas. ` +
+      `${label}: BrewMotion route mounted without exactly one scene canvas. ` +
       `heading=${await page.locator(".page-heading h1").textContent()}, ` +
-      `featureCount=${await feature.count()}, body=${(await page.locator("body").innerText()).slice(0, 1800)}`
+      `featureCount=${await feature.count()}, canvases=${JSON.stringify(inventory)}, ` +
+      `body=${(await page.locator("body").innerText()).slice(0, 1200)}`
     );
   }
   await canvas.waitFor({ state: "visible", timeout: 10000 });
+  assert.equal(await canvas.getAttribute("aria-label"), "BrewMotion 3D 브루잉 장면");
   await page.waitForFunction(() => {
     const status = document.querySelector(".bm-motion-status")?.textContent ?? "";
     return status.includes("렌더링 중") || status.includes("준비 완료") || status.includes("초기화 실패");
