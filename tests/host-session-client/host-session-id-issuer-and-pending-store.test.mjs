@@ -274,6 +274,30 @@ test("Pending store survives store recreation and lists PREPARED / SUBMITTED for
   await restarted.close();
 });
 
+
+test("Pending recovery fails closed when the stored request fingerprint is corrupt", async () => {
+  const indexedDBProvider = new FakeIndexedDB();
+  const store = createIndexedDbHostCreatePendingStore({
+    indexedDBProvider,
+    cryptoProvider: webcrypto,
+    now: () => 1000,
+  });
+  const prepared = await store.prepare({
+    sessionId: "bs_" + uuidA,
+    operationId: "op_" + uuidB,
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+  const rows = indexedDBProvider.databases
+    .get("brewmap-host-operations")
+    .stores.get("pending_host_creates");
+  const corrupted = clone(rows.get(prepared.record.sessionId));
+  corrupted.requestPayload.sessionDraft.brew_type = "AEROPRESS";
+  rows.set(prepared.record.sessionId, corrupted);
+
+  await assert.rejects(store.listRecoverable(), /HOST_CREATE_PENDING_FINGERPRINT_MISMATCH/);
+  await store.close();
+});
+
 test("Pending store rejects owner injection, non-JSON payloads and unavailable fingerprint crypto", async () => {
   const { store } = createStore();
   await assert.rejects(store.prepare({
