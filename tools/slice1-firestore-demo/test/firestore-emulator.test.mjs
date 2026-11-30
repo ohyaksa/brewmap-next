@@ -1,103 +1,245 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { initializeTestEnvironment, assertFails } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
+import { initializeApp } from "firebase/app";
+import {
+  connectAuthEmulator, createUserWithEmailAndPassword, getAuth
+} from "firebase/auth";
+import {
+  connectFirestoreEmulator, doc, getDoc, getFirestore, setDoc, updateDoc
+} from "firebase/firestore";
 import { createSlice1DemoRepository } from "../src/demo-firestore-repository.mjs";
+import { createSlice1DomainRuntime } from "../src/create-slice1-domain-runtime.mjs";
 
 const projectId = "demo-brewmap-next";
+const config = {
+  apiKey: "demo-api-key", authDomain: "localhost", projectId,
+  appId: "1:123456789:web:brewmap-integration-test"
+};
 let env;
+let authApp;
+let auth;
+let authenticatedDb;
+
 before(async () => {
   env = await initializeTestEnvironment({
     projectId,
     firestore: { rules: await readFile(new URL("../firestore.rules", import.meta.url), "utf8") }
   });
+  authApp = initializeApp(config, "slice1-auth-test");
+  auth = getAuth(authApp);
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  authenticatedDb = getFirestore(authApp);
+  connectFirestoreEmulator(authenticatedDb, "127.0.0.1", 8080);
 });
-after(async () => { await env?.cleanup(); });
+after(async () => {
+  await env?.cleanup();
+  await authApp?.delete();
+});
 
-test("BeanMaster owner CRUD and stable idempotent create", async () => {
+async function seedIdentity(authUid, ownerUserId, lifecycleStatus = "ACTIVE", extraCrosswalks = []) {
+  await env.withSecurityRulesDisabled(async (context) => {
+    const adminDb = context.firestore();
+    await setDoc(doc(adminDb, "demoIdentityCrosswalk", authUid), { authUid, ownerUserId });
+    await setDoc(doc(adminDb, "demoUserAccounts", ownerUserId), { ownerUserId, lifecycleStatus });
+    for (const row of extraCrosswalks) {
+      await setDoc(doc(adminDb, "demoIdentityCrosswalk", row.documentId), {
+        authUid: row.authUid,
+        ownerUserId: row.ownerUserId
+      });
+    }
+  });
+}
+function testDb(uid) {
+  return env.authenticatedContext(uid).firestore();
+}
+function createDomain(uid, db = testDb(uid)) {
+  return createSlice1DomainRuntime({ db }).forAuthUid(uid);
+}
+async function createAuthEmulatorUser() {
+  const suffix = randomUUID();
+  const credential = await createUserWithEmailAndPassword(
+    auth,
+    "slice1-" + suffix + "@example.test",
+    "LocalTest!2026"
+  );
+  return credential.user.uid;
+}
+
+test("BeanMaster demo fixture retains idempotent create and owner-scoped reads", async () => {
   await env.clearFirestore();
-  const uid = "slice1-user-a";
-  const db = env.authenticatedContext(uid).firestore();
+  const uid = "slice1-legacy-bean-user";
+  await seedIdentity(uid, uid);
+  const db = testDb(uid);
   const repo = createSlice1DemoRepository({ db, authUid: uid });
-  const input = { id: "bean-001", canonicalName: "Ethiopia Guji", createdAt: "2026-11-30T10:00:00.000Z" };
+  const input = {
+    id: "bean-001", canonicalName: "Ethiopia Guji",
+    createdAt: "2026-11-30T10:00:00.000Z"
+  };
   const first = await repo.createBeanMaster(input);
   const replay = await repo.createBeanMaster(input);
   assert.equal(first.replay, false);
   assert.equal(replay.replay, true);
   assert.equal((await repo.get("BeanMaster", "bean-001")).canonicalName, "Ethiopia Guji");
   assert.equal((await repo.list("BeanMaster")).length, 1);
-  await assert.rejects(repo.createBeanMaster({ ...input, canonicalName: "Different payload" }), /DEMO_IDEMPOTENCY_CONFLICT/);
+  await assert.rejects(
+    repo.createBeanMaster({ ...input, canonicalName: "Different payload" }),
+    /DEMO_IDEMPOTENCY_CONFLICT/
+  );
 });
 
-test("Firestore Rules prevent another Auth UID from reading or forging owner scope", async () => {
+test("Firestore Rules deny unauthenticated access and another Auth UID cannot read/forge owner data", async () => {
   await env.clearFirestore();
-  const owner = "slice1-owner";
-  const attacker = "slice1-attacker";
-  const ownerDb = env.authenticatedContext(owner).firestore();
-  const ownerRepo = createSlice1DemoRepository({ db: ownerDb, authUid: owner });
-  await ownerRepo.createBeanMaster({ id: "private-bean", canonicalName: "Private bean", createdAt: "2026-11-30T10:00:00.000Z" });
+  const ownerUid = "slice1-rules-owner";
+  await seedIdentity(ownerUid, "internal-owner-100");
+  const ownerRepo = createSlice1DemoRepository({ db: testDb(ownerUid), authUid: ownerUid });
+  await ownerRepo.createBeanMaster({
+    id: "private-bean", canonicalName: "Private bean",
+    createdAt: "2026-11-30T10:00:00.000Z"
+  });
 
-  const attackerDb = env.authenticatedContext(attacker).firestore();
-  await assertFails(getDoc(doc(attackerDb, "demoUsers", owner, "beanMasters", "private-bean")));
-  await assertFails(setDoc(doc(attackerDb, "demoUsers", owner, "beanMasters", "forged"), {
-    id: "forged", ownerUserId: owner, canonicalName: "Forged", createdAt: "2026-11-30T10:00:00.000Z"
+  const attackerUid = "slice1-rules-attacker";
+  const attackerDb = testDb(attackerUid);
+  await assertFails(getDoc(doc(attackerDb, "demoUsers", ownerUid, "beanMasters", "private-bean")));
+  await assertFails(setDoc(doc(attackerDb, "demoUsers", attackerUid, "beanMasters", "forged"), {
+    id: "forged", ownerUserId: "internal-owner-100",
+    name: "Forged", createdAt: "2026-11-30T10:00:00.000Z"
+  }));
+
+  const unauthenticatedDb = env.unauthenticatedContext().firestore();
+  await assertFails(getDoc(doc(unauthenticatedDb, "demoUsers", ownerUid, "beanMasters", "private-bean")));
+  await assertFails(setDoc(doc(unauthenticatedDb, "demoUsers", ownerUid, "beanMasters", "anonymous"), {
+    id: "anonymous", ownerUserId: "internal-owner-100", name: "Anonymous"
   }));
 });
 
-test("CoffeeLot and PurchaseRecord enforce same-owner bean/lot relationships", async () => {
+test("PR #3 owner resolver rejects missing, duplicate, reverse-duplicate and non-ACTIVE identities", async () => {
   await env.clearFirestore();
-  const uid = "slice1-user-b";
-  const db = env.authenticatedContext(uid).firestore();
-  const repo = createSlice1DemoRepository({ db, authUid: uid });
-  await repo.createBeanMaster({ id: "bean-a", canonicalName: "Bean A", createdAt: "2026-11-30T10:00:00.000Z" });
-  await repo.createBeanMaster({ id: "bean-b", canonicalName: "Bean B", createdAt: "2026-11-30T10:00:00.000Z" });
-  await repo.createCoffeeLot({ id: "lot-a", beanId: "bean-a", createdAt: "2026-11-30T10:00:00.000Z" });
-  await assert.rejects(repo.createPurchaseRecord({
-    id: "purchase-invalid", beanId: "bean-b", coffeeLotId: "lot-a", vendorId: "vendor-1",
-    purchaseDate: "2026-11-30", purchasedWeightG: 200, purchasePrice: 18000,
-    createdAt: "2026-11-30T10:00:00.000Z"
-  }), /DEMO_COFFEE_LOT_REFERENCE_INVALID/);
-  const valid = await repo.createPurchaseRecord({
-    id: "purchase-valid", beanId: "bean-a", coffeeLotId: "lot-a", vendorId: "vendor-1",
-    purchaseDate: "2026-11-30", purchasedWeightG: 200, purchasePrice: 18000,
-    createdAt: "2026-11-30T10:00:00.000Z"
-  });
-  assert.equal(valid.record.beanId, "bean-a");
+  const uid = "slice1-owner-check";
+  const noMapping = createDomain(uid);
+  await assert.rejects(noMapping.probe(), { code: "IDENTITY_MAPPING_NOT_UNIQUE" });
+
+  await seedIdentity(uid, "owner-duplicate", "ACTIVE", [
+    { documentId: "duplicate-auth", authUid: uid, ownerUserId: "owner-duplicate" }
+  ]);
+  await assert.rejects(createDomain(uid).probe(), { code: "IDENTITY_MAPPING_NOT_UNIQUE" });
+
+  await env.clearFirestore();
+  await seedIdentity(uid, "owner-reverse", "ACTIVE", [
+    { documentId: "other-auth", authUid: "another-auth-uid", ownerUserId: "owner-reverse" }
+  ]);
+  await assert.rejects(createDomain(uid).probe(), { code: "IDENTITY_MAPPING_NOT_UNIQUE" });
+
+  await env.clearFirestore();
+  await seedIdentity(uid, "owner-pending", "PENDING_ACTIVATION");
+  await assert.rejects(createDomain(uid).probe(), { code: "ACCOUNT_STATE_NOT_ACTIVE" });
+
+  await env.clearFirestore();
+  await seedIdentity(uid, "owner-unknown", "UNKNOWN");
+  await assert.rejects(createDomain(uid).probe(), { code: "ACCOUNT_STATE_UNKNOWN" });
 });
 
-test("Recipe and first immutable RecipeVersion commit atomically; later versions append", async () => {
+test("PR #19 related create plus PR #3 reference guards reject a PurchaseRecord linked to another bean's CoffeeLot", async () => {
   await env.clearFirestore();
-  const uid = "slice1-user-c";
-  const db = env.authenticatedContext(uid).firestore();
-  const repo = createSlice1DemoRepository({ db, authUid: uid });
-  const args = {
-    recipeId: "recipe-001", versionId: "recipe-001-v1", name: "Daily V60",
-    parameters: { dose: 15, waterTotal: 225, waterTemperature: 93, grind: "18", targetTotalTime: 150, brewRatio: 15 },
-    pourEvents: [], publishedAt: "2026-11-30T10:00:00.000Z"
-  };
-  const initial = await repo.createRecipeWithFirstVersion(args);
-  assert.equal(initial.replay, false);
-  const replay = await repo.createRecipeWithFirstVersion(args);
-  assert.equal(replay.replay, true);
-  const next = await repo.appendRecipeVersion({
-    recipeId: "recipe-001", versionId: "recipe-001-v2",
-    parameters: { dose: 18, waterTotal: 270, waterTemperature: 92, grind: "17", targetTotalTime: 160, brewRatio: 15 },
-    publishedAt: "2026-11-30T11:00:00.000Z"
+  const uid = "slice1-relationship-owner";
+  await seedIdentity(uid, "owner-coffee-data");
+  const domain = createDomain(uid);
+  await domain.probe();
+  const beanA = await domain.createBean({
+    id: "bean-a", name: "Bean A", country: "Ethiopia", createdAt: "2026-11-30T10:00:00.000Z"
   });
-  assert.equal(next.record.version, "2");
-  const appendReplay = await repo.appendRecipeVersion({
-    recipeId: "recipe-001", versionId: "recipe-001-v2",
-    parameters: { dose: 18, waterTotal: 270, waterTemperature: 92, grind: "17", targetTotalTime: 160, brewRatio: 15 },
-    publishedAt: "2026-11-30T11:00:00.000Z"
+  const beanB = await domain.createBean({
+    id: "bean-b", name: "Bean B", country: "Colombia", createdAt: "2026-11-30T10:00:00.000Z"
   });
-  assert.equal(appendReplay.replay, true);
-  await assert.rejects(repo.appendRecipeVersion({
-    recipeId: "recipe-001", versionId: "recipe-001-v2",
-    parameters: { dose: 20, waterTotal: 300, waterTemperature: 92, grind: "17", targetTotalTime: 160, brewRatio: 15 },
-    publishedAt: "2026-11-30T11:00:00.000Z"
-  }), /DEMO_IDEMPOTENCY_CONFLICT/);
-  await assertFails(updateDoc(doc(db, "demoUsers", uid, "recipeVersions", "recipe-001-v1"), { version: "99" }));
-  const parent = await getDoc(doc(db, "demoUsers", uid, "recipes", "recipe-001"));
-  assert.equal(parent.exists(), true);
+  const lotA = await domain.createLot({
+    id: "lot-a", beanId: beanA.id, code: "LOT-A", harvestYear: "2026"
+  });
+  await assert.rejects(domain.createPurchase({
+    id: "purchase-invalid", beanId: beanB.id, coffeeLotId: lotA.id,
+    date: "2026-11-30", quantity: 200, unit: "g", seller: "Demo Seller",
+    product: "Bean B product", amount: "18000", currency: "KRW"
+  }), { code: "RELATIONSHIP_INVALID" });
+  assert.equal((await domain.listPurchases(beanB.id)).length, 0);
+
+  const valid = await domain.createPurchase({
+    id: "purchase-valid", beanId: beanA.id, coffeeLotId: lotA.id,
+    date: "2026-11-30", quantity: 200, unit: "g", seller: "Demo Seller",
+    product: "Bean A product", amount: "18000", currency: "KRW"
+  });
+  assert.equal(valid.beanId, beanA.id);
+  assert.equal(valid.coffeeLotId, lotA.id);
+});
+
+test("Auth Emulator + IdentityCrosswalk + Firestore Emulator persist BeanMaster, PurchaseRecord, Recipe and immutable versions across reload", async () => {
+  await env.clearFirestore();
+  const authUid = await createAuthEmulatorUser();
+  const ownerUserId = "owner-user-" + randomUUID();
+  await seedIdentity(authUid, ownerUserId);
+
+  const firstRuntime = createSlice1DomainRuntime({ db: authenticatedDb }).forAuthUid(authUid);
+  await firstRuntime.probe();
+
+  const bean = await firstRuntime.createBean({
+    id: "bean-after-reload", name: "Ethiopia Guji", country: "Ethiopia",
+    region: "Guji", farm: "Demo Farm", producer: "Demo Producer",
+    varieties: "74110", process: "Honey", altitude: "1900", createdAt: new Date().toISOString()
+  });
+  assert.equal(bean.ownerUserId, ownerUserId);
+
+  const lot = await firstRuntime.createLot({
+    id: "lot-after-reload", beanId: bean.id, code: "GUJI-2026",
+    harvestYear: "2026", variety: "74110", process: "Honey"
+  });
+  const purchase = await firstRuntime.createPurchase({
+    id: "purchase-after-reload", beanId: bean.id, coffeeLotId: lot.id,
+    date: "2026-11-30", quantity: 200, unit: "g", seller: "Demo Roaster",
+    product: "Guji Honey", amount: "22000", currency: "KRW"
+  });
+  assert.equal(purchase.coffeeLotId, lot.id);
+
+  const publishedAt = "2026-11-30T10:00:00.000Z";
+  const firstRecipe = await firstRuntime.createRecipe(
+    { id: "recipe-after-reload", name: "Daily V60", createdAt: publishedAt },
+    { brewMethod: "V60", doseG: "15", contactWaterG: "225", waterTempC: "93",
+      brewTimeSeconds: "150", grinderSetting: "18", grinderScale: "Demo Scale",
+      bypassWaterG: "", equipmentNote: "", publishedAt },
+    "create-recipe-operation"
+  );
+  assert.equal(firstRecipe.parent.id, "recipe-after-reload");
+  assert.equal(firstRecipe.version.versionNumber, 1);
+  assert.equal(firstRecipe.version.parentId, firstRecipe.parent.id);
+
+  const secondVersion = await firstRuntime.appendRecipeVersion(
+    firstRecipe.parent.id,
+    { brewMethod: "V60", doseG: "18", contactWaterG: "270", waterTempC: "92",
+      brewTimeSeconds: "160", grinderSetting: "17", grinderScale: "Demo Scale",
+      bypassWaterG: "", equipmentNote: "", publishedAt: "2026-11-30T11:00:00.000Z" },
+    "append-recipe-v2-operation"
+  );
+  assert.equal(secondVersion.versionNumber, 2);
+
+  const versionRef = doc(authenticatedDb, "demoUsers", authUid, "recipeVersions", secondVersion.id);
+  await assertFails(updateDoc(versionRef, { versionNumber: 99 }));
+
+  // Simulate a browser reload: rebuild the runtime and re-query Firestore.
+  const reloadedRuntime = createSlice1DomainRuntime({ db: authenticatedDb }).forAuthUid(authUid);
+  const beans = await reloadedRuntime.listBeans();
+  const lots = await reloadedRuntime.listLots(bean.id);
+  const purchases = await reloadedRuntime.listPurchases(bean.id);
+  const recipes = await reloadedRuntime.listRecipes();
+  assert.equal(beans.some((item) => item.id === bean.id), true);
+  assert.equal(lots.some((item) => item.id === lot.id), true);
+  assert.equal(purchases.some((item) => item.id === purchase.id), true);
+  const reloadedRecipe = recipes.find((item) => item.id === firstRecipe.parent.id);
+  assert.ok(reloadedRecipe);
+  assert.deepEqual(reloadedRecipe.versions.map((item) => item.versionNumber), [1, 2]);
+  assert.equal(reloadedRecipe.versions[0].isImmutable, true);
+});
+
+test("Domain repository factory blocks empty authentication UID before repository access", async () => {
+  await env.clearFirestore();
+  const runtime = createSlice1DomainRuntime({ db: authenticatedDb });
+  assert.throws(() => runtime.forAuthUid(""), { code: "BREWMAP_AUTHENTICATION_REQUIRED" });
 });
