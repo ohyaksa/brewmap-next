@@ -15,7 +15,7 @@ export type ManualRecipeInput = Omit<RecipeInput, "name">;
 
 // Accept ordinary decimal notation only; Number() alone also accepts hex and whitespace.
 function isNumeric(value: string): boolean {
-  return /^\\d+(?:\\.\\d+)?$/.test(value.trim());
+  return /^\d+(?:\.\d+)?$/.test(value.trim());
 }
 function positiveNumber(value: string): boolean {
   const normalized = value.trim();
