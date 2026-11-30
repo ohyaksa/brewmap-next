@@ -285,6 +285,8 @@ test("provisions with T0 request-first ordering and atomic T3 completion", async
   assert.equal(mock.authCreates, 1);
   assert.equal(mock.crosswalkCreates, 1);
   assert.equal(mock.authEnables, 1);
+  assert.equal([...mock.authUsers.values()][0].email, "user123@auth.fixture.com",
+    "caller-supplied aliasDomain must be ignored in favor of trusted server config");
   assert.ok(mock.events.indexOf("T0:createOrReadRequest") < mock.events.indexOf("T1:claim"));
   assert.ok(mock.events.indexOf("T1:claim") < mock.events.indexOf("Auth:createUser"));
   assert.ok(mock.events.indexOf("A1:recordAuthCreated") < mock.events.indexOf("T2:persistAuthUidAndCrosswalk"));
@@ -328,6 +330,17 @@ test("rejects request ID reuse for a different canonical user", async () => {
     () => provisionUser(input(requestId, { userId: "Other123" }), mock.adapters),
     /REQUEST_ID_REUSED_FOR_DIFFERENT_USER/
   );
+});
+
+test("requires a trusted server Alias Domain before T0", async () => {
+  const mock = makeAdapters();
+  delete mock.adapters.config.aliasDomain;
+  await assert.rejects(
+    () => provisionUser(input("prv_00000000-0000-4000-8000-000000000013"), mock.adapters),
+    /TRUSTED_ALIAS_DOMAIN_CONFIGURATION_REQUIRED/
+  );
+  assert.equal(mock.events.includes("T0:createOrReadRequest"), false);
+  assert.equal(mock.requests.size, 0);
 });
 
 test("requires Master MFA before T0 or any repository write", async () => {
