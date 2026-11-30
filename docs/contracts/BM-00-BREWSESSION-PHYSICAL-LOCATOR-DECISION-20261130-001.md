@@ -3,7 +3,7 @@
 - Report ID: BM-00-BREWSESSION-PHYSICAL-LOCATOR-DECISION-20261130-001
 - Date: 2026-11-30 (Asia/Seoul)
 - Owner: 00 Project Governance
-- Status: OPTION A APPROVED BY 00 / IMPLEMENTATION IN PROGRESS
+- Status: OPTION A APPROVED BY 00 / IMPLEMENTATION PENDING SOURCE-LEVEL REVIEW
 - Protected baseline: DB Design v2.4 / BM-SDB Schema v1.1.0 unchanged
 - Related: PR #3, #4, #18, #19, #20, #31, #38, #55, #57, #58
 
