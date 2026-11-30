@@ -187,8 +187,10 @@ function requireActorBindingWrite(write, accountDocumentName, actorId) {
  * Logical proposal: USER_ACCOUNT.actor_id -> Actor.actor_id.
  * The official BM-SDB Schema v1.1.0 does not currently approve this field.
  * Consequently writes are disabled by default and can only be enabled for an
- * explicitly attested demo Firestore Emulator. No physical path is guessed:
- * every locator and mapper is injected by the physical-schema owner.
+ * explicitly attested demo Firestore Emulator. Identity Sidecar reads use the
+ * approved deterministic USER_ACCOUNT and Crosswalk paths. Actor Master physical
+ * locator and status verification remain injected because their Production
+ * contracts are not approved.
  *
  * Local Actor ID continuity follows DEC-D: the actorId passed here must be the
  * exact pre-existing Local Actor ID obtained by the trusted account-link flow.
