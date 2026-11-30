@@ -149,7 +149,9 @@ export function createFirestoreProvisioningRepository({
   verifyNoExternalSideEffect,
   ownerUserIdFromCanonicalUserId
 } = {}) {
-  if (!firestore || typeof firestore.doc !== "function" || typeof firestore.runTransaction !== "function") {
+  if (!firestore || typeof firestore.doc !== "function" ||
+      typeof firestore.collectionGroup !== "function" ||
+      typeof firestore.runTransaction !== "function") {
     throw new TypeError("FIRESTORE_CLIENT_REQUIRED");
   }
   if (typeof timestampFromMillis !== "function" || typeof serverTimestamp !== "function") {
@@ -229,9 +231,19 @@ export function createFirestoreProvisioningRepository({
     );
     const parent = accountRef(allocatedOwnerUserId);
     const child = requestRef(allocatedOwnerUserId, requestKey);
+    const globalRequestIdQuery = firestore.collectionGroup("provisioning_requests")
+      .where("request_id", "==", requestKey);
 
     return firestore.runTransaction(async (tx) => {
-      const [parentSnap, requestSnap] = await Promise.all([tx.get(parent), tx.get(child)]);
+      const [parentSnap, requestSnap, matchingRequests] = await Promise.all([
+        tx.get(parent), tx.get(child), tx.get(globalRequestIdQuery)
+      ]);
+      const otherOwnerMatches = matchingRequests.docs.filter(
+        document => document.ref.path !== child.path
+      );
+      if (otherOwnerMatches.length > 0) {
+        throw new Error("REQUEST_ID_REUSED_FOR_DIFFERENT_USER");
+      }
       if (parentSnap.exists !== requestSnap.exists) {
         throw new Error("ACCOUNT_REQUEST_PAIR_INCOMPLETE");
       }
