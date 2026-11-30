@@ -4,7 +4,7 @@ import {
 } from "./host-session-id-issuer.mjs";
 
 const STORE_VERSION = 1;
-const DEFAULT_DATABASE_NAME = "brewmap-host-operations";
+const DATABASE_NAME_PREFIX = "brewmap-host-operations-v2-";
 const DEFAULT_STORE_NAME = "pending_host_creates";
 
 function fail(code) {
@@ -137,6 +137,25 @@ function validClockValue(value, code) {
   return value;
 }
 
+function validateAuthUid(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 128 ||
+      value !== value.trim()) {
+    throw fail("HOST_CREATE_AUTH_UID_INVALID");
+  }
+  validateFirestoreDocumentId(value, "HOST_CREATE_AUTH_UID");
+  return value;
+}
+
+function assertCurrentAuthUid(authUid, getAuthenticatedUid) {
+  let currentUid;
+  try {
+    currentUid = getAuthenticatedUid();
+  } catch {
+    throw fail("HOST_CREATE_AUTH_CONTEXT_UNAVAILABLE");
+  }
+  if (currentUid !== authUid) throw fail("HOST_CREATE_AUTH_SCOPE_CHANGED");
+}
+
 function openDatabase(indexedDBProvider, databaseName, storeName) {
   return new Promise((resolve, reject) => {
     let request;
@@ -189,14 +208,27 @@ function transact(db, storeName, mode, action) {
 /**
  * Durable local Host Create operation store.
  *
+ * Each instance is permanently scoped to one Firebase Auth UID. Its IndexedDB
+ * database name is derived from a SHA-256 namespace hash; the raw UID is never
+ * persisted in the database name, records, or Host Create request payload.
+ *
+ * This is a local account-mix-up guard, not an authorization boundary. The
+ * server must still resolve the verified Auth UID through IdentityCrosswalk,
+ * USER_ACCOUNT and the authoritative Actor resolver before Host Create.
+ *
  * The object store is browser-local operational state, not a Firestore entity,
  * collection, or BM-SDB schema change. A successful prepare() transaction is
  * required before the caller sends the first Host Create request.
+ *
+ * The old unscoped "brewmap-host-operations" database is deliberately not read,
+ * migrated, or deleted: its records have no proven account owner and cannot be
+ * safely assigned to a Firebase Auth UID.
  */
 export function createIndexedDbHostCreatePendingStore({
   indexedDBProvider = globalThis.indexedDB,
   cryptoProvider = globalThis.crypto,
-  databaseName = DEFAULT_DATABASE_NAME,
+  authUid,
+  getAuthenticatedUid,
   storeName = DEFAULT_STORE_NAME,
   now = () => Date.now(),
 } = {}) {
@@ -204,24 +236,59 @@ export function createIndexedDbHostCreatePendingStore({
     throw new TypeError("HOST_CREATE_INDEXEDDB_UNAVAILABLE");
   }
   if (typeof now !== "function") throw new TypeError("HOST_CREATE_CLOCK_REQUIRED");
+  const scopedAuthUid = validateAuthUid(authUid);
+  if (typeof getAuthenticatedUid !== "function") {
+    throw new TypeError("HOST_CREATE_AUTH_UID_PROVIDER_REQUIRED");
+  }
+  assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
 
   let databasePromise;
   function db() {
-    if (!databasePromise) databasePromise = openDatabase(indexedDBProvider, databaseName, storeName);
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
+    if (!databasePromise) {
+      databasePromise = (async () => {
+        const namespaceHash = await sha256Hex(
+          "BrewMap Host Create Pending Store namespace v2\n" + scopedAuthUid,
+          cryptoProvider
+        );
+        assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
+        return openDatabase(
+          indexedDBProvider,
+          DATABASE_NAME_PREFIX + namespaceHash,
+          storeName
+        );
+      })().catch((error) => {
+        databasePromise = null;
+        throw error;
+      });
+    }
     return databasePromise;
   }
 
   async function get(sessionId) {
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
     validateFirestoreDocumentId(sessionId);
     const database = await db();
-    const record = await transact(database, storeName, "readonly", (store, setResult) => {
+    const record = await transact(database, storeName, "readonly", (store, setResult, abort) => {
       const request = store.get(sessionId);
-      request.onsuccess = () => setResult(request.result || null);
+      request.onsuccess = () => {
+        try {
+          assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
+        } catch (error) {
+          abort(error);
+          return;
+        }
+        setResult(request.result || null);
+      };
     });
-    return record ? verifyStoredRecord(record, cryptoProvider) : null;
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
+    const verified = record ? await verifyStoredRecord(record, cryptoProvider) : null;
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
+    return verified;
   }
 
   async function prepare(input = {}) {
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
     if (!isPlainRecord(input)) throw fail("HOST_CREATE_PENDING_INPUT_INVALID");
     const normalizedInput = canonicalize(input);
     const inputKeys = Object.keys(normalizedInput).sort();
@@ -263,10 +330,21 @@ export function createIndexedDbHostCreatePendingStore({
 
     const database = await db();
     try {
-      await transact(database, storeName, "readwrite", (store, setResult) => {
+      assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
+      await transact(database, storeName, "readwrite", (store, setResult, abort) => {
+        assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
         const request = store.add(record);
-        request.onsuccess = () => setResult(Object.freeze({ status: "CREATED", record: deepFreeze(record) }));
+        request.onsuccess = () => {
+          try {
+            assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
+          } catch (error) {
+            abort(error);
+            return;
+          }
+          setResult(Object.freeze({ status: "CREATED", record: deepFreeze(record) }));
+        };
       });
+      assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
       return Object.freeze({ status: "CREATED", record: deepFreeze(record) });
     } catch (error) {
       // DEC-12B: operationId is correlation-only. Same Session ID and exact
@@ -285,14 +363,22 @@ export function createIndexedDbHostCreatePendingStore({
   }
 
   async function markSubmitted(sessionId) {
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
     validateFirestoreDocumentId(sessionId);
     const verifiedBeforeWrite = await get(sessionId);
     if (!verifiedBeforeWrite) throw fail("HOST_CREATE_PENDING_NOT_FOUND");
     const timestamp = validClockValue(now(), "HOST_CREATE_CLOCK_INVALID");
     const database = await db();
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
     const result = await transact(database, storeName, "readwrite", (store, setResult, abort) => {
       const read = store.get(sessionId);
       read.onsuccess = () => {
+        try {
+          assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
+        } catch (error) {
+          abort(error);
+          return;
+        }
         const current = read.result;
         if (!current) { abort(fail("HOST_CREATE_PENDING_NOT_FOUND")); return; }
         if (current.payloadFingerprint !== verifiedBeforeWrite.payloadFingerprint ||
@@ -310,10 +396,12 @@ export function createIndexedDbHostCreatePendingStore({
         write.onsuccess = () => setResult(updated);
       };
     });
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
     return deepFreeze(result);
   }
 
   async function markCommitted(sessionId, confirmation) {
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
     validateFirestoreDocumentId(sessionId);
     if (!confirmation || confirmation.sessionId !== sessionId ||
         !["OPEN", "START_COMMITTED", "CANCEL_COMMITTED"].includes(confirmation.gateStatus) ||
@@ -324,9 +412,16 @@ export function createIndexedDbHostCreatePendingStore({
     if (!verifiedBeforeWrite) throw fail("HOST_CREATE_PENDING_NOT_FOUND");
     const timestamp = validClockValue(now(), "HOST_CREATE_CLOCK_INVALID");
     const database = await db();
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
     const result = await transact(database, storeName, "readwrite", (store, setResult, abort) => {
       const read = store.get(sessionId);
       read.onsuccess = () => {
+        try {
+          assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
+        } catch (error) {
+          abort(error);
+          return;
+        }
         const current = read.result;
         if (!current) { abort(fail("HOST_CREATE_PENDING_NOT_FOUND")); return; }
         if (current.payloadFingerprint !== verifiedBeforeWrite.payloadFingerprint ||
@@ -344,16 +439,20 @@ export function createIndexedDbHostCreatePendingStore({
         write.onsuccess = () => setResult(updated);
       };
     });
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
     return deepFreeze(result);
   }
 
   async function listRecoverable() {
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
     const database = await db();
     const rows = await transact(database, storeName, "readonly", (store, setResult) => {
       const request = store.getAll();
       request.onsuccess = () => setResult(request.result || []);
     });
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
     const verifiedRows = await Promise.all(rows.map((row) => verifyStoredRecord(row, cryptoProvider)));
+    assertCurrentAuthUid(scopedAuthUid, getAuthenticatedUid);
     return Object.freeze(verifiedRows
       .filter((row) => ["PREPARED", "SUBMITTED"].includes(row.state))
       .sort((left, right) => left.createdAtMs - right.createdAtMs));
