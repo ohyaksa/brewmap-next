@@ -8,7 +8,7 @@ import {
   connectAuthEmulator, createUserWithEmailAndPassword, getAuth
 } from "firebase/auth";
 import {
-  connectFirestoreEmulator, doc, getDoc, getFirestore, setDoc, updateDoc
+  connectFirestoreEmulator, doc, getDoc, getFirestore, setDoc, updateDoc, terminate
 } from "firebase/firestore";
 import { createSlice1DemoRepository } from "../src/demo-firestore-repository.mjs";
 import { createSlice1DomainRuntime } from "../src/create-slice1-domain-runtime.mjs";
@@ -35,6 +35,8 @@ before(async () => {
   connectFirestoreEmulator(authenticatedDb, "127.0.0.1", 8080);
 });
 after(async () => {
+  if (authenticatedDb) await terminate(authenticatedDb);
+  if (auth) await auth.signOut();
   await env?.cleanup();
   await authApp?.delete();
 });
