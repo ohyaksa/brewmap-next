@@ -99,7 +99,7 @@ export default function App() {
             <article className="summary-card"><span>BREW LOG</span><strong>추출 기록</strong><p>추출 결과와 감각 평가를 축적합니다.</p><button onClick={() => navigate("brewlog")} type="button">기록 열기 ↗</button></article>
           </section>
         </> : <section className="placeholder-panel"><div className="placeholder-icon">{page === "brewlog" ? "03" : page === "brewiq" ? "04" : "05"}</div><div><p className="eyebrow">IMPLEMENTATION QUEUE</p><h2>{current.title} 화면 기반 준비 완료</h2><p>공통 앱 프레임에 연결된 화면입니다. 실제 데이터 입력과 저장 기능은 기존 데이터 구조 및 승인된 계약을 확인한 뒤 순서대로 구현합니다.</p></div></section>}
-        <footer className="content-footer"><span>BREWMAP NEXT · APPLICATION FOUNDATION</span><span>기존 데이터 보호 · 단계별 구현</span></footer>
+        <footer className="content-footer"><span>BREWMAP NEXT v{__APP_VERSION__}</span><span>생성일시 {__BUILD_DATETIME__} KST</span></footer>
       </div>
     </main>
   </div>;
