@@ -86,6 +86,17 @@ test("Recipe and first immutable RecipeVersion commit atomically; later versions
     publishedAt: "2026-11-30T11:00:00.000Z"
   });
   assert.equal(next.record.version, "2");
+  const appendReplay = await repo.appendRecipeVersion({
+    recipeId: "recipe-001", versionId: "recipe-001-v2",
+    parameters: { dose: 18, waterTotal: 270, waterTemperature: 92, grind: "17", targetTotalTime: 160, brewRatio: 15 },
+    publishedAt: "2026-11-30T11:00:00.000Z"
+  });
+  assert.equal(appendReplay.replay, true);
+  await assert.rejects(repo.appendRecipeVersion({
+    recipeId: "recipe-001", versionId: "recipe-001-v2",
+    parameters: { dose: 20, waterTotal: 300, waterTemperature: 92, grind: "17", targetTotalTime: 160, brewRatio: 15 },
+    publishedAt: "2026-11-30T11:00:00.000Z"
+  }), /DEMO_IDEMPOTENCY_CONFLICT/);
   await assertFails(updateDoc(doc(db, "demoUsers", uid, "recipeVersions", "recipe-001-v1"), { version: "99" }));
   const parent = await getDoc(doc(db, "demoUsers", uid, "recipes", "recipe-001"));
   assert.equal(parent.exists(), true);
