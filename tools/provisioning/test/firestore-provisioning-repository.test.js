@@ -5,7 +5,7 @@ import { createFirestoreProvisioningRepository } from "../src/firestore-provisio
 
 const PROJECT = "demo-brewmap-next";
 const OWNER = "usr1_" + "A".repeat(43);
-const OTHER_OWNER = "usr1_" + "B".repeat(43);
+const OTHER_OWNER = "usr1_" + "B".repeat(42) + "A";
 const REQUEST = "prv_11111111-1111-4111-8111-111111111111";
 const NOW = 1_800_000_000_000;
 let firestore;
