@@ -11,7 +11,9 @@ on:
       - ".github/workflows/brewmotion-runtime.yml"
   pull_request:
     paths:
-      - "public/**"
+      - "public/app.js"
+      - "public/index.html"
+      - "public/styles.css"
       - "tests/brewmotion/**"
   workflow_dispatch:
 
