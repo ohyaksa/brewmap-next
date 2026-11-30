@@ -362,40 +362,38 @@ test("same Actor binding retry is idempotent and stages no additional write", as
 
 test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT binding atomically using trusted UID context", async () => {
   const localActorId = "local_existing_actor-001";
-  const accountDocumentName = "projects/demo-brewmap-next/databases/(default)/documents/user_accounts/account-1";
+  const accountDocumentName = "projects/demo-brewmap-next/databases/(default)/documents/" + ACCOUNT_PATH;
   const actorDocumentName = "projects/demo-brewmap-next/databases/(default)/documents/actors/" + localActorId;
+  const crosswalkPath = "identity_crosswalks/uid-trusted";
+  const crosswalkDocument = {
+    name: "projects/demo-brewmap-next/databases/(default)/documents/" + crosswalkPath,
+    fields: crosswalkFields("uid-trusted")
+  };
   const accountDocument = {
     name: accountDocumentName,
-    fields: { owner_user_id: { stringValue: OWNER }, account_lifecycle_status: { stringValue: "ACTIVE" } }
+    fields: {
+      owner_user_id: { stringValue: OWNER },
+      canonical_user_id: { stringValue: "user123" },
+      auth_uid: { stringValue: "uid-trusted" },
+      account_lifecycle_status: { stringValue: "ACTIVE" }
+    }
   };
   const pendingWrites = [];
   const transactionQueries = [];
   const counters = { transactionEntryCount: 0, transactionCallbackInvocationCount: 0, uidProviderCallCount: 0 };
   const tx = {
     async getDocument({ documentPath }) {
-      assert.equal(documentPath, "actors/" + localActorId);
-      return null;
+      if (documentPath === "actors/" + localActorId) return null;
+      if (documentPath === crosswalkPath) return crosswalkDocument;
+      if (documentPath === ACCOUNT_PATH) return accountDocument;
+      throw new Error("UNEXPECTED_DOCUMENT_READ:" + documentPath);
     },
     async runQuery(spec) {
       const field = spec.structuredQuery.where.fieldFilter.field.fieldPath;
       const value = spec.structuredQuery.where.fieldFilter.value.stringValue;
       transactionQueries.push({ collectionId: spec.collectionId, field, value });
-      if (spec.collectionId === "user_accounts" && field === "owner_user_id" && value === OWNER) {
-        return [accountDocument];
-      }
       if (spec.collectionId === "user_accounts" && field === "actor_id") return [];
-      if (spec.collectionId === "identity_crosswalks" &&
-          ((field === "auth_uid" && value === "uid-trusted") ||
-           (field === "owner_user_id" && value === OWNER))) {
-        return [{
-          name: "projects/demo-brewmap-next/databases/(default)/documents/identity_crosswalks/xw-1",
-          fields: {
-            auth_uid: { stringValue: "uid-trusted" },
-            owner_user_id: { stringValue: OWNER }
-          }
-        }];
-      }
-      return [];
+      throw new Error("UNEXPECTED_QUERY:" + spec.collectionId + "." + field);
     },
     stageWrite(write) { pendingWrites.push(write); }
   };
@@ -418,14 +416,12 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
       actorMasterDocument: ({ actorId }) => "actors/" + actorId,
       actorMasterDocumentName: ({ actorId }) =>
         "projects/demo-brewmap-next/databases/(default)/documents/actors/" + actorId,
-      identityCrosswalkByAuthUidQuery: ({ authUid }) =>
-        querySpec("identity_crosswalks", "auth_uid", authUid),
-      identityCrosswalkByOwnerUserIdQuery: ({ ownerUserId }) =>
-        querySpec("identity_crosswalks", "owner_user_id", ownerUserId)
     },
     mappers: {
       userAccountFromDocument: document => ({
         ownerUserId: document.fields.owner_user_id?.stringValue,
+        canonicalUserId: document.fields.canonical_user_id?.stringValue,
+        authUid: document.fields.auth_uid?.stringValue,
         actorId: document.fields.actor_id?.stringValue || null,
         lifecycleStatus: document.fields.account_lifecycle_status?.stringValue
       }),
@@ -471,12 +467,11 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
     bindingCreated: true,
     replayed: false
   });
-  assert.ok(transactionQueries.some(query =>
-    query.collectionId === "identity_crosswalks" && query.field === "auth_uid" && query.value === "uid-trusted"
-  ));
-  assert.ok(transactionQueries.some(query =>
-    query.collectionId === "identity_crosswalks" && query.field === "owner_user_id" && query.value === OWNER
-  ));
+  assert.ok(!transactionQueries.some(query => query.collectionId === "identity_crosswalks"),
+    "Crosswalk resolution must use the deterministic UID document path, not a field query");
+  assert.ok(!transactionQueries.some(query =>
+    query.collectionId === "user_accounts" && query.field === "owner_user_id"
+  ), "USER_ACCOUNT resolution must use its deterministic owner_user_id document path");
   assert.equal(pendingWrites.length, 2, "Actor Master and account binding must be one atomic write set");
   const actorWrite = pendingWrites.find(write => write.update.name === actorDocumentName);
   const accountWrite = pendingWrites.find(write => write.update.name === accountDocumentName);
@@ -523,7 +518,7 @@ test("Local Actor account-link ignores caller-supplied owner IDs and fails close
 
   await assert.rejects(
     adapter.ensureAndBindLocalActor({ localActorId, displayName: "Home", ownerUserId: "attacker-selected-owner" }),
-    /IDENTITY_CROSSWALK_PHYSICAL_ADAPTER_REQUIRED/
+    /VERIFIED_AUTHENTICATED_UID_PROVIDER_REQUIRED/
   );
 });
 
