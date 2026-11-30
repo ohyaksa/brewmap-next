@@ -173,3 +173,32 @@ Option A is approved. Implementation is restricted to the Draft branch and Demo 
 - Coverage includes exact logical-to-physical ID equality, invalid segment rejection, injected alternate ID rejection, owner mismatch rejection, concurrent Host Create convergence, Host Gate atomicity, and Timer lifecycle access through the same exact ID.
 - A preceding intermediate Emulator run failed because a Worker test fixture omitted the required `brew_session_id` field. The fixture was corrected; the final Run #171 passed.
 - No Production access, schema or DB design changes, Rules/IAM changes, migration, merge, or deployment occurred.
+
+
+## 11. Host Manual Start Session ID issuance audit — 2026-11-30
+
+### Source paths inspected
+
+- PR #4 (`feat/brewiq-recipe-scaling-slice1`): BrewIQ Recipe Engine / DB-neutral Recipe repository bridge only. It does not add Host Manual Start or BrewSession ID issuance code.
+- PR #20 (`feat/03-host-session-authority-20261128`): exposes `createBrewSession({ sessionId, operationId, sessionDraft })`; it validates the supplied `sessionId` but does not generate it.
+- PR #18 (`feat/02-timer-authority-physical-proposal-20261128`): Worker handler exposes only the Timer route `/v1/brew-sessions/{sessionId}/timer`; no Host Create route or Manual Start ID issuer is present.
+- PR #38 (`feat/03-identity-sidecar-integration-prep-20261129`): Sidecar / Host persistence integration and tests; no Manual Start UI or ID issuance function is added.
+- PR #2 (`feat/20-brewmotion-renderer-20261127`): `public/app.js` mounts a local Demo Timer and Manual Pour Practice UI. Its own UI text states the practice does not create BrewSession and is not persisted. It is not the authoritative Host Manual Start flow.
+- PR #60 source tree: no application-level Host Manual Start entrypoint or Session ID generator is present.
+
+### Finding
+
+**NOT IMPLEMENTED / NOT EVIDENCED in the inspected repository source.**
+
+The existing logical authority accepts `sessionId` as an input. The physical locator deterministically maps that input to Firestore `documentId`, and Firestore create-only transaction semantics prevent a second parent at the same key. Neither behavior generates a globally unique logical Session ID.
+
+No UUID / random ID issuance algorithm, collision policy, retry identity policy, or app-restart persistence contract can be confirmed from the inspected Host Manual Start implementation because that implementation is not present in the inspected branches.
+
+### Consequence
+
+- Do not describe Option A as proof of collision-free Session ID generation.
+- Do not add a new ID generator inside PR #60's persistence adapter; that would mix issuance ownership with physical locator responsibilities.
+- Before enabling an actual Host Manual Start flow, define and implement a trusted logical Session ID issuance contract at the Host Manual Start/application boundary, including uniqueness assumptions, retry reuse, and restart recovery.
+- Keep Host Create/Cancel HTTP routes and default Worker runtime blocked until their contracts and runtime composition are separately approved.
+- This finding does not invalidate the current exact logical-to-physical mapping implementation, but it remains an explicit acceptance prerequisite for end-to-end Host Manual Start.
+
