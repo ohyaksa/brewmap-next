@@ -1,7 +1,7 @@
 # BM Next Slice 1 — Mobile Browser E2E Contract
 
 - Document ID: BM-SLICE1-MOBILE-E2E-20261130-001
-- Status: Demo Emulator automated E2E
+- Status: Demo Emulator automated E2E — CI Run #35 PASS
 - Target branch: feat/slice1-ui-emulator-integration-20261130
 - Browser profile: Playwright Chromium with Pixel 7 viewport/device emulation
 - Environment: Auth Emulator + Firestore Emulator project demo-brewmap-next
@@ -17,6 +17,7 @@
 7. Create a Recipe and publish its first RecipeVersion through the real Recipe screen.
 8. Append RecipeVersion 2 and verify version 1 remains read-only.
 9. Reload the browser, verify Auth state is restored, and re-query BeanMaster, PurchaseRecord, Recipe and both RecipeVersions from Firestore Emulator.
+10. Sign out and verify the login form returns and BeanMaster save is disabled again.
 
 ## Disposable fixtures
 
@@ -33,5 +34,10 @@ Pixel 7 is a Playwright browser/device emulation profile. It verifies a narrow m
 ## CI
 
 The browser E2E job uses Node.js 22 because Playwright 1.65.1 no longer supports Node.js 20. The job starts Auth and Firestore Emulator with firebase emulators:exec, seeds the disposable identity, starts the Vite development server in Demo-only mode, runs Playwright, and uploads its HTML report and traces on failure.
+
+Latest verified code HEAD: `c074d150071c8ccce18ff3e6019e3746a3afc4f4`.
+
+- CI Run #35: **SUCCESS** — Demo Emulator 8 PASS / 0 FAIL; React regression 25 PASS / 0 FAIL; Pixel 7 browser E2E 1 PASS / 0 FAIL.
+- Physical Galaxy verification remains pending. CI Pixel 7 emulation is not a substitute for manual device acceptance.
 
 No Production Firebase data, Rules, indexes, hosting or GitHub Pages deployment is changed.
