@@ -234,6 +234,7 @@ function makeAdapters({
     adapters: {
       repository,
       auth,
+      config: { aliasDomain: "auth.fixture.com" },
       adminAuth: {
         async assertMasterMfa({ actorId, proof }) {
           events.push("MFA");
@@ -267,7 +268,7 @@ function makeAdapters({
 
 const input = (requestId, extra = {}) => ({
   userId: "User123",
-  aliasDomain: "auth.fixture.com",
+  aliasDomain: "caller-controlled.invalid",
   actorId: "master-1",
   mfaProof: "verified-mfa",
   temporaryPassword: "123456",
