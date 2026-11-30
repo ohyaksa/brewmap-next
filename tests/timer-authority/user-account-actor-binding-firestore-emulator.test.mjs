@@ -218,10 +218,20 @@ test("Firestore Emulator: concurrent binding of one Actor to two accounts has ex
 test("Firestore Emulator: Local Actor linking creates same-ID Actor Master and USER_ACCOUNT binding atomically, then retries idempotently", async () => {
   await clearDatabase();
   const localId = "local_existing_actor-001";
-  const xwalkPath = "identity_crosswalks/xw-a";
+  const xwalkPath = "identity_crosswalks/uid-a";
   try {
-    await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("ACTIVE") });
-    await seed(xwalkPath, { auth_uid: fsString("uid-a"), owner_user_id: fsString(ownerId) });
+    await seed(accountPath, {
+      owner_user_id: fsString(ownerId),
+      canonical_user_id: fsString("user123"),
+      auth_uid: fsString("uid-a"),
+      account_lifecycle_status: fsString("ACTIVE")
+    });
+    await seed(xwalkPath, {
+      auth_uid: fsString("uid-a"),
+      owner_user_id: fsString(ownerId),
+      provisioning_request_id: fsString("prv_00000000-0000-4000-8000-000000000001"),
+      created_at: { timestampValue: "2026-11-29T10:00:00.000Z" }
+    });
 
     const adapter = buildAdapter();
     const result = await adapter.ensureAndBindLocalActor({
@@ -268,10 +278,17 @@ test("Firestore Emulator: unapproved Actor status blocks Actor Master and USER_A
   await clearDatabase();
   const localId = "local_status_blocked-001";
   try {
-    await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("ACTIVE") });
-    await seed("identity_crosswalks/xw-a", {
+    await seed(accountPath, {
+      owner_user_id: fsString(ownerId),
+      canonical_user_id: fsString("user123"),
       auth_uid: fsString("uid-a"),
-      owner_user_id: fsString(ownerId)
+      account_lifecycle_status: fsString("ACTIVE")
+    });
+    await seed("identity_crosswalks/uid-a", {
+      auth_uid: fsString("uid-a"),
+      owner_user_id: fsString(ownerId),
+      provisioning_request_id: fsString("prv_00000000-0000-4000-8000-000000000001"),
+      created_at: { timestampValue: "2026-11-29T10:00:00.000Z" }
     });
 
     const adapter = buildAdapter({
@@ -302,15 +319,29 @@ test("Firestore Emulator: concurrent same Local Actor ID linking has exactly one
   await clearDatabase();
   const localId = "local_concurrent_actor-001";
   try {
-    await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("ACTIVE") });
-    await seed(otherAccountPath, { owner_user_id: fsString(otherOwnerId), account_lifecycle_status: fsString("ACTIVE") });
-    await seed("identity_crosswalks/xw-a", {
+    await seed(accountPath, {
+      owner_user_id: fsString(ownerId),
+      canonical_user_id: fsString("user123"),
       auth_uid: fsString("uid-a"),
-      owner_user_id: fsString(ownerId)
+      account_lifecycle_status: fsString("ACTIVE")
     });
-    await seed("identity_crosswalks/xw-b", {
+    await seed(otherAccountPath, {
+      owner_user_id: fsString(otherOwnerId),
+      canonical_user_id: fsString("user456"),
       auth_uid: fsString("uid-b"),
-      owner_user_id: fsString(otherOwnerId)
+      account_lifecycle_status: fsString("ACTIVE")
+    });
+    await seed("identity_crosswalks/uid-a", {
+      auth_uid: fsString("uid-a"),
+      owner_user_id: fsString(ownerId),
+      provisioning_request_id: fsString("prv_00000000-0000-4000-8000-000000000001"),
+      created_at: { timestampValue: "2026-11-29T10:00:00.000Z" }
+    });
+    await seed("identity_crosswalks/uid-b", {
+      auth_uid: fsString("uid-b"),
+      owner_user_id: fsString(otherOwnerId),
+      provisioning_request_id: fsString("prv_00000000-0000-4000-8000-000000000002"),
+      created_at: { timestampValue: "2026-11-29T10:00:00.000Z" }
     });
 
     const first = buildAdapter({ authUid: "uid-a" });
@@ -340,14 +371,21 @@ test("Firestore Emulator: concurrent same Local Actor ID linking has exactly one
 });
 
 
-test("Firestore Emulator: duplicate IdentityCrosswalk reverse mapping blocks same-ID Local Actor linking without writes", async () => {
+test("Firestore Emulator: USER_ACCOUNT reverse UID pointer mismatch blocks Local Actor link without writes", async () => {
   await clearDatabase();
   const localId = "local_crosswalk_duplicate-001";
   try {
-    await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("ACTIVE") });
-    await seed("identity_crosswalks/xw-a", {
+    await seed(accountPath, {
+      owner_user_id: fsString(ownerId),
+      canonical_user_id: fsString("user123"),
+      auth_uid: fsString("uid-other"),
+      account_lifecycle_status: fsString("ACTIVE")
+    });
+    await seed("identity_crosswalks/uid-a", {
       auth_uid: fsString("uid-a"),
-      owner_user_id: fsString(ownerId)
+      owner_user_id: fsString(ownerId),
+      provisioning_request_id: fsString("prv_00000000-0000-4000-8000-000000000001"),
+      created_at: { timestampValue: "2026-11-29T10:00:00.000Z" }
     });
     await seed("identity_crosswalks/xw-conflict", {
       auth_uid: fsString("uid-other"),
@@ -357,7 +395,7 @@ test("Firestore Emulator: duplicate IdentityCrosswalk reverse mapping blocks sam
     const adapter = buildAdapter({ authUid: "uid-a" });
     await assert.rejects(
       adapter.ensureAndBindLocalActor({ localActorId: localId, displayName: "Home Profile" }),
-      /IDENTITY_CROSSWALK_OWNER_USER_ID_NOT_UNIQUE/
+      /USER_ACCOUNT_AUTH_UID_MISMATCH/
     );
 
     const actorRead = await emulatorFetch(
