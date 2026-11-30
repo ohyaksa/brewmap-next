@@ -20,6 +20,9 @@ jobs:
         working-directory: tools/database
     steps:
       - uses: actions/checkout@v4
+        with:
+          # PR runs test the exact head SHA; push runs retain the pushed commit SHA.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 20

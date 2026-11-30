@@ -25,6 +25,9 @@ jobs:
         working-directory: tools/database
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Run acceptance tests against the exact PR HEAD, not GitHub's synthetic merge ref.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -41,7 +44,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ohyaksa/brewmap-next
-          ref: d63a4bf295a2be169fe31b40d06acc80951a9cca
+          ref: 6a2bb31608e053ae0c4b45686ae290aa02ee289e
           path: .deps/03_4-host
 
       - name: Stage 03_4 domain modules for cross-branch integration tests

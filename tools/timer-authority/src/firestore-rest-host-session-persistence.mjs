@@ -1,4 +1,5 @@
 import { createFirestoreRestHostSessionGateTransactionPort } from "./firestore-rest-timer-persistence.mjs";
+import { assertFirebaseAuthUidDocumentId } from "../../database/src/user-account-actor-binding.mjs";
 
 function fail(code) {
   const error = new Error(code);
@@ -149,9 +150,18 @@ export function createFirestoreRestHostSessionPersistence({
     return tx;
   }
 
-  async function resolveActor(tx) {
+  async function getVerifiedAuthUidBeforeTransaction() {
+    // The injected provider must return the UID from a successfully verified
+    // Firebase ID token. Capture and validate it once before opening a
+    // retryable Firestore transaction; never reacquire it inside the callback.
+    return assertFirebaseAuthUidDocumentId(
+      await getAuthenticatedUid(),
+      "AUTHENTICATED_UID_INVALID",
+    );
+  }
+
+  async function resolveActor(tx, authUid) {
     requireTransaction(tx);
-    const authUid = requiredText(await getAuthenticatedUid(), "AUTHENTICATED_UID_REQUIRED");
     const identity = await resolveOwnerActorInTransaction({ tx, authUid });
     if (!identity || identity.authUid !== authUid ||
         typeof identity.ownerUserId !== "string" || !identity.ownerUserId ||
@@ -222,12 +232,13 @@ export function createFirestoreRestHostSessionPersistence({
 
   async function runCreateBrewSessionTransaction(work) {
     if (typeof work !== "function") throw new TypeError("HOST_CREATE_TRANSACTION_WORK_REQUIRED");
+    const authUid = await getVerifiedAuthUidBeforeTransaction();
     const run = await client.runTransaction(async (restTx) => {
       let transactionIdentity = null;
       let createReplay = false;
       let replayGate = null;
       const getTransactionIdentity = async () => {
-        if (!transactionIdentity) transactionIdentity = await resolveActor(restTx);
+        if (!transactionIdentity) transactionIdentity = await resolveActor(restTx, authUid);
         return transactionIdentity;
       };
       const tx = Object.freeze({
@@ -303,13 +314,14 @@ export function createFirestoreRestHostSessionPersistence({
 
   async function runHostCancelTransaction(work) {
     if (typeof work !== "function") throw new TypeError("HOST_CANCEL_TRANSACTION_WORK_REQUIRED");
+    const authUid = await getVerifiedAuthUidBeforeTransaction();
     const run = await client.runTransaction(async (restTx) => {
       let verifiedScope = null;
       let stagedDecision = null;
 
       const tx = Object.freeze({
         async assertSessionOwner({ sessionId } = {}) {
-          const identity = await resolveActor(restTx);
+          const identity = await resolveActor(restTx, authUid);
           const documentId = await resolveSessionDocument(restTx, sessionId, identity);
           const sessionDocument = await restTx.getDocument({
             documentPath: sessionPath(documentId),
