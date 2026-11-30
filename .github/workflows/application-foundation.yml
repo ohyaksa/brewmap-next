@@ -5,6 +5,7 @@ on:
       - "src/**"
       - "index.html"
       - "package.json"
+      - "firebase.json"
       - "vite.config.ts"
       - "tsconfig*.json"
       - ".github/workflows/application-foundation.yml"
