@@ -433,7 +433,7 @@ export function createFirestoreRestTimerPersistence({
   }
 
   const sessionPath = (sessionDocumentId) =>
-    "brew_sessions/" + requiredDocumentId(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
+    "brew_sessions/" + assertBrewSessionDocumentId(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
   const headPath = (sessionDocumentId) => sessionPath(sessionDocumentId) + "/timer_lifecycle/current";
   const eventCollectionParent = (sessionDocumentId) => sessionPath(sessionDocumentId);
   const eventPath = (sessionDocumentId, sequence) =>
