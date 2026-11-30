@@ -5,6 +5,7 @@ import {
   createHostSessionIdIssuer,
   validateFirestoreDocumentId,
 } from "../../tools/host-session-client/src/host-session-id-issuer.mjs";
+import { assertBrewSessionDocumentId } from "../../tools/timer-authority/src/brew-session-document-locator.mjs";
 import {
   createIndexedDbHostCreatePendingStore,
 } from "../../tools/host-session-client/src/host-create-pending-store.mjs";
@@ -181,6 +182,37 @@ test("Firestore document ID validation enforces UTF-8 and path-segment rules", (
     assert.throws(() => validateFirestoreDocumentId(invalid));
   }
   assert.equal(validateFirestoreDocumentId("한".repeat(500)), "한".repeat(500));
+});
+
+test("Host Session ID issuer and Option A persistence use identical Firestore document-ID validation", () => {
+  const valid = [
+    "bs_" + uuidA,
+    "a".repeat(1500),
+    "한".repeat(500),
+    "emoji-" + "☕".repeat(250),
+  ];
+  const invalid = [
+    "",
+    " ",
+    " padded",
+    "padded ",
+    ".",
+    "..",
+    "a/b",
+    "__reserved__",
+    "\uD800",
+    "\uDC00",
+    "a".repeat(1501),
+    "한".repeat(501),
+  ];
+  for (const value of valid) {
+    assert.equal(validateFirestoreDocumentId(value), value);
+    assert.equal(assertBrewSessionDocumentId(value), value);
+  }
+  for (const value of invalid) {
+    assert.throws(() => validateFirestoreDocumentId(value));
+    assert.throws(() => assertBrewSessionDocumentId(value));
+  }
 });
 
 test("Pending store persists PREPARED before exposing a recoverable request and supports state transitions", async () => {
