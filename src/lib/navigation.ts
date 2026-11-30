@@ -4,7 +4,8 @@ export const navigationItems = [
   { id: "recipes", label: "추출 레시피", group: "커피 데이터" },
   { id: "brewlog", label: "추출 기록", group: "커피 데이터" },
   { id: "brewiq", label: "BrewIQ", group: "도구" },
-  { id: "vault", label: "BrewVault", group: "도구" }
+  { id: "vault", label: "BrewVault", group: "도구" },
+  { id: "brewmotion", label: "BrewMotion", group: "도구" }
 ] as const;
 export type PageId = (typeof navigationItems)[number]["id"];
 export function isPageId(value: string): value is PageId {
