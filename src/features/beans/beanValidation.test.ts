@@ -1,0 +1,3 @@
+import {describe,it,expect} from "vitest";
+function validPurchase(date:string,quantity:number,amount?:number,currency?:string){return Boolean(date&&Number.isFinite(quantity)&&quantity>0&&(amount===undefined||(Number.isFinite(amount)&&amount>=0&&Boolean(currency))));}
+describe("Slice 1 purchase validation",()=>{it("requires date and positive quantity",()=>{expect(validPurchase("",200)).toBe(false);expect(validPurchase("2026-11-30",0)).toBe(false);expect(validPurchase("2026-11-30",200)).toBe(true);});it("requires currency when price is supplied",()=>{expect(validPurchase("2026-11-30",200,18000)).toBe(false);expect(validPurchase("2026-11-30",200,18000,"KRW")).toBe(true);});});
