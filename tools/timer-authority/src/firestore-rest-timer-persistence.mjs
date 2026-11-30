@@ -6,6 +6,7 @@ import {
   createOpenHostSessionGate,
   evaluateHostSessionGate,
 } from "./host-session-gate.mjs";
+import { assertBrewSessionDocumentId, resolveApprovedBrewSessionDocumentIdInTransaction } from "./brew-session-document-locator.mjs";
 
 const EXTENSION_ID = "BM-SDB-RAE";
 const EXTENSION_VERSION = "1.0.0";
@@ -297,7 +298,7 @@ export function createFirestoreRestHostSessionGateTransactionPort({
   requiredText(databaseId, "FIRESTORE_DATABASE_ID_REQUIRED");
 
   const gatePath = (sessionDocumentId) =>
-    "brew_sessions/" + requiredDocumentId(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED") +
+    "brew_sessions/" + assertBrewSessionDocumentId(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED") +
     "/host_session_gate/current";
 
   function requireTransaction(transaction) {
@@ -416,7 +417,7 @@ export function createFirestoreRestTimerPersistence({
   databaseId = "(default)",
   getAuthenticatedUid,
   resolveOwnerActorInTransaction,
-  resolveBrewSessionDocumentIdInTransaction,
+  resolveBrewSessionDocumentIdInTransaction = resolveApprovedBrewSessionDocumentIdInTransaction,
   now = () => Date.now(),
   hostCancelGateIntegrationVerified = false,
 } = {}) {
@@ -464,28 +465,28 @@ export function createFirestoreRestTimerPersistence({
       throw fail("OWNER_ACTOR_MAPPING_UNVERIFIED");
     }
 
+    const logicalSessionId = assertBrewSessionDocumentId(sessionId, "BREW_SESSION_ID_INVALID");
     const locator = await resolveBrewSessionDocumentIdInTransaction({
       tx,
-      sessionId,
+      sessionId: logicalSessionId,
       ownerUserId: identity.ownerUserId,
       ownerActorId: identity.ownerActorId,
     });
     if (!locator || locator.mappingVerified !== true ||
-        locator.sessionId !== sessionId ||
-        locator.brewSessionId !== sessionId ||
-        locator.ownerActorId !== identity.ownerActorId ||
-        typeof locator.documentId !== "string" || !locator.documentId ||
-        locator.documentId === "." || locator.documentId === ".." ||
-        locator.documentId.includes("/")) {
+        locator.sessionId !== logicalSessionId ||
+        locator.brewSessionId !== logicalSessionId ||
+        locator.documentId !== logicalSessionId ||
+        locator.ownerActorId !== identity.ownerActorId) {
       throw fail("BREW_SESSION_LOCATOR_UNVERIFIED");
     }
     const sessionDocument = await tx.getDocument({
-      documentPath: sessionPath(locator.documentId),
+      documentPath: sessionPath(logicalSessionId),
     });
     if (!sessionDocument) throw fail("BREW_SESSION_NOT_FOUND");
     const sessionFields = documentFields(sessionDocument);
-    if (sessionFields.owner_actor_id !== identity.ownerActorId) {
-      throw fail("SESSION_ACCESS_DENIED");
+    if (sessionFields.brew_session_id !== logicalSessionId ||
+        sessionFields.owner_actor_id !== identity.ownerActorId) {
+      throw fail("BREW_SESSION_PHYSICAL_MAPPING_INVALID");
     }
     return Object.freeze({
       authUid,
