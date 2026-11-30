@@ -104,7 +104,9 @@ export async function provisionUser(input, adapters) {
   if (typeof requestId !== "string" || !REQUEST_ID_PATTERN.test(requestId)) {
     throw new Error("PROVISIONING_REQUEST_ID_INVALID");
   }
-  const leaseOwnerId = input.operationId || createProvisioningRequestId();
+  // Lease owner is generated inside the trusted server boundary, never accepted
+  // from the caller.
+  const leaseOwnerId = createProvisioningRequestId();
   if (typeof leaseOwnerId !== "string" || !leaseOwnerId.trim() ||
       leaseOwnerId.trim() !== leaseOwnerId) {
     throw new Error("LEASE_OWNER_REQUIRED");
@@ -269,6 +271,18 @@ export async function provisionUser(input, adapters) {
         });
         request = latest.request;
         account = latest.account;
+
+        // If Auth was confirmed but the A1 persistence response was ambiguous,
+        // replay the fenced write before choosing a recoverable state.
+        if (request.status === ProvisioningStatus.REQUESTED && authUid && !request.authUid) {
+          try {
+            request = await repository.recordAuthCreated({
+              ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid
+            });
+          } catch {
+            externalAuthOutcomeUnknown = true;
+          }
+        }
 
         if (request.status !== ProvisioningStatus.COMPLETED &&
             request.status !== ProvisioningStatus.FAILED) {
