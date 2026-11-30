@@ -60,7 +60,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
   it("appends a new immutable RecipeVersion without replacing the previous version", async () => {
     const repository = makeRepository({
       listRecipes: vi.fn(async () => [recipe1]),
-      appendRecipeVersion: vi.fn(async (_id, input) => ({
+      appendRecipeVersion: vi.fn(async (_id: string, input: RecipeInput) => ({
         ...input, id: "recipe-v2", versionNo: 2, publishedAt: "2026-11-30T11:00:00.000Z"
       }))
     });
