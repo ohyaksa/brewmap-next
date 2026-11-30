@@ -486,11 +486,11 @@ async function seedLocalActorLinkedIdentity(client, {
   });
 }
 
-test("Local Actor account link drives actual 03_4 HostSessionAuthority create through the same 02 REST transaction", async () => {
+test("Local Actor account link uses Option A exact logical ID for the HostSessionAuthority parent path", async () => {
   const client = createClient();
   const localActorId = "local_host_integrated_001";
   const sessionId = "host-linked-local-actor-session";
-  const sessionDocumentId = "physical-host-linked-doc-001";
+  const sessionDocumentId = sessionId;
   const linkedAuthUid = "synthetic-auth-uid-local-host-001";
   const linkedOwnerId = "usr1_" + "B".repeat(42) + "A";
   await seedLocalActorLinkedIdentity(client, {
@@ -505,18 +505,6 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
     databaseId: DATABASE_ID,
     getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
-    resolveBrewSessionDocumentIdInTransaction: async ({ tx, sessionId: logicalId, ownerActorId }) => {
-      if (!tx || logicalId !== sessionId || ownerActorId !== localActorId) {
-        throw new Error("LOCAL_ACTOR_SESSION_LOCATOR_FIXTURE_MISMATCH");
-      }
-      return {
-        mappingVerified: true,
-        sessionId: logicalId,
-        brewSessionId: logicalId,
-        documentId: sessionDocumentId,
-        ownerActorId
-      };
-    },
     mapBrewSessionDraft,
     validateBrewSessionRecord
   });
@@ -538,18 +526,17 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
   assert.equal(created.gateStatus, "OPEN");
 
   const verified = await client.runTransaction(async tx => ({
-    parent: await tx.getDocument({ documentPath: "brew_sessions/" + sessionDocumentId }),
+    parent: await tx.getDocument({ documentPath: "brew_sessions/" + sessionId }),
     gate: await tx.getDocument({
-      documentPath: "brew_sessions/" + sessionDocumentId + "/host_session_gate/current"
-    }),
-    logicalIdCollision: await tx.getDocument({ documentPath: "brew_sessions/" + sessionId })
+      documentPath: "brew_sessions/" + sessionId + "/host_session_gate/current"
+    })
   }));
   assert.equal(decodeFields(verified.result.parent.fields).brew_session_id, sessionId);
   assert.equal(decodeFields(verified.result.parent.fields).owner_actor_id, localActorId);
   assert.equal(decodeFields(verified.result.gate.fields).owner_actor_id, localActorId);
   assert.equal(decodeFields(verified.result.gate.fields).status, "OPEN");
-  assert.equal(verified.result.logicalIdCollision, null,
-    "logical Session ID must not be assumed to be the physical Firestore document ID");
+  assert.ok(verified.result.parent.name.endsWith("/documents/brew_sessions/" + sessionId),
+    "Firestore document ID must exactly equal the logical BrewSession ID");
 });
 
 test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession or OPEN Gate", async () => {
@@ -572,13 +559,6 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
     databaseId: DATABASE_ID,
     getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
-    resolveBrewSessionDocumentIdInTransaction: async ({ sessionId: logicalId, ownerActorId }) => ({
-      mappingVerified: true,
-      sessionId: logicalId,
-      brewSessionId: logicalId,
-      documentId: "physical-" + logicalId,
-      ownerActorId
-    }),
     mapBrewSessionDraft,
     validateBrewSessionRecord
   });
@@ -595,9 +575,9 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
   }), /USER_ACCOUNT_NOT_ACTIVE/);
 
   const read = await client.runTransaction(async tx => ({
-    parent: await tx.getDocument({ documentPath: "brew_sessions/physical-" + sessionId }),
+    parent: await tx.getDocument({ documentPath: "brew_sessions/" + sessionId }),
     gate: await tx.getDocument({
-      documentPath: "brew_sessions/physical-" + sessionId + "/host_session_gate/current"
+      documentPath: "brew_sessions/" + sessionId + "/host_session_gate/current"
     })
   }));
   assert.equal(read.result.parent, null);
