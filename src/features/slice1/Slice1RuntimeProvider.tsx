@@ -16,7 +16,7 @@ function messageOf(error:unknown):string {
  return error instanceof Error?error.message:"저장소 연결에 실패했습니다.";
 }
 function toVersion(parentName:string,item:Record<string,any>):RecipeVersionView {
- const snapshot=(item.snapshot&&typeof item.snapshot==="object"?item.snapshot:item) as RecipeInput;
+ const snapshot=(item.snapshot&&typeof item.snapshot==="object"?item.snapshot:item) as RecipeInput & {publishedAt?:string};
  return {...snapshot,name:parentName,id:String(item.id),versionNo:Number(item.versionNumber),publishedAt:String(snapshot.publishedAt??item.publishedAt??"")};
 }
 function screenRepository(domain:any):Slice1ScreenRepository {
