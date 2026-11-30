@@ -3,7 +3,9 @@ import { validateRecipeInput, type RecipeInput } from "./recipeValidation";
 
 type RecipeVersion = RecipeInput & { id: string; versionNo: number; publishedAt: string };
 type Recipe = { id: string; name: string; versions: RecipeVersion[] };
+type ManualRecipeInput = Omit<RecipeInput, "name">;
 const emptyInput: RecipeInput = { name: "", brewMethod: "", doseG: "15", contactWaterG: "225", bypassWaterG: "", waterTempC: "", brewTimeSeconds: "", grinderSetting: "", grinderScale: "", equipmentNote: "" };
+const emptyManualInput: ManualRecipeInput = { brewMethod: "", doseG: "15", contactWaterG: "225", bypassWaterG: "", waterTempC: "", brewTimeSeconds: "", grinderSetting: "", grinderScale: "", equipmentNote: "" };
 const numberLabel = (value: string, unit: string) => value ? `${value} ${unit}` : "—";
 
 export default function RecipesPage() {
@@ -13,7 +15,7 @@ export default function RecipesPage() {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<RecipeInput>(emptyInput);
   const [error, setError] = useState("");
-  const [manual, setManual] = useState<Omit<RecipeInput, "name">>({ ...emptyInput, name: undefined } as never);
+  const [manual, setManual] = useState<ManualRecipeInput>(emptyManualInput);
   const selected = recipes.find((recipe) => recipe.id === selectedId);
   const latest = selected?.versions[selected.versions.length - 1];
   const totalVersions = useMemo(() => recipes.reduce((sum, recipe) => sum + recipe.versions.length, 0), [recipes]);
@@ -46,7 +48,7 @@ export default function RecipesPage() {
   function update<K extends keyof RecipeInput>(key: K, value: RecipeInput[K]) {
     setForm((current) => ({ ...current, [key]: value }));
   }
-  function updateManual<K extends keyof typeof manual>(key: K, value: (typeof manual)[K]) {
+  function updateManual<K extends keyof ManualRecipeInput>(key: K, value: ManualRecipeInput[K]) {
     setManual((current) => ({ ...current, [key]: value }));
   }
   const recipeFields = (values: RecipeInput, change: <K extends keyof RecipeInput>(key: K, value: RecipeInput[K]) => void, includeName: boolean) => (
@@ -72,9 +74,9 @@ export default function RecipesPage() {
 
   return <div className="recipes-workspace">
     <div className="preview-notice"><strong>개발 미리보기 · 임시 데이터</strong><span>레시피와 버전은 현재 화면의 메모리에만 유지됩니다. 새로고침하면 사라지며 Firebase에는 저장되지 않습니다. 발행된 버전은 이 화면에서 덮어쓰지 않습니다.</span></div>
-    <div className="recipe-tabs" role="tablist" aria-label="레시피 유형">
-      <button type="button" className={mode === "saved" ? "active" : ""} onClick={() => { setMode("saved"); setEditing(false); }}>저장 레시피</button>
-      <button type="button" className={mode === "manual" ? "active" : ""} onClick={() => { setMode("manual"); setEditing(false); }}>일회성 Manual Recipe</button>
+    <div className="recipe-tabs" aria-label="레시피 유형 선택">
+      <button type="button" className={mode === "saved" ? "active" : ""} aria-pressed={mode === "saved"} onClick={() => { setMode("saved"); setEditing(false); }}>저장 레시피</button>
+      <button type="button" className={mode === "manual" ? "active" : ""} aria-pressed={mode === "manual"} onClick={() => { setMode("manual"); setEditing(false); }}>일회성 Manual Recipe</button>
     </div>
     {mode === "saved" ? <div className="recipe-layout">
       <section className="data-panel">
@@ -82,7 +84,7 @@ export default function RecipesPage() {
         <button type="button" className="primary-action full-action" onClick={beginNew}>＋ 새 레시피 등록</button>
         {recipes.length === 0 ? <p className="empty-state large">아직 저장된 레시피가 없습니다. 새 레시피를 등록하면 첫 번째 RecipeVersion이 발행됩니다.</p> : <div className="record-list">{recipes.map((recipe) => {
           const current = recipe.versions[recipe.versions.length - 1];
-          return <button type="button" key={recipe.id} className={"recipe-row " + (selectedId === recipe.id ? "selected" : "")} onClick={() => { setSelectedId(recipe.id); setEditing(false); }}>
+          return <button type="button" key={recipe.id} className={"recipe-row " + (selectedId === recipe.id ? "selected" : "")} aria-pressed={selectedId === recipe.id} onClick={() => { setSelectedId(recipe.id); setEditing(false); }}>
             <span><strong>{recipe.name}</strong><small>{current.brewMethod} · {current.doseG}g / {current.contactWaterG}g</small></span><span className="recipe-version">v{current.versionNo}</span>
           </button>;
         })}</div>}
@@ -107,7 +109,9 @@ export default function RecipesPage() {
       <div className="panel-heading"><div><p className="eyebrow">ONE-OFF BREW</p><h2>일회성 Manual Recipe</h2></div><span className="count-pill">저장 레시피와 독립</span></div>
       <p className="form-guidance">저장된 Recipe를 만들지 않고 이번 추출에 사용할 조건만 입력합니다. 이 화면은 입력 미리보기이며 BrewSession 시작 및 BrewInputSnapshot 저장은 아직 연결하지 않았습니다.</p>
       <form className="entry-form" onSubmit={(e) => e.preventDefault()}>
-        {recipeFields({ ...manual, name: "" }, (key, value) => updateManual(key as keyof typeof manual, value as never), false)}
+        {recipeFields({ ...manual, name: "" }, (key, value) => {
+          if (key !== "name") updateManual(key, value as ManualRecipeInput[typeof key]);
+        }, false)}
         <div className="manual-summary"><strong>이번 추출 입력 요약</strong><span>{manual.brewMethod || "추출 방식 미입력"} · 원두 {manual.doseG || "—"}g · 접촉수량 {manual.contactWaterG || "—"}g</span><small>Recipe / RecipeVersion은 생성되지 않습니다.</small></div>
       </form>
     </section>}
