@@ -1,0 +1,130 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // DEMO-ONLY IdentityCrosswalk / USER_ACCOUNT fixtures.
+    function identityPath(uid) {
+      return /databases/$(database)/documents/demoIdentityCrosswalk/$(uid);
+    }
+    function accountPath(ownerUserId) {
+      return /databases/$(database)/documents/demoUserAccounts/$(ownerUserId);
+    }
+    function mappedOwner(uid) {
+      return exists(identityPath(uid))
+        ? get(identityPath(uid)).data.ownerUserId
+        : "";
+    }
+    function hasIdentity(uid) {
+      return request.auth != null
+        ? (request.auth.uid == uid && exists(identityPath(uid)))
+        : false;
+    }
+    function hasActiveAccount(uid) {
+      return hasIdentity(uid)
+        ? (mappedOwner(uid) is string && mappedOwner(uid).size() > 0
+          ? (exists(accountPath(mappedOwner(uid)))
+            ? get(accountPath(mappedOwner(uid))).data.lifecycleStatus == "ACTIVE"
+            : false)
+          : false)
+        : false;
+    }
+    function ownsCreate(uid) {
+      return hasActiveAccount(uid)
+        ? request.resource.data.ownerUserId == mappedOwner(uid)
+        : false;
+    }
+    function ownsExisting(uid, documentPath) {
+      // Firestore transactions read a not-yet-created document before create.
+      // Permit that missing-path read only under the authenticated user's own
+      // path after ACTIVE owner resolution; existing docs still require owner match.
+      return hasActiveAccount(uid)
+        ? (!exists(documentPath) || resource.data.ownerUserId == mappedOwner(uid))
+        : false;
+    }
+    function beanPath(uid, beanId) {
+      return /databases/$(database)/documents/demoUsers/$(uid)/beanMasters/$(beanId);
+    }
+    function lotPath(uid, lotId) {
+      return /databases/$(database)/documents/demoUsers/$(uid)/coffeeLots/$(lotId);
+    }
+    function recipePath(uid, recipeId) {
+      return /databases/$(database)/documents/demoUsers/$(uid)/recipes/$(recipeId);
+    }
+
+    match /demoIdentityCrosswalk/{authUid} {
+      allow read: if request.auth != null
+        ? (resource.data.authUid == request.auth.uid
+          || (hasIdentity(request.auth.uid)
+            ? resource.data.ownerUserId == mappedOwner(request.auth.uid)
+            : false))
+        : false;
+      allow create, update, delete: if false;
+    }
+    match /demoUserAccounts/{ownerUserId} {
+      allow read: if request.auth != null
+        ? (hasIdentity(request.auth.uid)
+          ? mappedOwner(request.auth.uid) == ownerUserId
+          : false)
+        : false;
+      allow create, update, delete: if false;
+    }
+
+    match /demoUsers/{uid}/beanMasters/{beanId} {
+      allow read: if ownsExisting(uid, beanPath(uid, beanId));
+      allow create: if ownsCreate(uid)
+        && request.resource.data.id == beanId
+        && ((request.resource.data.name is string && request.resource.data.name.size() > 0)
+          || (request.resource.data.canonicalName is string && request.resource.data.canonicalName.size() > 0));
+      allow update, delete: if false;
+    }
+    match /demoUsers/{uid}/coffeeLots/{lotId} {
+      allow read: if ownsExisting(uid, lotPath(uid, lotId));
+      allow create: if ownsCreate(uid)
+        && request.resource.data.id == lotId
+        && request.resource.data.beanId is string
+        && exists(beanPath(uid, request.resource.data.beanId))
+        && get(beanPath(uid, request.resource.data.beanId)).data.ownerUserId == mappedOwner(uid);
+      allow update, delete: if false;
+    }
+    match /demoUsers/{uid}/purchaseRecords/{purchaseId} {
+      allow read: if ownsExisting(uid, /databases/$(database)/documents/demoUsers/$(uid)/purchaseRecords/$(purchaseId));
+      allow create: if ownsCreate(uid)
+        && request.resource.data.id == purchaseId
+        && request.resource.data.beanId is string
+        && exists(beanPath(uid, request.resource.data.beanId))
+        && get(beanPath(uid, request.resource.data.beanId)).data.ownerUserId == mappedOwner(uid)
+        && (request.resource.data.coffeeLotId == null
+          || (exists(lotPath(uid, request.resource.data.coffeeLotId))
+            && get(lotPath(uid, request.resource.data.coffeeLotId)).data.ownerUserId == mappedOwner(uid)
+            && get(lotPath(uid, request.resource.data.coffeeLotId)).data.beanId == request.resource.data.beanId));
+      allow update, delete: if false;
+    }
+    match /demoUsers/{uid}/recipes/{recipeId} {
+      allow read: if ownsExisting(uid, recipePath(uid, recipeId));
+      allow create: if ownsCreate(uid)
+        && request.resource.data.id == recipeId
+        && request.resource.data.nextVersionNumber == 2;
+      allow update: if ownsExisting(uid, recipePath(uid, recipeId))
+        && request.resource.data.ownerUserId == mappedOwner(uid)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["nextVersionNumber"])
+        && request.resource.data.nextVersionNumber == resource.data.nextVersionNumber + 1;
+      allow delete: if false;
+    }
+    match /demoUsers/{uid}/recipeVersions/{versionId} {
+      allow read: if ownsExisting(uid, /databases/$(database)/documents/demoUsers/$(uid)/recipeVersions/$(versionId));
+      allow create: if ownsCreate(uid)
+        && request.resource.data.id == versionId
+        && request.resource.data.isImmutable == true
+        && request.resource.data.versionNumber is int
+        && ((exists(recipePath(uid, request.resource.data.parentId))
+            && get(recipePath(uid, request.resource.data.parentId)).data.ownerUserId == mappedOwner(uid)
+            && get(recipePath(uid, request.resource.data.parentId)).data.nextVersionNumber == request.resource.data.versionNumber
+            && getAfter(recipePath(uid, request.resource.data.parentId)).data.nextVersionNumber == request.resource.data.versionNumber + 1)
+          || (!exists(recipePath(uid, request.resource.data.parentId))
+            && existsAfter(recipePath(uid, request.resource.data.parentId))
+            && request.resource.data.versionNumber == 1
+            && getAfter(recipePath(uid, request.resource.data.parentId)).data.nextVersionNumber == 2));
+      allow update, delete: if false;
+    }
+  }
+}
