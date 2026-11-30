@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import Ajv2020 from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
 import { Firestore, FieldValue, Timestamp } from "@google-cloud/firestore";
 import { createFirestoreProvisioningRepository } from "../src/firestore-provisioning-repository.js";
 
@@ -9,6 +13,29 @@ const REQUEST = "prv_11111111-1111-4111-8111-111111111111";
 const AUTH_UID = "synthetic-auth-uid";
 const OTHER_AUTH_UID = "other-synthetic-auth-uid";
 const NOW = 1_800_000_000_000;
+const sidecarSchemaPath = new URL("../../../docs/contracts/platform-support-identity-sidecar-schema-1.0-draft.json", import.meta.url);
+const sidecarSchema = JSON.parse(await readFile(fileURLToPath(sidecarSchemaPath), "utf8"));
+const sidecarAjv = new Ajv2020({ allErrors: true, strict: false });
+addFormats(sidecarAjv);
+const validateSidecarRecord = sidecarAjv.compile(sidecarSchema);
+
+function toSidecarJson(value) {
+  if (value instanceof Timestamp) return value.toDate().toISOString();
+  if (Array.isArray(value)) return value.map(toSidecarJson);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, toSidecarJson(item)]));
+  }
+  return value;
+}
+
+function assertSidecarRecord(recordType, record) {
+  const envelope = { record_type: recordType, record: toSidecarJson(record) };
+  assert.equal(
+    validateSidecarRecord(envelope),
+    true,
+    JSON.stringify(validateSidecarRecord.errors),
+  );
+}
 let firestore;
 
 function refs() {
@@ -125,6 +152,54 @@ test("T0 creates USER_ACCOUNT and REQUESTED child atomically, then exact replay 
   assert.equal(replay.created, false);
   assert.equal(replay.replay, true);
   assert.equal(replayCounter.writeCount, 0);
+});
+
+test("Repository T0/T2 persisted records conform to the pinned Sidecar JSON Schema", async () => {
+  const repo = repository(null, {
+    verifyAuthUidForRequest: async ({ authUid, requestId }) => ({
+      verified: authUid === AUTH_UID && requestId === REQUEST,
+      authUid,
+      provisioningRequestId: requestId,
+    }),
+  });
+  await repo.createOrReadRequest({
+    ownerUserId: OWNER,
+    canonicalUserId: "user123",
+    internalAlias: "user123@example.invalid",
+    requestId: REQUEST,
+  });
+
+  let state = await readState();
+  assertSidecarRecord("USER_ACCOUNT", state.account);
+  assertSidecarRecord("PROVISIONING_REQUEST", state.request);
+
+  const claim = await repo.claim({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-schema",
+    leaseMs: 30_000,
+  });
+  assert.equal(claim.acquired, true);
+  await repo.recordAuthCreated({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-schema",
+    claimGeneration: claim.generation,
+    authUid: AUTH_UID,
+  });
+  await repo.persistAuthUidAndCrosswalk({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-schema",
+    claimGeneration: claim.generation,
+    authUid: AUTH_UID,
+  });
+
+  state = await readState();
+  assertSidecarRecord("USER_ACCOUNT", state.account);
+  assertSidecarRecord("PROVISIONING_REQUEST", state.request);
+  const crosswalk = await firestore.doc("identity_crosswalks/" + AUTH_UID).get();
+  assertSidecarRecord("IDENTITY_CROSSWALK", crosswalk.data());
 });
 
 test("T0 rejects malformed internal_alias before Firestore transaction entry", async () => {
