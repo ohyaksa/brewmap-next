@@ -104,7 +104,7 @@ export function createSlice1DemoRepository({ db, authUid }) {
       });
     },
     async createRecipeWithFirstVersion({ recipeId, versionId, name, parameters, pourEvents = [], dataProvenance = {}, testingStatus = "not_tested", publishedAt }) {
-      const recipe = owned(uid, required(recipeId, "recipeId"), { name: required(name, "name"), createdAt: required(publishedAt, "publishedAt") });
+      const recipe = owned(uid, required(recipeId, "recipeId"), { name: required(name, "name"), createdAt: required(publishedAt, "publishedAt"), nextVersionNumber: 2 });
       const version = owned(uid, required(versionId, "versionId"), {
         recipeId, version: "1", isImmutable: true, parameters, pourEvents,
         dataProvenance, testingStatus, publishedAt: required(publishedAt, "publishedAt")
@@ -133,16 +133,20 @@ export function createSlice1DemoRepository({ db, authUid }) {
       return runTransaction(db, async tx => {
         const parent = await tx.get(parentRef);
         if (!parent.exists() || parent.data().ownerUserId !== uid) throw new Error("DEMO_RECIPE_PARENT_NOT_FOUND");
-        const existing = await tx.get(query(
-          collection(db, "demoUsers", uid, "recipeVersions"),
-          where("recipeId", "==", recipeId)
-        ));
-        const next = existing.size + 1;
+        const existingVersion = await tx.get(versionRef);
+        const next = Number(parent.data().nextVersionNumber);
+        if (!Number.isSafeInteger(next) || next < 2) throw new Error("DEMO_RECIPE_VERSION_COUNTER_INVALID");
         const version = owned(uid, versionId, {
           recipeId, version: String(next), isImmutable: true, parameters, pourEvents,
           dataProvenance, testingStatus, publishedAt: required(publishedAt, "publishedAt")
         });
-        return createOnce(tx, versionRef, version);
+        if (existingVersion.exists()) {
+          if (canonical(existingVersion.data()) !== canonical(version)) throw new Error("DEMO_IDEMPOTENCY_CONFLICT");
+          return { record: existingVersion.data(), replay: true };
+        }
+        tx.set(versionRef, version);
+        tx.update(parentRef, { nextVersionNumber: next + 1 });
+        return { record: version, replay: false };
       });
     }
   });
