@@ -7,6 +7,7 @@ const PROJECT = "demo-brewmap-next";
 const OWNER = "usr1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const REQUEST = "prv_11111111-1111-4111-8111-111111111111";
 const AUTH_UID = "synthetic-auth-uid";
+const OTHER_AUTH_UID = "other-synthetic-auth-uid";
 const NOW = 1_800_000_000_000;
 let firestore;
 
@@ -24,6 +25,7 @@ function repository(counter = null, options = {}) {
   } = options;
   const countedFirestore = counter ? {
     doc: (...args) => firestore.doc(...args),
+    collection: (...args) => firestore.collection(...args),
     runTransaction: (work) => {
       counter.transactionEntryCount = (counter.transactionEntryCount || 0) + 1;
       return firestore.runTransaction((tx) => work(new Proxy(tx, {
@@ -92,6 +94,7 @@ test.beforeEach(async () => {
   if (firestore) {
     await firestore.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
     await firestore.doc("identity_crosswalks/" + AUTH_UID).delete();
+    await firestore.doc("identity_crosswalks/" + OTHER_AUTH_UID).delete();
   }
 });
 
@@ -228,6 +231,32 @@ test("T2 transaction abort leaves Crosswalk, Parent and Request unchanged", asyn
   assert.equal(crosswalk.exists, false);
 });
 
+
+test("T2 rejects an orphan reverse Crosswalk for the same owner before any write", async () => {
+  await seed({ status: "AUTH_CREATED", generation: 2, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const { request } = refs();
+  await request.update({ auth_uid: AUTH_UID });
+  await firestore.doc("identity_crosswalks/" + OTHER_AUTH_UID).create({
+    auth_uid: OTHER_AUTH_UID,
+    owner_user_id: OWNER,
+    provisioning_request_id: "prv_33333333-3333-4333-8333-333333333333",
+    created_at: Timestamp.fromMillis(NOW)
+  });
+  const before = await readState();
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).persistAuthUidAndCrosswalk({
+    ownerUserId: OWNER,
+    requestId: REQUEST,
+    leaseOwnerId: "worker-A",
+    claimGeneration: 2,
+    authUid: AUTH_UID
+  }), /OWNER_ALREADY_MAPPED/);
+  assert.equal(counter.writeCount, 0);
+  assert.deepEqual(await readState(), before);
+  const targetCrosswalk = await firestore.doc("identity_crosswalks/" + AUTH_UID).get();
+  assert.equal(targetCrosswalk.exists, false);
+});
+
 test("T2 exact replay does not create additional Crosswalk or Parent/Request writes", async () => {
   await seed({ status: "CROSSWALK_CREATED", generation: 2, leaseOwner: "worker-A", expires: NOW + 60_000 });
   const { account, request } = refs();
@@ -331,6 +360,7 @@ test("completeProvisioning refuses unknown Auth enabled state before transaction
 test.after(async () => {
   await firestore?.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
   await firestore?.doc("identity_crosswalks/" + AUTH_UID).delete();
+  await firestore?.doc("identity_crosswalks/" + OTHER_AUTH_UID).delete();
   await firestore?.terminate();
 });
 
