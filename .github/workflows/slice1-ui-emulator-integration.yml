@@ -26,6 +26,10 @@ on:
       - "tsconfig*.json"
       - ".github/workflows/slice1-ui-emulator-integration.yml"
 
+concurrency:
+  group: slice1-ui-emulator-integration-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
