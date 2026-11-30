@@ -1,90 +1,50 @@
-
 # BrewMap Next
 
 Personal Coffee Management System
 
-## 1. Project Overview
+## Project status
 
-BrewMap Next is a personal coffee management system designed to manage coffee beans, purchase records, brewing recipes, extraction sessions, and sensory evaluations.
+Application Foundation v0.1 is being built on a dedicated feature branch. This public repository contains development source; do not commit credentials, private keys, real customer data, or personal coffee logs.
 
-The project is developed as a new system while preserving the valuable data and functions of the existing BrewMap.
+## Technology
 
-## 2. Main Objectives
+- React + TypeScript + Vite
+- Firebase Modular SDK (configuration supplied through environment variables)
+- Vitest for unit tests
+- Firebase Hosting build output: `dist/`
 
-- Bean Master management
-- Coffee purchase history
-- Coffee notes and sensory evaluation
-- Brewing recipe management
-- Brewing session records
-- Extraction prediction engine
-- Blend Lab
-- Personal coffee data management
-- Backup and recovery
+## Local development
 
-## 3. Technology Stack
+1. Install Node.js LTS and npm.
+2. Run `npm install`.
+3. Copy `.env.example` to `.env.local` and enter the Firebase web app configuration.
+4. Run `npm run dev`.
+5. Run `npm test` and `npm run build` before submitting changes.
 
-- Frontend: HTML, CSS, JavaScript
-- Runtime: Node.js
-- Package Manager: npm
-- Version Control: Git / GitHub
-- Backend: Firebase
-- Authentication: Firebase Authentication
-- Database: Cloud Firestore
+Firebase configuration is optional for the UI shell. Without configuration, the application displays a Firebase connection-pending state and does not initialize Firebase Auth.
 
-## 4. Firebase Project
+## Firebase environment variables
 
-- Project ID: brewmap-next
-- Project Name: BrewMap Next
-- Firestore Database: (default)
-- Firestore Region: asia-northeast3 (Seoul)
+- `VITE_FIREBASE_API_KEY`
+- `VITE_FIREBASE_AUTH_DOMAIN`
+- `VITE_FIREBASE_PROJECT_ID`
+- `VITE_FIREBASE_STORAGE_BUCKET`
+- `VITE_FIREBASE_MESSAGING_SENDER_ID`
+- `VITE_FIREBASE_APP_ID`
 
-## 5. Development Principles
+Never place Admin SDK credentials or service-account private keys in Vite environment variables. Variables prefixed with `VITE_` are included in browser assets.
 
-1. Preserve existing BrewMap data and functions.
-2. Separate confirmed specifications from proposals.
-3. Protect user data and credentials.
-4. Apply role-based access control.
-5. Test changes before production deployment.
-6. Maintain version history and recovery capability.
-7. Obtain approval before major architecture changes.
+## Protected project constraints
 
-## 6. Security
+- Preserve BM-SDB Schema v1.1.0 and DB Design v2.4.
+- No Production Firestore writes, security-rule changes, migrations, merge, or deployment without separate approval.
+- Keep legacy BrewMap v1.655 data and Coffee Notes 1.0 compatibility work separate from this UI foundation.
 
-- Private GitHub repository
-- Administrator-controlled user accounts
-- Individual user authentication
-- Firestore Security Rules
-- No passwords or private keys in source control
+## Repository visibility
 
-## 7. Project Status
+This repository is intentionally **Public**, as confirmed by the project owner on 2026-11-30. Do not commit secrets or personal data.
 
-Current phase: Initial environment setup
 
-Completed:
-- Node.js installation
-- Git installation
-- Visual Studio Code installation
-- Firebase project creation
-- Cloud Firestore creation
-- Firebase CLI installation and login
-- GitHub private repository creation
-- Local Git initialization
-- GitHub remote connection
-- Git author configuration
-- .gitignore creation
+## Legacy Hosting placeholder
 
-Pending:
-- Project architecture confirmation
-- Application source development
-- Authentication implementation
-- Database schema implementation
-- Testing and deployment
-
-## 8. Repository
-
-https://github.com/ohyaksa/brewmap-next
-
----
-
-BrewMap Next
-Maintained by ohyaksa
+The original `public/index.html` is retained unchanged for source-history safety. Vite's `publicDir` is disabled in this foundation slice so that the legacy Firebase placeholder cannot overwrite the new application entry in `dist/index.html`. Static asset migration will be handled separately.
