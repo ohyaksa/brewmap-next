@@ -9,7 +9,20 @@ const browser = await chromium.launch({
 
 async function verifyRenderer(page, label) {
   await page.getByRole("button", { name: "BrewMotion", exact: true }).click();
+  await page.waitForFunction(() =>
+    document.querySelector(".page-heading h1")?.textContent?.trim() === "BrewMotion"
+  , null, { timeout: 5000 });
+  const feature = page.locator(".bm-motion");
+  await feature.waitFor({ state: "visible", timeout: 5000 });
   const canvas = page.locator('canvas[aria-label="BrewMotion 3D 브루잉 장면"]');
+  const canvasCount = await canvas.count();
+  if (canvasCount !== 1) {
+    throw new Error(
+      `${label}: BrewMotion route mounted without the expected canvas. ` +
+      `heading=${await page.locator(".page-heading h1").textContent()}, ` +
+      `featureCount=${await feature.count()}, body=${(await page.locator("body").innerText()).slice(0, 1800)}`
+    );
+  }
   await canvas.waitFor({ state: "visible", timeout: 10000 });
   await page.waitForFunction(() => {
     const status = document.querySelector(".bm-motion-status")?.textContent ?? "";
