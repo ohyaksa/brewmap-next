@@ -278,6 +278,88 @@ function createAuthorities(client, sessionId, cancelOperationId) {
   return { hostAuthority, timerAuthority };
 }
 
+test("different logical Session IDs map to separate BrewSession documents", async () => {
+  const client = createClient();
+  await ensureActor(client);
+  const firstSessionId = "host-session-distinct-a-" + randomUUID();
+  const secondSessionId = "host-session-distinct-b-" + randomUUID();
+  const first = createAuthorities(client, firstSessionId, "cancel-distinct-a");
+  const second = createAuthorities(client, secondSessionId, "cancel-distinct-b");
+
+  const [firstCreated, secondCreated] = await Promise.all([
+    first.hostAuthority.createBrewSession({
+      sessionId: firstSessionId,
+      operationId: "create-distinct-a",
+      sessionDraft: { brew_type: "POUR_OVER" },
+    }),
+    second.hostAuthority.createBrewSession({
+      sessionId: secondSessionId,
+      operationId: "create-distinct-b",
+      sessionDraft: { brew_type: "IMMERSION" },
+    }),
+  ]);
+
+  assert.equal(firstCreated.sessionDocumentId, firstSessionId);
+  assert.equal(secondCreated.sessionDocumentId, secondSessionId);
+  assert.notEqual(firstCreated.sessionDocumentId, secondCreated.sessionDocumentId);
+
+  const stored = await client.runTransaction(async tx => ({
+    first: await tx.getDocument({ documentPath: "brew_sessions/" + firstSessionId }),
+    second: await tx.getDocument({ documentPath: "brew_sessions/" + secondSessionId }),
+  }));
+  assert.ok(stored.result.first);
+  assert.ok(stored.result.second);
+  assert.equal(decodeFields(stored.result.first.fields).brew_session_id, firstSessionId);
+  assert.equal(decodeFields(stored.result.second.fields).brew_session_id, secondSessionId);
+});
+
+test("Host Cancel with a wrong logical Session ID performs zero writes and preserves the valid Session", async () => {
+  const client = createClient();
+  await ensureActor(client);
+  const validSessionId = "host-session-cancel-valid-" + randomUUID();
+  const wrongSessionId = "host-session-cancel-wrong-" + randomUUID();
+  const { hostAuthority } = createAuthorities(client, validSessionId, "cancel-wrong-id");
+
+  await hostAuthority.createBrewSession({
+    sessionId: validSessionId,
+    operationId: "create-valid-for-wrong-cancel-test",
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+
+  const before = await client.runTransaction(async tx => ({
+    parent: await tx.getDocument({ documentPath: "brew_sessions/" + validSessionId }),
+    gate: await tx.getDocument({
+      documentPath: "brew_sessions/" + validSessionId + "/host_session_gate/current",
+    }),
+    wrongParent: await tx.getDocument({ documentPath: "brew_sessions/" + wrongSessionId }),
+    wrongGate: await tx.getDocument({
+      documentPath: "brew_sessions/" + wrongSessionId + "/host_session_gate/current",
+    }),
+  }));
+
+  await assert.rejects(hostAuthority.cancelSession({
+    sessionId: wrongSessionId,
+    operationId: "cancel-wrong-logical-session",
+    reason: "USER_CANCELLED",
+  }), error => error.code === "BREW_SESSION_NOT_FOUND");
+
+  const after = await client.runTransaction(async tx => ({
+    parent: await tx.getDocument({ documentPath: "brew_sessions/" + validSessionId }),
+    gate: await tx.getDocument({
+      documentPath: "brew_sessions/" + validSessionId + "/host_session_gate/current",
+    }),
+    wrongParent: await tx.getDocument({ documentPath: "brew_sessions/" + wrongSessionId }),
+    wrongGate: await tx.getDocument({
+      documentPath: "brew_sessions/" + wrongSessionId + "/host_session_gate/current",
+    }),
+  }));
+
+  assert.deepEqual(after.result.parent, before.result.parent);
+  assert.deepEqual(after.result.gate, before.result.gate);
+  assert.equal(after.result.wrongParent, null);
+  assert.equal(after.result.wrongGate, null);
+});
+
 test("actual Host create rolls back BrewSession parent when OPEN Gate create precondition fails", async () => {
   const client = createClient();
   await ensureActor(client);
