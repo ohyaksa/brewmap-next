@@ -54,7 +54,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     const repository = makeRepository({
       listBeans: vi.fn(async () => [bean]),
       listLots: vi.fn(async () => [lot]),
-      createPurchase: vi.fn(async (input) => ({ ...input, id: "purchase-created" }))
+      createPurchase: vi.fn(async (input: Record<string, any>) => ({ ...input, id: "purchase-created" }))
     });
     render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
 
@@ -72,6 +72,6 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     await waitFor(() => expect(repository.createPurchase).toHaveBeenCalledWith(
       expect.objectContaining({ beanId: "bean-1", coffeeLotId: "lot-1", quantity: 200 })
     ));
-    expect(await screen.findByText(/LOT 연결: lot-1/)).toBeInTheDocument();
+    expect(await screen.findByText(/LOT 연결: lot-1/)).not.toBeNull();
   });
 });
