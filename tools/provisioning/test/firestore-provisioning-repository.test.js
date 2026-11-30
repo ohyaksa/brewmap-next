@@ -290,6 +290,68 @@ test("T2 rejects an orphan reverse Crosswalk for the same owner before any write
   assert.equal(targetCrosswalk.exists, false);
 });
 
+test("stale worker cannot replay AUTH_CREATED after a newer lease takeover", async () => {
+  await seed({ status: "CROSSWALK_CREATED", generation: 3, leaseOwner: "worker-B", expires: NOW + 60_000 });
+  const { account, request } = refs();
+  await account.update({ auth_uid: AUTH_UID });
+  await request.update({ auth_uid: AUTH_UID });
+  await firestore.doc("identity_crosswalks/" + AUTH_UID).create({
+    auth_uid: AUTH_UID,
+    owner_user_id: OWNER,
+    provisioning_request_id: REQUEST,
+    created_at: Timestamp.fromMillis(NOW)
+  });
+  const counter = { writeCount: 0 };
+  const repo = repository(counter, {
+    verifyAuthUidForRequest: async () => ({
+      verified: true, authUid: AUTH_UID, provisioningRequestId: REQUEST
+    })
+  });
+  await assert.rejects(() => repo.recordAuthCreated({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 2, authUid: AUTH_UID
+  }), /LEASE_FENCE_MISMATCH/);
+  assert.equal(counter.writeCount, 0);
+});
+
+test("stale worker cannot use an exact T2 replay after a newer lease takeover", async () => {
+  await seed({ status: "CROSSWALK_CREATED", generation: 3, leaseOwner: "worker-B", expires: NOW + 60_000 });
+  const { account, request } = refs();
+  await account.update({ auth_uid: AUTH_UID });
+  await request.update({ auth_uid: AUTH_UID });
+  await firestore.doc("identity_crosswalks/" + AUTH_UID).create({
+    auth_uid: AUTH_UID,
+    owner_user_id: OWNER,
+    provisioning_request_id: REQUEST,
+    created_at: Timestamp.fromMillis(NOW)
+  });
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).persistAuthUidAndCrosswalk({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 2, authUid: AUTH_UID
+  }), /LEASE_FENCE_MISMATCH/);
+  assert.equal(counter.writeCount, 0);
+});
+
+test("stale worker cannot replay ACTIVATING before external Auth enable", async () => {
+  await seed({ status: "CROSSWALK_CREATED", generation: 4, leaseOwner: "worker-B", expires: NOW + 60_000 });
+  const { account, request } = refs();
+  await account.update({ account_lifecycle_status: "ACTIVATING", auth_uid: AUTH_UID });
+  await request.update({ auth_uid: AUTH_UID });
+  await firestore.doc("identity_crosswalks/" + AUTH_UID).create({
+    auth_uid: AUTH_UID,
+    owner_user_id: OWNER,
+    provisioning_request_id: REQUEST,
+    created_at: Timestamp.fromMillis(NOW)
+  });
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).transitionLifecycle({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 3, expectedStatus: "PENDING_ACTIVATION", nextStatus: "ACTIVATING"
+  }), /LEASE_FENCE_MISMATCH/);
+  assert.equal(counter.writeCount, 0);
+});
+
 test("T2 exact replay does not create additional Crosswalk or Parent/Request writes", async () => {
   await seed({ status: "CROSSWALK_CREATED", generation: 2, leaseOwner: "worker-A", expires: NOW + 60_000 });
   const { account, request } = refs();
