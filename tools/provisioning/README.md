@@ -16,9 +16,9 @@ This package is an isolated Node.js tool foundation for the approved administrat
 
 ## Safety boundary
 
-**Live execution is disabled.** This package does not initialize Firebase Admin, create Auth users, write Firestore documents, change Security Rules, or migrate existing data.
+**Production execution remains disabled.** The source now includes injectable Firebase Admin Auth and Firestore Repository adapters, but no Production project, service credential, application bootstrap, or privileged runtime composition is configured here. The adapters perform mutations only when explicitly supplied with a privileged SDK client. CI invokes them only against the `demo-brewmap-next` Auth and Firestore Emulators.
 
-The `--execute` flag is intentionally rejected. A later implementation must add a separately reviewed trusted execution adapter, explicit environment allowlisting, MFA/administrator authorization, credential handling, audit persistence, and failure recovery before live use.
+The `--execute` flag remains intentionally rejected. Any non-Emulator runtime still requires separately reviewed environment allowlisting, Master MFA/administrator authorization, credential handling, Audit persistence, recovery, physical locator evidence, and a distinct release approval.
 
 Never place service-account JSON, private keys, passwords, tokens, or real user records in this repository.
 
