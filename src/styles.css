@@ -44,3 +44,13 @@
   .form-actions{position:sticky;bottom:0;background:#fffefa;padding:9px 0 max(9px,env(safe-area-inset-bottom));z-index:1}
   .form-actions button{min-height:44px}
 }
+
+/* Pre-Galaxy acceptance: consistent mobile touch targets and keyboard-safe form controls */
+@media(max-width:520px){
+  .beans-workspace .entry-form input,.beans-workspace .entry-form select,.beans-workspace .entry-form textarea,
+  .recipes-workspace .entry-form input,.recipes-workspace .entry-form select,.recipes-workspace .entry-form textarea{min-height:44px;font-size:16px;}
+  .beans-workspace .entry-form textarea,.recipes-workspace .entry-form textarea{min-height:76px;}
+  .beans-workspace .primary-action,.beans-workspace .secondary-action,
+  .recipes-workspace .primary-action,.recipes-workspace .secondary-action,.recipe-tabs button{min-height:44px;}
+  .bean-row,.recipe-row{min-height:48px;}
+}
