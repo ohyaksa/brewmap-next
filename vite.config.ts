@@ -19,7 +19,9 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(packageJson.version),
     __BUILD_DATETIME__: JSON.stringify(buildDateTime)
   },
+  // Keep browser imports on the application Firebase SDK, not the isolated test package copy.
+  resolve: { dedupe: ["firebase", "@firebase/app", "@firebase/auth", "@firebase/firestore"] },
   // BrewMotion ES modules are copied as public assets; relative imports stay intact.
   publicDir: "public/brewmotion",
-  test: { environment: "node", include: ["src/**/*.test.ts"] }
+  test: { environment: "node", include: ["src/**/*.test.ts", "src/**/*.test.tsx"] }
 });
