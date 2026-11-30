@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://brewmap.local/platform-support/identity-sidecar/1.0-draft.json",
+  "title": "BrewMap Platform-Support Identity Sidecar Schema 1.0.1 DRAFT",
+  "description": "Separate Platform-Support validation contract v1.0.1. Runtime must additionally reject malformed UTF-16 and enforce UTF-8 byte length; does not modify BM-SDB Schema v1.1.0 or DB Design v2.4.",
+  "type": "object",
+  "oneOf": [
+    {
+      "required": [
+        "record_type",
+        "record"
+      ],
+      "properties": {
+        "record_type": {
+          "const": "USER_ACCOUNT"
+        },
+        "record": {
+          "$ref": "#/$defs/UserAccount"
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "required": [
+        "record_type",
+        "record"
+      ],
+      "properties": {
+        "record_type": {
+          "const": "IDENTITY_CROSSWALK"
+        },
+        "record": {
+          "$ref": "#/$defs/IdentityCrosswalk"
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "required": [
+        "record_type",
+        "record"
+      ],
+      "properties": {
+        "record_type": {
+          "const": "PROVISIONING_REQUEST"
+        },
+        "record": {
+          "$ref": "#/$defs/ProvisioningRequest"
+        }
+      },
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "FirestoreTimestampJson": {
+      "type": "string",
+      "format": "date-time",
+      "description": "JSON interchange form of native Firestore Timestamp."
+    },
+    "OwnerUserId": {
+      "type": "string",
+      "pattern": "^usr1_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+      "minLength": 48,
+      "maxLength": 48,
+      "description": "Canonical v1 HMAC-SHA-256 output: exactly 48 ASCII chars; 32-byte digest as 43-character unpadded Base64URL; canonical final char required."
+    },
+    "CanonicalUserId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]{4,24}$",
+      "minLength": 4,
+      "maxLength": 24
+    },
+    "AuthUid": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/FirestoreDocumentIdSegment"
+        },
+        {
+          "type": "string",
+          "maxLength": 128
+        }
+      ],
+      "description": "Exact verified Firebase Auth UID, 1-128 chars, additionally valid as a single Firestore document ID segment. Runtime preflight is mandatory before Transaction entry."
+    },
+    "RequestId": {
+      "type": "string",
+      "pattern": "^prv_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "minLength": 40,
+      "maxLength": 40,
+      "description": "Exactly 40 chars: prv_ + canonical lowercase UUIDv4; version nibble 4 and variant nibble 8/9/a/b. Validate supplied and generated IDs before Transaction entry."
+    },
+    "SafeErrorCode": {
+      "type": "string",
+      "pattern": "^[A-Z0-9_]{1,64}$",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "NullableString": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "UserAccount": {
+      "type": "object",
+      "required": [
+        "owner_user_id",
+        "canonical_user_id",
+        "internal_alias",
+        "account_lifecycle_status",
+        "auth_uid",
+        "actor_id",
+        "active_provisioning_request_id",
+        "provisioning_lease_owner_id",
+        "provisioning_lease_expires_at",
+        "provisioning_lease_generation",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "owner_user_id": {
+          "$ref": "#/$defs/OwnerUserId"
+        },
+        "canonical_user_id": {
+          "$ref": "#/$defs/CanonicalUserId"
+        },
+        "internal_alias": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "description": "Server-only; requires approved alias domain."
+        },
+        "account_lifecycle_status": {
+          "type": "string",
+          "enum": [
+            "PENDING_ACTIVATION",
+            "ACTIVATING",
+            "ACTIVE"
+          ]
+        },
+        "auth_uid": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/AuthUid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "actor_id": {
+          "$ref": "#/$defs/NullableString",
+          "description": "Must remain null until separate Actor proof."
+        },
+        "active_provisioning_request_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/RequestId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provisioning_lease_owner_id": {
+          "$ref": "#/$defs/NullableString"
+        },
+        "provisioning_lease_expires_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/FirestoreTimestampJson"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provisioning_lease_generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "created_at": {
+          "$ref": "#/$defs/FirestoreTimestampJson"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/FirestoreTimestampJson"
+        }
+      },
+      "additionalProperties": false
+    },
+    "IdentityCrosswalk": {
+      "type": "object",
+      "required": [
+        "auth_uid",
+        "owner_user_id",
+        "provisioning_request_id",
+        "created_at"
+      ],
+      "properties": {
+        "auth_uid": {
+          "$ref": "#/$defs/AuthUid"
+        },
+        "owner_user_id": {
+          "$ref": "#/$defs/OwnerUserId"
+        },
+        "provisioning_request_id": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "created_at": {
+          "$ref": "#/$defs/FirestoreTimestampJson"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ProvisioningRequest": {
+      "type": "object",
+      "required": [
+        "request_id",
+        "owner_user_id",
+        "canonical_user_id",
+        "status",
+        "auth_uid",
+        "attempt_count",
+        "claim_generation",
+        "last_error_code",
+        "created_at",
+        "updated_at",
+        "completed_at"
+      ],
+      "properties": {
+        "request_id": {
+          "$ref": "#/$defs/RequestId"
+        },
+        "owner_user_id": {
+          "$ref": "#/$defs/OwnerUserId"
+        },
+        "canonical_user_id": {
+          "$ref": "#/$defs/CanonicalUserId"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "REQUESTED",
+            "AUTH_CREATED",
+            "CROSSWALK_CREATED",
+            "PARTIAL",
+            "RESPONSE_UNKNOWN",
+            "FAILED",
+            "COMPLETED"
+          ]
+        },
+        "auth_uid": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/AuthUid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "attempt_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "claim_generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "last_error_code": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/SafeErrorCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "$ref": "#/$defs/FirestoreTimestampJson"
+        },
+        "updated_at": {
+          "$ref": "#/$defs/FirestoreTimestampJson"
+        },
+        "completed_at": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/FirestoreTimestampJson"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "FirestoreDocumentIdSegment": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1500,
+      "pattern": "^(?!\\.{1,2}(?![\\s\\S]))(?!__[\\s\\S]*__(?![\\s\\S]))[^/]{1,1500}(?![\\s\\S])",
+      "description": "Single Firestore document ID segment: non-empty, no slash, not exactly . or .., not matching __.*__, <=1,500 Unicode characters. Runtime must additionally verify well-formed UTF-16/UTF-8 and UTF-8 byte count <=1,500."
+    }
+  }
+}
