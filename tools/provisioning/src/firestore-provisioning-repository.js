@@ -558,6 +558,13 @@ export function createFirestoreProvisioningRepository({
           account.provisioning_lease_expires_at === null &&
           account.provisioning_lease_generation === generation &&
           request.claim_generation === generation) {
+        if (!request.auth_uid || request.auth_uid !== account.auth_uid) {
+          throw new Error("CROSSWALK_COMPLETED_STATE_POINTER_MISMATCH");
+        }
+        const completedCrosswalkSnap = await tx.get(crosswalkRef(request.auth_uid));
+        assertCrosswalkMatches(completedCrosswalkSnap, {
+          ownerUserId, requestId, authUid: request.auth_uid
+        });
         return Object.freeze({
           ownerUserId, requestId, accountLifecycleStatus: "ACTIVE",
           requestStatus: "COMPLETED", replayed: true
