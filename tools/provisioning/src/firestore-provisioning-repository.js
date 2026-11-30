@@ -142,7 +142,8 @@ export function createFirestoreProvisioningRepository({
   verifyAuthUidForRequest,
   verifyAuthEnabled
 } = {}) {
-  if (!firestore || typeof firestore.doc !== "function" || typeof firestore.runTransaction !== "function") {
+  if (!firestore || typeof firestore.doc !== "function" || typeof firestore.collection !== "function" ||
+      typeof firestore.runTransaction !== "function") {
     throw new TypeError("FIRESTORE_CLIENT_REQUIRED");
   }
   if (typeof timestampFromMillis !== "function" || typeof serverTimestamp !== "function") {
@@ -241,6 +242,7 @@ export function createFirestoreProvisioningRepository({
       const account = parentSnap.data();
       const request = requestSnap.data();
       assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      if (TERMINAL.has(request.status)) throw new Error("TERMINAL_REQUEST_CANNOT_RELEASE");
       assertCurrentLease(account, request, {
         ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
       });
@@ -496,10 +498,12 @@ export function createFirestoreProvisioningRepository({
     const parent = accountRef(ownerUserId);
     const child = requestRef(ownerUserId, requestId);
     const crosswalk = crosswalkRef(verifiedUid);
+    const ownerCrosswalkQuery = firestore.collection("identity_crosswalks")
+      .where("owner_user_id", "==", ownerUserId).limit(2);
 
     return firestore.runTransaction(async (tx) => {
-      const [parentSnap, requestSnap, crosswalkSnap] = await Promise.all([
-        tx.get(parent), tx.get(child), tx.get(crosswalk)
+      const [parentSnap, requestSnap, crosswalkSnap, ownerCrosswalksSnap] = await Promise.all([
+        tx.get(parent), tx.get(child), tx.get(crosswalk), tx.get(ownerCrosswalkQuery)
       ]);
       assertPathId(parentSnap, ownerUserId, "owner_user_id", "ACCOUNT_NOT_FOUND_OR_ID_MISMATCH");
       assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
@@ -515,7 +519,8 @@ export function createFirestoreProvisioningRepository({
         if (existing.auth_uid === verifiedUid &&
             existing.owner_user_id === ownerUserId &&
             existing.provisioning_request_id === requestId &&
-            existing.created_at && typeof existing.created_at.toMillis === "function") {
+            existing.created_at && typeof existing.created_at.toMillis === "function" &&
+            ownerCrosswalksSnap.size === 1 && ownerCrosswalksSnap.docs[0].id === verifiedUid) {
           return { linked: false, replay: true };
         }
         throw new Error("CROSSWALK_REPLAY_CONFLICT");
@@ -530,6 +535,7 @@ export function createFirestoreProvisioningRepository({
       if (account.auth_uid !== null && account.auth_uid !== undefined) {
         throw new Error("OWNER_ALREADY_MAPPED");
       }
+      if (ownerCrosswalksSnap.size > 0) throw new Error("OWNER_ALREADY_MAPPED");
       if (crosswalkSnap.exists) throw new Error("UID_ALREADY_MAPPED");
 
       tx.create(crosswalk, {
