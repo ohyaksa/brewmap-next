@@ -14,7 +14,6 @@ on:
       - "public/app.js"
       - "public/index.html"
       - "public/styles.css"
-      - "tests/brewmotion/**"
   workflow_dispatch:
 
 permissions:
