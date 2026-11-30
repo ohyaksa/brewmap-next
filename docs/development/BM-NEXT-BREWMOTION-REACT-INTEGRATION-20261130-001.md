@@ -1,7 +1,7 @@
 # React + BrewMotion Integration Slice 1
 
 Date: 2026-11-30
-Status: Draft integration branch; no merge or deployment.
+Status: CI-verified integration slice; Draft PR; no merge or deployment.
 
 ## Baseline
 
@@ -20,7 +20,9 @@ The original BrewMotion ES modules remain under `public/brewmotion/` with their 
 - Mounted the existing `StaticSceneRenderer` inside the React page.
 - Added Vite public asset mapping for the BrewMotion module directory.
 - Added responsive page styles.
-- Added a dedicated CI workflow to run React tests, BrewMotion Node tests, and production build.
+- Added a dedicated CI workflow to run React tests, BrewMotion Node tests, production build, and desktop/mobile browser smoke tests.
+- Surfaced asynchronous Renderer errors and stopped states instead of reporting every non-stopped callback as running.
+- Added desktop navigation teardown/re-entry verification to ensure the prior canvas is detached and a fresh WebGL Renderer can mount.
 
 ## Explicit limitations
 
@@ -36,9 +38,24 @@ Manual Pour practice is intentionally not enabled in this React page until its H
 - No Firebase production reads/writes or Security Rules changes.
 - No main-branch merge or GitHub Pages deployment.
 
-## Verification still required
+## Verification evidence
 
-- CI result for this branch.
-- Browser smoke test against the built Vite app.
-- Physical Galaxy device verification (touch, WebGL, memory, thermal and lifecycle behavior).
-- Full Timer Core / BrewSession integration contract review.
+Latest verified integration test commit: `adfacc231cdddecb236de253dc307732e6e766a3`.
+
+- React + BrewMotion Integration Push Run #46373159475: **SUCCESS**.
+- Application Foundation PR Run #46373166567: **SUCCESS**.
+- React unit suite: 4 test files / 19 tests passed.
+- BrewMotion Node suite: 165 tests passed / 0 failed.
+- Vite TypeScript production build: **SUCCESS**.
+- BrewMotion runtime asset presence checks: **SUCCESS**.
+- Desktop Chromium: WebGL context created, backing resolution 902 × 496, `gl.getError() = 0`, Renderer running.
+- Mobile Chromium emulation: WebGL context created, backing resolution 648 × 810 for CSS size 324 × 405 (2× DPR cap), Renderer running.
+- Desktop navigation lifecycle: leaving BrewMotion detached the original canvas; re-entry created a fresh canvas and WebGL context.
+- Browser page errors: 0.
+- Desktop and mobile screenshots uploaded as the `react-brewmotion-browser-smoke` workflow artifact.
+
+## Still required
+
+- Physical Galaxy device verification (real touch input, WebGL driver behavior, memory, thermal behavior, background/resume and app lifecycle).
+- Full Timer Core / BrewSession integration after the server-authority, physical Session mapping and Host writer boundaries are verified.
+- Firestore-backed persistence and BrewLog connection remain outside this integration slice.
