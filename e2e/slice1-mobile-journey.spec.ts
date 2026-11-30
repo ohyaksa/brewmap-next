@@ -85,3 +85,9 @@ test("Pixel 7: authentication, BeanMaster, PurchaseRecord, RecipeVersion and rel
   await expect(page.getByText("E2E Guatemala Honey", { exact: true })).toBeVisible();
   await expect(page.getByText("LOT 연결: e2e-seed-lot", { exact: true })).toBeVisible();
 });
+
+  // Sign out and confirm the UI returns to a fail-closed, unauthenticated state.
+  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await expect(page.getByLabel("이메일")).toBeVisible();
+  await expect(page.getByRole("button", { name: "원두 마스터 저장" })).toBeDisabled();
+});
