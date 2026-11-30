@@ -32,9 +32,12 @@ service cloud.firestore {
         ? request.resource.data.ownerUserId == mappedOwner(uid)
         : false;
     }
-    function ownsExisting(uid) {
+    function ownsExisting(uid, documentPath) {
+      // Firestore transactions read a not-yet-created document before create.
+      // Permit that missing-path read only under the authenticated user's own
+      // path after ACTIVE owner resolution; existing docs still require owner match.
       return hasActiveAccount(uid)
-        ? resource.data.ownerUserId == mappedOwner(uid)
+        ? (!exists(documentPath) || resource.data.ownerUserId == mappedOwner(uid))
         : false;
     }
     function beanPath(uid, beanId) {
@@ -66,7 +69,7 @@ service cloud.firestore {
     }
 
     match /demoUsers/{uid}/beanMasters/{beanId} {
-      allow read: if ownsExisting(uid);
+      allow read: if ownsExisting(uid, beanPath(uid, beanId));
       allow create: if ownsCreate(uid)
         && request.resource.data.id == beanId
         && ((request.resource.data.name is string && request.resource.data.name.size() > 0)
@@ -74,7 +77,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
     match /demoUsers/{uid}/coffeeLots/{lotId} {
-      allow read: if ownsExisting(uid);
+      allow read: if ownsExisting(uid, lotPath(uid, lotId));
       allow create: if ownsCreate(uid)
         && request.resource.data.id == lotId
         && request.resource.data.beanId is string
@@ -83,7 +86,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
     match /demoUsers/{uid}/purchaseRecords/{purchaseId} {
-      allow read: if ownsExisting(uid);
+      allow read: if ownsExisting(uid, /databases/$(database)/documents/demoUsers/$(uid)/purchaseRecords/$(purchaseId));
       allow create: if ownsCreate(uid)
         && request.resource.data.id == purchaseId
         && request.resource.data.beanId is string
@@ -96,7 +99,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
     match /demoUsers/{uid}/recipes/{recipeId} {
-      allow read: if ownsExisting(uid);
+      allow read: if ownsExisting(uid, recipePath(uid, recipeId));
       allow create: if ownsCreate(uid)
         && request.resource.data.id == recipeId
         && request.resource.data.nextVersionNumber == 2;
@@ -108,7 +111,7 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /demoUsers/{uid}/recipeVersions/{versionId} {
-      allow read: if ownsExisting(uid);
+      allow read: if ownsExisting(uid, /databases/$(database)/documents/demoUsers/$(uid)/recipeVersions/$(versionId));
       allow create: if ownsCreate(uid)
         && request.resource.data.id == versionId
         && request.resource.data.isImmutable == true
