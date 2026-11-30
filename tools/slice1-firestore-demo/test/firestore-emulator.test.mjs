@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { initializeTestEnvironment, assertFails } from "@firebase/rules-unit-testing";
-import { initializeApp } from "firebase/app";
+import { deleteApp, initializeApp } from "firebase/app";
 import {
   connectAuthEmulator, createUserWithEmailAndPassword, getAuth
 } from "firebase/auth";
@@ -38,7 +38,7 @@ after(async () => {
   if (authenticatedDb) await terminate(authenticatedDb);
   if (auth) await auth.signOut();
   await env?.cleanup();
-  await authApp?.delete();
+  if (authApp) await deleteApp(authApp);
 });
 
 async function seedIdentity(authUid, ownerUserId, lifecycleStatus = "ACTIVE", extraCrosswalks = []) {
