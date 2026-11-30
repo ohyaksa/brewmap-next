@@ -28,3 +28,19 @@ jobs:
         run: npm test
       - name: Build production bundle
         run: npm run build
+
+      - name: Install Playwright for production browser smoke
+        run: npm install --no-save --no-package-lock playwright@1.56.0
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Serve production bundle
+        run: |
+          python3 -m http.server 4173 --directory dist >/tmp/brewmap-preview.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/brewmap-preview.log
+          exit 1
+      - name: Run desktop and mobile production browser smoke
+        run: npm run test:browser
