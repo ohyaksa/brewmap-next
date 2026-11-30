@@ -30,7 +30,7 @@ export function validateFirestoreDocumentId(value, label = "SESSION_ID") {
 
   const byteLength = new TextEncoder().encode(id).byteLength;
   if (byteLength > 1500) throw fail(label + "_TOO_LONG");
-  if (id === "." || id === ".." || id.includes("/") || /^__[\\s\\S]*__$/.test(id)) {
+  if (id === "." || id === ".." || id.includes("/") || /^__[\s\S]*__$/.test(id)) {
     throw fail(label + "_INVALID_DOCUMENT_SEGMENT");
   }
   return id;
@@ -58,13 +58,14 @@ export function createHostSessionIdIssuer({
   const issuedIds = new Set();
 
   function generate() {
-    const uuid = cryptoProvider.randomUUID();
-    if (typeof uuid !== "string" || !UUID_V4.test(uuid)) {
+    const sessionUuid = cryptoProvider.randomUUID();
+    const operationUuid = cryptoProvider.randomUUID();
+    if (typeof sessionUuid !== "string" || !UUID_V4.test(sessionUuid) ||
+        typeof operationUuid !== "string" || !UUID_V4.test(operationUuid)) {
       throw fail("HOST_SESSION_CSPRNG_OUTPUT_INVALID");
     }
-    const normalized = uuid.toLowerCase();
-    const sessionId = validateFirestoreDocumentId("bs_" + normalized);
-    const operationId = validateHostOperationId("op_" + normalized);
+    const sessionId = validateFirestoreDocumentId("bs_" + sessionUuid.toLowerCase());
+    const operationId = validateHostOperationId("op_" + operationUuid.toLowerCase());
     if (sessionId === operationId || issuedIds.has(sessionId) || issuedIds.has(operationId)) {
       throw fail("HOST_SESSION_ID_COLLISION");
     }
