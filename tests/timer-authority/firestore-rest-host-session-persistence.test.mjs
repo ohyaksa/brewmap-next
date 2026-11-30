@@ -235,7 +235,7 @@ test("Host Cancel captures one preflight UID and reuses it across transaction re
 });
 
 test("Host create adapter writes BrewSession and OPEN Gate in one REST transaction", async () => {
-  const { adapter, documents, committedWrites } = fixture();
+  const { adapter, documents, committedWrites, readDocumentPaths } = fixture();
   const created = await adapter.runCreateBrewSessionTransaction(async (tx) => {
     const actor = await tx.resolveOwnerActor();
     const parent = await tx.createBrewSession({
@@ -259,6 +259,7 @@ test("Host create adapter writes BrewSession and OPEN Gate in one REST transacti
   assert.equal(committedWrites[0].path, "brew_sessions/" + documentId);
   assert.equal(committedWrites[1].path, "brew_sessions/" + documentId + "/host_session_gate/current");
   assert.equal(decodeFields(documents.get("brew_sessions/" + documentId).fields).owner_actor_id, actorId);
+  assert.equal(readDocumentPaths.includes("actors/" + actorId), false);
 });
 
 test("Host Create replay uses sessionId + canonical mapped payload; operationId is correlation-only", async () => {
