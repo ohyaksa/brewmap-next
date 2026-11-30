@@ -319,7 +319,7 @@ test("Pending Store namespaces records by Auth UID without persisting identity i
   assert.equal(legacyRows.size, 1);
   assert.equal(legacyRows.has("legacy-session"), true);
 
-  await accountADatabaseName && accountA.close();
+  await accountA.close();
   await accountB.close();
   await accountAAfterReload.close();
 });
