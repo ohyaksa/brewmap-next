@@ -1,3 +1,5 @@
+import { deriveProvisioningAuthUid } from "./identity.js";
+
 const SAFE_ERROR_CODE = /^[A-Z0-9_]{1,64}$/;
 const OWNER_USER_ID_PATTERN = /^usr1_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 const REQUEST_ID_PATTERN = /^prv_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -65,6 +67,13 @@ function assertFirebaseAuthUidDocumentId(value) {
     throw new TypeError("AUTH_UID_DOCUMENT_ID_INVALID");
   }
   return value;
+}
+
+function assertProvisioningAuthUid(requestId, authUid) {
+  const expected = deriveProvisioningAuthUid(requestId);
+  const verified = assertFirebaseAuthUidDocumentId(authUid);
+  if (verified !== expected) throw new Error("AUTH_UID_REQUEST_DERIVATION_MISMATCH");
+  return verified;
 }
 
 function serverNowMs(clock) {
@@ -433,20 +442,26 @@ export function createFirestoreProvisioningRepository({
   }
 
   async function recordAuthCreated({
-    ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid
+    ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid, internalAlias
   } = {}) {
     assertCanonicalOwnerUserId(ownerUserId);
     assertProvisioningRequestId(requestId);
     requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
     const generation = requiredGeneration(claimGeneration);
-    const verifiedUid = assertFirebaseAuthUidDocumentId(authUid);
+    const verifiedUid = assertProvisioningAuthUid(requestId, authUid);
+    const verifiedAlias = requiredText(internalAlias, "INTERNAL_ALIAS_REQUIRED");
 
     if (typeof verifyAuthUidForRequest !== "function") {
       throw new Error("SERVER_SIDE_AUTH_UID_VERIFIER_REQUIRED");
     }
-    const proof = await verifyAuthUidForRequest({ ownerUserId, requestId, authUid: verifiedUid });
+    const proof = await verifyAuthUidForRequest({
+      ownerUserId,
+      requestId,
+      authUid: verifiedUid,
+      internalAlias: verifiedAlias
+    });
     if (!proof || proof.verified !== true || proof.authUid !== verifiedUid ||
-        proof.provisioningRequestId !== requestId) {
+        proof.email !== verifiedAlias || typeof proof.disabled !== "boolean") {
       throw new Error("AUTH_UID_REQUEST_PROVENANCE_UNVERIFIED");
     }
 
@@ -459,6 +474,9 @@ export function createFirestoreProvisioningRepository({
       const account = parentSnap.data();
       const request = requestSnap.data();
       assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      if (account.internal_alias !== verifiedAlias) {
+        throw new Error("AUTH_UID_INTERNAL_ALIAS_MISMATCH");
+      }
 
       if (request.auth_uid === verifiedUid &&
           ["AUTH_CREATED", "CROSSWALK_CREATED"].includes(request.status)) {
@@ -507,7 +525,7 @@ export function createFirestoreProvisioningRepository({
     assertProvisioningRequestId(requestId);
     requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
     const generation = requiredGeneration(claimGeneration);
-    const verifiedUid = assertFirebaseAuthUidDocumentId(authUid);
+    const verifiedUid = assertProvisioningAuthUid(requestId, authUid);
     const parent = accountRef(ownerUserId);
     const child = requestRef(ownerUserId, requestId);
     const crosswalk = crosswalkRef(verifiedUid);
@@ -638,20 +656,26 @@ export function createFirestoreProvisioningRepository({
   }
 
   async function completeProvisioning({
-    ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid
+    ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid, internalAlias
   } = {}) {
     assertCanonicalOwnerUserId(ownerUserId);
     assertProvisioningRequestId(requestId);
     requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
     const generation = requiredGeneration(claimGeneration);
-    const verifiedUid = assertFirebaseAuthUidDocumentId(authUid);
+    const verifiedUid = assertProvisioningAuthUid(requestId, authUid);
+    const verifiedAlias = requiredText(internalAlias, "INTERNAL_ALIAS_REQUIRED");
 
     if (typeof verifyAuthEnabled !== "function") {
       throw new Error("SERVER_SIDE_AUTH_ENABLED_VERIFIER_REQUIRED");
     }
-    const proof = await verifyAuthEnabled({ ownerUserId, requestId, authUid: verifiedUid });
+    const proof = await verifyAuthEnabled({
+      ownerUserId,
+      requestId,
+      authUid: verifiedUid,
+      internalAlias: verifiedAlias
+    });
     if (!proof || proof.verified !== true || proof.enabled !== true ||
-        proof.authUid !== verifiedUid || proof.provisioningRequestId !== requestId) {
+        proof.authUid !== verifiedUid || proof.email !== verifiedAlias) {
       throw new Error("AUTH_ENABLED_STATE_UNVERIFIED");
     }
 
@@ -667,6 +691,9 @@ export function createFirestoreProvisioningRepository({
       const account = parentSnap.data();
       const request = requestSnap.data();
       assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      if (account.internal_alias !== verifiedAlias) {
+        throw new Error("AUTH_ENABLED_ALIAS_MISMATCH");
+      }
       if (request.status === "COMPLETED" &&
           account.account_lifecycle_status === "ACTIVE" &&
           request.auth_uid === verifiedUid && account.auth_uid === verifiedUid &&
