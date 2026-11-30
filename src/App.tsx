@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useAuth } from "./auth/AuthProvider";
 import { isPageId, navigationItems, type PageId } from "./lib/navigation";
 import BeansPage from "./features/beans/BeansPage";
+import RecipesPage from "./features/recipes/RecipesPage";
 
 const pageCopy: Record<PageId, { title: string; description: string }> = {
   dashboard: { title: "나의 커피 워크스페이스", description: "원두와 추출 경험을 한곳에서 관리합니다." },
@@ -40,7 +41,7 @@ export default function App() {
       </header>
       <div className="content">
         <div className="page-heading"><div><p className="eyebrow">BREWMAP NEXT / {page.toUpperCase()}</p><h1>{current.title}</h1><p className="page-description">{current.description}</p></div><div className="today-chip">MY COFFEE JOURNAL</div></div>
-        {page === "beans" ? <BeansPage /> : page === "dashboard" ? <>
+        {page === "beans" ? <BeansPage /> : page === "recipes" ? <RecipesPage /> : page === "dashboard" ? <>
           <section className="welcome-panel"><div><p className="eyebrow light">YOUR COFFEE, ORGANIZED</p><h2>좋은 커피 경험을<br />차곡차곡 기록하세요.</h2><p>원두부터 구매, 레시피, 추출 노트까지 하나의 흐름으로 관리합니다.</p></div><div className="cup-art" aria-hidden="true"><div className="cup-steam">～</div><div className="cup">B</div><div className="cup-shadow" /></div></section>
           <section className="summary-grid">
             <article className="summary-card"><span>BEAN MASTER</span><strong>원두 관리</strong><p>원두 기본 정보와 구매 로트를 연결합니다.</p><button onClick={() => navigate("beans")} type="button">원두 관리 열기 ↗</button></article>
