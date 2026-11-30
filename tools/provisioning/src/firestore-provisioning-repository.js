@@ -241,6 +241,10 @@ export function createFirestoreProvisioningRepository({
         assertPathId(requestSnap, requestKey, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
         const account = parentSnap.data();
         const request = requestSnap.data();
+        if (account.canonical_user_id !== canonical ||
+            request.canonical_user_id !== canonical) {
+          throw new Error("REQUEST_ID_REUSED_FOR_DIFFERENT_USER");
+        }
         assertParentRequestIdentity(account, request, {
           ownerUserId: allocatedOwnerUserId,
           requestId: requestKey
