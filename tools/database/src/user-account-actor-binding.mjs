@@ -520,6 +520,9 @@ export function createUserAccountActorBindingAdapter({
       lifecycleStatus: "ACTIVE",
       identityMappingVerified: true,
       actorOwnershipVerified: true,
+      actorStatusVerified: true,
+      // Actor Master existence, type, and the approved status verifier all passed
+      // inside this caller-owned transaction before these proof flags are issued.
       // Existing HostSessionAuthority proof flag is only produced by this
       // composite verifier, never by Sidecar mapping alone.
       oneToOneVerified: true
