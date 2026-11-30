@@ -1,0 +1,62 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // DEMO-ONLY fixture paths. These are not approved production locators.
+    function signedInAs(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function ownsCreate(uid) {
+      return signedInAs(uid) && request.resource.data.ownerUserId == uid;
+    }
+    match /demoUsers/{uid}/beanMasters/{beanId} {
+      allow read: if signedInAs(uid);
+      allow create: if ownsCreate(uid)
+        && request.resource.data.id == beanId
+        && request.resource.data.canonicalName is string
+        && request.resource.data.canonicalName.size() > 0;
+      allow update, delete: if signedInAs(uid)
+        && resource.data.ownerUserId == uid
+        && request.resource.data.ownerUserId == uid
+        && request.resource.data.id == resource.data.id;
+    }
+    match /demoUsers/{uid}/coffeeLots/{lotId} {
+      allow read: if signedInAs(uid);
+      allow create: if ownsCreate(uid)
+        && request.resource.data.id == lotId
+        && request.resource.data.beanId is string
+        && exists(/databases/$(database)/documents/demoUsers/$(uid)/beanMasters/$(request.resource.data.beanId));
+      allow update, delete: if signedInAs(uid)
+        && resource.data.ownerUserId == uid
+        && request.resource.data.ownerUserId == uid;
+    }
+    match /demoUsers/{uid}/purchaseRecords/{purchaseId} {
+      allow read: if signedInAs(uid);
+      allow create: if ownsCreate(uid)
+        && request.resource.data.id == purchaseId
+        && request.resource.data.beanId is string
+        && exists(/databases/$(database)/documents/demoUsers/$(uid)/beanMasters/$(request.resource.data.beanId))
+        && (request.resource.data.coffeeLotId == null
+          || (exists(/databases/$(database)/documents/demoUsers/$(uid)/coffeeLots/$(request.resource.data.coffeeLotId))
+            && get(/databases/$(database)/documents/demoUsers/$(uid)/coffeeLots/$(request.resource.data.coffeeLotId)).data.beanId == request.resource.data.beanId));
+      allow update, delete: if signedInAs(uid)
+        && resource.data.ownerUserId == uid
+        && request.resource.data.ownerUserId == uid;
+    }
+    match /demoUsers/{uid}/recipes/{recipeId} {
+      allow read: if signedInAs(uid);
+      allow create: if ownsCreate(uid) && request.resource.data.id == recipeId;
+      allow update, delete: if signedInAs(uid)
+        && resource.data.ownerUserId == uid
+        && request.resource.data.ownerUserId == uid;
+    }
+    match /demoUsers/{uid}/recipeVersions/{versionId} {
+      allow read: if signedInAs(uid);
+      allow create: if ownsCreate(uid)
+        && request.resource.data.id == versionId
+        && request.resource.data.isImmutable == true
+        && exists(/databases/$(database)/documents/demoUsers/$(uid)/recipes/$(request.resource.data.recipeId));
+      // Published RecipeVersion records are append-only.
+      allow update, delete: if false;
+    }
+  }
+}
