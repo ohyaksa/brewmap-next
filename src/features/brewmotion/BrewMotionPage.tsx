@@ -18,14 +18,14 @@ export default function BrewMotionPage() {
 
   useEffect(() => {
     let cancelled = false;
-    let instance: { setDripper: (value: Dripper) => void; dispose: () => boolean } | null = null;
+    let instance: { mount: () => unknown; setDripper: (value: Dripper) => void; dispose: () => boolean } | null = null;
 
     async function mount() {
       try {
         const moduleUrl = new URL(`${import.meta.env.BASE_URL}static-scene-renderer.mjs`, window.location.href);
         const { StaticSceneRenderer } = await import(/* @vite-ignore */ moduleUrl.href);
         if (cancelled || !canvasRef.current) return;
-        instance = new StaticSceneRenderer({
+        const candidate = new StaticSceneRenderer({
           canvas: canvasRef.current,
           dripper,
           onStatus: (event: { status?: string; reason?: string }) => {
@@ -34,8 +34,9 @@ export default function BrewMotionPage() {
           getFrameState: () => null,
           getTimerRuntimeProjection: () => null
         });
-        instance.mount();
-        rendererRef.current = instance;
+        instance = candidate;
+        candidate.mount();
+        rendererRef.current = candidate;
         setStatus("3D Renderer 실행 중 · 정적 장면 미리보기");
       } catch (cause) {
         if (!cancelled) {
