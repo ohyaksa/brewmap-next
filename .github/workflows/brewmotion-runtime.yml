@@ -4,7 +4,9 @@ on:
     branches:
       - feat/20-brewmotion-renderer-20261127
     paths:
-      - "public/**"
+      - "public/app.js"
+      - "public/index.html"
+      - "public/styles.css"
       - "tests/brewmotion/**"
       - ".github/workflows/brewmotion-runtime.yml"
   pull_request:
