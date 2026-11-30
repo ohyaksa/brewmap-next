@@ -201,6 +201,12 @@ test("Pending store persists PREPARED before exposing a recoverable request and 
     parameters: { grind: "14", water: 360 },
   });
 
+  await assert.rejects(store.markCommitted(prepared.record.sessionId, {
+    sessionId: prepared.record.sessionId,
+    gateStatus: "OPEN",
+    replay: false,
+  }), /HOST_CREATE_PENDING_STATE_INVALID/);
+
   const submitted = await store.markSubmitted(prepared.record.sessionId);
   assert.equal(submitted.state, "SUBMITTED");
   assert.ok(Number.isSafeInteger(submitted.lastAttemptAtMs));
@@ -217,6 +223,12 @@ test("Pending store persists PREPARED before exposing a recoverable request and 
 
   // State transitions are monotonic: a late markSubmitted cannot downgrade COMMITTED.
   assert.equal((await store.markSubmitted(prepared.record.sessionId)).state, "COMMITTED");
+  const duplicateAfterCommit = await store.prepare({
+    sessionId: prepared.record.sessionId,
+    operationId: "op_33333333-3333-4333-8333-333333333333",
+    sessionDraft: { brew_type: "POUR_OVER", parameters: { grind: "14", water: 360 } },
+  });
+  assert.equal(duplicateAfterCommit.status, "ALREADY_COMMITTED");
   await store.close();
 });
 
