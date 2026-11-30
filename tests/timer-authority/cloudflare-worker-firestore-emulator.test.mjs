@@ -126,7 +126,7 @@ async function seedSession(sessionId, ownerActorId = "actor-1") {
     transaction.stageWrite({
       update: {
         name: sessionPath,
-        fields: { owner_actor_id: { stringValue: ownerActorId } },
+        fields: { brew_session_id: { stringValue: sessionId }, owner_actor_id: { stringValue: ownerActorId } },
       },
       currentDocument: { exists: false },
     });
