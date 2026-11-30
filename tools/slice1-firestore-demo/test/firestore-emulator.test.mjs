@@ -93,7 +93,7 @@ test("BeanMaster demo fixture retains idempotent create and owner-scoped reads",
 test("Firestore Rules deny unauthenticated access and another Auth UID cannot read/forge owner data", async () => {
   await env.clearFirestore();
   const ownerUid = "slice1-rules-owner";
-  await seedIdentity(ownerUid, "internal-owner-100");
+  await seedIdentity(ownerUid, ownerUid);
   const ownerRepo = createSlice1DemoRepository({ db: testDb(ownerUid), authUid: ownerUid });
   await ownerRepo.createBeanMaster({
     id: "private-bean", canonicalName: "Private bean",
