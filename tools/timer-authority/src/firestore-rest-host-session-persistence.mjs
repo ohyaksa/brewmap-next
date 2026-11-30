@@ -35,7 +35,7 @@ function requiredFirestoreDocumentId(value, code) {
     throw fail(code);
   }
   if (id === "." || id === ".." || id.includes("/") ||
-      /^__[\\s\\S]*__$/.test(id) || byteLength > 1500 || roundTrip !== id) {
+      /^__[\s\S]*__$/.test(id) || byteLength > 1500 || roundTrip !== id) {
     throw fail(code);
   }
   return id;
@@ -136,7 +136,7 @@ export function createFirestoreRestHostSessionPersistence({
   databaseId = "(default)",
   getAuthenticatedUid,
   resolveOwnerActorInTransaction,
-  resolveBrewSessionDocumentIdInTransaction,
+  resolveBrewSessionDocumentIdInTransaction = resolveApprovedBrewSessionDocumentIdInTransaction,
   mapBrewSessionDraft,
   validateBrewSessionRecord,
 } = {}) {
