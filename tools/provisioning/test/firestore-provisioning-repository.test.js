@@ -17,7 +17,8 @@ function refs() {
 }
 function repository(counter = null, options = {}) {
   const {
-    verifyNoExternalSideEffect = async () => ({ verified: true, authUid: null })
+    verifyNoExternalSideEffect = async () => ({ verified: true, authUid: null }),
+    ownerUserIdFromCanonicalUserId = async () => OWNER
   } = options;
   const countedFirestore = counter ? {
     doc: (...args) => firestore.doc(...args),
@@ -45,7 +46,8 @@ function repository(counter = null, options = {}) {
     timestampFromMillis: (ms) => Timestamp.fromMillis(ms),
     serverTimestamp: () => FieldValue.serverTimestamp(),
     now: () => NOW,
-    verifyNoExternalSideEffect
+    verifyNoExternalSideEffect,
+    ownerUserIdFromCanonicalUserId
   });
 }
 async function seed({ status = "REQUESTED", generation = 0, leaseOwner = null, expires = null } = {}) {
@@ -88,6 +90,148 @@ test.beforeEach(async () => {
 });
 
 test.after(async () => { await firestore?.recursiveDelete(firestore.doc("user_accounts/" + OWNER)); await firestore?.terminate(); });
+
+
+test("T0 createOrReadRequest atomically creates Parent and Request, then exact replay is a no-op", async () => {
+  const counter = { writeCount: 0, transactionEntryCount: 0 };
+  const repo = repository(counter);
+  const created = await repo.createOrReadRequest({
+    canonicalUserId: "user123", internalAlias: "synthetic-only", requestId: REQUEST
+  });
+  assert.equal(created.ownerUserId, OWNER);
+  assert.equal(created.request.status, "REQUESTED");
+  assert.equal(created.account.accountLifecycleStatus, "PENDING_ACTIVATION");
+  assert.equal(created.account.activeProvisioningRequestId, REQUEST);
+  assert.equal(created.account.provisioningLeaseGeneration, 0);
+  assert.equal(counter.writeCount, 2);
+  const state = await readState();
+  assert.equal(state.account.account_lifecycle_status, "PENDING_ACTIVATION");
+  assert.equal(state.account.auth_uid, null);
+  assert.equal(state.account.actor_id, null);
+  assert.equal(state.account.active_provisioning_request_id, REQUEST);
+  assert.equal(state.request.status, "REQUESTED");
+  assert.equal(state.request.claim_generation, 0);
+
+  const replay = await repo.createOrReadRequest({
+    canonicalUserId: "user123", internalAlias: "synthetic-only", requestId: REQUEST
+  });
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.request.requestId, REQUEST);
+  assert.equal(counter.writeCount, 2);
+});
+
+test("T0 rejects a Parent without its Request before staging any write", async () => {
+  const { account } = refs();
+  await account.create({
+    owner_user_id: OWNER,
+    canonical_user_id: "user123",
+    internal_alias: "synthetic-only",
+    account_lifecycle_status: "PENDING_ACTIVATION",
+    auth_uid: null,
+    actor_id: null,
+    active_provisioning_request_id: REQUEST,
+    provisioning_lease_owner_id: null,
+    provisioning_lease_expires_at: null,
+    provisioning_lease_generation: 0,
+    created_at: FieldValue.serverTimestamp(),
+    updated_at: FieldValue.serverTimestamp()
+  });
+  const counter = { writeCount: 0 };
+  await assert.rejects(() => repository(counter).createOrReadRequest({
+    canonicalUserId: "user123", internalAlias: "synthetic-only", requestId: REQUEST
+  }), /ACCOUNT_REQUEST_PAIR_INCOMPLETE/);
+  assert.equal(counter.writeCount, 0);
+});
+
+test("A1 records AUTH_CREATED and UID with the current lease fence", async () => {
+  await seed({ generation: 1, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const result = await repository().recordAuthCreated({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 1, authUid: "uid-a"
+  });
+  assert.equal(result.status, "AUTH_CREATED");
+  assert.equal(result.authUid, "uid-a");
+  const state = await readState();
+  assert.equal(state.request.status, "AUTH_CREATED");
+  assert.equal(state.request.auth_uid, "uid-a");
+  assert.equal(state.account.auth_uid, null);
+});
+
+test("T2 atomically creates Crosswalk, Parent auth_uid and Request CROSSWALK_CREATED", async () => {
+  await seed({ status: "AUTH_CREATED", generation: 2, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const { request } = refs();
+  await request.update({ auth_uid: "uid-a" });
+  const counter = { writeCount: 0 };
+  const result = await repository(counter).persistAuthUidAndCrosswalk({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 2, authUid: "uid-a"
+  });
+  assert.equal(result.status, "CROSSWALK_CREATED");
+  assert.equal(counter.writeCount, 3);
+  const state = await readState();
+  assert.equal(state.account.auth_uid, "uid-a");
+  assert.equal(state.request.auth_uid, "uid-a");
+  assert.equal(state.request.status, "CROSSWALK_CREATED");
+  const crosswalk = await firestore.doc("identity_crosswalks/uid-a").get();
+  assert.equal(crosswalk.get("auth_uid"), "uid-a");
+  assert.equal(crosswalk.get("owner_user_id"), OWNER);
+  assert.equal(crosswalk.get("provisioning_request_id"), REQUEST);
+  assert.ok(crosswalk.get("created_at") instanceof Timestamp);
+});
+
+test("T3 final transaction commits ACTIVE, COMPLETED and Parent lock/lease release together", async () => {
+  await seed({ status: "CROSSWALK_CREATED", generation: 5, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const { account, request } = refs();
+  await account.update({ auth_uid: "uid-a" });
+  await request.update({ auth_uid: "uid-a" });
+  await firestore.doc("identity_crosswalks/uid-a").create({
+    auth_uid: "uid-a",
+    owner_user_id: OWNER,
+    provisioning_request_id: REQUEST,
+    created_at: Timestamp.fromMillis(NOW)
+  });
+  const repo = repository();
+  const activating = await repo.transitionLifecycle({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 5, expectedStatus: "PENDING_ACTIVATION", nextStatus: "ACTIVATING"
+  });
+  assert.equal(activating.accountLifecycleStatus, "ACTIVATING");
+  const completed = await repo.transitionLifecycle({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 5, expectedStatus: "ACTIVATING", nextStatus: "ACTIVE"
+  });
+  assert.equal(completed.accountLifecycleStatus, "ACTIVE");
+  assert.equal(completed.requestStatus, "COMPLETED");
+  const state = await readState();
+  assert.equal(state.account.account_lifecycle_status, "ACTIVE");
+  assert.equal(state.account.active_provisioning_request_id, null);
+  assert.equal(state.account.provisioning_lease_owner_id, null);
+  assert.equal(state.account.provisioning_lease_expires_at, null);
+  assert.equal(state.account.provisioning_lease_generation, 5);
+  assert.equal(state.request.status, "COMPLETED");
+  assert.ok(state.request.completed_at instanceof Timestamp);
+});
+
+test("Recoverable state is fenced and release retains the unresolved Parent request lock", async () => {
+  await seed({ generation: 7, leaseOwner: "worker-A", expires: NOW + 60_000 });
+  const repo = repository();
+  const changed = await repo.recordRecoverableFailure({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 7, expectedStatus: "REQUESTED",
+    nextStatus: "RESPONSE_UNKNOWN", safeErrorCode: "AUTH_CREATE_RESPONSE_UNKNOWN"
+  });
+  assert.equal(changed.status, "RESPONSE_UNKNOWN");
+  await repo.release({
+    ownerUserId: OWNER, requestId: REQUEST, leaseOwnerId: "worker-A",
+    claimGeneration: 7
+  });
+  const state = await readState();
+  assert.equal(state.request.status, "RESPONSE_UNKNOWN");
+  assert.equal(state.account.active_provisioning_request_id, REQUEST);
+  assert.equal(state.account.provisioning_lease_owner_id, null);
+  assert.equal(state.account.provisioning_lease_expires_at, null);
+  assert.equal(state.account.provisioning_lease_generation, 7);
+});
 
 test("claim increments lease generation and attempt count atomically", async () => {
   await seed();
