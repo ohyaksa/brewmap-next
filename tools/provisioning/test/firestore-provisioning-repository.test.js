@@ -89,7 +89,10 @@ test.before(async () => {
 test.beforeEach(async () => {
   // Each Emulator test uses the same deterministic fixture IDs. Remove prior state
   // before seeding so one test cannot leak documents into the next test.
-  if (firestore) await firestore.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
+  if (firestore) {
+    await firestore.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
+    await firestore.doc("identity_crosswalks/" + AUTH_UID).delete();
+  }
 });
 
 
@@ -325,7 +328,11 @@ test("completeProvisioning refuses unknown Auth enabled state before transaction
   assert.equal(counter.writeCount, 0);
 });
 
-test.after(async () => { await firestore?.recursiveDelete(firestore.doc("user_accounts/" + OWNER)); await firestore?.recursiveDelete(firestore.doc("identity_crosswalks")); await firestore?.terminate(); });
+test.after(async () => {
+  await firestore?.recursiveDelete(firestore.doc("user_accounts/" + OWNER));
+  await firestore?.doc("identity_crosswalks/" + AUTH_UID).delete();
+  await firestore?.terminate();
+});
 
 test("claim increments lease generation and attempt count atomically", async () => {
   await seed();
