@@ -169,6 +169,9 @@ test("Host Session ID issuer fails closed without CSPRNG or with invalid UUID ou
   assert.throws(() => createHostSessionIdIssuer({ cryptoProvider: {} }), /HOST_SESSION_CSPRNG_UNAVAILABLE/);
   const issuer = createHostSessionIdIssuer({ cryptoProvider: { randomUUID: () => "not-a-uuid" } });
   assert.throws(() => issuer.generate(), /HOST_SESSION_CSPRNG_OUTPUT_INVALID/);
+  const repeated = createHostSessionIdIssuer({ cryptoProvider: { randomUUID: () => uuidA } });
+  repeated.generate();
+  assert.throws(() => repeated.generate(), /HOST_SESSION_ID_COLLISION/);
 });
 
 test("Firestore document ID validation enforces UTF-8 and path-segment rules", () => {
