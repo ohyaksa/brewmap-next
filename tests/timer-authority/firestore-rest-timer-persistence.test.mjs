@@ -110,6 +110,7 @@ function createFixture({
 } = {}) {
   const memory = createMemoryFirestoreRestClient();
   memory.seed("brew_sessions/" + sessionDocumentId, {
+    brew_session_id: "session-1",
     owner_actor_id: "actor-1",
   });
   if (includeGate) {
@@ -312,21 +313,37 @@ test("pre-start Host Cancel winner blocks Timer START with no Timer writes", asy
   assert.equal(memory.documents.size, 2);
 });
 
-test("verified BrewSession document locator may differ from the logical Session ID", async () => {
+test("Timer persistence rejects an alternate physical document ID even when locator proof claims verified", async () => {
   const physicalDocumentId = "physical-session-document-42";
   const { memory, service } = createFixture({ sessionDocumentId: physicalDocumentId });
-  const result = await service.commitTransition({
-    sessionId: "session-1",
-    command: "START",
-    operationId: "op-physical-locator",
-    expectedSequence: 0,
-  });
+  await assert.rejects(
+    service.commitTransition({
+      sessionId: "session-1",
+      command: "START",
+      operationId: "op-physical-locator",
+      expectedSequence: 0,
+    }),
+    (error) => error.code === "BREW_SESSION_LOCATOR_UNVERIFIED",
+  );
 
-  assert.equal(result.verification, "SERVER_CONFIRMED");
   const documentRoot = "projects/p/databases/(default)/documents/";
-  assert.ok(memory.documents.has(documentRoot + "brew_sessions/" + physicalDocumentId + "/timer_lifecycle/current"));
-  assert.ok(memory.documents.has(documentRoot + "brew_sessions/" + physicalDocumentId + "/host_session_gate/current"));
+  assert.equal(memory.lastWriteCount, 0);
+  assert.equal(memory.documents.has(documentRoot + "brew_sessions/" + physicalDocumentId + "/timer_lifecycle/current"), false);
   assert.equal(memory.documents.has(documentRoot + "brew_sessions/session-1/timer_lifecycle/current"), false);
+});
+
+test("Timer rejects invalid BrewSession document ID segments before writes", async () => {
+  const { memory, service } = createFixture();
+  await assert.rejects(
+    service.commitTransition({
+      sessionId: "invalid/session-id",
+      command: "START",
+      operationId: "op-invalid-session-id",
+      expectedSequence: 0,
+    }),
+    (error) => error.code === "BREW_SESSION_ID_INVALID",
+  );
+  assert.equal(memory.lastWriteCount, 0);
 });
 
 test("unverified BrewSession document ID relationship fails closed before Timer writes", async () => {

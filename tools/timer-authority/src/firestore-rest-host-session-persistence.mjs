@@ -1,5 +1,6 @@
 import { createFirestoreRestHostSessionGateTransactionPort } from "./firestore-rest-timer-persistence.mjs";
 import { assertFirebaseAuthUidDocumentId } from "../../database/src/user-account-actor-binding.mjs";
+import { assertBrewSessionDocumentId, resolveApprovedBrewSessionDocumentIdInTransaction } from "./brew-session-document-locator.mjs";
 
 function fail(code) {
   const error = new Error(code);
@@ -97,7 +98,7 @@ export function createFirestoreRestHostSessionPersistence({
   databaseId = "(default)",
   getAuthenticatedUid,
   resolveOwnerActorInTransaction,
-  resolveBrewSessionDocumentIdInTransaction,
+  resolveBrewSessionDocumentIdInTransaction = resolveApprovedBrewSessionDocumentIdInTransaction,
   mapBrewSessionDraft,
   validateBrewSessionRecord,
 } = {}) {
@@ -126,7 +127,7 @@ export function createFirestoreRestHostSessionPersistence({
   });
 
   const sessionPath = (documentId) =>
-    "brew_sessions/" + requiredDocumentId(documentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
+    "brew_sessions/" + assertBrewSessionDocumentId(documentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
 
   function requireTransaction(tx) {
     if (typeof tx?.getDocument !== "function" || typeof tx?.stageWrite !== "function") {
@@ -178,7 +179,7 @@ export function createFirestoreRestHostSessionPersistence({
   }
 
   async function resolveSessionDocument(tx, sessionId, identity) {
-    const logicalId = requiredText(sessionId, "SESSION_ID_REQUIRED");
+    const logicalId = assertBrewSessionDocumentId(sessionId, "BREW_SESSION_ID_INVALID");
     const locator = await resolveBrewSessionDocumentIdInTransaction({
       tx,
       sessionId: logicalId,
@@ -188,6 +189,7 @@ export function createFirestoreRestHostSessionPersistence({
     if (!locator || locator.mappingVerified !== true ||
         locator.sessionId !== logicalId ||
         locator.brewSessionId !== logicalId ||
+        locator.documentId !== logicalId ||
         locator.ownerActorId !== identity.ownerActorId) {
       throw fail("BREW_SESSION_LOCATOR_UNVERIFIED");
     }
@@ -244,6 +246,7 @@ export function createFirestoreRestHostSessionPersistence({
           );
           if (existing) {
             const existingFields = decodeFields(existing.fields || {});
+            assertMappedBrewSession(existingFields, sessionId, identity.ownerActorId);
             // Different operationIds still replay when the mapped record is
             // semantically identical; no Create operation marker is persisted.
             if (!sameValue(existingFields, record)) throw fail("BREW_SESSION_IDEMPOTENCY_CONFLICT");
