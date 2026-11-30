@@ -54,7 +54,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     const repository = makeRepository({
       listBeans: vi.fn(async () => [bean]),
       listLots: vi.fn(async () => [lot]),
-      createPurchase: vi.fn(async (input: Record<string, any>) => ({ ...input, id: "purchase-created" }))
+      createPurchase: vi.fn(async (input: Omit<PurchaseRecordView, "id">): Promise<PurchaseRecordView> => ({ ...input, id: "purchase-created" }))
     });
     render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
 
