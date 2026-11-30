@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { getLocalDateInputValue, validateExistingLotSelection, validatePurchase } from "./beanValidation";
 import type { Slice1ScreenRepository } from "../slice1/slice1Types";
 
@@ -20,6 +20,7 @@ export default function BeansPage({repository,repositoryLoading,repositoryError}
   const [lotSelectionError,setLotSelectionError]=useState("");
   const [loadError,setLoadError]=useState("");
   const [saving,setSaving]=useState(false);
+  const saveLock=useRef(false);
   const [dataLoading,setDataLoading]=useState(false);
 
   const active=beans.find((item)=>item.id===selected);
@@ -60,15 +61,16 @@ export default function BeansPage({repository,repositoryLoading,repositoryError}
 
   async function addBean(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
+    if(saveLock.current)return;
     if(!bean.name.trim()){setBeanError("원두명은 필수입니다.");return;}
     if(!repository){setBeanError("인증 및 소유자 확인이 완료되어야 저장할 수 있습니다.");return;}
-    setSaving(true);setBeanError("");
+    saveLock.current=true;setSaving(true);setBeanError("");
     try{
       const saved=await repository.createBean(bean);
       setBeans((current)=>[...current,saved]);setSelected(saved.id);setSelectedLotId("");
       setBean({name:"",country:"",region:"",farm:"",producer:"",varieties:"",process:"",altitude:""});
     }catch(error){setBeanError(error instanceof Error?error.message:"원두 저장에 실패했습니다.");}
-    finally{setSaving(false);}
+    finally{saveLock.current=false;setSaving(false);}
   }
 
   function selectExistingLot(lotId:string){
@@ -79,6 +81,7 @@ export default function BeansPage({repository,repositoryLoading,repositoryError}
 
   async function addPurchase(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
+    if(saveLock.current)return;
     if(!active){setPurchaseError("먼저 원두를 선택해 주세요.");return;}
     if(!repository){setPurchaseError("인증 및 소유자 확인이 완료되어야 저장할 수 있습니다.");return;}
     const validationError=validatePurchase({
@@ -86,7 +89,7 @@ export default function BeansPage({repository,repositoryLoading,repositoryError}
       roastDate:purchase.roastDate,bestBefore:purchase.bestBefore
     });
     if(validationError){setPurchaseError(validationError);return;}
-    setSaving(true);setPurchaseError("");
+    saveLock.current=true;setSaving(true);setPurchaseError("");
     try{
       const saved=await repository.createPurchase({
         beanId:selected,coffeeLotId:selectedLotId||null,date:purchase.date,quantity:Number(purchase.quantity),
@@ -97,7 +100,7 @@ export default function BeansPage({repository,repositoryLoading,repositoryError}
       setPurchase((current)=>({...current,seller:"",product:"",amount:"",roastDate:"",bestBefore:"",memo:""}));
       setPurchaseError("");
     }catch(error){setPurchaseError(error instanceof Error?error.message:"구매 이력 저장에 실패했습니다.");}
-    finally{setSaving(false);}
+    finally{saveLock.current=false;setSaving(false);}
   }
 
   const field=(label:string,key:keyof typeof bean,placeholder="")=>(
