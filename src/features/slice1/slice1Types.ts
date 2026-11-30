@@ -1,0 +1,16 @@
+import type { RecipeInput } from "../recipes/recipeValidation";
+export type BeanMasterView = { id:string; name:string; country:string; region:string; farm:string; producer:string; varieties:string; process:string; altitude:string };
+export type CoffeeLotView = { id:string; beanId:string; code:string; harvestYear:string; cropSeason:string; variety:string; process:string };
+export type PurchaseRecordView = { id:string; beanId:string; coffeeLotId?:string|null; date:string; quantity:number; unit:string; seller:string; product:string; amount:string; currency:string; roastDate:string; bestBefore:string; memo:string };
+export type RecipeVersionView = Readonly<RecipeInput> & { readonly id:string; readonly versionNo:number; readonly publishedAt:string };
+export type RecipeView = { readonly id:string; readonly name:string; readonly versions:readonly RecipeVersionView[] };
+export interface Slice1ScreenRepository {
+ listBeans():Promise<BeanMasterView[]>;
+ createBean(input:Omit<BeanMasterView,"id">):Promise<BeanMasterView>;
+ listLots(beanId:string):Promise<CoffeeLotView[]>;
+ listPurchases(beanId:string):Promise<PurchaseRecordView[]>;
+ createPurchase(input:Omit<PurchaseRecordView,"id">):Promise<PurchaseRecordView>;
+ listRecipes():Promise<RecipeView[]>;
+ createRecipe(input:RecipeInput):Promise<RecipeView>;
+ appendRecipeVersion(recipeId:string,input:RecipeInput):Promise<RecipeVersionView>;
+}
