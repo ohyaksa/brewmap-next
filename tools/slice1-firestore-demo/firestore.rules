@@ -50,8 +50,8 @@ service cloud.firestore {
       allow read: if ownsExisting(uid);
       allow create: if ownsCreate(uid)
         && request.resource.data.id == beanId
-        && request.resource.data.name is string
-        && request.resource.data.name.size() > 0;
+        && ((request.resource.data.name is string && request.resource.data.name.size() > 0)
+          || (request.resource.data.canonicalName is string && request.resource.data.canonicalName.size() > 0));
       allow update, delete: if false;
     }
     match /demoUsers/{uid}/coffeeLots/{lotId} {
