@@ -481,6 +481,40 @@ test("Actor ownership or one-to-one mapping proof missing fails before BrewSessi
   }
 });
 
+test("Option A rejects an existing document owned by another Actor with zero writes", async () => {
+  const { adapter, documents, committedWrites } = fixture();
+  const path = "brew_sessions/" + sessionId;
+  documents.set(path, {
+    name: "projects/" + projectId + "/databases/" + databaseId + "/documents/" + path,
+    fields: encodeFields({
+      brew_session_id: sessionId,
+      owner_actor_id: "different-owner-actor",
+      brew_type: "POUR_OVER",
+      device_id: null,
+      plan_snapshot: { parameters: {}, pour_events: [] },
+      execution_events: [],
+      session_status: "PLANNED",
+      created_at: now,
+    }),
+    updateTime: now,
+  });
+  const storedBefore = structuredClone(documents.get(path));
+  await assert.rejects(
+    adapter.runCreateBrewSessionTransaction(async (tx) => {
+      const actor = await tx.resolveOwnerActor();
+      return tx.createBrewSession({
+        sessionId,
+        operationId: "create-different-owner",
+        ownerActorId: actor.ownerActorId,
+        sessionDraft: {},
+      });
+    }),
+    (error) => error.code === "BREW_SESSION_PHYSICAL_MAPPING_INVALID",
+  );
+  assert.equal(committedWrites.length, 0);
+  assert.deepEqual(documents.get(path), storedBefore);
+});
+
 test("Host Cancel writes durable result to the same shared Gate transaction", async () => {
   const { adapter, documents, committedWrites } = fixture();
   await adapter.runCreateBrewSessionTransaction(async (tx) => {
