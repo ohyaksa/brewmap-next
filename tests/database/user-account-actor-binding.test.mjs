@@ -508,11 +508,8 @@ test("Local Actor account-link ignores caller-supplied owner IDs and fails close
     },
     verifyActorStatus: async () => true,
     assertEmulatorTarget: async () => true,
-    getAuthenticatedUid: async () => {
-      assert.equal(counters.transactionEntryCount, 0, "Auth UID must be acquired before transaction entry");
-      counters.uidProviderCallCount += 1;
-      return "uid-trusted";
-    },
+    getInitialActorStatus: async () => "ACTIVE",
+    // Auth UID provider intentionally omitted to verify fail-closed preflight.
     writeMode: "emulator-only"
   });
 
