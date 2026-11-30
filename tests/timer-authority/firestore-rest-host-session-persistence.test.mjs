@@ -138,7 +138,7 @@ function fixture({
       owner_actor_id: ownerActorId,
       brew_type: sessionDraft.brew_type || "POUR_OVER",
       device_id: null,
-      plan_snapshot: { parameters: {}, pour_events: [] },
+      plan_snapshot: { parameters: sessionDraft.parameters ?? {}, pour_events: [] },
       execution_events: [],
       session_status: "PLANNED",
       created_at: now,
@@ -269,15 +269,15 @@ test("Host create adapter writes BrewSession and OPEN Gate in one REST transacti
   assert.equal(decodeFields(documents.get("brew_sessions/" + documentId).fields).owner_actor_id, actorId);
 });
 
-test("exact Host create replay verifies existing BrewSession and OPEN Gate without duplicate writes", async () => {
-  const { adapter, committedWrites } = fixture();
-  const runCreate = () => adapter.runCreateBrewSessionTransaction(async (tx) => {
+test("Host Create replay uses sessionId + canonical mapped payload; operationId is correlation-only", async () => {
+  const { adapter, documents, committedWrites } = fixture();
+  const runCreate = (operationId, sessionDraft) => adapter.runCreateBrewSessionTransaction(async (tx) => {
     const actor = await tx.resolveOwnerActor();
     const parent = await tx.createBrewSession({
       sessionId,
-      operationId: "create-operation-1",
+      operationId,
       ownerActorId: actor.ownerActorId,
-      sessionDraft: { brew_type: "POUR_OVER" },
+      sessionDraft,
     });
     const gate = await tx.stageOpenGate({
       sessionId,
@@ -287,13 +287,68 @@ test("exact Host create replay verifies existing BrewSession and OPEN Gate witho
     return { parent, gate };
   });
 
-  const first = await runCreate();
+  const first = await runCreate("create-operation-first", {
+    brew_type: "POUR_OVER",
+    parameters: { grind: "14", water: { amount: 360, unit: "g" } },
+  });
   assert.equal(first.parent.replay, false);
   const writeCount = committedWrites.length;
-  const replay = await runCreate();
+
+  // Same logical Session and semantically equal mapped data, but different
+  // object key insertion order and a different correlation-only operationId.
+  const replay = await runCreate("create-operation-retry", {
+    parameters: { water: { unit: "g", amount: 360 }, grind: "14" },
+    brew_type: "POUR_OVER",
+  });
   assert.equal(replay.parent.replay, true);
   assert.equal(replay.gate.status, "OPEN");
   assert.equal(committedWrites.length, writeCount);
+
+  const parentFields = decodeFields(documents.get("brew_sessions/" + documentId).fields);
+  const gateFields = decodeFields(documents.get(
+    "brew_sessions/" + documentId + "/host_session_gate/current"
+  ).fields);
+  assert.equal(Object.hasOwn(parentFields, "operation_id"), false);
+  assert.equal(Object.hasOwn(parentFields, "operationId"), false);
+  assert.equal(gateFields.status, "OPEN");
+  assert.equal(gateFields.winning_operation_id, null);
+  assert.equal(gateFields.request_fingerprint, null);
+});
+
+test("Host Create rejects a different canonical mapped BrewSession payload with zero additional writes", async () => {
+  const { adapter, documents, committedWrites } = fixture();
+  const runCreate = (operationId, sessionDraft) => adapter.runCreateBrewSessionTransaction(async (tx) => {
+    const actor = await tx.resolveOwnerActor();
+    const parent = await tx.createBrewSession({
+      sessionId,
+      operationId,
+      ownerActorId: actor.ownerActorId,
+      sessionDraft,
+    });
+    const gate = await tx.stageOpenGate({
+      sessionId,
+      sessionDocumentId: parent.sessionDocumentId,
+      ownerScopeId: actor.ownerScopeId,
+    });
+    return { parent, gate };
+  });
+
+  await runCreate("create-operation-first", {
+    brew_type: "POUR_OVER",
+    parameters: { grind: "14" },
+  });
+  const writeCount = committedWrites.length;
+  const storedBefore = structuredClone(documents.get("brew_sessions/" + documentId));
+
+  await assert.rejects(
+    () => runCreate("create-operation-different", {
+      brew_type: "IMMERSION",
+      parameters: { grind: "14" },
+    }),
+    error => error.code === "BREW_SESSION_IDEMPOTENCY_CONFLICT"
+  );
+  assert.equal(committedWrites.length, writeCount);
+  assert.deepEqual(documents.get("brew_sessions/" + documentId), storedBefore);
 });
 
 test("Host create adapter rolls back parent when OPEN Gate staging fails", async () => {
