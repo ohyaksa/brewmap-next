@@ -51,7 +51,7 @@ export default function RecipesPage() {
   }
   const recipeFields = (values: RecipeInput, change: <K extends keyof RecipeInput>(key: K, value: RecipeInput[K]) => void, includeName: boolean) => (
     <>
-      {includeName && <label>레시피 이름 · 필수<input value={values.name} onChange={(e) => change("name", e.target.value)} placeholder="예: 매일 마시는 V60" /></label>}
+      {includeName && <label>레시피 이름 · 필수<input value={values.name} onChange={(e) => change("name", e.target.value)} placeholder="예: 매일 마시는 V60" disabled={Boolean(selectedId)} /></label>}
       <div className="form-grid two">
         <label>추출 방식 · 직접 입력<input value={values.brewMethod} onChange={(e) => change("brewMethod", e.target.value)} placeholder="예: Pour-over / V60" /></label>
         <label>원두량 (g) · 필수<input inputMode="decimal" value={values.doseG} onChange={(e) => change("doseG", e.target.value)} /></label>
