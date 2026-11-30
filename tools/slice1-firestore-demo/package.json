@@ -6,7 +6,8 @@
   "scripts": {
     "test": "npm run test:emulator",
     "test:emulator": "firebase emulators:exec --only auth,firestore --project demo-brewmap-next --config firebase.emulator.json \"node --test test/firestore-emulator.test.mjs\"",
-    "seed:demo-user": "node scripts/seed-demo-identity.mjs"
+    "seed:demo-user": "node scripts/seed-demo-identity.mjs",
+    "test:browser": "firebase emulators:exec --only auth,firestore --project demo-brewmap-next --config firebase.emulator.json \"npm --prefix ../.. run e2e:demo\""
   },
   "dependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",
