@@ -191,14 +191,14 @@ test("Host Create and Host Cancel reject malformed UIDs before transaction entry
 test("Host Create and Host Cancel stop before transaction entry when verified UID provider fails", async () => {
   const providerError = new Error("AUTH_PROVIDER_UNAVAILABLE");
   for (const operation of ["create", "cancel"]) {
-    const { adapter, transactionEntryCount } = fixture({
+    const fixtureState = fixture({
       getAuthenticatedUid: async () => { throw providerError; },
     });
     const execute = operation === "create"
-      ? () => adapter.runCreateBrewSessionTransaction(async () => "must-not-run")
-      : () => adapter.runHostCancelTransaction(async () => "must-not-run");
+      ? () => fixtureState.adapter.runCreateBrewSessionTransaction(async () => "must-not-run")
+      : () => fixtureState.adapter.runHostCancelTransaction(async () => "must-not-run");
     await assert.rejects(execute, /AUTH_PROVIDER_UNAVAILABLE/);
-    assert.equal(transactionEntryCount, 0);
+    assert.equal(fixtureState.transactionEntryCount, 0);
   }
 });
 
