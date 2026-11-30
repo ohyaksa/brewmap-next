@@ -505,8 +505,11 @@ export function createFirestoreProvisioningRepository({
       assertCurrentLease(account, request, {
         ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
       });
+      const sameRecoverableState = request.status === nextStatus &&
+        ALLOWED_RECOVERABLE.has(nextStatus);
       if (request.status !== expectedStatus ||
-          !ALLOWED_REQUEST_TRANSITIONS.get(expectedStatus)?.has(nextStatus)) {
+          (!sameRecoverableState &&
+           !ALLOWED_REQUEST_TRANSITIONS.get(expectedStatus)?.has(nextStatus))) {
         throw new Error("RECOVERABLE_STATUS_TRANSITION_NOT_ALLOWED");
       }
 
