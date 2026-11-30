@@ -332,6 +332,20 @@ test("Timer persistence rejects an alternate physical document ID even when loca
   assert.equal(memory.documents.has(documentRoot + "brew_sessions/session-1/timer_lifecycle/current"), false);
 });
 
+test("Timer rejects invalid BrewSession document ID segments before writes", async () => {
+  const { memory, service } = createFixture();
+  await assert.rejects(
+    service.commitTransition({
+      sessionId: "invalid/session-id",
+      command: "START",
+      operationId: "op-invalid-session-id",
+      expectedSequence: 0,
+    }),
+    (error) => error.code === "BREW_SESSION_ID_INVALID",
+  );
+  assert.equal(memory.lastWriteCount, 0);
+});
+
 test("unverified BrewSession document ID relationship fails closed before Timer writes", async () => {
   const { memory, service } = createFixture({ sessionMappingVerified: false });
   await assert.rejects(
