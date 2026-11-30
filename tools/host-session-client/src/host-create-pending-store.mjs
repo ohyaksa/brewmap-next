@@ -44,7 +44,7 @@ function canonicalize(value, active = new Set(), path = "$") {
   } else {
     if (!isPlainRecord(value)) throw fail("HOST_CREATE_PAYLOAD_OBJECT_INVALID");
     result = {};
-    for (const key of Reflect.ownKeys(value).sort((a, b) => String(a).localeCompare(String(b)))) {
+    for (const key of Reflect.ownKeys(value).sort((a, b) => String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0)) {
       if (typeof key !== "string") throw fail("HOST_CREATE_PAYLOAD_SYMBOL_KEY");
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
@@ -170,10 +170,26 @@ export function createIndexedDbHostCreatePendingStore({
     return record ? deepFreeze(record) : null;
   }
 
-  async function prepare({ sessionId, operationId, sessionDraft } = {}) {
+  async function prepare(input = {}) {
+    if (!isPlainRecord(input)) throw fail("HOST_CREATE_PENDING_INPUT_INVALID");
+    const inputKeys = Object.keys(input).sort();
+    if (inputKeys.length !== 3 ||
+        inputKeys[0] !== "operationId" ||
+        inputKeys[1] !== "sessionDraft" ||
+        inputKeys[2] !== "sessionId") {
+      throw fail("HOST_CREATE_PENDING_INPUT_INVALID");
+    }
+    const { sessionId, operationId, sessionDraft } = input;
     validateFirestoreDocumentId(sessionId);
     validateHostOperationId(operationId);
     if (!isPlainRecord(sessionDraft)) throw fail("HOST_CREATE_SESSION_DRAFT_INVALID");
+    const forbiddenIdentityKeys = [
+      "owner_actor_id", "ownerActorId", "owner_user_id", "ownerUserId",
+      "owner_scope_id", "ownerScopeId", "actor_id", "actorId", "auth_uid", "authUid",
+    ];
+    if (forbiddenIdentityKeys.some((key) => Object.hasOwn(sessionDraft, key))) {
+      throw fail("HOST_SESSION_OWNER_INJECTION_REJECTED");
+    }
 
     const requestPayload = canonicalize({ sessionId, operationId, sessionDraft });
     // DEC-12B semantic identity deliberately excludes operationId.
@@ -199,7 +215,7 @@ export function createIndexedDbHostCreatePendingStore({
         const request = store.add(record);
         request.onsuccess = () => setResult(Object.freeze({ status: "CREATED", record: deepFreeze(record) }));
       });
-      return Object.freeze({ status: "CREATED", record });
+      return Object.freeze({ status: "CREATED", record: deepFreeze(record) });
     } catch (error) {
       // DEC-12B: operationId is correlation-only. Same Session ID and exact
       // request payload may reuse the existing local pending record.
