@@ -64,8 +64,9 @@ The trusted server / persistence path must:
 - Validate both IDs before transaction entry.
 - Resolve ownership only from the verified Firebase ID Token and the approved identity mapping; never from client-provided owner fields.
 - Enforce create-only physical uniqueness at `brew_sessions/{sessionId}` under approved Option A.
-- Treat an exact retry as a replay only after verifying the existing BrewSession, owner, canonical payload / idempotency identity, and common HostSessionGate in the same transaction.
-- Return a conflict for an existing ID with a different payload, operation identity, or owner.
+- Apply the approved DEC-12B Host Create rule: the logical `sessionId` plus the exact canonical mapped BrewSession payload and verified owner determine semantic replay; the existing common HostSessionGate must also be verified in the same transaction.
+- Treat `operationId` as a required correlation identifier, not the Host Create idempotency key. Under DEC-12B, the same Session ID and same canonical payload may replay even when a retry carries a different operationId.
+- Return a conflict for an existing Session ID with a different canonical payload or verified owner. Never overwrite or silently adopt a conflicting record.
 - Never silently generate a replacement ID after a conflict.
 
 The server is not required to maintain a separate ID allocator or ID mapping collection under this proposal.
@@ -82,7 +83,7 @@ Minimum logical record:
 |---|---|
 | `recordVersion` | Local record format version |
 | `sessionId` | Stable logical BrewSession ID |
-| `operationId` | Stable Host Create idempotency operation ID |
+| `operationId` | Stable request-correlation ID retained for retry / diagnostics; not the Host Create semantic idempotency key |
 | `requestPayload` | Exact canonical request payload needed for replay |
 | `payloadFingerprint` | Detect accidental payload mutation locally |
 | `state` | PREPARED / SUBMITTED / COMMITTED |
@@ -120,7 +121,7 @@ If the outcome is unknown:
 - Reuse the exact same request payload and payload fingerprint.
 - Do not generate a new pair.
 - Do not assume that a timeout means the server did not commit.
-- Let the server's existing idempotent Host Create transaction return the committed result or a conflict.
+- Let the server's existing DEC-12B Host Create transaction return the committed result as a semantic replay (same Session ID + same canonical payload + same verified owner + valid Gate), or a conflict.
 
 If the server confirms that no commit occurred and the same operation can safely be retried, retry the same request. A new ID pair is permitted only after the prior operation is definitively resolved as not committed / abandoned and the user explicitly starts a new Session.
 
@@ -160,8 +161,8 @@ Validation failure must produce zero Firestore transaction entries and zero writ
 - Durable local storage must enforce one active pending Host Create for the same user-intended action.
 - Firestore create-only semantics at the deterministic `brew_sessions/{sessionId}` path are the final collision/uniqueness guard.
 - If the document already exists:
-  - Exact same operation + same canonical payload + same verified owner + valid existing Gate: return replay.
-  - Any mismatch: return a conflict; do not overwrite.
+  - Same canonical payload + same verified owner + valid existing Gate: return semantic replay, even if the retry's operationId differs.
+  - Different canonical payload or verified owner: return a conflict; do not overwrite.
 - Two independent devices can generate different UUIDv4 IDs. The probability of accidental collision is negligible but not zero.
 - No global counter, sequential allocator, or cross-device ID registry is introduced.
 
@@ -185,8 +186,8 @@ Validation failure must produce zero Firestore transaction entries and zero writ
 7. App restart with PREPARED / SUBMITTED record: recovery uses identical IDs and payload.
 8. App restart with corrupt / changed payload fingerprint: zero network request.
 9. Local storage unavailable / quota failure: zero network request.
-10. Existing document with exact owner / operation / payload / Gate returns replay.
-11. Existing document with different owner, operation, or payload returns conflict and zero overwrite.
+10. Existing document with exact verified owner / canonical payload / valid Gate returns semantic replay, including when the retry uses a different operationId.
+11. Existing document with different verified owner or canonical payload returns conflict and zero overwrite.
 12. Two generated IDs differ in the test sample; deterministic uniqueness is still enforced by create-only persistence rather than relying on this test alone.
 13. Session ID invalid cases: empty, padded, slash, dot, dot-dot, reserved `__.*__`, malformed surrogate, 1,501 UTF-8 bytes.
 14. Session ID 1,500 UTF-8 bytes remains accepted by the existing Option A validator.
@@ -198,6 +199,7 @@ Tests must run against unit mocks and Demo Firestore Emulator. No Production Fir
 
 This proposal depends on:
 - PR #60 Option A physical locator contract remaining unchanged.
+- DEC-12B Host Create semantic idempotency: same logical sessionId + semantically exact canonical mapped BrewSession record + verified existing shared Gate is a read-only replay; operationId is correlation-only.
 - Host Create idempotency semantics remaining stable and exact-SHA tested.
 - A future Host application / Manual Start UI boundary.
 - A future durable local Host operation store.
@@ -214,7 +216,7 @@ This proposal does not:
 
 ## 11. Decision requested
 
-00 recommends approving the **client CSPRNG UUIDv4 + durable local pending operation** model as the Host Manual Start issuance contract, subject to review of the exact Host Create idempotency adapter and the eventual client persistence implementation.
+00 recommends approving the **client CSPRNG UUIDv4 + durable local pending operation** model as the Host Manual Start issuance contract, subject to the approved DEC-12B Host Create semantic idempotency rule and the eventual client persistence implementation.
 
 Until separately approved:
 - This document remains DRAFT.
@@ -226,6 +228,7 @@ Until separately approved:
 
 - PR #20 HostSessionAuthority: https://github.com/ohyaksa/brewmap-next/pull/20
 - PR #60 Option A implementation: https://github.com/ohyaksa/brewmap-next/pull/60
+- PR #57 Host Create canonical-payload idempotency / DEC-12B: https://github.com/ohyaksa/brewmap-next/pull/57
 - HostSession HTTP contract proposal v0.1: `docs/contracts/BM-00-HOSTSESSION-HTTP-CONTRACT-PROPOSAL-20261130-001.md`
 - BrewSession physical locator decision: `docs/contracts/BM-00-BREWSESSION-PHYSICAL-LOCATOR-DECISION-20261130-001.md`
 - HostSessionAuthority source at PR #20 HEAD: `tools/host-session-authority/src/host-session-authority.mjs`
