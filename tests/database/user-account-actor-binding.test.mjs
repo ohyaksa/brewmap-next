@@ -13,6 +13,16 @@ import {
 const OWNER = "usr1_" + "A".repeat(43);
 const OTHER_OWNER = "usr1_" + "B".repeat(42) + "A";
 const ACTOR = "actor-1";
+const PROVISIONING_REQUEST_ID = "prv_00000000-0000-4000-8000-000000000001";
+function crosswalkFields(authUid, ownerUserId = OWNER, overrides = {}) {
+  return {
+    auth_uid: { stringValue: authUid },
+    owner_user_id: { stringValue: ownerUserId },
+    provisioning_request_id: { stringValue: PROVISIONING_REQUEST_ID },
+    created_at: { timestampValue: "2026-11-29T10:00:00.000Z" },
+    ...overrides
+  };
+}
 const ACCOUNT_PATH = "user_accounts/" + OWNER;
 const ACTOR_PATH = "actors/actor-1";
 
@@ -42,7 +52,7 @@ function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ s
   const crosswalkPath = "identity_crosswalks/uid-1";
   const crosswalk = {
     name: "projects/demo-brewmap-next/databases/(default)/documents/" + crosswalkPath,
-    fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: OWNER } }
+    fields: crosswalkFields("uid-1")
   };
   const docs = new Map([[ACCOUNT_PATH, account], [ACTOR_PATH, actor], [crosswalkPath, crosswalk]]);
   const writes = [];
@@ -211,7 +221,7 @@ test("Crosswalk owner_user_id is validated before constructing the USER_ACCOUNT 
           if (documentPath !== crosswalkPath) return null;
           return {
             name: "projects/demo-brewmap-next/databases/(default)/documents/" + crosswalkPath,
-            fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: invalidOwner } }
+            fields: crosswalkFields("uid-1", invalidOwner)
           };
         }
       },
@@ -523,7 +533,7 @@ test("HostSession resolver uses deterministic Sidecar document IDs inside the ca
   const accountPath = ACCOUNT_PATH;
   const crosswalk = {
     name: "projects/demo-brewmap-next/databases/(default)/documents/" + crosswalkPath,
-    fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: OWNER } }
+    fields: crosswalkFields("uid-1")
   };
   const actor = {
     name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACTOR_PATH,
@@ -577,7 +587,7 @@ test("Sidecar identity mapping returns identityMappingVerified without claiming 
   const docs = new Map([
     [crosswalkPath, {
       name: "projects/demo-brewmap-next/databases/(default)/documents/" + crosswalkPath,
-      fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: OWNER } }
+      fields: crosswalkFields("uid-1")
     }],
     [ACCOUNT_PATH, {
       name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACCOUNT_PATH,
@@ -609,6 +619,56 @@ test("Sidecar identity mapping returns identityMappingVerified without claiming 
   assert.equal(writes.length, 0);
 });
 
+test("Sidecar resolver rejects missing or malformed Crosswalk provenance before reading USER_ACCOUNT", async () => {
+  const prefix = "projects/demo-brewmap-next/databases/(default)/documents/";
+  const crosswalkPath = "identity_crosswalks/uid-1";
+  const cases = [
+    {
+      label: "missing provisioning request ID",
+      fields: crosswalkFields("uid-1", OWNER, { provisioning_request_id: undefined }),
+      expected: /IDENTITY_CROSSWALK_PROVISIONING_REQUEST_ID_INVALID/
+    },
+    {
+      label: "malformed provisioning request ID",
+      fields: crosswalkFields("uid-1", OWNER, { provisioning_request_id: { stringValue: "request-1" } }),
+      expected: /IDENTITY_CROSSWALK_PROVISIONING_REQUEST_ID_INVALID/
+    },
+    {
+      label: "created_at stored as string instead of Firestore Timestamp",
+      fields: crosswalkFields("uid-1", OWNER, {
+        created_at: { stringValue: "2026-11-29T10:00:00.000Z" }
+      }),
+      expected: /IDENTITY_CROSSWALK_CREATED_AT_INVALID/
+    },
+    {
+      label: "malformed Firestore Timestamp",
+      fields: crosswalkFields("uid-1", OWNER, {
+        created_at: { timestampValue: "not-a-timestamp" }
+      }),
+      expected: /IDENTITY_CROSSWALK_CREATED_AT_INVALID/
+    }
+  ];
+  for (const item of cases) {
+    const reads = [];
+    const { adapter } = fixture();
+    await assert.rejects(
+      adapter.resolveIdentityMappingInTransaction({
+        tx: {
+          async getDocument({ documentPath }) {
+            reads.push(documentPath);
+            if (documentPath !== crosswalkPath) return null;
+            return { name: prefix + crosswalkPath, fields: item.fields };
+          }
+        },
+        authUid: "uid-1"
+      }),
+      item.expected,
+      item.label
+    );
+    assert.deepEqual(reads, [crosswalkPath], "invalid Crosswalk provenance must stop before USER_ACCOUNT read");
+  }
+});
+
 test("Sidecar resolver rejects missing Crosswalk, wrong document ID, and reverse pointer mismatch", async () => {
   const { adapter, writes } = fixture();
   const prefix = "projects/demo-brewmap-next/databases/(default)/documents/";
@@ -626,12 +686,12 @@ test("Sidecar resolver rejects missing Crosswalk, wrong document ID, and reverse
     { label: "missing Crosswalk", docs: new Map() , expected: /IDENTITY_CROSSWALK_NOT_FOUND/ },
     { label: "wrong document ID", docs: new Map([[crosswalkPath, {
       name: prefix + "identity_crosswalks/uid-other",
-      fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: OWNER } }
+      fields: crosswalkFields("uid-1")
     }]]), expected: /IDENTITY_CROSSWALK_DOCUMENT_ID_MISMATCH/ },
     { label: "reverse UID mismatch", docs: new Map([
       [crosswalkPath, {
         name: prefix + crosswalkPath,
-        fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: OWNER } }
+        fields: crosswalkFields("uid-1")
       }],
       [ACCOUNT_PATH, account]
     ]), expected: /USER_ACCOUNT_AUTH_UID_MISMATCH/ }
@@ -654,7 +714,7 @@ test("HostSession resolver rejects inactive USER_ACCOUNT before Actor reads and 
   const docs = new Map([
     [crosswalkPath, {
       name: "projects/demo-brewmap-next/databases/(default)/documents/" + crosswalkPath,
-      fields: { auth_uid: { stringValue: "uid-1" }, owner_user_id: { stringValue: OWNER } }
+      fields: crosswalkFields("uid-1")
     }],
     [ACCOUNT_PATH, {
       name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACCOUNT_PATH,
