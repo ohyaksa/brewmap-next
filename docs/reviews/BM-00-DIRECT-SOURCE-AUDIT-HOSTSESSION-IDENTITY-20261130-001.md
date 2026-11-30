@@ -168,3 +168,70 @@ Do not set `oneToOneVerified=true` based only on Sidecar proof when HostSessionA
 2. Independently inspect PR #38 UID preflight, resolver transaction binding, Host Create/Cancel atomicity and shared Gate race tests.
 3. Resolve the Host Create `operationId` semantics as a documented decision proposal; do not silently change persistence semantics.
 4. Keep exact HEADs and implementation CI separate from independent static review results.
+
+
+## 8. 00 independent PR #38 verification — exact source and test evidence
+
+Reviewed exact PR #38 HEAD: `6a8c70e129d4a3d7b6208edd47ebc95672ea95cf`.
+
+### UID preflight and transaction boundary
+
+File: `tools/timer-authority/src/firestore-rest-host-session-persistence.mjs`
+
+- Both Host Create and Host Cancel call `getVerifiedAuthUidBeforeTransaction()` before `client.runTransaction()`.
+- The provider is called once per operation; the immutable validated UID is reused by each retryable transaction callback.
+- The UID is validated with `assertFirebaseAuthUidDocumentId` before transaction entry.
+- Resolver calls receive the caller-owned transaction object and the captured UID.
+
+File: `tests/timer-authority/firestore-rest-host-session-persistence.test.mjs`
+
+- Malformed UID cases for Create and Cancel assert transactionEntryCount=0.
+- UID provider failure for Create and Cancel asserts transactionEntryCount=0.
+- Create and Cancel retry tests assert provider was called before transaction entry and the same UID was reused across two callback attempts.
+
+**00 static review result:** PASS for the inspected source and test assertions. This does not establish Production token verification/runtime wiring.
+
+### Sidecar and Actor proof separation
+
+File: `tools/database/src/user-account-actor-binding.mjs`
+
+- Crosswalk path is derived deterministically from the verified UID: `identity_crosswalks/{auth_uid}`.
+- It verifies the returned document name matches the exact path.
+- Required Crosswalk fields are checked: `auth_uid`, `owner_user_id`, `provisioning_request_id`, and native Firestore `created_at.timestampValue`.
+- USER_ACCOUNT is read at `user_accounts/{owner_user_id}` in the same caller-owned transaction and its document name, owner ID, reverse `auth_uid`, and canonical user ID are checked.
+- The identity-only resolver returns `identityMappingVerified: true`; it does not set the Host proof flag.
+- The composite resolver separately checks ACTIVE account lifecycle, Actor binding uniqueness, Actor Master lookup and the injected status verifier, then returns `actorOwnershipVerified: true` and `oneToOneVerified: true`.
+- Resolver read methods stage no writes. Actor binding writes remain disabled except for an explicitly attested Demo Emulator.
+
+**00 static review result:** PASS for Sidecar/Actor proof separation and caller-owned transaction use in the inspected source. The Actor locators and verifier remain injected; their Production authority is not established.
+
+### Host Create / Cancel atomicity and shared Gate
+
+- The HostSession persistence adapter stages the BrewSession parent and initial OPEN Gate through the same Firestore REST transaction.
+- Host Cancel stages its durable result in the same shared HostSessionGate used by Timer START.
+- Existing tests cover exact Create replay, parent rollback when OPEN Gate staging fails, Cancel result in the shared Gate, and Cancel rejection after Timer START wins.
+- Create replay currently compares the mapped BrewSession record and verifies the existing Gate. The supplied `operationId` is required but is not persisted or compared. Therefore the implementation must not be described as operationId-keyed Create idempotency.
+
+**00 static review result:** PASS for transaction atomicity and shared Gate behavior in the inspected adapter/tests; Create operationId semantics remain OPEN.
+
+### Exact-HEAD implementation CI evidence (not independent acceptance)
+
+| Workflow | Run | Result |
+|---|---:|---|
+| Timer Authority Worker | #158 / 46334379408 | 64 Unit + 3 Worker Emulator + 5 HostSession Emulator + 10 Actor Binding Emulator PASS |
+| DB Safety | #313 / 46334379364 | 89 DB Unit + 2 Local Actor Backup + 2 Auth/Firestore Emulator PASS |
+
+Both logs checkout exact HEAD `6a8c70e129d4a3d7b6208edd47ebc95672ea95cf` and use `demo-brewmap-next`. Timer Emulator logs contain one transient Firestore 409 ABORTED transaction lock timeout; the workflow completed successfully and the three Emulator suites passed. This is a retry/contestion observation, not a test failure.
+
+### Additional physical locator mismatch to preserve as a blocker
+
+PR #31's composite resolver uses injected `actorMasterDocument` locator and injected Actor mapper. PR #38 HostSession persistence additionally performs a direct read at `actors/{actorId}`. The repository evidence reviewed here does not prove that the injected Actor locator and this HostSession path are the same approved Production locator. Keep the mismatch visible; do not infer approval from Demo Emulator fixtures.
+
+## 9. 00 review disposition after exact-HEAD inspection
+
+- **PASS:** UID preflight ordering, once-only UID capture, same-transaction Sidecar reads, required Crosswalk field checks, identity/Actor proof separation, fail-closed verifier boundary, Host parent+OPEN Gate atomicity, Host Cancel/shared Gate transaction, and exact-HEAD implementation CI.
+- **PARTIAL / UNVERIFIED:** Production Actor locator, Actor Writer/ID issuance, stored Actor.status token, USER_ACCOUNT.actor_id Production binding, BrewSession physical documentId locator, production mapper/validator and runtime composition.
+- **OPEN:** Host Create operationId idempotency semantics.
+- **NOT IMPLEMENTED:** Host Create/Cancel HTTP routes and complete default Worker runtime entrypoint.
+
+This review is performed by 00 directly; no delegated-room acceptance result is assumed. All PRs remain Draft/Open/Unmerged until their own review and approval gates are met.
