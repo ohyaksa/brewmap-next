@@ -9,6 +9,7 @@ function makeAdapters({
   failCrosswalk = false,
   unknownAuthCreate = false,
   failAuthEnable = false,
+  failT3ResponseAfterCommit = false,
   failCompletionAudit = false,
   mfaPass = true,
   allowFailed = true
@@ -22,6 +23,8 @@ function makeAdapters({
   let authCreates = 0;
   let crosswalkCreates = 0;
   let authEnables = 0;
+  let authEnableFailure = failAuthEnable;
+  let t3ResponsePending = failT3ResponseAfterCommit;
 
   function cloneRequest(request) { return request ? { ...request } : null; }
   function cloneAccount(account) { return account ? { ...account } : null; }
@@ -152,6 +155,10 @@ function makeAdapters({
         account.activeProvisioningRequestId = null;
         account.leaseOwnerId = null;
         account.leaseExpiresAt = null;
+        if (t3ResponsePending) {
+          t3ResponsePending = false;
+          throw new Error("simulated T3 commit response loss");
+        }
       }
       return {
         ownerUserId: tuple.ownerUserId,
@@ -215,7 +222,7 @@ function makeAdapters({
     },
     async setDisabled({ uid, disabled }) {
       events.push("Auth:setDisabled");
-      if (failAuthEnable) throw new Error("simulated enable timeout");
+      if (authEnableFailure) throw new Error("simulated enable timeout");
       const user = [...authUsers.values()].find(row => row.uid === uid);
       if (!user) throw new Error("AUTH_USER_NOT_FOUND");
       user.disabled = disabled;
@@ -253,7 +260,8 @@ function makeAdapters({
     events,
     get authCreates() { return authCreates; },
     get crosswalkCreates() { return crosswalkCreates; },
-    get authEnables() { return authEnables; }
+    get authEnables() { return authEnables; },
+    setAuthEnableFailure(value) { authEnableFailure = value; }
   };
 }
 
@@ -352,6 +360,42 @@ test("does not persist temporary password in Request or Audit records", async ()
   assert.ok(mock.audits.every(row =>
     !Object.hasOwn(row, "temporaryPassword") && !Object.hasOwn(row, "password")
   ));
+});
+
+test("resumes after T2 committed and Auth enable returned an ambiguous result", async () => {
+  const mock = makeAdapters({ failAuthEnable: true, allowFailed: false });
+  const requestId = "prv_00000000-0000-4000-8000-000000000011";
+  await assert.rejects(
+    () => provisionUser(input(requestId), mock.adapters),
+    /AUTH_ENABLE_RESPONSE_UNKNOWN/
+  );
+  const request = mock.requests.get(requestId);
+  const account = mock.accounts.get(OWNER);
+  assert.equal(request.status, ProvisioningStatus.RESPONSE_UNKNOWN);
+  assert.equal(account.authUid, "uid-test");
+  assert.equal(account.accountLifecycleStatus, "ACTIVATING");
+  assert.equal(mock.crosswalkCreates, 1);
+  mock.setAuthEnableFailure(false);
+
+  const resumed = await provisionUser(input(requestId), mock.adapters);
+  assert.equal(resumed.status, ProvisioningStatus.COMPLETED);
+  assert.equal(mock.authCreates, 1);
+  assert.equal(mock.crosswalkCreates, 1);
+  assert.equal(mock.authEnables, 1);
+  assert.equal(mock.requests.get(requestId).status, ProvisioningStatus.COMPLETED);
+});
+
+test("returns success and appends completion audit when T3 committed but its response was lost", async () => {
+  const mock = makeAdapters({ failT3ResponseAfterCommit: true });
+  const requestId = "prv_00000000-0000-4000-8000-000000000012";
+  const result = await provisionUser(input(requestId), mock.adapters);
+  assert.equal(result.status, ProvisioningStatus.COMPLETED);
+  assert.equal(mock.requests.get(requestId).status, ProvisioningStatus.COMPLETED);
+  assert.equal(mock.accounts.get(OWNER).accountLifecycleStatus, "ACTIVE");
+  assert.equal(mock.accounts.get(OWNER).activeProvisioningRequestId, null);
+  assert.equal(mock.authCreates, 1);
+  assert.equal(mock.authEnables, 1);
+  assert.equal(mock.audits.filter(a => a.event === "PROVISIONING_COMPLETED").length, 1);
 });
 
 test("Auth enable ambiguity leaves Lifecycle ACTIVATING and Request recoverable", async () => {
