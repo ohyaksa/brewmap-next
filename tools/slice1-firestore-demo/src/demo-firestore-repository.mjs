@@ -134,16 +134,24 @@ export function createSlice1DemoRepository({ db, authUid }) {
         const parent = await tx.get(parentRef);
         if (!parent.exists() || parent.data().ownerUserId !== uid) throw new Error("DEMO_RECIPE_PARENT_NOT_FOUND");
         const existingVersion = await tx.get(versionRef);
+        const publishedAtValue = required(publishedAt, "publishedAt");
+        if (existingVersion.exists()) {
+          const existing = existingVersion.data();
+          const sameRequest = existing.ownerUserId === uid && existing.recipeId === recipeId &&
+            canonical(existing.parameters) === canonical(parameters) &&
+            canonical(existing.pourEvents) === canonical(pourEvents) &&
+            canonical(existing.dataProvenance) === canonical(dataProvenance) &&
+            existing.testingStatus === testingStatus && existing.publishedAt === publishedAtValue &&
+            existing.isImmutable === true;
+          if (!sameRequest) throw new Error("DEMO_IDEMPOTENCY_CONFLICT");
+          return { record: existing, replay: true };
+        }
         const next = Number(parent.data().nextVersionNumber);
         if (!Number.isSafeInteger(next) || next < 2) throw new Error("DEMO_RECIPE_VERSION_COUNTER_INVALID");
         const version = owned(uid, versionId, {
           recipeId, version: String(next), isImmutable: true, parameters, pourEvents,
-          dataProvenance, testingStatus, publishedAt: required(publishedAt, "publishedAt")
+          dataProvenance, testingStatus, publishedAt: publishedAtValue
         });
-        if (existingVersion.exists()) {
-          if (canonical(existingVersion.data()) !== canonical(version)) throw new Error("DEMO_IDEMPOTENCY_CONFLICT");
-          return { record: existingVersion.data(), replay: true };
-        }
         tx.set(versionRef, version);
         tx.update(parentRef, { nextVersionNumber: next + 1 });
         return { record: version, replay: false };
