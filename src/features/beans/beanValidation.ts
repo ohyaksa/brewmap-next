@@ -1,11 +1,3 @@
-export interface CoffeeLotDraft {
-  code: string;
-  harvestYear: string;
-  cropSeason: string;
-  variety: string;
-  process: string;
-}
-
 export interface PurchaseValidationInput {
   date: string;
   quantity: string | number;
@@ -13,28 +5,21 @@ export interface PurchaseValidationInput {
   currency: string;
   roastDate: string;
   bestBefore: string;
-  lotId: string;
-  validLotIds: string[];
 }
 
-export function validateCoffeeLotDraft(
-  draft: CoffeeLotDraft,
-  confirmed: boolean
+export function getLocalDateInputValue(now: Date = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function validateExistingLotSelection(
+  selectedLotId: string,
+  validLotIds: string[]
 ): string | null {
-  if (!confirmed) {
-    return "실제 LOT임을 확인한 경우에만 등록할 수 있습니다.";
-  }
-
-  const hasIdentifier = [
-    draft.code,
-    draft.harvestYear,
-    draft.cropSeason,
-    draft.variety,
-    draft.process
-  ].some((value) => value.trim().length > 0);
-
-  if (!hasIdentifier) {
-    return "LOT 코드 또는 수확 연도·시즌·품종·가공방식 중 하나 이상을 입력해 주세요.";
+  if (selectedLotId && !validLotIds.includes(selectedLotId)) {
+    return "선택한 LOT가 현재 원두의 기존 LOT 목록에 없습니다. 목록을 다시 확인해 주세요.";
   }
 
   return null;
@@ -61,10 +46,6 @@ export function validatePurchase(input: PurchaseValidationInput): string | null 
 
   if (input.roastDate && input.bestBefore && input.bestBefore < input.roastDate) {
     return "소비 권장기한은 로스팅일보다 빠를 수 없습니다.";
-  }
-
-  if (input.lotId && !input.validLotIds.includes(input.lotId)) {
-    return "선택한 LOT가 현재 원두에 연결되어 있지 않습니다. LOT 선택을 다시 확인해 주세요.";
   }
 
   return null;
