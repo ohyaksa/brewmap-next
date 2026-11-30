@@ -203,12 +203,8 @@ test("Host Create and Host Cancel stop before transaction entry when verified UI
 });
 
 test("Host Create captures one preflight UID and reuses it across transaction retries", async () => {
-  const {
-    adapter,
-    uidProviderTransactionEntryCounts,
-    resolverAuthUids,
-    transactionEntryCount,
-  } = fixture({ transactionRetries: 1 });
+  const fixtureState = fixture({ transactionRetries: 1 });
+  const { adapter, uidProviderTransactionEntryCounts, resolverAuthUids } = fixtureState;
 
   const result = await adapter.runCreateBrewSessionTransaction(async (tx) =>
     tx.resolveOwnerActor()
@@ -217,17 +213,17 @@ test("Host Create captures one preflight UID and reuses it across transaction re
   assert.equal(result.authUid, "auth-uid-1");
   assert.deepEqual(uidProviderTransactionEntryCounts, [0]);
   assert.deepEqual(resolverAuthUids, ["auth-uid-1", "auth-uid-1"]);
-  assert.equal(transactionEntryCount, 2);
+  assert.equal(fixtureState.transactionEntryCount, 2);
 });
 
 test("Host Cancel captures one preflight UID and reuses it across transaction retries", async () => {
+  const fixtureState = fixture({ transactionRetries: 1 });
   const {
     adapter,
     documents,
     uidProviderTransactionEntryCounts,
     resolverAuthUids,
-    transactionEntryCount,
-  } = fixture({ transactionRetries: 1 });
+  } = fixtureState;
 
   const sessionPath = "brew_sessions/" + documentId;
   documents.set(sessionPath, {
@@ -243,7 +239,7 @@ test("Host Cancel captures one preflight UID and reuses it across transaction re
   assert.equal(result.authorized, true);
   assert.deepEqual(uidProviderTransactionEntryCounts, [0]);
   assert.deepEqual(resolverAuthUids, ["auth-uid-1", "auth-uid-1"]);
-  assert.equal(transactionEntryCount, 2);
+  assert.equal(fixtureState.transactionEntryCount, 2);
 });
 
 test("Host create adapter writes BrewSession and OPEN Gate in one REST transaction", async () => {
