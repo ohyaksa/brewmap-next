@@ -1,6 +1,11 @@
 name: BrewMap Next GitHub Pages
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/brewmap-next-pages.yml"
   workflow_dispatch:
     inputs:
       confirm_deploy:
@@ -24,7 +29,8 @@ concurrency:
 
 jobs:
   build-and-deploy:
-    if: inputs.confirm_deploy == 'yes'
+    # A merge to main is the approved deployment trigger; manual runs still require explicit yes. 
+    if: github.event_name == 'push' || inputs.confirm_deploy == 'yes'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
