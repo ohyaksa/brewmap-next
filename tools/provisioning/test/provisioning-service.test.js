@@ -389,8 +389,18 @@ test("resumes after T2 committed and Auth enable returned an ambiguous result", 
   assert.equal(account.authUid, "uid-test");
   assert.equal(account.accountLifecycleStatus, "ACTIVATING");
   assert.equal(mock.crosswalkCreates, 1);
-  mock.setAuthEnableFailure(false);
 
+  // A second ambiguous attempt keeps RESPONSE_UNKNOWN and must not fail
+  // because the Request remains in the same recoverable state.
+  await assert.rejects(
+    () => provisionUser(input(requestId), mock.adapters),
+    /AUTH_ENABLE_RESPONSE_UNKNOWN/
+  );
+  assert.equal(mock.requests.get(requestId).status, ProvisioningStatus.RESPONSE_UNKNOWN);
+  assert.equal(mock.authCreates, 1);
+  assert.equal(mock.crosswalkCreates, 1);
+
+  mock.setAuthEnableFailure(false);
   const resumed = await provisionUser(input(requestId), mock.adapters);
   assert.equal(resumed.status, ProvisioningStatus.COMPLETED);
   assert.equal(mock.authCreates, 1);
