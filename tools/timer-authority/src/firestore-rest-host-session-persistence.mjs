@@ -247,6 +247,8 @@ export function createFirestoreRestHostSessionPersistence({
         },
 
         async createBrewSession({ sessionId, operationId, ownerActorId, sessionDraft } = {}) {
+          // DEC-12B: operationId is correlation-only. Host Create replay identity
+          // is the logical sessionId plus exact canonical mapped BrewSession record.
           requiredText(operationId, "HOST_CREATE_OPERATION_ID_REQUIRED");
           const identity = await getTransactionIdentity();
           if (identity.ownerActorId !== requiredText(ownerActorId, "OWNER_ACTOR_ID_REQUIRED")) {
@@ -262,6 +264,8 @@ export function createFirestoreRestHostSessionPersistence({
           );
           if (existing) {
             const existingFields = decodeFields(existing.fields || {});
+            // Different operationIds still replay when the mapped record is
+            // semantically identical; no Create operation marker is persisted.
             if (!sameValue(existingFields, record)) throw fail("BREW_SESSION_IDEMPOTENCY_CONFLICT");
             replayGate = await gatePort.readHostSessionGate({
               transaction: restTx,
