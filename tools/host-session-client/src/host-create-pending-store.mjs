@@ -301,7 +301,7 @@ export function createIndexedDbHostCreatePendingStore({
           return;
         }
         if (current.state === "COMMITTED") { setResult(current); return; }
-        if (current.state !== "SUBMITTED") {
+        if (!["PREPARED", "SUBMITTED"].includes(current.state)) {
           abort(fail("HOST_CREATE_PENDING_STATE_INVALID"));
           return;
         }
@@ -335,7 +335,7 @@ export function createIndexedDbHostCreatePendingStore({
           return;
         }
         if (current.state === "COMMITTED") { setResult(current); return; }
-        if (!["PREPARED", "SUBMITTED"].includes(current.state)) {
+        if (current.state !== "SUBMITTED") {
           abort(fail("HOST_CREATE_PENDING_STATE_INVALID"));
           return;
         }
