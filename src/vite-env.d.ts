@@ -8,3 +8,5 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_APP_ID?: string;
 }
 interface ImportMeta { readonly env: ImportMetaEnv; }
+declare const __APP_VERSION__: string;
+declare const __BUILD_DATETIME__: string;
