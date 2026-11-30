@@ -1,13 +1,16 @@
-name: BrewMotion Final Pages Preview
-# A fresh workflow run is used for each Pages deployment attempt to avoid duplicate artifacts on job reruns.
+name: LEGACY - BrewMotion Final Pages Preview
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - .github/workflows/brewmotion-final-pages.yml
   workflow_dispatch:
+    inputs:
+      confirm_legacy_deploy:
+        description: "기존 정적 BrewMotion 페이지를 복구 배포하려면 yes를 선택하세요."
+        required: true
+        type: choice
+        options:
+          - no
+          - yes
+        default: no
 
 permissions:
   contents: read
@@ -15,36 +18,37 @@ permissions:
   id-token: write
 
 concurrency:
-  group: brewmotion-final-pages-preview
-  cancel-in-progress: true
+  group: github-pages-deployment
+  cancel-in-progress: false
 
 jobs:
   deploy:
+    if: inputs.confirm_legacy_deploy == 'yes'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - name: Check out approved final Renderer commit
+      - name: Check out preserved legacy Renderer commit
         uses: actions/checkout@v4
         with:
           ref: 4cee4fccea32f7b85aa40b498f047ea1bffa1db1
-      - name: Stamp demo deployment date and time (Asia/Seoul)
+      - name: Stamp legacy preview deployment date and time
         run: |
           DEPLOYED_AT="$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M:%S')"
           python3 -c 'from pathlib import Path; import sys; p=Path("public/app.js"); s=p.read_text(); token="__BREWMAP_DEPLOYED_AT__"; assert token in s, "deployment timestamp placeholder missing"; p.write_text(s.replace(token, sys.argv[1]))' "$DEPLOYED_AT"
-      - name: Verify preview files
+      - name: Verify preserved legacy files
         run: |
-          test -f public/index.html
-          test -f public/app.js
-          test -f public/brewmotion/audio-engine.mjs
-          test -f public/brewmotion/dynamic-scene.mjs
+          test -s public/index.html
+          test -s public/app.js
+          test -s public/brewmotion/audio-engine.mjs
+          test -s public/brewmotion/dynamic-scene.mjs
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-      - name: Upload final static preview
+      - name: Upload preserved legacy site
         uses: actions/upload-pages-artifact@v3
         with:
           path: public
-      - name: Deploy final BrewMotion preview
+      - name: Restore legacy BrewMotion test site
         id: deployment
         uses: actions/deploy-pages@v4
