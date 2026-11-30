@@ -3,7 +3,7 @@
 - Report ID: BM-00-BREWSESSION-PHYSICAL-LOCATOR-DECISION-20261130-001
 - Date: 2026-11-30 (Asia/Seoul)
 - Owner: 00 Project Governance
-- Status: OPTION A APPROVED BY 00 / IMPLEMENTATION IN PROGRESS
+- Status: IMPLEMENTED / EXACT-HEAD CI PASS (DEMO EMULATOR)
 - Protected baseline: DB Design v2.4 / BM-SDB Schema v1.1.0 unchanged
 - Related: PR #3, #4, #18, #19, #20, #31, #38, #55, #57, #58
 
@@ -161,3 +161,15 @@ Option A is approved. Implementation is restricted to the Draft branch and Demo 
 - Parent creation retains the existing transaction-scoped `exists:false` precondition; this deterministic document key is the uniqueness enforcement point. A collision cannot create a second BrewSession under the same logical ID; it fails closed or is accepted only as an exact owner-and-payload replay.
 - The source review found no separate server-side BrewSession ID allocator in the current Host HTTP / Worker composition. Therefore this implementation does not claim collision-free ID generation. It enforces uniqueness at the Firestore collection key and rejects conflicting reuse.
 - Unit and Demo Firestore Emulator tests now exercise the approved exact-ID mapping across Host Create, Host Cancel, Timer lifecycle, and shared Gate access. The former test that allowed a different Timer physical ID is replaced with a fail-closed regression.
+
+
+## 10. Exact-HEAD verification — 2026-11-30
+
+- Implementation source before final documentation refresh: `3b5801afa519a41acfed874b02accf498ec3e7db`.
+- GitHub Actions Timer Authority Worker Run #171 / `46346215436`: SUCCESS.
+- Unit: 70 PASS / 0 FAIL.
+- Demo Firestore Emulator: Worker 3 PASS, HostSessionAuthority 6 PASS, Actor-binding 10 PASS; 19 PASS / 0 FAIL.
+- Combined: 89 PASS / 0 FAIL.
+- Coverage includes exact logical-to-physical ID equality, invalid segment rejection, injected alternate ID rejection, owner mismatch rejection, concurrent Host Create convergence, Host Gate atomicity, and Timer lifecycle access through the same exact ID.
+- A preceding intermediate Emulator run failed because a Worker test fixture omitted the required `brew_session_id` field. The fixture was corrected; the final Run #171 passed.
+- No Production access, schema or DB design changes, Rules/IAM changes, migration, merge, or deployment occurred.
