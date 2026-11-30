@@ -1,14 +1,15 @@
 import type { RecipeInput } from "./recipeValidation";
 
-export type RecipeVersion = RecipeInput & {
-  id: string;
-  versionNo: number;
-  publishedAt: string;
+export type RecipeVersion = Readonly<RecipeInput> & {
+  readonly id: string;
+  readonly versionNo: number;
+  readonly publishedAt: string;
 };
+
 export type Recipe = {
-  id: string;
-  name: string;
-  versions: RecipeVersion[];
+  readonly id: string;
+  readonly name: string;
+  readonly versions: readonly RecipeVersion[];
 };
 
 export function createRecipe(
