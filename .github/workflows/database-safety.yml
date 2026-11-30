@@ -1,0 +1,31 @@
+name: BrewMap DB Safety
+
+on:
+  pull_request:
+    paths:
+      - "tools/database/**"
+      - ".github/workflows/database-safety.yml"
+  push:
+    branches:
+      - "feat/02-database-safety-core-20261128"
+    paths:
+      - "tools/database/**"
+      - ".github/workflows/database-safety.yml"
+
+jobs:
+  unit-and-emulator:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/database
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Unit tests
+        run: npm test
+      - name: Firestore and Auth Emulator tests
+        run: npm run test:emulator
