@@ -19,10 +19,10 @@ const lot = {
 function makeRepository(overrides: Partial<Slice1ScreenRepository> = {}) {
   return {
     listBeans: vi.fn(async () => []),
-    createBean: vi.fn(async (input) => ({ ...bean, ...input, id: "bean-created" })),
+    createBean: vi.fn(async (input: Record<string, any>) => ({ ...bean, ...input, id: "bean-created" })),
     listLots: vi.fn(async () => []),
     listPurchases: vi.fn(async () => []),
-    createPurchase: vi.fn(async (input) => ({ ...input, id: "purchase-created" })),
+    createPurchase: vi.fn(async (input: Record<string, any>) => ({ ...input, id: "purchase-created" })),
     listRecipes: vi.fn(async () => []),
     createRecipe: vi.fn(),
     appendRecipeVersion: vi.fn(),
@@ -33,7 +33,7 @@ function makeRepository(overrides: Partial<Slice1ScreenRepository> = {}) {
 describe("BeansPage Slice 1 UI persistence contract", () => {
   it("blocks BeanMaster writes when authentication/owner repository is unavailable", () => {
     render(<BeansPage repository={null} repositoryLoading={false} repositoryError="" />);
-    expect(screen.getByRole("button", { name: "원두 마스터 저장" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "원두 마스터 저장" })).toHaveProperty("disabled", true);
   });
 
   it("keeps BeanMaster input and validation, then writes and lists the saved bean", async () => {
@@ -47,7 +47,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     await waitFor(() => expect(repository.createBean).toHaveBeenCalledWith(
       expect.objectContaining({ name: "Ethiopia Guji", country: "Ethiopia" })
     ));
-    expect(await screen.findByRole("button", { name: /Ethiopia Guji/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Ethiopia Guji/ })).not.toBeNull();
   });
 
   it("validates purchase input and persists the selected CoffeeLot relationship", async () => {
