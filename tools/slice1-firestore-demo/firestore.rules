@@ -13,12 +13,20 @@ service cloud.firestore {
     function mappedOwner(uid) {
       return get(identityPath(uid)).data.ownerUserId;
     }
-    function ownsCreate(uid) {
+    function accountPath(ownerUserId) {
+      return /databases/$(database)/documents/demoUserAccounts/$(ownerUserId);
+    }
+    function hasActiveAccount(uid) {
       return hasIdentity(uid)
+        && exists(accountPath(mappedOwner(uid)))
+        && get(accountPath(mappedOwner(uid))).data.lifecycleStatus == "ACTIVE";
+    }
+    function ownsCreate(uid) {
+      return hasActiveAccount(uid)
         && request.resource.data.ownerUserId == mappedOwner(uid);
     }
     function ownsExisting(uid) {
-      return hasIdentity(uid)
+      return hasActiveAccount(uid)
         && resource.data.ownerUserId == mappedOwner(uid);
     }
     function beanPath(uid, beanId) {
