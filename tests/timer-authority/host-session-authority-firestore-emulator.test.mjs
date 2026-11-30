@@ -80,13 +80,11 @@ function identityResolver({ tx, authUid }) {
     ownerUserId: OWNER_USER_ID,
     ownerActorId: ACTOR_ID,
     lifecycleStatus: "ACTIVE",
+    identityMappingVerified: true,
+    actorOwnershipVerified: true,
+    actorStatusVerified: true,
     oneToOneVerified: true,
   };
-}
-
-// Synthetic test-only policy stub. It is not evidence that "ACTIVE" is an approved persisted Actor.status token.
-function verifyTestActorStatus({ actorId, status }) {
-  return actorId === ACTOR_ID && status === "ACTIVE";
 }
 
 function sessionLocator({ tx, sessionId, ownerActorId }) {
@@ -132,22 +130,6 @@ after(async () => { await clearDatabase(); });
 
 test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, cancel, replay and shared Timer Gate", async () => {
   const client = createClient();
-  await client.runTransaction(async (tx) => {
-    tx.stageWrite({
-      update: {
-        name: "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/actors/" + ACTOR_ID,
-        fields: encodeFields({
-          actor_id: ACTOR_ID,
-          actor_type: "person",
-          display_name: "Synthetic Emulator Actor",
-          status: "ACTIVE",
-          created_at: new Date(NOW_MS).toISOString(),
-        }),
-      },
-      currentDocument: { exists: false },
-    });
-  });
-
   const getAuthenticatedUid = async () => AUTH_UID;
   const persistence = createFirestoreRestHostSessionPersistence({
     client,
@@ -155,7 +137,6 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
     databaseId: DATABASE_ID,
     getAuthenticatedUid,
     resolveOwnerActorInTransaction: identityResolver,
-    verifyActorStatus: verifyTestActorStatus,
     resolveBrewSessionDocumentIdInTransaction: sessionLocator,
     mapBrewSessionDraft,
     validateBrewSessionRecord,
@@ -269,7 +250,6 @@ function createAuthorities(client, sessionId, cancelOperationId) {
     databaseId: DATABASE_ID,
     getAuthenticatedUid,
     resolveOwnerActorInTransaction: identityResolver,
-    verifyActorStatus: verifyTestActorStatus,
     resolveBrewSessionDocumentIdInTransaction: sessionLocator,
     mapBrewSessionDraft,
     validateBrewSessionRecord,
@@ -525,8 +505,6 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
     databaseId: DATABASE_ID,
     getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
-    verifyActorStatus: ({ actorId, status }) =>
-      actorId === localActorId && status === "ACTIVE",
     resolveBrewSessionDocumentIdInTransaction: async ({ tx, sessionId: logicalId, ownerActorId }) => {
       if (!tx || logicalId !== sessionId || ownerActorId !== localActorId) {
         throw new Error("LOCAL_ACTOR_SESSION_LOCATOR_FIXTURE_MISMATCH");
@@ -594,8 +572,6 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
     databaseId: DATABASE_ID,
     getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
-    verifyActorStatus: ({ actorId, status }) =>
-      actorId === localActorId && status === "ACTIVE",
     resolveBrewSessionDocumentIdInTransaction: async ({ sessionId: logicalId, ownerActorId }) => ({
       mappingVerified: true,
       sessionId: logicalId,

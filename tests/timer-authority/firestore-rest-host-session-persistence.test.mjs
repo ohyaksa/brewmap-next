@@ -34,29 +34,17 @@ function decodeFields(fields) {
 }
 
 function fixture({
-  actorStatus = "ACTIVE",
   identityVerified = true,
+  actorOwnershipVerified = true,
+  actorStatusVerified = true,
+  omitActorStatusProof = false,
   failSecondWrite = false,
-  omitActorStatusVerifier = false,
-  verifyActorStatus = async ({ actorId: verifiedActorId, status }) =>
-    verifiedActorId === actorId && status === "ACTIVE", // Test-only stub; not production policy evidence.
   getAuthenticatedUid = async () => "auth-uid-1",
   transactionRetries = 0,
 } = {}) {
   const documents = new Map();
   const committedWrites = [];
-  const actorPath = "actors/" + actorId;
-  documents.set(actorPath, {
-    name: "projects/" + projectId + "/databases/" + databaseId + "/documents/" + actorPath,
-    fields: encodeFields({
-      actor_id: actorId,
-      actor_type: "person",
-      display_name: "Test Actor",
-      status: actorStatus,
-      created_at: now,
-    }),
-    updateTime: now,
-  });
+  const readDocumentPaths = [];
 
   let transactionCount = 0;
   const uidProviderTransactionEntryCounts = [];
@@ -70,6 +58,7 @@ function fixture({
         const tx = {
           transactionId: "tx-" + currentTransactionCount,
           async getDocument({ documentPath }) {
+            readDocumentPaths.push(documentPath);
             return documents.get(documentPath) || null;
           },
           stageWrite(write) {
@@ -118,10 +107,12 @@ function fixture({
         ownerUserId: "owner-user-1",
         ownerActorId: actorId,
         lifecycleStatus: "ACTIVE",
+        identityMappingVerified: true,
+        actorOwnershipVerified,
+        ...(omitActorStatusProof ? {} : { actorStatusVerified }),
         oneToOneVerified: identityVerified,
       };
     },
-    ...(omitActorStatusVerifier ? {} : { verifyActorStatus }),
     resolveBrewSessionDocumentIdInTransaction: async ({ tx, sessionId: inputSessionId, ownerActorId }) => {
       assert.ok(tx.transactionId);
       assert.equal(inputSessionId, sessionId);
@@ -158,6 +149,7 @@ function fixture({
     client,
     uidProviderTransactionEntryCounts,
     resolverAuthUids,
+    readDocumentPaths,
     get transactionEntryCount() { return transactionCount; },
   };
 }
@@ -243,7 +235,7 @@ test("Host Cancel captures one preflight UID and reuses it across transaction re
 });
 
 test("Host create adapter writes BrewSession and OPEN Gate in one REST transaction", async () => {
-  const { adapter, documents, committedWrites } = fixture();
+  const { adapter, documents, committedWrites, readDocumentPaths } = fixture();
   const created = await adapter.runCreateBrewSessionTransaction(async (tx) => {
     const actor = await tx.resolveOwnerActor();
     const parent = await tx.createBrewSession({
@@ -267,6 +259,7 @@ test("Host create adapter writes BrewSession and OPEN Gate in one REST transacti
   assert.equal(committedWrites[0].path, "brew_sessions/" + documentId);
   assert.equal(committedWrites[1].path, "brew_sessions/" + documentId + "/host_session_gate/current");
   assert.equal(decodeFields(documents.get("brew_sessions/" + documentId).fields).owner_actor_id, actorId);
+  assert.equal(readDocumentPaths.includes("actors/" + actorId), false);
 });
 
 test("Host Create replay uses sessionId + canonical mapped payload; operationId is correlation-only", async () => {
@@ -374,30 +367,34 @@ test("Host create adapter rolls back parent when OPEN Gate staging fails", async
   assert.equal(committedWrites.length, 0);
 });
 
-test("Actor status cannot be inferred from the raw ACTIVE string; verifier is mandatory", () => {
-  assert.throws(
-    () => fixture({ omitActorStatusVerifier: true }),
-    /APPROVED_ACTOR_STATUS_VERIFIER_REQUIRED/,
+test("Host adapter requires the composite resolver's explicit Actor status proof", async () => {
+  const { adapter, documents, committedWrites } = fixture({ omitActorStatusProof: true });
+  await assert.rejects(
+    adapter.runCreateBrewSessionTransaction(async (tx) => {
+      const actor = await tx.resolveOwnerActor();
+      return tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: {} });
+    }),
+    error => error.code === "ACTOR_STATUS_UNVERIFIED",
   );
+  assert.equal(documents.has("brew_sessions/" + documentId), false);
+  assert.equal(committedWrites.length, 0);
 });
 
-test("missing/failed Actor status approval fails before BrewSession writes", async () => {
-  for (const verifyActorStatus of [async () => false, async () => { throw new Error("STATUS_POLICY_UNAVAILABLE"); }]) {
-    const { adapter, documents, committedWrites } = fixture({ verifyActorStatus });
-    await assert.rejects(
-      adapter.runCreateBrewSessionTransaction(async (tx) => {
-        const actor = await tx.resolveOwnerActor();
-        return tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: {} });
-      }),
-      (error) => error.code === "ACTOR_STATUS_UNVERIFIED",
-    );
-    assert.equal(documents.has("brew_sessions/" + documentId), false);
-    assert.equal(committedWrites.length, 0);
-  }
+test("missing Actor status proof fails before BrewSession writes", async () => {
+  const { adapter, documents, committedWrites } = fixture({ actorStatusVerified: false });
+  await assert.rejects(
+    adapter.runCreateBrewSessionTransaction(async (tx) => {
+      const actor = await tx.resolveOwnerActor();
+      return tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: {} });
+    }),
+    error => error.code === "ACTOR_STATUS_UNVERIFIED",
+  );
+  assert.equal(documents.has("brew_sessions/" + documentId), false);
+  assert.equal(committedWrites.length, 0);
 });
 
-test("Actor not ACTIVE or non-unique mapping fails before BrewSession writes", async () => {
-  for (const options of [{ actorStatus: "INACTIVE" }, { identityVerified: false }]) {
+test("Actor ownership or one-to-one mapping proof missing fails before BrewSession writes", async () => {
+  for (const options of [{ actorOwnershipVerified: false }, { identityVerified: false }]) {
     const { adapter, documents, committedWrites } = fixture(options);
     await assert.rejects(
       adapter.runCreateBrewSessionTransaction(async (tx) => {
@@ -516,10 +513,9 @@ test("Host Cancel cannot commit after Timer START has won the shared Gate", asyn
     getAuthenticatedUid: async () => "auth-uid-1",
     resolveOwnerActorInTransaction: async ({ authUid }) => ({
       authUid, ownerUserId: "owner-user-1", ownerActorId: actorId,
-      lifecycleStatus: "ACTIVE", oneToOneVerified: true,
+      lifecycleStatus: "ACTIVE", identityMappingVerified: true,
+      actorOwnershipVerified: true, actorStatusVerified: true, oneToOneVerified: true,
     }),
-    verifyActorStatus: async ({ actorId: verifiedActorId, status }) =>
-      verifiedActorId === actorId && status === "ACTIVE", // Test-only stub; not production policy evidence.
     resolveBrewSessionDocumentIdInTransaction: async ({ sessionId: inputSessionId, ownerActorId }) => ({
       mappingVerified: true, sessionId: inputSessionId, brewSessionId: inputSessionId,
       documentId, ownerActorId,

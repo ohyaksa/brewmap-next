@@ -83,15 +83,6 @@ function sameValue(left, right) {
   return JSON.stringify(stable(left)) === JSON.stringify(stable(right));
 }
 
-function actorFields(document) {
-  const fields = document?.fields || {};
-  return {
-    actorId: fields.actor_id?.stringValue,
-    actorType: fields.actor_type?.stringValue,
-    status: fields.status?.stringValue,
-  };
-}
-
 /**
  * 02 physical adapter for the 03_4 HostSessionAuthority logical writer.
  *
@@ -106,7 +97,6 @@ export function createFirestoreRestHostSessionPersistence({
   databaseId = "(default)",
   getAuthenticatedUid,
   resolveOwnerActorInTransaction,
-  verifyActorStatus,
   resolveBrewSessionDocumentIdInTransaction,
   mapBrewSessionDraft,
   validateBrewSessionRecord,
@@ -121,11 +111,6 @@ export function createFirestoreRestHostSessionPersistence({
   }
   if (typeof resolveOwnerActorInTransaction !== "function") {
     throw new TypeError("APPROVED_OWNER_ACTOR_RESOLVER_REQUIRED");
-  }
-  // BM-SDB Schema v1.1.0 declares Actor.status as a string without an approved token enum.
-  // Do not infer a persisted status token here; require a separately approved verifier.
-  if (typeof verifyActorStatus !== "function") {
-    throw new TypeError("APPROVED_ACTOR_STATUS_VERIFIER_REQUIRED");
   }
   if (typeof resolveBrewSessionDocumentIdInTransaction !== "function") {
     throw new TypeError("APPROVED_BREW_SESSION_LOCATOR_REQUIRED");
@@ -167,25 +152,20 @@ export function createFirestoreRestHostSessionPersistence({
         typeof identity.ownerUserId !== "string" || !identity.ownerUserId ||
         typeof identity.ownerActorId !== "string" || !identity.ownerActorId ||
         identity.lifecycleStatus !== "ACTIVE" ||
+        identity.identityMappingVerified !== true ||
+        identity.actorOwnershipVerified !== true ||
         identity.oneToOneVerified !== true) {
       throw fail("OWNER_ACTOR_MAPPING_UNVERIFIED");
     }
+    if (identity.actorStatusVerified !== true) {
+      throw fail("ACTOR_STATUS_UNVERIFIED");
+    }
 
+    // The composite resolver is the sole Actor Master physical reader. It
+    // verifies the Actor locator, actor_id, actor_type and status within this
+    // exact caller-owned transaction. Do not repeat the read through a second,
+    // independently hard-coded actors/{actorId} path here.
     const actorId = requiredDocumentId(identity.ownerActorId, "ACTOR_ID_INVALID");
-    const actorDocument = await tx.getDocument({ documentPath: "actors/" + actorId });
-    if (!actorDocument) throw fail("ACTOR_MASTER_NOT_FOUND");
-    const actor = actorFields(actorDocument);
-    if (actor.actorId !== actorId ||
-        !["person", "organization", "system"].includes(actor.actorType)) {
-      throw fail("ACTOR_MASTER_NOT_ACTIVE_OR_UNVERIFIED");
-    }
-    let actorStatusApproved = false;
-    try {
-      actorStatusApproved = (await verifyActorStatus({ actorId, status: actor.status })) === true;
-    } catch {
-      actorStatusApproved = false;
-    }
-    if (!actorStatusApproved) throw fail("ACTOR_STATUS_UNVERIFIED");
 
     return Object.freeze({
       authUid,
