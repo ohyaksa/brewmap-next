@@ -146,9 +146,11 @@ function createStore({ indexedDBProvider = new FakeIndexedDB(), now = (() => {
 
 const uuidA = "11111111-1111-4111-8111-111111111111";
 const uuidB = "22222222-2222-4222-8222-222222222222";
+const uuidC = "33333333-3333-4333-8333-333333333333";
+const uuidD = "44444444-4444-4444-8444-444444444444";
 
 test("Host Session ID issuer uses separate prefixed CSPRNG UUIDv4 values", () => {
-  const values = [uuidA, uuidB];
+  const values = [uuidA, uuidB, uuidC, uuidD];
   const issuer = createHostSessionIdIssuer({
     cryptoProvider: { randomUUID: () => values.shift() },
   });
@@ -160,7 +162,7 @@ test("Host Session ID issuer uses separate prefixed CSPRNG UUIDv4 values", () =>
   assert.match(first.sessionId, /^bs_[0-9a-f-]{36}$/);
   assert.match(first.operationId, /^op_[0-9a-f-]{36}$/);
   assert.ok(Object.isFrozen(first));
-  assert.equal(second.sessionId, "bs_" + uuidA); // deterministic fixture reuse is not a uniqueness guarantee
+  assert.equal(second.sessionId, "bs_" + uuidC);
 });
 
 test("Host Session ID issuer fails closed without CSPRNG or with invalid UUID output", () => {
