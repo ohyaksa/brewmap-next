@@ -388,7 +388,9 @@ test("Firestore Emulator: HostSession owner resolver reads UID, Crosswalk, USER_
     });
     await seed("identity_crosswalks/uid-a", {
       auth_uid: fsString("uid-a"),
-      owner_user_id: fsString(ownerId)
+      owner_user_id: fsString(ownerId),
+      provisioning_request_id: fsString("prv_00000000-0000-4000-8000-000000000001"),
+      created_at: { timestampValue: "2026-11-29T10:00:00.000Z" }
     });
     await seed("actors/" + localId, {
       actor_id: fsString(localId),
@@ -435,7 +437,9 @@ test("Firestore Emulator: inactive USER_ACCOUNT blocks HostSession owner resolve
     });
     await seed("identity_crosswalks/uid-a", {
       auth_uid: fsString("uid-a"),
-      owner_user_id: fsString(ownerId)
+      owner_user_id: fsString(ownerId),
+      provisioning_request_id: fsString("prv_00000000-0000-4000-8000-000000000001"),
+      created_at: { timestampValue: "2026-11-29T10:00:00.000Z" }
     });
     await seed("actors/" + localId, {
       actor_id: fsString(localId),
