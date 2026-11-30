@@ -6,6 +6,14 @@ on:
       - main
     paths:
       - ".github/workflows/brewmap-next-pages.yml"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
+      - "tsconfig*.json"
+      - "src/**"
+      - "public/brewmotion/**"
+      - "tests/brewmotion/**"
   workflow_dispatch:
     inputs:
       confirm_deploy:
