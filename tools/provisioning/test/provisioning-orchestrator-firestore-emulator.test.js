@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { Firestore, FieldValue, Timestamp } from "@google-cloud/firestore";
 import { createFirestoreProvisioningRepository } from "../src/firestore-provisioning-repository.js";
 import { createProvisioningOrchestrator } from "../src/provisioning-orchestrator.js";
+import { deriveProvisioningAuthUid } from "../src/identity.js";
 
 const PROJECT = "demo-brewmap-next";
 const OWNER = "usr1_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA";
 const REQUEST = "prv_55555555-5555-4555-8555-555555555555";
-const UID = "synthetic-orchestrator-integration-auth-uid";
+const UID = deriveProvisioningAuthUid(REQUEST);
 const ALIAS = "user456@orchestrator-test.invalid";
 const NOW = 1_800_000_000_000;
 
@@ -32,19 +33,20 @@ function makeRepository() {
     timestampFromMillis: ms => Timestamp.fromMillis(ms),
     serverTimestamp: () => FieldValue.serverTimestamp(),
     now: () => NOW,
-    verifyAuthUidForRequest: async ({ requestId, authUid }) => ({
+    verifyAuthUidForRequest: async ({ authUid, internalAlias }) => ({
       verified: authUser?.uid === authUid &&
-        authUser?.provisioningRequestId === requestId,
+        authUser?.email === internalAlias,
       authUid: authUser?.uid ?? null,
-      provisioningRequestId: authUser?.provisioningRequestId ?? null
+      email: authUser?.email ?? null,
+      disabled: typeof authUser?.disabled === "boolean" ? authUser.disabled : null
     }),
-    verifyAuthEnabled: async ({ requestId, authUid }) => ({
+    verifyAuthEnabled: async ({ authUid, internalAlias }) => ({
       verified: authUser?.uid === authUid &&
-        authUser?.provisioningRequestId === requestId &&
+        authUser?.email === internalAlias &&
         authUser?.disabled === false,
       enabled: authUser?.disabled === false,
       authUid: authUser?.uid ?? null,
-      provisioningRequestId: authUser?.provisioningRequestId ?? null
+      email: authUser?.email ?? null
     }),
     verifyNoExternalSideEffect: async () => ({
       verified: true,
@@ -58,18 +60,20 @@ function makeOrchestrator() {
   const authAdmin = {
     async findByEmail(email) {
       assert.equal(email, ALIAS);
-      return authUser ? { ...authUser } : null;
+      return authUser?.email === email ? { ...authUser } : null;
     },
     async createUser(input) {
       createCalls += 1;
+      assert.equal(input.uid, UID);
       assert.equal(input.email, ALIAS);
       assert.equal(input.disabled, true);
+      assert.equal(Object.hasOwn(input, "provisioningRequestId"), false);
       authUser = {
-        uid: UID,
-        provisioningRequestId: input.provisioningRequestId,
+        uid: input.uid,
+        email: input.email,
         disabled: true
       };
-      return { uid: UID };
+      return { uid: input.uid };
     },
     async getUserByUid(uid) {
       if (!authUser || authUser.uid !== uid) return null;
