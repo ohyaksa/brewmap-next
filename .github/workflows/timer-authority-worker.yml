@@ -25,6 +25,9 @@ jobs:
         working-directory: tools/database
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Run acceptance tests against the exact PR HEAD, not GitHub's synthetic merge ref.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 20
