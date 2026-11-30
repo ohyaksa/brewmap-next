@@ -9,6 +9,20 @@ function initialRecipe(): Recipe {
   return createRecipe(firstInput, "recipe-1", "version-1", "2026-11-30T00:00:00.000Z");
 }
 
+// Compile-time contract: published Recipe and RecipeVersion data cannot be mutated.
+const readonlyTypeContract = (recipe: Recipe): void => {
+  const version = recipe.versions[0];
+  if (!version) return;
+
+  // @ts-expect-error Published version fields are readonly.
+  version.doseG = "99";
+  // @ts-expect-error The published version collection is readonly.
+  recipe.versions.push(version);
+  // @ts-expect-error Recipe identity fields are readonly.
+  recipe.name = "Renamed";
+};
+void readonlyTypeContract;
+
 describe("Recipe lifecycle", () => {
   it("creates a Recipe with a trimmed name and immutable first version identity", () => {
     const recipe = initialRecipe();
