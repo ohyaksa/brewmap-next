@@ -6,7 +6,7 @@ import { provisionUser } from "../src/provisioning-service.js";
 import { ProvisioningStatus } from "../src/provisioning-state.js";
 
 const PROJECT = "demo-brewmap-next";
-const OWNER = "usr1_" + "A".repeat(43);
+const OWNER = "usr1_" + "C".repeat(42) + "A";
 const REQUEST = "prv_00000000-0000-4000-8000-000000000021";
 const ALIAS_DOMAIN = "auth.fixture.com";
 let firestore;
