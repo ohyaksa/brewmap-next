@@ -141,3 +141,23 @@ These are implementation CI results, not independent Production acceptance. No r
 - Add a concrete Auth adapter design proposal only after determining the supported Firebase Auth API marker mechanism and trust boundary; do not issue secrets or create accounts.
 - Review Orchestrator recovery across process restart and lease takeover, especially after Auth create succeeds but marker readback is unavailable.
 - Keep PR #48 stale replay fence and its regression tests in the stack.
+
+
+## 8. PR #50 Sidecar Schema validation result — 00 follow-up
+
+PR #50 added a Draft 2020-12 meta-schema check and positive/negative fixtures without changing the Sidecar JSON Schema content.
+
+- Exact HEAD: `da5547b47318911f771ea9b5906d929736896ed3`
+- DB Safety Run #316 / `46339308616`: SUCCESS
+- Exact checkout confirmed in workflow logs.
+- `demo-brewmap-next` Emulator safety step passed.
+- Unit suite: 94 PASS / 0 FAIL / 0 SKIP.
+- Local Actor backup integration: 2 PASS / 0 FAIL.
+- Auth / Firestore Demo Emulator: 2 PASS / 0 FAIL.
+- Draft 2020-12 meta-schema validation and schema compilation: PASS.
+- USER_ACCOUNT / IDENTITY_CROSSWALK / PROVISIONING_REQUEST valid fixtures: PASS.
+- Missing required field, unexpected property, invalid owner ID, slash UID, invalid lifecycle/status and invalid UUIDv4 negative fixtures: PASS.
+
+Run #315 initially failed because the first invalid owner-ID fixture accidentally used a permitted final Base64URL character. The fixture was corrected from a valid ID to an invalid final character, and Run #316 passed. This was a test-fixture correction; no schema contract change was made.
+
+PR #50 remains Draft/Open/Unmerged. Schema runtime validation in production and physical data conformance are still separate from this JSON Schema meta-validation.
