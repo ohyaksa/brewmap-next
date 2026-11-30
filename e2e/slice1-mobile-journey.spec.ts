@@ -34,15 +34,16 @@ test("Pixel 7: authentication, BeanMaster, PurchaseRecord, RecipeVersion and rel
   await page.getByLabel("판매처명").fill("E2E Demo Roaster");
   await page.getByLabel("상품명").fill("E2E Guatemala Honey");
   await page.getByLabel("구매 가격").fill("18000");
-  await page.getByRole("button", { name: "구매 이력 저장" }).click();
+  await page.getByRole("button", { name: "구매 이력 저장" }).evaluate((element) => { const button = element as HTMLButtonElement; button.click(); button.click(); });
   await expect(page.getByText("E2E Guatemala Honey", { exact: true })).toBeVisible();
+  await expect(page.locator(".bean-layout .data-panel").nth(1).locator(".count-pill")).toHaveText("1건");
   await expect(page.getByText("LOT 연결: e2e-seed-lot", { exact: true })).toBeVisible();
 
   // Create a new BeanMaster from the real screen.
   await page.getByLabel("원두명 · 필수").fill("E2E Newly Created Bean");
   await page.getByLabel("국가").fill("Colombia");
   await page.getByLabel("지역").fill("Huila");
-  await page.getByRole("button", { name: "원두 마스터 저장" }).click();
+  await page.getByRole("button", { name: "원두 마스터 저장" }).evaluate((element) => { const button = element as HTMLButtonElement; button.click(); button.click(); });
   await expect(page.getByRole("button", { name: /E2E Newly Created Bean/ })).toBeVisible();
 
   // Create a Recipe and publish version 1.
@@ -56,7 +57,7 @@ test("Pixel 7: authentication, BeanMaster, PurchaseRecord, RecipeVersion and rel
   await page.getByLabel("추출 시간 (초)").fill("150");
   await page.getByLabel("그라인더 설정").fill("18");
   await page.getByLabel("그라인더 눈금 체계").fill("E2E Scale");
-  await page.getByRole("button", { name: "레시피 저장 및 v1 발행" }).click();
+  await page.getByRole("button", { name: "레시피 저장 및 v1 발행" }).evaluate((element) => { const button = element as HTMLButtonElement; button.click(); button.click(); });
   await expect(page.getByRole("heading", { name: "E2E Daily V60" })).toBeVisible();
   await expect(page.locator(".version-history-row")).toHaveCount(1);
 
@@ -64,7 +65,7 @@ test("Pixel 7: authentication, BeanMaster, PurchaseRecord, RecipeVersion and rel
   await page.getByRole("button", { name: "새 버전 만들기" }).click();
   await page.getByLabel("원두량 (g) · 필수").fill("18");
   await page.getByLabel("접촉수량 (g) · 필수").fill("270");
-  await page.getByRole("button", { name: "새 RecipeVersion 발행" }).click();
+  await page.getByRole("button", { name: "새 RecipeVersion 발행" }).evaluate((element) => { const button = element as HTMLButtonElement; button.click(); button.click(); });
   await expect(page.locator(".version-history-row")).toHaveCount(2);
   await expect(page.getByText("이전 버전 · 수정 불가", { exact: true })).toBeVisible();
 
