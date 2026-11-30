@@ -6,7 +6,7 @@ const projectId = "demo-brewmap-next";
 const databaseId = "(default)";
 const sessionId = "session-host-adapter-1";
 const actorId = "actor-host-adapter-1";
-const documentId = "brew-session-doc-1";
+const documentId = sessionId;
 const now = "2026-11-28T14:00:00.000Z";
 
 function encode(value) {
@@ -41,6 +41,7 @@ function fixture({
   failSecondWrite = false,
   getAuthenticatedUid = async () => "auth-uid-1",
   transactionRetries = 0,
+  resolveBrewSessionDocumentIdInTransaction,
 } = {}) {
   const documents = new Map();
   const committedWrites = [];
@@ -113,17 +114,9 @@ function fixture({
         oneToOneVerified: identityVerified,
       };
     },
-    resolveBrewSessionDocumentIdInTransaction: async ({ tx, sessionId: inputSessionId, ownerActorId }) => {
-      assert.ok(tx.transactionId);
-      assert.equal(inputSessionId, sessionId);
-      return {
-        mappingVerified: true,
-        sessionId: inputSessionId,
-        brewSessionId: inputSessionId,
-        documentId,
-        ownerActorId,
-      };
-    },
+    ...(resolveBrewSessionDocumentIdInTransaction
+      ? { resolveBrewSessionDocumentIdInTransaction }
+      : {}),
     mapBrewSessionDraft: ({ sessionId: inputSessionId, ownerActorId, sessionDraft }) => ({
       brew_session_id: inputSessionId,
       owner_actor_id: ownerActorId,
@@ -232,6 +225,87 @@ test("Host Cancel captures one preflight UID and reuses it across transaction re
   assert.deepEqual(uidProviderTransactionEntryCounts, [0]);
   assert.deepEqual(resolverAuthUids, ["auth-uid-1", "auth-uid-1"]);
   assert.equal(fixtureState.transactionEntryCount, 2);
+});
+
+test("Option A uses the exact logical BrewSession ID as the Firestore document ID", async () => {
+  const { adapter, committedWrites } = fixture();
+  const created = await adapter.runCreateBrewSessionTransaction(async (tx) => {
+    const actor = await tx.resolveOwnerActor();
+    const parent = await tx.createBrewSession({
+      sessionId,
+      operationId: "create-option-a",
+      ownerActorId: actor.ownerActorId,
+      sessionDraft: {},
+    });
+    const gate = await tx.stageOpenGate({
+      sessionId,
+      sessionDocumentId: parent.sessionDocumentId,
+      ownerScopeId: actor.ownerScopeId,
+    });
+    return { parent, gate };
+  });
+  assert.equal(created.parent.sessionDocumentId, sessionId);
+  assert.deepEqual(committedWrites.map((write) => write.path), [
+    "brew_sessions/" + sessionId,
+    "brew_sessions/" + sessionId + "/host_session_gate/current",
+  ]);
+});
+
+test("Option A rejects invalid Firestore document ID segments with zero writes", async () => {
+  const invalidIds = [
+    "session/child",
+    ".",
+    "..",
+    "__reserved__",
+    "x".repeat(1501),
+    " padded-session",
+    "padded-session ",
+    "\\uD800",
+  ];
+  for (const invalidId of invalidIds) {
+    const { adapter, documents, committedWrites } = fixture();
+    await assert.rejects(
+      adapter.runCreateBrewSessionTransaction(async (tx) => {
+        const actor = await tx.resolveOwnerActor();
+        return tx.createBrewSession({
+          sessionId: invalidId,
+          operationId: "create-invalid-id",
+          ownerActorId: actor.ownerActorId,
+          sessionDraft: {},
+        });
+      }),
+      (error) => error.code === "BREW_SESSION_ID_INVALID",
+      "invalid ID must be rejected: " + JSON.stringify(invalidId),
+    );
+    assert.equal(documents.size, 0);
+    assert.equal(committedWrites.length, 0);
+  }
+});
+
+test("Option A rejects an injected alternate physical ID even when resolver proof claims verified", async () => {
+  const { adapter, documents, committedWrites } = fixture({
+    resolveBrewSessionDocumentIdInTransaction: async ({ sessionId: inputSessionId, ownerActorId }) => ({
+      mappingVerified: true,
+      sessionId: inputSessionId,
+      brewSessionId: inputSessionId,
+      documentId: "alternate-" + inputSessionId,
+      ownerActorId,
+    }),
+  });
+  await assert.rejects(
+    adapter.runCreateBrewSessionTransaction(async (tx) => {
+      const actor = await tx.resolveOwnerActor();
+      return tx.createBrewSession({
+        sessionId,
+        operationId: "create-alternate-id",
+        ownerActorId: actor.ownerActorId,
+        sessionDraft: {},
+      });
+    }),
+    (error) => error.code === "BREW_SESSION_LOCATOR_UNVERIFIED",
+  );
+  assert.equal(documents.size, 0);
+  assert.equal(committedWrites.length, 0);
 });
 
 test("Host create adapter writes BrewSession and OPEN Gate in one REST transaction", async () => {
