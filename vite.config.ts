@@ -7,5 +7,5 @@ export default defineConfig({
   resolve: { dedupe: ["firebase", "@firebase/app", "@firebase/auth", "@firebase/firestore"] },
   // BrewMotion ES modules are copied as public assets; relative imports stay intact.
   publicDir: "public/brewmotion",
-  test: { environment: "node", include: ["src/**/*.test.ts"] }
+  test: { environment: "node", include: ["src/**/*.test.ts", "src/**/*.test.tsx"] }
 });
