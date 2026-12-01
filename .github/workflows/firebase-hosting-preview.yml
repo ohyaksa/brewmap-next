@@ -1,7 +1,7 @@
 name: BrewMap Next Firebase Hosting Preview (Manual Approval)
 on:
   pull_request:
-    types: [labeled]
+    types: [opened, reopened, synchronize, labeled]
 
 permissions:
   contents: read
@@ -9,7 +9,27 @@ permissions:
   issues: write
 
 jobs:
+  validate-wif:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud with Workload Identity Federation
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: brewmap-next
+          workload_identity_provider: projects/637905142922/locations/global/workloadIdentityPools/github-actions-pool/providers/github-actions-provider
+          service_account: bm-next-hosting-preview@brewmap-next.iam.gserviceaccount.com
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
+
+      - name: Verify read-only Firebase Hosting access
+        run: firebase hosting:sites:list --project brewmap-next --non-interactive
+
   deploy-preview:
+    needs: validate-wif
     if: >-
       github.event.label.name == 'firebase-preview-approved' &&
       github.event.pull_request.head.repo.full_name == github.repository
