@@ -312,6 +312,19 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     await waitFor(()=>expect(pendingRows.has("op_purchase_reload")).toBe(false));
   });
 
+  it("allows a user-confirmed discard of a PREPARED BeanMaster intent only", async () => {
+    const input={name:"Unsent Bean",country:"Ethiopia",region:"Guji",farm:"",producer:"",varieties:"74110",process:"Washed",altitude:"1900"};
+    await pendingStore.prepare("op_bean_prepared_discard",{kind:"bean.create",input,createdAt:"2026-12-01T03:00:00.000Z"});
+    const repository=makeRepository();
+    render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
+    expect(await screen.findByRole("button",{name:/요청 복원: Unsent Bean/})).not.toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"요청 폐기"}));
+    fireEvent.click(screen.getByRole("button",{name:"확인 후 폐기"}));
+    await waitFor(()=>expect(pendingRows.has("op_bean_prepared_discard")).toBe(false));
+    expect(screen.queryByRole("button",{name:/요청 복원: Unsent Bean/})).toBeNull();
+    expect(repository.createBean).not.toHaveBeenCalled();
+  });
+
   it("drops the prior owner's rendered BeanMaster data when the keyed page switches owner", async () => {
     const repository = makeRepository({ listBeans: vi.fn(async () => [bean]) });
     const { rerender } = render(<BeansPage key="auth-uid-A" repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
