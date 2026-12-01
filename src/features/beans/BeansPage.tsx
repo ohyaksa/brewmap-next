@@ -211,7 +211,7 @@ export default function BeansPage({repository,repositoryLoading,repositoryError}
             <button className="primary-action" disabled={!repository||saving||repositoryLoading||!purchaseDataReady}>{saving?"저장 중…":"구매 이력 저장"}</button>
           </form>
           <div className="record-list"><div className="list-heading">구매 기록 <span>{records.length}</span></div>
-            {records.map((record)=><article className="purchase-row" key={record.id}><div><strong>{record.date}</strong><small>{record.seller||"판매처 미입력"}{record.product?" · "+record.product:""}{record.roastDate?" · 로스팅 "+record.roastDate:""}{record.bestBefore?" · 권장기한 "+record.bestBefore:""}{record.memo?" · "+record.memo:""}</small>{record.coffeeLotId&&<small>LOT 연결: {record.coffeeLotId}</small>}</div><div className="purchase-value">{record.quantity} {record.unit}{record.amount!==""&&<small>{Number(record.amount).toLocaleString()} {record.currency}</small>}</div></article>)}
+            {records.map((record)=><article className="purchase-row" key={record.id}><div><strong>{record.product||"구매 상품"}</strong><small>{record.date} · {record.seller||"판매처 미입력"}{record.roastDate?" · 로스팅 "+record.roastDate:""}{record.bestBefore?" · 권장기한 "+record.bestBefore:""}{record.memo?" · "+record.memo:""}</small>{record.coffeeLotId&&<small>LOT 연결: {record.coffeeLotId}</small>}</div><div className="purchase-value">{record.quantity} {record.unit}{record.amount!==""&&<small>{Number(record.amount).toLocaleString()} {record.currency}</small>}</div></article>)}
           </div>
         </>}
       </section>
