@@ -13,7 +13,7 @@
 
 1. Keep BM-SDB Schema v1.1.0 and DB Design v2.4 unchanged.
 2. Preserve the existing Timer route and its request/response behavior.
-3. Do not add Host Create/Cancel routes or a default Worker entrypoint until this proposal is approved and the physical / identity proof gates are closed.
+3. Host Create/Cancel routes may be implemented only under this approved HTTP contract and closed identity proof. A default Worker entrypoint and deployment remain separately gated.
 4. No request body, query parameter, header other than the verified Bearer token, or client state may choose owner_user_id, actor_id, owner_actor_id, ownerScopeId or auth_uid.
 5. The Worker must verify the Firebase ID Token before constructing any trusted identity context.
 6. The verified UID must be captured once and passed to HostSession Persistence as a closure value. Persistence preflight must run before Firestore transaction entry and preserve the same exact UID across transaction retries.
@@ -99,11 +99,11 @@ Rules:
 - sessionDraft is required and must be a plain JSON object.
 - The final accepted sessionDraft schema is NOT defined here. It must be derived only from an approved existing BrewSession mapper and BM-SDB Schema v1.1.0. No new field or enum is authorized.
 - Reject unexpected top-level fields.
-- Reject owner/auth identity injection fields at both the request root and inside sessionDraft.
+- Reject owner/auth identity injection fields at the request root and recursively throughout sessionDraft.
 - Never accept verified UID, owner_user_id, actor_id or owner_actor_id from the request body.
 - Never trust an owner field copied from a prior client snapshot.
-- A missing mapper, validator, Actor proof or physical Session locator means fail-closed before any BrewSession / Gate write.
-- Request size limit is OPEN. Do not copy the Timer route's 4 KiB limit without a BrewSession payload size analysis. A size limit must be selected and tested before route implementation.
+- A missing mapper, validator or verified Actor proof means fail-closed before any BrewSession / Gate write. BrewSession physical identity is the approved DEC-12 logical-ID-as-document-ID mapping.
+- Host Create request body limit is 32 KiB (UTF-8 bytes), with an additional Content-Length precheck and actual body-size check. The Worker rejects oversize requests before the persistence transaction. Timer route retains its separate 4 KiB limit.
 
 ### 4.2 Host Cancel
 
@@ -118,7 +118,7 @@ Approved JSON body:
 
 Rules:
 - operationId is required.
-- reason is optional at the HostSessionAuthority method layer and defaults to USER_CANCELLED; accepted external reason vocabulary is OPEN and must not be expanded without a decision.
+- reason is optional at the HostSessionAuthority method layer and defaults to USER_CANCELLED. The external HTTP route accepts only USER_CANCELLED until a broader reason vocabulary is separately approved.
 - Reject unexpected fields, including any owner/auth identity fields.
 - sessionId comes only from the decoded route parameter. It must pass path/document ID validation in the trusted persistence adapter.
 - The server computes the request fingerprint from the canonical HostSessionCancelRequest contract; clients do not provide a fingerprint.
