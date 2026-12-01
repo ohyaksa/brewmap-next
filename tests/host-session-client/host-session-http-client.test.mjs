@@ -20,7 +20,7 @@ test("Host HTTP client sends only the supplied stable payload with the verified 
   const payload = {
     sessionId: "bs-123",
     operationId: "op-123",
-    sessionDraft: { brew_type: "POUR_OVER" },
+    sessionDraft: { brew_type: "single", device_id: "DEV-BLUE-BOTTLE-DRIPPER", plan_snapshot: { parameters: {}, pour_events: [] } },
   };
   const result = await client.createBrewSession(payload);
   assert.equal(result.sessionId, payload.sessionId);
@@ -46,7 +46,7 @@ test("Host HTTP client preserves safe server conflict codes and does not retry",
     client.createBrewSession({
       sessionId: "bs-123",
       operationId: "op-123",
-      sessionDraft: {},
+      sessionDraft: { brew_type: "single", device_id: "DEV-BLUE-BOTTLE-DRIPPER", plan_snapshot: { parameters: {}, pour_events: [] } },
     }),
     (error) => error.code === "BREW_SESSION_IDEMPOTENCY_CONFLICT" && error.httpStatus === 409,
   );
@@ -85,7 +85,7 @@ test("Host HTTP client fails closed without an ID token", async () => {
     fetchImpl: async () => { throw new Error("MUST_NOT_SEND"); },
   });
   await assert.rejects(
-    client.createBrewSession({ sessionId: "bs-1", operationId: "op-1", sessionDraft: {} }),
+    client.createBrewSession({ sessionId: "bs-1", operationId: "op-1", sessionDraft: { brew_type: "single", device_id: "DEV-BLUE-BOTTLE-DRIPPER", plan_snapshot: { parameters: {}, pour_events: [] } } }),
     /UNAUTHENTICATED/,
   );
 });
@@ -100,7 +100,7 @@ test("Host HTTP client rejects invalid IDs and nested owner injection before net
     client.createBrewSession({
       sessionId: "bs/invalid",
       operationId: "op-1",
-      sessionDraft: {},
+      sessionDraft: { brew_type: "single", device_id: "DEV-BLUE-BOTTLE-DRIPPER", plan_snapshot: { parameters: {}, pour_events: [] } },
     }),
     /HOST_CREATE_INPUT_INVALID/,
   );
@@ -129,7 +129,7 @@ test("Host HTTP client rejects an identical Session ID and Operation ID", async 
     client.createBrewSession({
       sessionId: "same-id",
       operationId: "same-id",
-      sessionDraft: {},
+      sessionDraft: { brew_type: "single", device_id: "DEV-BLUE-BOTTLE-DRIPPER", plan_snapshot: { parameters: {}, pour_events: [] } },
     }),
     /HOST_CREATE_INPUT_INVALID/,
   );

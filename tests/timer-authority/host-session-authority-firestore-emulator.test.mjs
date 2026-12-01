@@ -132,7 +132,7 @@ async function seedDeviceMaster() {
     }
     tx.stageWrite({
       update: {
-        name: documentName(path),
+        name: "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/" + path,
         fields: encodeFields({ device_id: DEVICE_ID }),
       },
       currentDocument: { exists: false },

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHostManualStartCoordinator } from "../../tools/host-session-client/src/host-manual-start.mjs";
+const validDraft = () => { brew_type: "single", device_id: "DEV-BLUE-BOTTLE-DRIPPER", plan_snapshot: { parameters: {}, pour_events: [] } };
 
 function createFixture({ failFirstRequest = false, unresolved = [] } = {}) {
   const rows = new Map();
@@ -73,7 +74,7 @@ function createFixture({ failFirstRequest = false, unresolved = [] } = {}) {
 
 test("Manual Start persists exact IDs and request payload before the first network request", async () => {
   const fixture = createFixture();
-  const result = await fixture.coordinator.start({ brew_type: "POUR_OVER" });
+  const result = await fixture.coordinator.start(validDraft());
   assert.equal(result.status, "COMMITTED");
   assert.equal(result.sessionId, "bs-1");
   assert.deepEqual(fixture.events, ["prepare", "submitted", "http", "committed"]);
@@ -82,7 +83,7 @@ test("Manual Start persists exact IDs and request payload before the first netwo
 
 test("Unknown HTTP outcome retains SUBMITTED request and retry reuses the exact same IDs and payload", async () => {
   const fixture = createFixture({ failFirstRequest: true });
-  await assert.rejects(fixture.coordinator.start({ brew_type: "POUR_OVER" }), /network outcome unknown/);
+  await assert.rejects(fixture.coordinator.start(validDraft()), /network outcome unknown/);
   const before = structuredClone(fixture.rows.get("bs-1").requestPayload);
   const result = await fixture.coordinator.retry("bs-1");
   assert.equal(result.status, "COMMITTED");
@@ -95,7 +96,7 @@ test("New Manual Start is blocked while a prior operation is unresolved", async 
   const unresolved = [{ sessionId: "bs-existing" }];
   const fixture = createFixture({ unresolved });
   await assert.rejects(
-    fixture.coordinator.start({ brew_type: "POUR_OVER" }),
+    fixture.coordinator.start(validDraft()),
     (error) => error.code === "HOST_CREATE_RECOVERY_REQUIRED",
   );
   assert.equal(fixture.generated, 0);
@@ -133,8 +134,8 @@ test("Concurrent Start calls share one in-flight operation", async () => {
       },
     },
   });
-  const first = coordinator.start({ brew_type: "POUR_OVER" });
-  const second = coordinator.start({ brew_type: "POUR_OVER" });
+  const first = coordinator.start(validDraft());
+  const second = coordinator.start(validDraft());
   release();
   await Promise.all([first, second]);
   assert.equal(generated, 1);

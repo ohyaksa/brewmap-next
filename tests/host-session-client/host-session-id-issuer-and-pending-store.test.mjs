@@ -13,6 +13,12 @@ import {
   createFirebaseAuthScopedHostCreatePendingStore,
 } from "../../tools/host-session-client/src/firebase-auth-pending-store.mjs";
 
+const validSessionDraft = (parameters = {}) => ({
+  brew_type: "single",
+  device_id: "DEV-BLUE-BOTTLE-DRIPPER",
+  plan_snapshot: { parameters, pour_events: [] },
+});
+
 function clone(value) {
   return value === undefined ? undefined : structuredClone(value);
 }
@@ -259,7 +265,7 @@ test("Firebase Auth composition binds the Pending Store to the settled currentUs
   const prepared = await accountAStore.prepare({
     sessionId: "bs_" + uuidA,
     operationId: "op_" + uuidB,
-    sessionDraft: { brew_type: "POUR_OVER" },
+    sessionDraft: validSessionDraft(),
   });
   assert.equal(prepared.status, "CREATED");
 
@@ -335,7 +341,7 @@ test("Pending Store treats Auth UID as an opaque 1-128 character value, not a Fi
   const prepared = await store.prepare({
     sessionId: "bs_" + uuidA,
     operationId: "op_" + uuidB,
-    sessionDraft: { brew_type: "POUR_OVER" },
+    sessionDraft: validSessionDraft(),
   });
   assert.equal(prepared.status, "CREATED");
   await store.close();
@@ -362,7 +368,7 @@ test("Pending Store namespaces records by Auth UID without persisting identity i
   const preparedA = await accountA.prepare({
     sessionId: "bs_" + uuidA,
     operationId: "op_" + uuidB,
-    sessionDraft: { brew_type: "POUR_OVER" },
+    sessionDraft: validSessionDraft(),
   });
   assert.equal(preparedA.status, "CREATED");
   assert.equal(Object.hasOwn(preparedA.record, "authUid"), false);
@@ -388,7 +394,7 @@ test("Pending Store namespaces records by Auth UID without persisting identity i
   const preparedB = await accountB.prepare({
     sessionId: "bs_" + uuidC,
     operationId: "op_" + uuidD,
-    sessionDraft: { brew_type: "AEROPRESS" },
+    sessionDraft: validSessionDraft({ grind: "15" }),
   });
   assert.equal(preparedB.status, "CREATED");
   assert.equal((await accountB.listRecoverable()).length, 1);
@@ -418,7 +424,7 @@ test("Pending Store invalidates stale handles on logout and account switch", asy
   const prepared = await store.prepare({
     sessionId: "bs_" + uuidA,
     operationId: "op_" + uuidB,
-    sessionDraft: { brew_type: "POUR_OVER" },
+    sessionDraft: validSessionDraft(),
   });
   await store.markSubmitted(prepared.record.sessionId);
 
@@ -434,7 +440,7 @@ test("Pending Store invalidates stale handles on logout and account switch", asy
   await assert.rejects(store.prepare({
     sessionId: "bs_" + uuidC,
     operationId: "op_" + uuidD,
-    sessionDraft: { brew_type: "AEROPRESS" },
+    sessionDraft: validSessionDraft({ grind: "15" }),
   }), /HOST_CREATE_AUTH_SCOPE_CHANGED/);
 
   setAuthenticatedUid("auth-user-b");
@@ -451,7 +457,7 @@ test("Pending store persists PREPARED before exposing a recoverable request and 
   const prepared = await store.prepare({
     sessionId: "bs_" + uuidA,
     operationId: "op_" + uuidB,
-    sessionDraft: { brew_type: "POUR_OVER", parameters: { water: 360, grind: "14" } },
+    sessionDraft: validSessionDraft({ water: 360, grind: "14" }),
   });
   assert.equal(prepared.status, "CREATED");
   assert.equal(prepared.record.state, "PREPARED");
@@ -459,10 +465,7 @@ test("Pending store persists PREPARED before exposing a recoverable request and 
 
   const stored = await store.get(prepared.record.sessionId);
   assert.equal(stored.state, "PREPARED");
-  assert.deepEqual(stored.requestPayload.sessionDraft, {
-    brew_type: "POUR_OVER",
-    parameters: { grind: "14", water: 360 },
-  });
+  assert.deepEqual(stored.requestPayload.sessionDraft, validSessionDraft({ grind: "14", water: 360 }));
 
   await assert.rejects(store.markCommitted(prepared.record.sessionId, {
     sessionId: prepared.record.sessionId,
@@ -489,7 +492,7 @@ test("Pending store persists PREPARED before exposing a recoverable request and 
   const duplicateAfterCommit = await store.prepare({
     sessionId: prepared.record.sessionId,
     operationId: "op_33333333-3333-4333-8333-333333333333",
-    sessionDraft: { brew_type: "POUR_OVER", parameters: { grind: "14", water: 360 } },
+    sessionDraft: validSessionDraft({ grind: "14", water: 360 }),
   });
   assert.equal(duplicateAfterCommit.status, "ALREADY_COMMITTED");
   await store.close();
@@ -501,12 +504,12 @@ test("Pending store follows DEC-12B: operationId changes do not alter semantic f
   const first = await store.prepare({
     sessionId,
     operationId: "op_" + uuidB,
-    sessionDraft: { brew_type: "POUR_OVER", parameters: { grind: "14", water: 360 } },
+    sessionDraft: validSessionDraft({ grind: "14", water: 360 }),
   });
   const retry = await store.prepare({
     sessionId,
     operationId: "op_33333333-3333-4333-8333-333333333333",
-    sessionDraft: { parameters: { water: 360, grind: "14" }, brew_type: "POUR_OVER" },
+    sessionDraft: validSessionDraft({ water: 360, grind: "14" }),
   });
   assert.equal(first.status, "CREATED");
   assert.equal(retry.status, "EXISTING");
@@ -521,14 +524,14 @@ test("Pending store rejects a changed payload for an existing Session ID without
   await store.prepare({
     sessionId,
     operationId: "op_" + uuidB,
-    sessionDraft: { brew_type: "POUR_OVER" },
+    sessionDraft: validSessionDraft(),
   });
   await assert.rejects(store.prepare({
     sessionId,
     operationId: "op_" + uuidB,
-    sessionDraft: { brew_type: "AEROPRESS" },
+    sessionDraft: validSessionDraft({ grind: "15" }),
   }), /HOST_CREATE_PENDING_SESSION_CONFLICT/);
-  assert.equal((await store.get(sessionId)).requestPayload.sessionDraft.brew_type, "POUR_OVER");
+  assert.equal((await store.get(sessionId)).requestPayload.sessionDraft.brew_type, "single");
   await store.close();
 });
 
@@ -538,7 +541,7 @@ test("Pending store survives store recreation and lists PREPARED / SUBMITTED for
   const a = await first.prepare({
     sessionId: "bs_" + uuidA,
     operationId: "op_" + uuidB,
-    sessionDraft: { brew_type: "POUR_OVER" },
+    sessionDraft: validSessionDraft(),
   });
   await first.markSubmitted(a.record.sessionId);
   await first.close();
@@ -571,7 +574,7 @@ test("Pending recovery fails closed when the stored request fingerprint is corru
   const prepared = await store.prepare({
     sessionId: "bs_" + uuidA,
     operationId: "op_" + uuidB,
-    sessionDraft: { brew_type: "POUR_OVER" },
+    sessionDraft: validSessionDraft(),
   });
   const scopedDatabaseName = [...indexedDBProvider.databases.keys()]
     .find((name) => name.startsWith("brewmap-host-operations-v2-"));
@@ -614,6 +617,6 @@ test("Pending store rejects owner injection, non-JSON payloads and unavailable f
   await assert.rejects(noCryptoStore.prepare({
     sessionId: "bs_" + uuidA,
     operationId: "op_" + uuidB,
-    sessionDraft: { brew_type: "POUR_OVER" },
+    sessionDraft: validSessionDraft(),
   }), /HOST_CREATE_FINGERPRINT_CRYPTO_UNAVAILABLE/);
 });
