@@ -281,9 +281,6 @@ export function createUserAccountActorBindingAdapter({
       throw new TypeError("VERIFIED_AUTHENTICATED_UID_PROVIDER_REQUIRED");
     }
     if (typeof now !== "function") throw new TypeError("SERVER_CLOCK_REQUIRED");
-    if (typeof locators.actorMasterDocumentName !== "function") {
-      throw new TypeError("ACTOR_MASTER_DOCUMENT_NAME_LOCATOR_REQUIRED");
-    }
     if (writeMode !== "emulator-only") {
       throw new Error("LOCAL_ACTOR_CLOUD_CREATE_DISABLED_PENDING_PHYSICAL_AND_STATUS_APPROVAL");
     }
@@ -358,13 +355,17 @@ export function createUserAccountActorBindingAdapter({
         throw new Error("ACTOR_CREATED_AT_INVALID");
       }
 
+      const accountPath = "user_accounts/" + ownerUserId;
+      assertDocumentNameMatches(
+        { name: account.documentName },
+        accountPath,
+        "USER_ACCOUNT_DOCUMENT_ID_MISMATCH"
+      );
+      const documentsRoot = account.documentName.slice(0, account.documentName.lastIndexOf("/user_accounts/"));
       const actorDocumentName = requiredText(
-        locators.actorMasterDocumentName({ actorId: localActorId }),
+        documentsRoot + "/" + actorDocumentPath,
         "ACTOR_MASTER_DOCUMENT_NAME_REQUIRED"
       );
-      if (!actorDocumentName.endsWith("/documents/" + actorDocumentPath)) {
-        throw new Error("ACTOR_MASTER_DOCUMENT_LOCATOR_MISMATCH");
-      }
 
       const actorCreateWrite = {
         update: {
