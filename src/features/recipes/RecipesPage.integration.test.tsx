@@ -52,8 +52,10 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
     const emptyVersionRecipe: RecipeView = { id: "recipe-empty", name: "Missing Version", versions: [] };
     const repository = makeRepository({ listRecipes: vi.fn(async () => [emptyVersionRecipe]) });
     render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
-    expect(await screen.findByText("버전 정보 없음 · 데이터 확인 필요")).not.toBeNull();
-    expect(screen.getByRole("button", { name: /Missing Version/ })).toHaveProperty("disabled", true);
+    const row = await screen.findByRole("button", { name: /Missing Version/ });
+    expect(row).toHaveProperty("disabled", false);
+    fireEvent.click(row);
+    expect(await screen.findByText("선택한 레시피에 RecipeVersion이 없습니다. 데이터 정합성을 확인해야 하며, 새 버전 발행은 차단됩니다.")).not.toBeNull();
   });
 
   it("blocks saved Recipe writes when authentication/owner repository is unavailable", () => {
