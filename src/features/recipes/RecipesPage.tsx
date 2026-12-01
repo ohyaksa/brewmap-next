@@ -26,6 +26,7 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
  const [pendingStoreReady,setPendingStoreReady]=useState(false);
  const [pendingStoreError,setPendingStoreError]=useState("");
  const [pendingRecords,setPendingRecords]=useState<RecipePendingRecord[]>([]);
+ const [discardConfirmId,setDiscardConfirmId]=useState("");
  const saveLock=useRef(false);
  const operationIntent=useRef<{fingerprint:string;operationId:string;parentId:string;input:RecipeInput;publishedAt:string;requestFingerprint:string}|null>(null);
  const [loadError,setLoadError]=useState("");
@@ -65,6 +66,18 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
   });
   return ()=>{active=false;};
  },[repository,pendingStore]);
+
+ async function discardPreparedPending(record:RecipePendingRecord){
+  if(!pendingStore||record.state!=="PREPARED")return;
+  try{
+   await pendingStore.discardPrepared(record.operationId,record.requestFingerprint);
+   setPendingRecords((rows)=>rows.filter((row)=>row.operationId!==record.operationId));
+   if(operationIntent.current?.operationId===record.operationId){operationIntent.current=null;setPendingOperation(false);}
+   setDiscardConfirmId("");setPendingStoreError("");
+  }catch(reason){
+   setPendingStoreError(reason instanceof Error?reason.message:"준비 단계 레시피 요청 폐기에 실패했습니다.");
+  }
+ }
 
  function restorePendingRecipe(record:RecipePendingRecord){
   const request=record.request;
@@ -220,7 +233,10 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
    {pendingRecords.map((row)=>{
     const label=row.request.kind==="recipe.create"?"새 레시피":"레시피 버전";
     const name=row.request.input.name;
-    return <button type="button" className="secondary-action" key={row.operationId} disabled={saving} onClick={()=>restorePendingRecipe(row)}>요청 복원: {name} · {label} · {new Date(row.createdAtMs).toLocaleString("ko-KR")}</button>;
+    return <div className="pending-operation-row" key={row.operationId}>
+     <button type="button" className="secondary-action" disabled={saving} onClick={()=>restorePendingRecipe(row)}>요청 복원: {name} · {label} · {new Date(row.createdAtMs).toLocaleString("ko-KR")}</button>
+     {row.state==="PREPARED"?(discardConfirmId===row.operationId?<><span>서버 전송 전 요청임을 확인했습니다. 이 레시피 요청을 폐기할까요?</span><button type="button" className="secondary-action" disabled={saving} onClick={()=>void discardPreparedPending(row)}>확인 후 폐기</button><button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId("")}>취소</button></>:<button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId(row.operationId)}>요청 폐기</button>):<span>서버 전송 단계 · 폐기 불가</span>}
+    </div>;
    })}
   </div>}
   <div className="recipe-tabs" aria-label="레시피 유형 선택">
