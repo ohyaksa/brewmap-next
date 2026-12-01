@@ -342,7 +342,7 @@ test("unattested or non-demo emulator target is rejected before transaction", as
 });
 
 test("Actor status accepts only the exact approved token active", async () => {
-  for (const actorStatus of ["inactive", "ACTIVE", "unknown", undefined]) {
+  for (const actorStatus of ["inactive", "ACTIVE", "unknown", null]) {
     const { adapter, writes } = fixture({ actorId: ACTOR, actorStatus });
     await assert.rejects(adapter.resolveByOwnerUserId({ ownerUserId: OWNER }), /ACTOR_STATUS_UNVERIFIED/);
     assert.equal(writes.length, 0);
@@ -518,7 +518,7 @@ test("HostSession resolver uses deterministic Sidecar document IDs inside the ca
   };
   const actor = {
     name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACTOR_PATH,
-    fields: { actor_id: { stringValue: ACTOR }, actor_type: { stringValue: "person" }, status: { stringValue: "ACTIVE" } }
+    fields: { actor_id: { stringValue: ACTOR }, actor_type: { stringValue: "person" }, status: { stringValue: "active" } }
   };
   const account = {
     name: "projects/demo-brewmap-next/databases/(default)/documents/" + accountPath,
