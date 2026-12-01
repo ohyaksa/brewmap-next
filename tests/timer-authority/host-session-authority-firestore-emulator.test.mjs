@@ -73,13 +73,18 @@ function createClient() {
   });
 }
 
-function identityResolver({ tx, authUid }) {
+async function identityResolver({ tx, authUid }) {
   if (!tx || authUid !== AUTH_UID) throw new Error("SYNTHETIC_IDENTITY_FIXTURE_MISMATCH");
+  const actor = await tx.getDocument({ documentPath: "actors/" + ACTOR_ID });
+  const fields = actor?.fields || {};
   return {
     authUid,
     ownerUserId: OWNER_USER_ID,
     ownerActorId: ACTOR_ID,
     lifecycleStatus: "ACTIVE",
+    identityMappingVerified: true,
+    actorOwnershipVerified: true,
+    actorStatusVerified: fields.status?.stringValue === "active",
     oneToOneVerified: true,
   };
 }
