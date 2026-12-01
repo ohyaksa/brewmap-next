@@ -17,6 +17,9 @@ const ACTOR_ID = "synthetic-actor-1";
 const SESSION_ID = "host-session-emulator-1";
 const CANCEL_OPERATION_ID = "host-cancel-emulator-1";
 const NOW_MS = 1_800_000_000_000;
+const DEVICE_ID = "DEV-BLUE-BOTTLE-DRIPPER";
+// Explicit Emulator-only locator; Production physical mapping remains unapproved.
+const DEVICE_MASTER_TEST_PATH = (deviceId) => "brewing_devices/" + deviceId;
 
 function encode(value) {
   if (value === null) return { nullValue: null };
@@ -93,11 +96,11 @@ function mapBrewSessionDraft({ sessionId, ownerActorId, sessionDraft }) {
   return {
     brew_session_id: sessionId,
     owner_actor_id: ownerActorId,
-    brew_type: sessionDraft.brew_type || "POUR_OVER",
-    device_id: null,
-    plan_snapshot: { parameters: {}, pour_events: [] },
+    brew_type: sessionDraft.brew_type,
+    device_id: sessionDraft.device_id,
+    plan_snapshot: sessionDraft.plan_snapshot,
     execution_events: [],
-    session_status: "PLANNED",
+    session_status: "committed",
     created_at: new Date(NOW_MS).toISOString(),
   };
 }
@@ -116,7 +119,28 @@ function validateBrewSessionRecord(record) {
   };
 }
 
-before(async () => { await clearDatabase(); });
+async function seedDeviceMaster() {
+  const client = createClient();
+  const path = DEVICE_MASTER_TEST_PATH(DEVICE_ID);
+  await client.runTransaction(async (tx) => {
+    const existing = await tx.getDocument({ documentPath: path });
+    if (existing) {
+      if (existing.fields?.device_id?.stringValue !== DEVICE_ID) {
+        throw new Error("HOST_EMULATOR_DEVICE_FIXTURE_MISMATCH");
+      }
+      return;
+    }
+    tx.stageWrite({
+      update: {
+        name: documentName(path),
+        fields: encodeFields({ device_id: DEVICE_ID }),
+      },
+      currentDocument: { exists: false },
+    });
+  });
+}
+
+before(async () => { await clearDatabase(); await seedDeviceMaster(); });
 after(async () => { await clearDatabase(); });
 
 test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, cancel, replay and shared Timer Gate", async () => {
@@ -146,6 +170,7 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
     resolveOwnerActorInTransaction: identityResolver,
     mapBrewSessionDraft,
     validateBrewSessionRecord,
+    getDeviceMasterDocumentPath: ({ deviceId }) => DEVICE_MASTER_TEST_PATH(deviceId),
   });
 
   const timerPersistence = createFirestoreRestTimerPersistence({
@@ -173,7 +198,11 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
   const created = await hostAuthority.createBrewSession({
     sessionId: SESSION_ID,
     operationId: "host-create-emulator-1",
-    sessionDraft: { brew_type: "POUR_OVER" },
+    sessionDraft: {
+      brew_type: "single",
+      device_id: DEVICE_ID,
+      plan_snapshot: { parameters: {}, pour_events: [] },
+    },
   });
   assert.equal(created.sessionId, SESSION_ID);
   assert.equal(created.gateStatus, "OPEN");
@@ -181,7 +210,11 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
   const createReplay = await hostAuthority.createBrewSession({
     sessionId: SESSION_ID,
     operationId: "host-create-emulator-1",
-    sessionDraft: { brew_type: "POUR_OVER" },
+    sessionDraft: {
+      brew_type: "single",
+      device_id: DEVICE_ID,
+      plan_snapshot: { parameters: {}, pour_events: [] },
+    },
   });
   assert.equal(createReplay.sessionId, SESSION_ID);
   assert.equal(createReplay.gateStatus, "OPEN");
@@ -257,6 +290,7 @@ function createAuthorities(client, sessionId, cancelOperationId) {
     resolveOwnerActorInTransaction: identityResolver,
     mapBrewSessionDraft,
     validateBrewSessionRecord,
+    getDeviceMasterDocumentPath: ({ deviceId }) => DEVICE_MASTER_TEST_PATH(deviceId),
   });
   const timerPersistence = createFirestoreRestTimerPersistence({
     client,
@@ -313,7 +347,11 @@ test("actual Host create rolls back BrewSession parent when OPEN Gate create pre
   await assert.rejects(hostAuthority.createBrewSession({
     sessionId: orphanSessionId,
     operationId: "create-orphan-operation",
-    sessionDraft: { brew_type: "POUR_OVER" },
+    sessionDraft: {
+      brew_type: "single",
+      device_id: DEVICE_ID,
+      plan_snapshot: { parameters: {}, pour_events: [] },
+    },
   }));
 
   const read = await client.runTransaction(async (tx) => ({
@@ -337,7 +375,11 @@ test("actual Host Cancel and Timer START race on one shared Gate and produce exa
   await hostAuthority.createBrewSession({
     sessionId: raceSessionId,
     operationId: "create-race-operation",
-    sessionDraft: { brew_type: "POUR_OVER" },
+    sessionDraft: {
+      brew_type: "single",
+      device_id: DEVICE_ID,
+      plan_snapshot: { parameters: {}, pour_events: [] },
+    },
   });
 
   const outcomes = await Promise.allSettled([
@@ -505,7 +547,8 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
     getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
     mapBrewSessionDraft,
-    validateBrewSessionRecord
+    validateBrewSessionRecord,
+    getDeviceMasterDocumentPath: ({ deviceId }) => DEVICE_MASTER_TEST_PATH(deviceId)
   });
 
   const hostAuthority = createHostSessionAuthority({
@@ -517,7 +560,11 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
   const created = await hostAuthority.createBrewSession({
     sessionId,
     operationId: "host-linked-local-actor-create-001",
-    sessionDraft: { brew_type: "POUR_OVER" }
+    sessionDraft: {
+      brew_type: "single",
+      device_id: DEVICE_ID,
+      plan_snapshot: { parameters: {}, pour_events: [] },
+    }
   });
   assert.equal(created.sessionId, sessionId);
   assert.equal(created.ownerActorId, localActorId);
@@ -556,7 +603,8 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
     getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
     mapBrewSessionDraft,
-    validateBrewSessionRecord
+    validateBrewSessionRecord,
+    getDeviceMasterDocumentPath: ({ deviceId }) => DEVICE_MASTER_TEST_PATH(deviceId)
   });
   const hostAuthority = createHostSessionAuthority({
     persistence,
@@ -567,7 +615,11 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
   await assert.rejects(hostAuthority.createBrewSession({
     sessionId,
     operationId: "host-linked-local-actor-inactive-001",
-    sessionDraft: { brew_type: "POUR_OVER" }
+    sessionDraft: {
+      brew_type: "single",
+      device_id: DEVICE_ID,
+      plan_snapshot: { parameters: {}, pour_events: [] },
+    }
   }), /USER_ACCOUNT_NOT_ACTIVE/);
 
   const read = await client.runTransaction(async tx => ({
