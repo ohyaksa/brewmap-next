@@ -70,6 +70,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
   it("keeps BeanMaster input and validation, then writes and lists the saved bean", async () => {
     const repository = makeRepository();
     render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "원두 마스터 저장" })).toHaveProperty("disabled", false));
 
     fireEvent.change(screen.getByLabelText(/원두명/), { target: { value: "Ethiopia Guji" } });
     fireEvent.change(screen.getByLabelText("국가"), { target: { value: "Ethiopia" } });
@@ -118,6 +119,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
       })
     });
     render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "원두 마스터 저장" })).toHaveProperty("disabled", false));
     fireEvent.change(screen.getByLabelText(/원두명/), { target: { value: "Retry Bean" } });
     fireEvent.click(screen.getByRole("button", { name: "원두 마스터 저장" }));
     expect(await screen.findByText("network response unavailable")).not.toBeNull();
@@ -137,6 +139,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
       })
     });
     render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "원두 마스터 저장" })).toHaveProperty("disabled", false));
     fireEvent.change(screen.getByLabelText(/원두명/), { target: { value: "Retry Bean" } });
     fireEvent.click(screen.getByRole("button", { name: "원두 마스터 저장" }));
     expect(await screen.findByText("network response unavailable")).not.toBeNull();
@@ -164,6 +167,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     });
     render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button", { name: /Ethiopia Guji/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "구매 이력 저장" })).toHaveProperty("disabled", false));
     fireEvent.change(screen.getByLabelText(/구매량/), { target: { value: "250" } });
     fireEvent.click(screen.getByRole("button", { name: "구매 이력 저장" }));
     expect(await screen.findByText("network response unavailable")).not.toBeNull();
@@ -186,6 +190,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     });
     render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button", { name: /Ethiopia Guji/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "구매 이력 저장" })).toHaveProperty("disabled", false));
     fireEvent.change(screen.getByLabelText(/구매 가격/), { target: { value: "1200" } });
     fireEvent.change(screen.getByLabelText("통화"), { target: { value: "JPY" } });
     fireEvent.change(screen.getByLabelText(/판매처명/), { target: { value: "Coffee Shop" } });
@@ -212,6 +217,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     });
     render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button", { name: /Ethiopia Guji/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "구매 이력 저장" })).toHaveProperty("disabled", false));
     fireEvent.change(screen.getByLabelText(/구매량/), { target: { value: "250" } });
     fireEvent.click(screen.getByRole("button", { name: "구매 이력 저장" }));
     expect(await screen.findByText("network response unavailable")).not.toBeNull();
