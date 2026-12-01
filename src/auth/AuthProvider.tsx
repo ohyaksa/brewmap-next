@@ -91,6 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!firebaseAuth) return;
+    const auth = firebaseAuth;
 
     let active = true;
     const hadPendingGoogleRedirect = hasRecentGoogleRedirectPending();
@@ -99,7 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     const unsubscribe = onAuthStateChanged(
-      firebaseAuth,
+      auth,
       (nextUser) => {
         if (!active) return;
         setUser(nextUser);
@@ -115,7 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let redirectUser: User | null = null;
     let redirectError: unknown = null;
 
-    void getRedirectResult(firebaseAuth)
+    void getRedirectResult(auth)
       .then((result) => {
         redirectUser = result?.user ?? null;
         if (active && redirectUser) setUser(redirectUser);
@@ -131,7 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           active &&
           hadPendingGoogleRedirect &&
           !redirectUser &&
-          !firebaseAuth.currentUser &&
+          !auth.currentUser &&
           !redirectError
         ) {
           setAuthError({ code: "auth/redirect-no-result" });
