@@ -8,6 +8,8 @@ on:
       - "tests/database/user-account-actor-binding.test.mjs"
       - "tests/timer-authority/user-account-actor-binding-firestore-emulator.test.mjs"
       - "tools/timer-authority/**"
+      - "tools/host-session-client/**"
+      - "tests/host-session-client/**"
       - "tests/database/firestore-rest-transaction-client.test.mjs"
       - "tests/timer-authority/**"
       - ".deps/03_4-host/**"
@@ -63,6 +65,7 @@ jobs:
           ../../tests/timer-authority/firestore-rest-host-session-persistence.test.mjs
           ../../tests/database/user-account-actor-binding.test.mjs
           ../../tests/timer-authority/host-session-gate-persistence.test.mjs
+          ../../tests/host-session-client/host-session-id-issuer-and-pending-store.test.mjs
       - name: Firestore Emulator REST integration tests (demo project only)
         run: >
           npx firebase emulators:exec
