@@ -53,13 +53,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!firebaseAuth) return;
+
     const unsubscribe = onAuthStateChanged(firebaseAuth, (nextUser) => {
       setUser(nextUser);
       setLoading(false);
     });
-    void getRedirectResult(firebaseAuth).catch((error: unknown) => {
-      setAuthError(error);
-    });
+
+    // Resolve the redirect result independently of the auth-state observer.
+    // If redirect processing fails, leave the loading screen and show the
+    // authentication error on the login page instead of waiting indefinitely.
+    void getRedirectResult(firebaseAuth)
+      .then((result) => {
+        if (result?.user) setUser(result.user);
+      })
+      .catch((error: unknown) => {
+        setAuthError(error);
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+
     return unsubscribe;
   }, []);
 
