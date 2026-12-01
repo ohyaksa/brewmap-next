@@ -209,9 +209,9 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
 
   it("drops the prior owner's rendered Recipe data when the keyed page switches owner", async () => {
     const repository = makeRepository({ listRecipes: vi.fn(async () => [recipe1]) });
-    const { rerender } = render(<RecipesPage key="auth-uid-A" repository={repository} repositoryLoading={false} repositoryError="" />);
+    const { rerender } = render(<RecipesPage key="auth-uid-A" repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     expect(await screen.findByRole("button", { name: /Daily V60/ })).not.toBeNull();
-    rerender(<RecipesPage key="signed-out" repository={null} repositoryLoading={false} repositoryError="" />);
+    rerender(<RecipesPage key="signed-out" repository={null} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     expect(screen.queryByRole("button", { name: /Daily V60/ })).toBeNull();
   });
 });
