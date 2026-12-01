@@ -36,7 +36,7 @@ function querySpec(collectionId, fieldPath, value) {
   };
 }
 
-function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ status }) => status === "ACTIVE",
+function fixture({ actorId = null, actorStatus = "active",
   writeMode = "disabled", attestation = async () => true, duplicateActorOwner = null,
   authenticatedUid = "uid-1" } = {}) {
   const account = { name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACCOUNT_PATH,
@@ -94,7 +94,6 @@ function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ s
     locators: {
       userAccountsByOwnerUserIdQuery: ({ ownerUserId }) => querySpec("user_accounts", "owner_user_id", ownerUserId),
       userAccountsByActorIdQuery: ({ actorId: id }) => querySpec("user_accounts", "actor_id", id),
-      actorMasterDocument: ({ actorId: id }) => "actors/" + id,
       identityCrosswalkByAuthUidQuery: ({ authUid }) => querySpec("identity_crosswalks", "auth_uid", authUid),
       identityCrosswalkByOwnerUserIdQuery: ({ ownerUserId }) => querySpec("identity_crosswalks", "owner_user_id", ownerUserId)
     },
@@ -120,7 +119,6 @@ function fixture({ actorId = null, actorStatus = "ACTIVE", verifier = async ({ s
         ownerUserId: d.fields.owner_user_id?.stringValue
       })
     },
-    verifyActorStatus: verifier,
     assertEmulatorTarget: attestation,
     getAuthenticatedUid: async () => {
       counters.uidProviderCallCount += 1;
@@ -308,7 +306,7 @@ test("duplicate Actor binding across USER_ACCOUNT records fails closed", async (
 });
 
 test("unknown Actor status fails closed without writes", async () => {
-  const { adapter, writes } = fixture({ actorId: ACTOR, actorStatus: "SOME_UNKNOWN", verifier: async () => false });
+  const { adapter, writes } = fixture({ actorId: ACTOR, actorStatus: "SOME_UNKNOWN" });
   await assert.rejects(adapter.resolveByOwnerUserId({ ownerUserId: OWNER }), /ACTOR_STATUS_UNVERIFIED/);
   assert.equal(writes.length, 0);
 });
@@ -343,9 +341,9 @@ test("unattested or non-demo emulator target is rejected before transaction", as
   assert.equal(writes.length, 0);
 });
 
-test("Actor status verifier failure or exception fails closed", async () => {
-  for (const verifier of [async () => false, async () => { throw new Error("unavailable"); }]) {
-    const { adapter, writes } = fixture({ actorId: ACTOR, verifier });
+test("Actor status accepts only the exact approved token active", async () => {
+  for (const actorStatus of ["inactive", "ACTIVE", "unknown", null]) {
+    const { adapter, writes } = fixture({ actorId: ACTOR, actorStatus });
     await assert.rejects(adapter.resolveByOwnerUserId({ ownerUserId: OWNER }), /ACTOR_STATUS_UNVERIFIED/);
     assert.equal(writes.length, 0);
   }
@@ -413,9 +411,6 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
     locators: {
       userAccountsByOwnerUserIdQuery: ({ ownerUserId }) => querySpec("user_accounts", "owner_user_id", ownerUserId),
       userAccountsByActorIdQuery: ({ actorId }) => querySpec("user_accounts", "actor_id", actorId),
-      actorMasterDocument: ({ actorId }) => "actors/" + actorId,
-      actorMasterDocumentName: ({ actorId }) =>
-        "projects/demo-brewmap-next/databases/(default)/documents/actors/" + actorId,
     },
     mappers: {
       userAccountFromDocument: document => ({
@@ -444,11 +439,6 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
       counters.uidProviderCallCount += 1;
       return "uid-trusted";
     },
-    getInitialActorStatus: async ({ actorId }) => {
-      assert.equal(actorId, localActorId);
-      return "ACTIVE";
-    },
-    verifyActorStatus: async ({ actorId, status }) => actorId === localActorId && status === "ACTIVE",
     assertEmulatorTarget: async () => true,
     now: () => new Date("2026-11-29T10:00:00.000Z"),
     writeMode: "emulator-only"
@@ -484,7 +474,7 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
   assert.equal(actorWrite.update.fields.actor_id.stringValue, localActorId);
   assert.equal(actorWrite.update.fields.actor_type.stringValue, "person");
   assert.equal(actorWrite.update.fields.display_name.stringValue, "Home Profile");
-  assert.equal(actorWrite.update.fields.status.stringValue, "ACTIVE");
+  assert.equal(actorWrite.update.fields.status.stringValue, "active");
   assert.equal(actorWrite.update.fields.created_at.timestampValue, "2026-11-29T10:00:00.000Z");
   assert.deepEqual(accountWrite.updateMask.fieldPaths, ["actor_id"]);
   assert.equal(accountWrite.update.fields.actor_id.stringValue, localActorId);
@@ -498,17 +488,13 @@ test("Local Actor account-link ignores caller-supplied owner IDs and fails close
     locators: {
       userAccountsByOwnerUserIdQuery: () => querySpec("user_accounts", "owner_user_id", OWNER),
       userAccountsByActorIdQuery: () => querySpec("user_accounts", "actor_id", localActorId),
-      actorMasterDocument: () => "actors/" + localActorId,
-      actorMasterDocumentName: () => "projects/demo-brewmap-next/databases/(default)/documents/actors/" + localActorId
     },
     mappers: {
       userAccountFromDocument: () => ({ ownerUserId: OWNER, actorId: null, lifecycleStatus: "ACTIVE" }),
-      actorMasterFromDocument: () => ({ actorId: localActorId, actorType: "person", status: "ACTIVE" }),
+      actorMasterFromDocument: () => ({ actorId: localActorId, actorType: "person", status: "active" }),
       mapActorBindingUpdate: () => ({})
     },
-    verifyActorStatus: async () => true,
     assertEmulatorTarget: async () => true,
-    getInitialActorStatus: async () => "ACTIVE",
     // Auth UID provider intentionally omitted to verify fail-closed preflight.
     writeMode: "emulator-only"
   });
@@ -529,7 +515,7 @@ test("HostSession resolver uses deterministic Sidecar document IDs inside the ca
   };
   const actor = {
     name: "projects/demo-brewmap-next/databases/(default)/documents/" + ACTOR_PATH,
-    fields: { actor_id: { stringValue: ACTOR }, actor_type: { stringValue: "person" }, status: { stringValue: "ACTIVE" } }
+    fields: { actor_id: { stringValue: ACTOR }, actor_type: { stringValue: "person" }, status: { stringValue: "active" } }
   };
   const account = {
     name: "projects/demo-brewmap-next/databases/(default)/documents/" + accountPath,

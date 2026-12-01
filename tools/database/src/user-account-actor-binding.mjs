@@ -161,8 +161,7 @@ function requireMappedAccount(value, document) {
 
 function requireMappedActor(value, actorId) {
   if (!value || value.actorId !== actorId ||
-      !ACTOR_TYPES.has(value.actorType) ||
-      typeof value.status !== "string" || !value.status) {
+      !ACTOR_TYPES.has(value.actorType)) {
     throw new Error("ACTOR_MASTER_MAPPER_INVALID");
   }
   return value;
@@ -201,10 +200,8 @@ export function createUserAccountActorBindingAdapter({
   transactionClient,
   locators,
   mappers,
-  verifyActorStatus,
   assertEmulatorTarget,
   getAuthenticatedUid,
-  getInitialActorStatus,
   now = () => new Date(),
   writeMode = "disabled"
 } = {}) {
@@ -212,8 +209,7 @@ export function createUserAccountActorBindingAdapter({
     throw new TypeError("FIRESTORE_TRANSACTION_CLIENT_REQUIRED");
   }
   for (const name of [
-    "userAccountsByActorIdQuery",
-    "actorMasterDocument"
+    "userAccountsByActorIdQuery"
   ]) {
     if (typeof locators?.[name] !== "function") {
       throw new TypeError("USER_ACCOUNT_ACTOR_LOCATOR_REQUIRED:" + name);
@@ -227,9 +223,6 @@ export function createUserAccountActorBindingAdapter({
     if (typeof mappers?.[name] !== "function") {
       throw new TypeError("USER_ACCOUNT_ACTOR_MAPPER_REQUIRED:" + name);
     }
-  }
-  if (typeof verifyActorStatus !== "function") {
-    throw new TypeError("APPROVED_ACTOR_STATUS_VERIFIER_REQUIRED");
   }
   if (!["disabled", "emulator-only"].includes(writeMode)) {
     throw new TypeError("USER_ACCOUNT_ACTOR_WRITE_MODE_INVALID");
@@ -255,18 +248,12 @@ export function createUserAccountActorBindingAdapter({
   }
 
   async function readActor(tx, actorId) {
-    const documentPath = locators.actorMasterDocument({ actorId });
-    requiredText(documentPath, "ACTOR_MASTER_DOCUMENT_PATH_REQUIRED");
+    const documentPath = "actors/" + requiredDocumentId(actorId, "ACTOR_ID_INVALID");
     const document = await tx.getDocument({ documentPath });
     if (!document) throw new Error("ACTOR_MASTER_NOT_FOUND");
+    assertDocumentNameMatches(document, documentPath, "ACTOR_MASTER_DOCUMENT_ID_MISMATCH");
     const actor = requireMappedActor(mappers.actorMasterFromDocument(document), actorId);
-    let approved = false;
-    try {
-      approved = (await verifyActorStatus({ actorId, status: actor.status })) === true;
-    } catch {
-      approved = false;
-    }
-    if (!approved) throw new Error("ACTOR_STATUS_UNVERIFIED");
+    if (actor.status !== "active") throw new Error("ACTOR_STATUS_UNVERIFIED");
     return actor;
   }
 
@@ -293,13 +280,7 @@ export function createUserAccountActorBindingAdapter({
     if (typeof getAuthenticatedUid !== "function") {
       throw new TypeError("VERIFIED_AUTHENTICATED_UID_PROVIDER_REQUIRED");
     }
-    if (typeof getInitialActorStatus !== "function") {
-      throw new TypeError("APPROVED_ACTOR_STATUS_PROVIDER_REQUIRED");
-    }
     if (typeof now !== "function") throw new TypeError("SERVER_CLOCK_REQUIRED");
-    if (typeof locators.actorMasterDocumentName !== "function") {
-      throw new TypeError("ACTOR_MASTER_DOCUMENT_NAME_LOCATOR_REQUIRED");
-    }
     if (writeMode !== "emulator-only") {
       throw new Error("LOCAL_ACTOR_CLOUD_CREATE_DISABLED_PENDING_PHYSICAL_AND_STATUS_APPROVAL");
     }
@@ -328,13 +309,15 @@ export function createUserAccountActorBindingAdapter({
       }
 
       const bindings = await readActorBindings(tx, localActorId);
-      const actorDocumentPath = requiredText(
-        locators.actorMasterDocument({ actorId: localActorId }),
-        "ACTOR_MASTER_DOCUMENT_PATH_REQUIRED"
-      );
+      const actorDocumentPath = "actors/" + requiredDocumentId(localActorId, "ACTOR_ID_INVALID");
       const actorDocument = await tx.getDocument({ documentPath: actorDocumentPath });
 
       if (actorDocument) {
+        assertDocumentNameMatches(
+          actorDocument,
+          actorDocumentPath,
+          "ACTOR_MASTER_DOCUMENT_ID_MISMATCH"
+        );
         const actor = requireMappedActor(
           mappers.actorMasterFromDocument(actorDocument),
           localActorId
@@ -342,16 +325,7 @@ export function createUserAccountActorBindingAdapter({
         if (actor.actorType !== "person") {
           throw new Error("LOCAL_ACTOR_REMOTE_TYPE_CONFLICT");
         }
-        let approved = false;
-        try {
-          approved = (await verifyActorStatus({
-            actorId: localActorId,
-            status: actor.status
-          })) === true;
-        } catch {
-          approved = false;
-        }
-        if (!approved) throw new Error("ACTOR_STATUS_UNVERIFIED");
+        if (actor.status !== "active") throw new Error("ACTOR_STATUS_UNVERIFIED");
 
         if (account.actorId === localActorId &&
             bindings.length === 1 &&
@@ -370,21 +344,9 @@ export function createUserAccountActorBindingAdapter({
         throw new Error("LOCAL_ACTOR_BINDING_EXISTS_WITHOUT_ACTOR_MASTER");
       }
 
-      const status = requiredText(
-        await getInitialActorStatus({ authUid, ownerUserId, actorId: localActorId }),
-        "ACTOR_INITIAL_STATUS_UNVERIFIED"
-      );
-      let statusApproved = false;
-      try {
-        statusApproved = (await verifyActorStatus({
-          actorId: localActorId,
-          status,
-          creating: true
-        })) === true;
-      } catch {
-        statusApproved = false;
-      }
-      if (!statusApproved) throw new Error("ACTOR_STATUS_UNVERIFIED");
+      // BM-00-DEC-20261201-001: newly linked individual Actors start active.
+      // Only a trusted server-side disable operation may later set inactive.
+      const status = "active";
 
       let createdAt;
       try {
@@ -393,13 +355,17 @@ export function createUserAccountActorBindingAdapter({
         throw new Error("ACTOR_CREATED_AT_INVALID");
       }
 
+      const accountPath = "user_accounts/" + ownerUserId;
+      assertDocumentNameMatches(
+        { name: account.documentName },
+        accountPath,
+        "USER_ACCOUNT_DOCUMENT_ID_MISMATCH"
+      );
+      const documentsRoot = account.documentName.slice(0, account.documentName.lastIndexOf("/user_accounts/"));
       const actorDocumentName = requiredText(
-        locators.actorMasterDocumentName({ actorId: localActorId }),
+        documentsRoot + "/" + actorDocumentPath,
         "ACTOR_MASTER_DOCUMENT_NAME_REQUIRED"
       );
-      if (!actorDocumentName.endsWith("/documents/" + actorDocumentPath)) {
-        throw new Error("ACTOR_MASTER_DOCUMENT_LOCATOR_MISMATCH");
-      }
 
       const actorCreateWrite = {
         update: {

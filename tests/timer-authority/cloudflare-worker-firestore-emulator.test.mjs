@@ -123,10 +123,43 @@ async function seedSession(sessionId, ownerActorId = "actor-1") {
   // BrewSession and its initial OPEN Gate are staged in one caller-owned
   // Firestore REST transaction, as required by the Host creation boundary.
   await client.runTransaction(async (transaction) => {
+    const actorPath = "actors/" + ownerActorId;
+    const existingActor = await transaction.getDocument({ documentPath: actorPath });
+    if (!existingActor) {
+      transaction.stageWrite({
+        update: {
+          name: "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID +
+            "/documents/" + actorPath,
+          fields: {
+            actor_id: { stringValue: ownerActorId },
+            actor_type: { stringValue: "person" },
+            display_name: { stringValue: "Worker Emulator Actor" },
+            status: { stringValue: "active" },
+            created_at: { timestampValue: new Date(nowMs).toISOString() },
+          },
+        },
+        currentDocument: { exists: false },
+      });
+    } else if (
+      existingActor.name.split("/documents/").at(-1) !== actorPath ||
+      existingActor.fields?.actor_id?.stringValue !== ownerActorId ||
+      existingActor.fields?.status?.stringValue !== "active"
+    ) {
+      throw new Error("WORKER_EMULATOR_ACTOR_FIXTURE_MISMATCH");
+    }
     transaction.stageWrite({
       update: {
         name: sessionPath,
-        fields: { owner_actor_id: { stringValue: ownerActorId } },
+        fields: {
+          brew_session_id: { stringValue: sessionId },
+          owner_actor_id: { stringValue: ownerActorId },
+          brew_type: { stringValue: "POUR_OVER" },
+          device_id: { nullValue: null },
+          plan_snapshot: { mapValue: { fields: {} } },
+          execution_events: { arrayValue: { values: [] } },
+          session_status: { stringValue: "PLANNED" },
+          created_at: { timestampValue: new Date(nowMs).toISOString() },
+        },
       },
       currentDocument: { exists: false },
     });
@@ -147,9 +180,6 @@ function createHandler() {
     resolveOwnerActorInTransaction: async ({ authUid }) => ({
       authUid, ownerUserId: "user-1", ownerActorId: "actor-1",
       lifecycleStatus: "ACTIVE", oneToOneVerified: true,
-    }),
-    resolveBrewSessionDocumentIdInTransaction: async ({ sessionId, ownerActorId }) => ({
-      mappingVerified: true, sessionId, brewSessionId: sessionId, documentId: sessionId, ownerActorId,
     }),
   });
 }

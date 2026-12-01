@@ -27,7 +27,7 @@ function accountDoc(owner, actor = null) {
 }
 function actorDoc() {
   return { name: `projects/${projectId}/databases/${databaseId}/documents/${actorPath}`,
-    fields: { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("ACTIVE") } };
+    fields: { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("active") } };
 }
 function querySpec(collectionId, fieldPath, value) {
   return {
@@ -71,7 +71,7 @@ async function seed(path, fields) {
   });
   if (!response.ok) throw new Error("EMULATOR_SEED_FAILED:" + await response.text());
 }
-function buildAdapter({ authUid = "uid-a", initialActorStatus = async () => "ACTIVE", statusVerifier = async ({ status }) => status === "ACTIVE", now = () => new Date("2026-11-29T10:00:00.000Z"), requestCounts = null } = {}) {
+function buildAdapter({ authUid = "uid-a", now = () => new Date("2026-11-29T10:00:00.000Z"), requestCounts = null } = {}) {
   const transactionFetch = async (url, init) => {
     const requestUrl = String(url);
     if (requestCounts && requestUrl.includes(":beginTransaction")) requestCounts.beginTransactionCount += 1;
@@ -87,8 +87,6 @@ function buildAdapter({ authUid = "uid-a", initialActorStatus = async () => "ACT
     locators: {
       userAccountsByOwnerUserIdQuery: ({ ownerUserId }) => querySpec("user_accounts", "owner_user_id", ownerUserId),
       userAccountsByActorIdQuery: ({ actorId: id }) => querySpec("user_accounts", "actor_id", id),
-      actorMasterDocument: ({ actorId: id }) => "actors/" + id,
-      actorMasterDocumentName: ({ actorId: id }) => `projects/${projectId}/databases/${databaseId}/documents/actors/${id}`,
       identityCrosswalkByAuthUidQuery: ({ authUid: id }) =>
         querySpec("identity_crosswalks", "auth_uid", id),
       identityCrosswalkByOwnerUserIdQuery: ({ ownerUserId: id }) =>
@@ -117,9 +115,6 @@ function buildAdapter({ authUid = "uid-a", initialActorStatus = async () => "ACT
       })
     },
     getAuthenticatedUid: async () => authUid,
-    getInitialActorStatus: initialActorStatus,
-    verifyActorStatus: async ({ actorId: id, status, creating }) =>
-      statusVerifier({ actorId: id, status, creating }),
     assertEmulatorTarget: async () => projectId.startsWith("demo-"),
     now,
     writeMode: "emulator-only"
@@ -155,7 +150,7 @@ test("Firestore Emulator: A binding writes USER_ACCOUNT.actor_id transactionally
   await clearDatabase();
   try {
     await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("ACTIVE") });
-    await seed(actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("ACTIVE") });
+    await seed(actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("active") });
     const adapter = buildAdapter();
     const bound = await adapter.bindActorToUserAccount({ ownerUserId: ownerId, actorId });
     assert.equal(bound.result.replayed, false);
@@ -171,7 +166,7 @@ test("Firestore Emulator: duplicate actor binding is rejected and no second acco
   try {
     await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("ACTIVE") });
     await seed(otherAccountPath, { owner_user_id: fsString(otherOwnerId), account_lifecycle_status: fsString("ACTIVE"), actor_id: fsString(actorId) });
-    await seed(actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("ACTIVE") });
+    await seed(actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("active") });
     const adapter = buildAdapter();
     await assert.rejects(adapter.bindActorToUserAccount({ ownerUserId: ownerId, actorId }),
       /ACTOR_ALREADY_BOUND_TO_DIFFERENT_USER_ACCOUNT/);
@@ -189,7 +184,7 @@ test("Firestore Emulator: concurrent binding of one Actor to two accounts has ex
   try {
     await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("ACTIVE") });
     await seed(otherAccountPath, { owner_user_id: fsString(otherOwnerId), account_lifecycle_status: fsString("ACTIVE") });
-    await seed(actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("ACTIVE") });
+    await seed(actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("active") });
     const adapter = buildAdapter();
 
     const outcomes = await Promise.allSettled([
@@ -253,7 +248,7 @@ test("Firestore Emulator: Local Actor linking creates same-ID Actor Master and U
     assert.equal(actor.fields.actor_id.stringValue, localId);
     assert.equal(actor.fields.actor_type.stringValue, "person");
     assert.equal(actor.fields.display_name.stringValue, "Home Profile");
-    assert.equal(actor.fields.status.stringValue, "ACTIVE");
+    assert.equal(actor.fields.status.stringValue, "active");
     assert.equal(Date.parse(actor.fields.created_at.timestampValue), Date.parse("2026-11-29T10:00:00.000Z"));
 
     const accountResponse = await emulatorFetch(
@@ -291,10 +286,14 @@ test("Firestore Emulator: unapproved Actor status blocks Actor Master and USER_A
       created_at: { timestampValue: "2026-11-29T10:00:00.000Z" }
     });
 
-    const adapter = buildAdapter({
-      initialActorStatus: async () => "UNAPPROVED_STATUS",
-      statusVerifier: async () => false
+    await seed("actors/" + localId, {
+      actor_id: fsString(localId),
+      actor_type: fsString("person"),
+      display_name: fsString("Inactive Actor"),
+      status: fsString("inactive"),
+      created_at: { timestampValue: "2026-11-29T10:00:00.000Z" }
     });
+    const adapter = buildAdapter();
     await assert.rejects(
       adapter.ensureAndBindLocalActor({ localActorId: localId, displayName: "Home Profile" }),
       /ACTOR_STATUS_UNVERIFIED/
@@ -303,7 +302,9 @@ test("Firestore Emulator: unapproved Actor status blocks Actor Master and USER_A
     const actorRead = await emulatorFetch(
       `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/${localId}`
     );
-    assert.equal(actorRead.status, 404);
+    assert.equal(actorRead.status, 200);
+    const inactiveActor = await actorRead.json();
+    assert.equal(inactiveActor.fields.status.stringValue, "inactive");
 
     const accountRead = await emulatorFetch(
       `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
@@ -433,7 +434,7 @@ test("Firestore Emulator: HostSession owner resolver reads UID, Crosswalk, USER_
     await seed("actors/" + localId, {
       actor_id: fsString(localId),
       actor_type: fsString("person"),
-      status: fsString("ACTIVE")
+      status: fsString("active")
     });
 
     const adapter = buildAdapter();
@@ -482,7 +483,7 @@ test("Firestore Emulator: inactive USER_ACCOUNT blocks HostSession owner resolve
     await seed("actors/" + localId, {
       actor_id: fsString(localId),
       actor_type: fsString("person"),
-      status: fsString("ACTIVE")
+      status: fsString("active")
     });
 
     const adapter = buildAdapter();

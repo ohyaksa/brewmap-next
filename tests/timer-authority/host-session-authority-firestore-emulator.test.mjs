@@ -84,22 +84,6 @@ function identityResolver({ tx, authUid }) {
   };
 }
 
-// Synthetic test-only policy stub. It is not evidence that "ACTIVE" is an approved persisted Actor.status token.
-function verifyTestActorStatus({ actorId, status }) {
-  return actorId === ACTOR_ID && status === "ACTIVE";
-}
-
-function sessionLocator({ tx, sessionId, ownerActorId }) {
-  if (!tx || ownerActorId !== ACTOR_ID) throw new Error("SYNTHETIC_SESSION_FIXTURE_MISMATCH");
-  return {
-    mappingVerified: true,
-    sessionId,
-    brewSessionId: sessionId,
-    documentId: sessionId,
-    ownerActorId,
-  };
-}
-
 function mapBrewSessionDraft({ sessionId, ownerActorId, sessionDraft }) {
   return {
     brew_session_id: sessionId,
@@ -140,7 +124,7 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
           actor_id: ACTOR_ID,
           actor_type: "person",
           display_name: "Synthetic Emulator Actor",
-          status: "ACTIVE",
+          status: "active",
           created_at: new Date(NOW_MS).toISOString(),
         }),
       },
@@ -155,8 +139,6 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
     databaseId: DATABASE_ID,
     getAuthenticatedUid,
     resolveOwnerActorInTransaction: identityResolver,
-    verifyActorStatus: verifyTestActorStatus,
-    resolveBrewSessionDocumentIdInTransaction: sessionLocator,
     mapBrewSessionDraft,
     validateBrewSessionRecord,
   });
@@ -167,7 +149,6 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
     databaseId: DATABASE_ID,
     getAuthenticatedUid,
     resolveOwnerActorInTransaction: identityResolver,
-    resolveBrewSessionDocumentIdInTransaction: sessionLocator,
     now: () => NOW_MS,
     hostCancelGateIntegrationVerified: true, // Emulator fixture only.
   });
@@ -252,7 +233,7 @@ async function ensureActor(client) {
           actor_id: ACTOR_ID,
           actor_type: "person",
           display_name: "Synthetic Emulator Actor",
-          status: "ACTIVE",
+          status: "active",
           created_at: new Date(NOW_MS).toISOString(),
         }),
       },
@@ -269,8 +250,6 @@ function createAuthorities(client, sessionId, cancelOperationId) {
     databaseId: DATABASE_ID,
     getAuthenticatedUid,
     resolveOwnerActorInTransaction: identityResolver,
-    verifyActorStatus: verifyTestActorStatus,
-    resolveBrewSessionDocumentIdInTransaction: sessionLocator,
     mapBrewSessionDraft,
     validateBrewSessionRecord,
   });
@@ -280,7 +259,6 @@ function createAuthorities(client, sessionId, cancelOperationId) {
     databaseId: DATABASE_ID,
     getAuthenticatedUid,
     resolveOwnerActorInTransaction: identityResolver,
-    resolveBrewSessionDocumentIdInTransaction: sessionLocator,
     now: () => NOW_MS,
     hostCancelGateIntegrationVerified: true, // Emulator fixture only.
   });
@@ -421,7 +399,6 @@ function createLinkedIdentityAdapter(client, localActorId) {
         linkedIdentityQuery("user_accounts", "owner_user_id", ownerUserId),
       userAccountsByActorIdQuery: ({ actorId }) =>
         linkedIdentityQuery("user_accounts", "actor_id", actorId),
-      actorMasterDocument: ({ actorId }) => "actors/" + actorId,
       identityCrosswalkByAuthUidQuery: ({ authUid }) =>
         linkedIdentityQuery("identity_crosswalks", "auth_uid", authUid),
       identityCrosswalkByOwnerUserIdQuery: ({ ownerUserId }) =>
@@ -448,8 +425,6 @@ function createLinkedIdentityAdapter(client, localActorId) {
         ownerUserId: document.fields.owner_user_id?.stringValue
       })
     },
-    verifyActorStatus: ({ actorId, status }) =>
-      actorId === localActorId && status === "ACTIVE"
   });
 }
 
@@ -458,7 +433,7 @@ async function seedLocalActorLinkedIdentity(client, {
   authUid = AUTH_UID,
   ownerUserId = OWNER_USER_ID,
   lifecycleStatus = "ACTIVE",
-  actorStatus = "ACTIVE"
+  actorStatus = "active"
 }) {
   const documentName = relativePath =>
     "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/" + relativePath;
@@ -510,7 +485,6 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
   const client = createClient();
   const localActorId = "local_host_integrated_001";
   const sessionId = "host-linked-local-actor-session";
-  const sessionDocumentId = "physical-host-linked-doc-001";
   const linkedAuthUid = "synthetic-auth-uid-local-host-001";
   const linkedOwnerId = "usr1_" + "B".repeat(42) + "A";
   await seedLocalActorLinkedIdentity(client, {
@@ -525,20 +499,6 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
     databaseId: DATABASE_ID,
     getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
-    verifyActorStatus: ({ actorId, status }) =>
-      actorId === localActorId && status === "ACTIVE",
-    resolveBrewSessionDocumentIdInTransaction: async ({ tx, sessionId: logicalId, ownerActorId }) => {
-      if (!tx || logicalId !== sessionId || ownerActorId !== localActorId) {
-        throw new Error("LOCAL_ACTOR_SESSION_LOCATOR_FIXTURE_MISMATCH");
-      }
-      return {
-        mappingVerified: true,
-        sessionId: logicalId,
-        brewSessionId: logicalId,
-        documentId: sessionDocumentId,
-        ownerActorId
-      };
-    },
     mapBrewSessionDraft,
     validateBrewSessionRecord
   });
@@ -555,23 +515,19 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
     sessionDraft: { brew_type: "POUR_OVER" }
   });
   assert.equal(created.sessionId, sessionId);
-  assert.equal(created.sessionDocumentId, sessionDocumentId);
   assert.equal(created.ownerActorId, localActorId);
   assert.equal(created.gateStatus, "OPEN");
 
   const verified = await client.runTransaction(async tx => ({
-    parent: await tx.getDocument({ documentPath: "brew_sessions/" + sessionDocumentId }),
+    parent: await tx.getDocument({ documentPath: "brew_sessions/" + sessionId }),
     gate: await tx.getDocument({
-      documentPath: "brew_sessions/" + sessionDocumentId + "/host_session_gate/current"
+      documentPath: "brew_sessions/" + sessionId + "/host_session_gate/current"
     }),
-    logicalIdCollision: await tx.getDocument({ documentPath: "brew_sessions/" + sessionId })
   }));
   assert.equal(decodeFields(verified.result.parent.fields).brew_session_id, sessionId);
   assert.equal(decodeFields(verified.result.parent.fields).owner_actor_id, localActorId);
   assert.equal(decodeFields(verified.result.gate.fields).owner_actor_id, localActorId);
   assert.equal(decodeFields(verified.result.gate.fields).status, "OPEN");
-  assert.equal(verified.result.logicalIdCollision, null,
-    "logical Session ID must not be assumed to be the physical Firestore document ID");
 });
 
 test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession or OPEN Gate", async () => {
@@ -594,15 +550,6 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
     databaseId: DATABASE_ID,
     getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
-    verifyActorStatus: ({ actorId, status }) =>
-      actorId === localActorId && status === "ACTIVE",
-    resolveBrewSessionDocumentIdInTransaction: async ({ sessionId: logicalId, ownerActorId }) => ({
-      mappingVerified: true,
-      sessionId: logicalId,
-      brewSessionId: logicalId,
-      documentId: "physical-" + logicalId,
-      ownerActorId
-    }),
     mapBrewSessionDraft,
     validateBrewSessionRecord
   });
@@ -619,9 +566,9 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
   }), /USER_ACCOUNT_NOT_ACTIVE/);
 
   const read = await client.runTransaction(async tx => ({
-    parent: await tx.getDocument({ documentPath: "brew_sessions/physical-" + sessionId }),
+    parent: await tx.getDocument({ documentPath: "brew_sessions/" + sessionId }),
     gate: await tx.getDocument({
-      documentPath: "brew_sessions/physical-" + sessionId + "/host_session_gate/current"
+      documentPath: "brew_sessions/" + sessionId + "/host_session_gate/current"
     })
   }));
   assert.equal(read.result.parent, null);
