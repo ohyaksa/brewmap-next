@@ -14,7 +14,7 @@
 5. The initial BrewSession `session_status` is `committed`. Timer Core lifecycle remains a separate authority state.
 6. Use only pour stages present in the selected immutable RecipeVersion or explicitly supplied by the user. An intentional no-stage Manual Recipe uses `pour_events: []`; no stage is synthesized.
 7. `brew_type` is exactly `single` or `blend`. It does not mean a brewing method such as pour-over or immersion.
-8. `device_id` is required and must identify an existing canonical Device Master record. The Writer checks `brewing_devices/{device_id}` in the same transaction as Session and HostSessionGate creation.
+8. `device_id` is required and must identify an existing canonical Device Master record. Its physical Firestore locator is not established by DEC-12 or the current DB implementation report; the Writer requires an injected, approved locator and validates the record in the same transaction as Session and HostSessionGate creation. Missing locator configuration fails closed (HTTP 503). Emulator tests use an explicitly test-only locator; it is not Production configuration.
 
 ## 2. Writer mapping
 
@@ -43,7 +43,7 @@ This is an extraction for validator use; it does not modify BM-SDB Schema v1.1.0
 
 ## 4. Atomicity and replay
 
-Host Create must perform owner resolution, Session lookup, canonical Device Master validation, BrewSession create, and HostSessionGate OPEN creation in the same Firestore transaction.
+Host Create must perform owner resolution, Session lookup, canonical Device Master validation through an injected approved physical locator, BrewSession create, and HostSessionGate OPEN creation in the same Firestore transaction. The production locator remains unconfigured until separately approved; an absent locator causes fail-closed behavior and no writes.
 - Same `brew_session_id` + same canonical mapped record: read-only replay; no write.
 - Same `brew_session_id` + different canonical mapped record: conflict; no write.
 - Invalid Session shape or missing/mismatched Device Master: reject before writes.

@@ -40,6 +40,7 @@ function fixture({
   failSecondWrite = false,
   getAuthenticatedUid = async () => "auth-uid-1",
   transactionRetries = 0,
+  deviceLocatorConfigured = true,
 } = {}) {
   const documents = new Map();
   const committedWrites = [];
@@ -113,6 +114,10 @@ function fixture({
       uidProviderTransactionEntryCounts.push(transactionCount);
       return getAuthenticatedUid();
     },
+    ...(deviceLocatorConfigured ? {
+      // Explicit test-only locator; this does not establish the Production physical path.
+      getDeviceMasterDocumentPath: ({ deviceId: inputDeviceId }) => "brewing_devices/" + inputDeviceId,
+    } : {}),
     resolveOwnerActorInTransaction: async ({ tx, authUid }) => {
       resolverAuthUids.push(authUid);
       assert.ok(tx.transactionId);
@@ -523,4 +528,27 @@ test("Host Cancel cannot commit after Timer START has won the shared Gate", asyn
     }),
     (error) => error.code === "TIMER_START_WON",
   );
+});
+
+
+test("Host Create fails closed without an approved Device Master physical locator", async () => {
+  const state = fixture({ deviceLocatorConfigured: false });
+  await assert.rejects(
+    state.adapter.runCreateBrewSessionTransaction(async (tx) => {
+      const actor = await tx.resolveOwnerActor();
+      return tx.createBrewSession({
+        sessionId,
+        operationId: "create-operation-no-device-locator",
+        ownerActorId: actor.ownerActorId,
+        sessionDraft: {
+          brew_type: "single",
+          device_id: deviceId,
+          plan_snapshot: { parameters: {}, pour_events: [] },
+        },
+      });
+    }),
+    (error) => error.code === "BREW_SESSION_DEVICE_LOCATOR_UNCONFIGURED",
+  );
+  assert.equal(state.documents.has("brew_sessions/" + documentId), false);
+  assert.equal(state.committedWrites.length, 0);
 });

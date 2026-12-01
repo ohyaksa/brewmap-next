@@ -83,11 +83,26 @@ function sameValue(left, right) {
   return JSON.stringify(stable(left)) === JSON.stringify(stable(right));
 }
 
-async function assertCanonicalDeviceReference(transaction, record) {
+function assertFirestoreDocumentPath(value) {
+  const path = requiredText(value, "BREW_SESSION_DEVICE_LOCATOR_INVALID");
+  const segments = path.split("/");
+  if (path.startsWith("/") || segments.length < 2 || segments.length % 2 !== 0 ||
+      segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    throw fail("BREW_SESSION_DEVICE_LOCATOR_INVALID");
+  }
+  return path;
+}
+
+async function assertCanonicalDeviceReference(transaction, record, getDeviceMasterDocumentPath) {
   const deviceId = requiredDocumentId(record?.device_id, "BREW_SESSION_DEVICE_REFERENCE_INVALID");
-  const device = await transaction.getDocument({ documentPath: "brewing_devices/" + deviceId });
+  if (typeof getDeviceMasterDocumentPath !== "function") {
+    throw fail("BREW_SESSION_DEVICE_LOCATOR_UNCONFIGURED");
+  }
+  const documentPath = assertFirestoreDocumentPath(getDeviceMasterDocumentPath({ deviceId, record }));
+  const device = await transaction.getDocument({ documentPath });
   if (!device) throw fail("BREW_SESSION_DEVICE_REFERENCE_NOT_FOUND");
-  if (device.fields?.device_id?.stringValue !== deviceId) {
+  const storedPath = device.name?.split("/documents/").at(-1);
+  if (storedPath !== documentPath || device.fields?.device_id?.stringValue !== deviceId) {
     throw fail("BREW_SESSION_DEVICE_REFERENCE_INVALID");
   }
 }
@@ -117,6 +132,7 @@ export function createFirestoreRestHostSessionPersistence({
   resolveOwnerActorInTransaction,
   mapBrewSessionDraft,
   validateBrewSessionRecord,
+  getDeviceMasterDocumentPath,
 } = {}) {
   if (typeof client?.runTransaction !== "function") {
     throw new TypeError("FIRESTORE_REST_TRANSACTION_CLIENT_REQUIRED");
@@ -269,7 +285,7 @@ export function createFirestoreRestHostSessionPersistence({
 
           // Canonical Device Master validation and the Session/Gate writes share
           // this exact transaction. A missing or mismatched reference aborts all writes.
-          await assertCanonicalDeviceReference(restTx, record);
+          await assertCanonicalDeviceReference(restTx, record, getDeviceMasterDocumentPath);
           restTx.stageWrite({
             update: {
               name: firestoreDocumentName(projectId, databaseId, path),

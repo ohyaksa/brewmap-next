@@ -231,15 +231,16 @@ async function readHostCancelBody(request) {
 /**
  * Factory for the Cloudflare Worker fetch handler.
  *
- * The verified owner/Actor identity resolver remains an injected dependency.
- * BrewSession physical identity is no longer injected: the approved logical
- * brew_session_id is used directly as the Firestore document ID.
+ * The verified owner/Actor identity resolver and Device Master physical
+ * locator remain injected dependencies. BrewSession physical identity is not
+ * injected: logical brew_session_id is its approved Firestore document ID.
  */
 export function createCloudflareTimerWorkerHandler({
   createAuthorityService,
   resolveOwnerActorInTransaction,
   mapBrewSessionDraft,
   validateBrewSessionRecord,
+  getDeviceMasterDocumentPath,
   createAuth = createCloudflareFirebaseAuth,
   createFirestoreClient = createFirestoreRestTransactionClient,
   createTimerPersistence = createFirestoreRestTimerPersistence,
@@ -382,6 +383,7 @@ export function createCloudflareTimerWorkerHandler({
         resolveOwnerActorInTransaction,
         mapBrewSessionDraft,
         validateBrewSessionRecord,
+        getDeviceMasterDocumentPath,
       });
       const hostAuthority = createHostAuthority({
         persistence: hostPersistence,

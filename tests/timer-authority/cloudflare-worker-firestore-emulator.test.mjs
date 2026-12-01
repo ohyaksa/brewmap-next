@@ -15,6 +15,8 @@ const EMULATOR_ROOT = "http://127.0.0.1:8080";
 const DATABASE_ID = "(default)";
 const nowMs = 1_800_000_000_000;
 const DEVICE_ID = "DEV-BLUE-BOTTLE-DRIPPER";
+// Explicit test-only locator. It is not an approved Production Device Master path.
+const DEVICE_MASTER_TEST_PATH = (deviceId) => "brewing_devices/" + deviceId;
 const brewSessionItemSchema = JSON.parse(
   gunzipSync(Buffer.from(BM_SDB_BREW_SESSION_ITEM_V1_1_0_GZIP_BASE64, "base64")).toString("utf8")
 );
@@ -127,7 +129,7 @@ const hostGatePort = createFirestoreRestHostSessionGateTransactionPort({
 
 async function seedDevice() {
   const client = createEmulatorRestClient();
-  const devicePath = "brewing_devices/" + DEVICE_ID;
+  const devicePath = DEVICE_MASTER_TEST_PATH(DEVICE_ID);
   await client.runTransaction(async (transaction) => {
     const existing = await transaction.getDocument({ documentPath: devicePath });
     if (existing) {
@@ -218,6 +220,7 @@ function createHandler() {
     }),
     mapBrewSessionDraft: createBrewSessionDraftMapper({ now: () => nowMs }),
     validateBrewSessionRecord: validateOfficialBrewSessionRecord,
+    getDeviceMasterDocumentPath: ({ deviceId }) => DEVICE_MASTER_TEST_PATH(deviceId),
   });
 }
 function workerRequest(handler, method, sessionId, body) {
@@ -552,4 +555,40 @@ test("Host Create enforces official BrewSession Schema v1.1.0 and leaves no Sess
   }));
   assert.equal(missingDeviceDocuments.result.parent, null);
   assert.equal(missingDeviceDocuments.result.gate, null);
+});
+
+
+test("Host Create fails closed without an approved Device Master locator and performs no writes", async () => {
+  const handler = createCloudflareTimerWorkerHandler({
+    createAuthorityService: createTimerAuthorityService,
+    fetchImpl: emulatorFetch,
+    cryptoImpl: cryptoMock,
+    now: () => nowMs,
+    resolveOwnerActorInTransaction: async ({ authUid }) => ({
+      authUid, ownerUserId: "user-1", ownerActorId: "actor-1",
+      lifecycleStatus: "ACTIVE", identityMappingVerified: true,
+      actorOwnershipVerified: true, actorStatusVerified: true, oneToOneVerified: true,
+    }),
+    mapBrewSessionDraft: createBrewSessionDraftMapper({ now: () => nowMs }),
+    validateBrewSessionRecord: validateOfficialBrewSessionRecord,
+    // Intentionally no Device Master locator: production physical mapping is not yet approved.
+  });
+  const sessionId = "locator-unconfigured-" + randomUUID();
+  const client = createEmulatorRestClient();
+  const response = await hostWorkerRequest(handler, "POST", "/v1/brew-sessions", {
+    sessionId,
+    operationId: "op-" + randomUUID(),
+    sessionDraft: {
+      brew_type: "single",
+      device_id: DEVICE_ID,
+      plan_snapshot: { parameters: {}, pour_events: [] },
+    },
+  });
+  assert.equal(response.status, 503);
+  const docs = await client.runTransaction(async (transaction) => ({
+    parent: await transaction.getDocument({ documentPath: "brew_sessions/" + sessionId }),
+    gate: await transaction.getDocument({ documentPath: "brew_sessions/" + sessionId + "/host_session_gate/current" }),
+  }));
+  assert.equal(docs.result.parent, null);
+  assert.equal(docs.result.gate, null);
 });
