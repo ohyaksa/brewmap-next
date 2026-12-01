@@ -207,6 +207,46 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
     expect(calls[0][2]).toBe(calls[1][2]);
   });
 
+  it("recovers an interrupted Recipe create after remount with the original operation ID and publishedAt", async () => {
+    const publishedAt="2026-12-01T02:40:00.000Z";
+    const input:RecipeInput={...recipeInput,name:"Reload Daily V60"};
+    const prepared=await pendingStore.prepare("op_recipe_reload",{kind:"recipe.create",input,publishedAt});
+    await pendingStore.markSubmitted(prepared.record.operationId,prepared.record.requestFingerprint);
+    const recoveredRecipe:RecipeView={...recipe1,id:"op_recipe_reload",name:"Reload Daily V60",versions:[{...version1,name:"Reload Daily V60"}]};
+    const repository=makeRepository({
+      createRecipe:vi.fn(async (_input:RecipeInput,_operationId:string,_publishedAt:string)=>recoveredRecipe)
+    });
+    const firstPage=render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
+    expect(await screen.findByRole("button",{name:/요청 복원: Reload Daily V60/})).not.toBeNull();
+    firstPage.unmount();
+
+    render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
+    fireEvent.click(await screen.findByRole("button",{name:/요청 복원: Reload Daily V60/}));
+    fireEvent.click(screen.getByRole("button",{name:"동일 레시피 요청 결과 확인"}));
+    await waitFor(()=>expect(repository.createRecipe).toHaveBeenCalledWith(input,"op_recipe_reload",publishedAt));
+    await waitFor(()=>expect(pendingRows.has("op_recipe_reload")).toBe(false));
+    expect((await screen.findAllByText("Reload Daily V60")).length).toBeGreaterThan(0);
+  });
+
+  it("recovers an interrupted RecipeVersion append with the original parent, operation ID and publishedAt", async () => {
+    const publishedAt="2026-12-01T02:41:00.000Z";
+    const input:RecipeInput={...recipeInput,doseG:"18",contactWaterG:"270"};
+    const prepared=await pendingStore.prepare("op_version_reload",{kind:"recipe.version.append",parentId:"recipe-1",input,publishedAt});
+    await pendingStore.markSubmitted(prepared.record.operationId,prepared.record.requestFingerprint);
+    const version2={...input,id:"recipe-v2",versionNo:2,publishedAt};
+    const repository=makeRepository({
+      listRecipes:vi.fn(async()=>[recipe1]),
+      appendRecipeVersion:vi.fn(async (_parentId:string,recipeInput:RecipeInput,_operationId:string,_publishedAt:string)=>version2)
+    });
+    render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
+    fireEvent.click(await screen.findByRole("button",{name:/요청 복원: Daily V60/}));
+    fireEvent.click(screen.getByRole("button",{name:"동일 레시피 요청 결과 확인"}));
+    await waitFor(()=>expect(repository.appendRecipeVersion).toHaveBeenCalledWith("recipe-1",input,"op_version_reload",publishedAt));
+    await waitFor(()=>expect(pendingRows.has("op_version_reload")).toBe(false));
+    expect((await screen.findAllByText("v2")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("v1").length).toBeGreaterThan(0);
+  });
+
   it("drops the prior owner's rendered Recipe data when the keyed page switches owner", async () => {
     const repository = makeRepository({ listRecipes: vi.fn(async () => [recipe1]) });
     const { rerender } = render(<RecipesPage key="auth-uid-A" repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
