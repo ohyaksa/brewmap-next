@@ -82,7 +82,8 @@ Automatic migration is unsafe because it would require guessing which account cr
 
 - This contract is for local browser Pending Store isolation only.
 - It is not a Production Identity/Actor physical mapping, Rules, IAM or server authorization approval.
-- A future application composition must instantiate the Store using the active Firebase Auth user and a live Auth UID getter; the current PR #75 branch has no Host Create UI call site to wire.
+- `tools/host-session-client/src/firebase-auth-pending-store.mjs` now provides a narrow Firebase Modular SDK composition helper. It captures `auth.currentUser.uid` only after Auth initialization and supplies a live getter that reads `auth.currentUser` on each Store operation.
+- The current PR #75 branch has no Host Create UI call site to wire; this helper is the approved client-side seam, not a full application integration or HTTP route.
 - Browser multi-tab, actual device storage quota, browser restart and physical Galaxy recovery acceptance remain separate tests.
 - The code is restricted to a Draft branch and automated tests. No Production Firebase, schema, Rules, indexes, IAM, data, migration, merge, or deployment operation is authorized.
 
@@ -91,5 +92,6 @@ Automatic migration is unsafe because it would require guessing which account cr
 - Separate Auth-UID-derived IndexedDB namespace: implemented in the fix branch.
 - Live Auth UID guard: implemented in the fix branch.
 - Account A/B and stale-session regression tests: added.
-- CI exact-HEAD result: pending.
+- Firebase Modular SDK `auth.currentUser` composition helper: implemented; unit test added for Auth-not-ready, account switch, account isolation and same-account recovery.
+- CI exact-HEAD result for the Firebase composition helper: pending.
 - Independent review and browser physical acceptance: pending.
