@@ -333,6 +333,7 @@ test("pre-start Host Cancel gate blocks Timer START in the Firestore Emulator", 
 
 
 test("Host Create HTTP route commits BrewSession and OPEN Gate atomically and supports semantic replay", async () => {
+  await seedDevice();
   const handler = createHandler();
   const sessionId = "bs-" + randomUUID();
   const requestBody = {
@@ -389,7 +390,7 @@ test("Host Create HTTP route commits BrewSession and OPEN Gate atomically and su
     ...requestBody,
     sessionDraft: {
       ...requestBody.sessionDraft,
-      parameters: { dose_g: 20, contact_water_g: 300 },
+      plan_snapshot: { ...requestBody.sessionDraft.plan_snapshot, parameters: { test_revision: 2 } },
     },
   });
   const conflictBody = await conflict.json();
@@ -398,6 +399,7 @@ test("Host Create HTTP route commits BrewSession and OPEN Gate atomically and su
 });
 
 test("Host Cancel HTTP route commits shared Gate winner and prevents a later Timer START", async () => {
+  await seedDevice();
   const handler = createHandler();
   const sessionId = "bs-" + randomUUID();
   const created = await hostWorkerRequest(handler, "POST", "/v1/brew-sessions", {
@@ -424,7 +426,7 @@ test("Host Cancel HTTP route commits shared Gate winner and prevents a later Tim
   const createReplay = await hostWorkerRequest(handler, "POST", "/v1/brew-sessions", {
     sessionId,
     operationId: "op-" + randomUUID(),
-    sessionDraft: { brew_type: "POUR_OVER", parameters: {} },
+    sessionDraft: { brew_type: "single", device_id: DEVICE_ID, plan_snapshot: { parameters: {}, pour_events: [] } },
   });
   const createReplayBody = await createReplay.json();
   assert.equal(createReplay.status, 200, JSON.stringify(createReplayBody));
