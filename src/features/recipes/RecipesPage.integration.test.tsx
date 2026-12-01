@@ -32,6 +32,13 @@ const pendingStore:Slice1PendingOperationStore={
     if(row&&row.requestFingerprint!==expectedFingerprint)throw new Error("SLICE1_PENDING_RECORD_CHANGED");
     pendingRows.delete(operationId);
   },
+  async discardPrepared(operationId:string,expectedFingerprint:string){
+    const row=pendingRows.get(operationId);
+    if(!row)throw new Error("SLICE1_PENDING_NOT_FOUND");
+    if(row.requestFingerprint!==expectedFingerprint)throw new Error("SLICE1_PENDING_RECORD_CHANGED");
+    if(row.state!=="PREPARED")throw new Error("SLICE1_PENDING_NOT_PREPARED");
+    pendingRows.delete(operationId);
+  },
   async close(){}
 };
 
