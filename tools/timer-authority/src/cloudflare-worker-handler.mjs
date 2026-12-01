@@ -1,8 +1,13 @@
 import { createCloudflareFirebaseAuth } from "./cloudflare-worker-auth.mjs";
 import { createFirestoreRestTransactionClient } from "../../database/src/firestore-rest-transaction-client.mjs";
 import { createFirestoreRestTimerPersistence } from "./firestore-rest-timer-persistence.mjs";
+import { createFirestoreRestHostSessionPersistence } from "./firestore-rest-host-session-persistence.mjs";
+import { createHostSessionAuthority } from "../../host-session-authority/src/host-session-authority.mjs";
+import { assertBrewSessionDocumentId } from "./brew-session-document-locator.mjs";
+import { validateHostOperationId } from "../../host-session-client/src/host-session-id-issuer.mjs";
 
 const MAX_BODY_BYTES = 4096;
+const MAX_HOST_CREATE_BODY_BYTES = 32 * 1024;
 const ALLOWED_METHODS = new Set(["GET", "POST", "OPTIONS"]);
 const COMMANDS = new Set(["START", "PAUSE", "RESUME", "STOP"]);
 
@@ -25,19 +30,37 @@ function errorResponse(error) {
       code.includes("BEARER") || code.includes("JWT_")) {
     return jsonResponse({ status: "UNVERIFIED", error: "UNAUTHENTICATED" }, 401);
   }
-  if (code === "SESSION_ACCESS_DENIED" || code === "OWNER_ACTOR_MAPPING_UNVERIFIED" ||
-      code === "FIRESTORE_ACCESS_DENIED") {
+  if ([
+    "REQUEST_JSON_INVALID", "REQUEST_BODY_INVALID", "REQUEST_BODY_FIELDS_INVALID",
+    "REQUEST_BODY_TOO_LARGE", "HOST_CREATE_BODY_INVALID", "HOST_CANCEL_BODY_INVALID",
+    "HOST_CREATE_BODY_TOO_LARGE", "HOST_SESSION_INPUT_INVALID",
+    "HOST_SESSION_OWNER_INJECTION_REJECTED", "HOST_CREATE_PAYLOAD_NOT_JSON",
+    "HOST_CREATE_PAYLOAD_NUMBER_INVALID", "HOST_CREATE_PAYLOAD_CIRCULAR",
+    "HOST_CREATE_PAYLOAD_OBJECT_INVALID", "HOST_CREATE_SESSION_DRAFT_INVALID",
+    "BREW_SESSION_ID_INVALID", "SESSION_ID_INVALID", "HOST_OPERATION_ID_INVALID",
+    "HOST_CANCEL_REASON_INVALID",
+  ].includes(code)) {
+    return jsonResponse({ status: "UNVERIFIED", error: "INVALID_REQUEST" }, 400);
+  }
+  if (code === "BREW_SESSION_NOT_FOUND") {
+    return jsonResponse({ status: "UNVERIFIED", error: "SESSION_NOT_FOUND" }, 404);
+  }
+  if (code === "SESSION_ACCESS_DENIED" || code === "FIRESTORE_ACCESS_DENIED") {
     return jsonResponse({ status: "UNVERIFIED", error: "ACCESS_DENIED" }, 403);
   }
-  if (code === "EXPECTED_SEQUENCE_CONFLICT" || code === "OPERATION_ID_CONFLICT" ||
-      code === "TIMER_TRANSITION_REJECTED" || code === "HOST_CANCEL_WON" ||
-      code === "TIMER_START_WON" || code === "HOST_START_ALREADY_COMMITTED" ||
-      code === "HOST_CANCEL_ALREADY_COMMITTED") {
+  if ([
+    "EXPECTED_SEQUENCE_CONFLICT", "OPERATION_ID_CONFLICT",
+    "TIMER_TRANSITION_REJECTED", "HOST_CANCEL_WON", "TIMER_START_WON",
+    "HOST_START_ALREADY_COMMITTED", "HOST_CANCEL_ALREADY_COMMITTED",
+    "HOST_CANCEL_REJECTED", "BREW_SESSION_IDEMPOTENCY_CONFLICT",
+  ].includes(code)) {
     return jsonResponse({ status: "UNVERIFIED", error: code }, 409);
   }
   if (code === "FIRESTORE_FREE_QUOTA_EXCEEDED") {
-    return jsonResponse({ status: "UNVERIFIED", error: "FREE_QUOTA_LIMIT" }, 503);
+    return jsonResponse({ status: "UNVERIFIED", error: "AUTHORITY_UNAVAILABLE" }, 503);
   }
+  // Internal Actor/Session proof, mapper, schema, and dependency failures
+  // deliberately collapse to one public-safe response.
   return jsonResponse({ status: "UNVERIFIED", error: "AUTHORITY_UNAVAILABLE" }, 503);
 }
 
@@ -52,22 +75,24 @@ function parseBearer(request) {
   return match[1];
 }
 
-function parseRoute(url) {
-  const match = /^\/v1\/brew-sessions\/([^/]+)\/timer$/.exec(url.pathname);
-  if (!match) return null;
+function decodeSessionId(segment) {
   let sessionId;
-  try { sessionId = decodeURIComponent(match[1]); }
+  try { sessionId = decodeURIComponent(segment); }
   catch {
-    const error = new Error("SESSION_ID_ENCODING_INVALID");
-    error.code = "SESSION_ID_ENCODING_INVALID";
-    throw error;
-  }
-  if (!sessionId || sessionId.includes("/")) {
     const error = new Error("SESSION_ID_INVALID");
     error.code = "SESSION_ID_INVALID";
     throw error;
   }
-  return sessionId;
+  return assertBrewSessionDocumentId(sessionId, "SESSION_ID_INVALID");
+}
+
+function parseRoute(url) {
+  if (url.pathname === "/v1/brew-sessions") return Object.freeze({ kind: "host-create" });
+  let match = /^\/v1\/brew-sessions\/([^/]+)\/timer$/.exec(url.pathname);
+  if (match) return Object.freeze({ kind: "timer", sessionId: decodeSessionId(match[1]) });
+  match = /^\/v1\/brew-sessions\/([^/]+)\/cancel$/.exec(url.pathname);
+  if (match) return Object.freeze({ kind: "host-cancel", sessionId: decodeSessionId(match[1]) });
+  return null;
 }
 
 async function readJsonBody(request) {
@@ -111,6 +136,69 @@ async function readJsonBody(request) {
   return value;
 }
 
+function hostBodyFailure(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+}
+
+async function readHostJsonBody(request, maxBytes, allowedFields, requiredFields, codePrefix) {
+  const contentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json") throw hostBodyFailure(codePrefix + "_BODY_INVALID");
+  const declared = Number(request.headers.get("content-length") || "0");
+  if (Number.isFinite(declared) && declared > maxBytes) throw hostBodyFailure(codePrefix + "_BODY_TOO_LARGE");
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.byteLength > maxBytes) throw hostBodyFailure(codePrefix + "_BODY_TOO_LARGE");
+  let value;
+  try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+  catch { throw hostBodyFailure("REQUEST_JSON_INVALID"); }
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.keys(value).some((key) => !allowedFields.has(key)) ||
+      requiredFields.some((key) => !Object.hasOwn(value, key))) {
+    throw hostBodyFailure(codePrefix + "_BODY_INVALID");
+  }
+  return value;
+}
+
+async function readHostCreateBody(request) {
+  const value = await readHostJsonBody(
+    request,
+    MAX_HOST_CREATE_BODY_BYTES,
+    new Set(["sessionId", "operationId", "sessionDraft"]),
+    ["sessionId", "operationId", "sessionDraft"],
+    "HOST_CREATE",
+  );
+  const sessionId = assertBrewSessionDocumentId(value.sessionId, "SESSION_ID_INVALID");
+  let operationId;
+  try { operationId = validateHostOperationId(value.operationId); }
+  catch { throw hostBodyFailure("HOST_OPERATION_ID_INVALID"); }
+  if (!value.sessionDraft || typeof value.sessionDraft !== "object" ||
+      Array.isArray(value.sessionDraft) ||
+      (Object.getPrototypeOf(value.sessionDraft) !== Object.prototype &&
+       Object.getPrototypeOf(value.sessionDraft) !== null)) {
+    throw hostBodyFailure("HOST_SESSION_INPUT_INVALID");
+  }
+  return Object.freeze({ sessionId, operationId, sessionDraft: value.sessionDraft });
+}
+
+async function readHostCancelBody(request) {
+  const value = await readHostJsonBody(
+    request,
+    MAX_BODY_BYTES,
+    new Set(["operationId", "reason"]),
+    ["operationId"],
+    "HOST_CANCEL",
+  );
+  let operationId;
+  try { operationId = validateHostOperationId(value.operationId); }
+  catch { throw hostBodyFailure("HOST_OPERATION_ID_INVALID"); }
+  const reason = value.reason === undefined ? "USER_CANCELLED" : value.reason;
+  // Only the existing authority default is exposed until a reason vocabulary is approved.
+  if (reason !== "USER_CANCELLED") throw hostBodyFailure("HOST_CANCEL_REASON_INVALID");
+  return Object.freeze({ operationId, reason });
+}
+
+
 /**
  * Factory for the Cloudflare Worker fetch handler.
  *
@@ -121,6 +209,13 @@ async function readJsonBody(request) {
 export function createCloudflareTimerWorkerHandler({
   createAuthorityService,
   resolveOwnerActorInTransaction,
+  mapBrewSessionDraft,
+  validateBrewSessionRecord,
+  createAuth = createCloudflareFirebaseAuth,
+  createFirestoreClient = createFirestoreRestTransactionClient,
+  createTimerPersistence = createFirestoreRestTimerPersistence,
+  createHostPersistence = createFirestoreRestHostSessionPersistence,
+  createHostAuthority = createHostSessionAuthority,
   fetchImpl = globalThis.fetch,
   cryptoImpl = globalThis.crypto,
   now = () => Date.now(),
@@ -131,7 +226,15 @@ export function createCloudflareTimerWorkerHandler({
   if (typeof resolveOwnerActorInTransaction !== "function") {
     throw new TypeError("OWNER_ACTOR_TRANSACTION_RESOLVER_REQUIRED");
   }
-
+  for (const [name, value] of [
+    ["AUTH_FACTORY", createAuth],
+    ["FIRESTORE_CLIENT_FACTORY", createFirestoreClient],
+    ["TIMER_PERSISTENCE_FACTORY", createTimerPersistence],
+    ["HOST_PERSISTENCE_FACTORY", createHostPersistence],
+    ["HOST_AUTHORITY_FACTORY", createHostAuthority],
+  ]) {
+    if (typeof value !== "function") throw new TypeError(name + "_REQUIRED");
+  }
   let cachedAuth = null;
   let cachedConfigKey = null;
 
@@ -142,7 +245,7 @@ export function createCloudflareTimerWorkerHandler({
       env.FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY,
     ].join("\u0000");
     if (!cachedAuth || cachedConfigKey !== configKey) {
-      cachedAuth = createCloudflareFirebaseAuth({
+      cachedAuth = createAuth({
         projectId: env.FIREBASE_PROJECT_ID,
         serviceAccountEmail: env.FIRESTORE_SERVICE_ACCOUNT_EMAIL,
         serviceAccountPrivateKey: env.FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY,
@@ -182,32 +285,34 @@ export function createCloudflareTimerWorkerHandler({
         return new Response(null, { status: 204, headers: corsHeaders });
       }
 
-      const sessionId = parseRoute(new URL(request.url));
-      if (!sessionId) return jsonResponse({ status: "UNVERIFIED", error: "NOT_FOUND" }, 404);
+      const route = parseRoute(new URL(request.url));
+      if (!route) return jsonResponse({ status: "UNVERIFIED", error: "NOT_FOUND" }, 404);
+      const routeMethods = route.kind === "timer" ? new Set(["GET", "POST"]) : new Set(["POST"]);
+      if (!routeMethods.has(request.method)) {
+        return jsonResponse({ status: "UNVERIFIED", error: "METHOD_NOT_ALLOWED" }, 405, {
+          allow: [...routeMethods].join(", ") + ", OPTIONS",
+        });
+      }
 
       const auth = getAuth(env);
       const token = parseBearer(request);
       const verified = await auth.verifyFirebaseIdToken(token);
-      const client = createFirestoreRestTransactionClient({
+      const client = createFirestoreClient({
         projectId: env.FIREBASE_PROJECT_ID,
         databaseId: env.FIRESTORE_DATABASE_ID || "(default)",
         getAccessToken: auth.getFirestoreAccessToken,
         fetchImpl,
         apiRoot: env.FIRESTORE_API_ROOT || undefined,
       });
-      const persistence = createFirestoreRestTimerPersistence({
+      const persistence = createTimerPersistence({
         client,
         projectId: env.FIREBASE_PROJECT_ID,
         databaseId: env.FIRESTORE_DATABASE_ID || "(default)",
         getAuthenticatedUid: async () => verified.uid,
         resolveOwnerActorInTransaction,
         now,
-        // Default false in all environments; only a verified Host Cancel writer
-        // integration may enable Timer START.
         hostCancelGateIntegrationVerified: env.BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED === "true",
       });
-      // 03_4 supplies its existing Timer Authority Service factory at the
-      // integration boundary. This 02 branch does not vendor or fork 03_4 code.
       const service = createAuthorityService({
         getAuthenticatedOwnerId: persistence.resolveAuthenticatedOwnerId,
         persistence,
@@ -215,19 +320,71 @@ export function createCloudflareTimerWorkerHandler({
         createEventId: async () => cryptoImpl.randomUUID(),
       });
 
-      if (request.method === "GET") {
-        const result = await service.readLifecycle({ sessionId });
+      if (route.kind === "timer") {
+        if (request.method === "GET") {
+          const result = await service.readLifecycle({ sessionId: route.sessionId });
+          return jsonResponse(result, 200, corsHeaders);
+        }
+        const body = await readJsonBody(request);
+        const result = await service.commitTransition({
+          sessionId: route.sessionId,
+          command: body.command,
+          operationId: body.operationId,
+          expectedSequence: body.expectedSequence,
+        });
         return jsonResponse(result, 200, corsHeaders);
       }
 
-      const body = await readJsonBody(request);
-      const result = await service.commitTransition({
-        sessionId,
-        command: body.command,
-        operationId: body.operationId,
-        expectedSequence: body.expectedSequence,
+      if (route.kind === "host-create" &&
+          (typeof mapBrewSessionDraft !== "function" ||
+           typeof validateBrewSessionRecord !== "function")) {
+        // The Host HTTP contract is approved, but the BrewInputSnapshot-to-plan_snapshot
+        // physical mapper remains a separate DB decision. Do not invent that mapping.
+        return jsonResponse({ status: "UNVERIFIED", error: "AUTHORITY_UNAVAILABLE" }, 503, corsHeaders);
+      }
+
+      const hostPersistence = createHostPersistence({
+        client,
+        projectId: env.FIREBASE_PROJECT_ID,
+        databaseId: env.FIRESTORE_DATABASE_ID || "(default)",
+        getAuthenticatedUid: async () => verified.uid,
+        resolveOwnerActorInTransaction,
+        mapBrewSessionDraft,
+        validateBrewSessionRecord,
       });
-      return jsonResponse(result, 200, corsHeaders);
+      const hostAuthority = createHostAuthority({
+        persistence: hostPersistence,
+        timerAuthority: service,
+        readServerUtcMs: async () => now(),
+      });
+
+      if (route.kind === "host-create") {
+        const body = await readHostCreateBody(request);
+        const result = await hostAuthority.createBrewSession(body);
+        const response = {
+          status: "COMMITTED",
+          sessionId: result.sessionId,
+          gateStatus: result.gateStatus,
+          replay: result.replay === true,
+        };
+        return jsonResponse(response, response.replay ? 200 : 201, corsHeaders);
+      }
+
+      const body = await readHostCancelBody(request);
+      const result = await hostAuthority.cancelSession({
+        sessionId: route.sessionId,
+        operationId: body.operationId,
+        reason: body.reason,
+      });
+      const committed = result.result;
+      return jsonResponse({
+        status: "CANCELLED",
+        sessionId: result.sessionId,
+        operationId: committed.operationId,
+        reason: committed.reason,
+        committedAtMs: committed.committedAtMs,
+        replay: result.replay === true,
+      }, 200, corsHeaders);
     } catch (error) {
       const response = errorResponse(error);
       return new Response(response.body, {

@@ -189,6 +189,10 @@ export function createFirestoreRestHostSessionPersistence({
   }
 
   function assertMappedBrewSession(record, sessionId, ownerActorId) {
+    if (typeof mapBrewSessionDraft !== "function" ||
+        typeof validateBrewSessionRecord !== "function") {
+      throw fail("HOST_SESSION_BREW_SESSION_MAPPER_UNAVAILABLE");
+    }
     if (!record || typeof record !== "object" || Array.isArray(record) ||
         record.brew_session_id !== sessionId ||
         record.owner_actor_id !== ownerActorId) {
