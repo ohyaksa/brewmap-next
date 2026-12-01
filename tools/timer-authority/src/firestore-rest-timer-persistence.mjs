@@ -457,10 +457,10 @@ export function createFirestoreRestTimerPersistence({
         identity.lifecycleStatus !== "ACTIVE" ||
         identity.identityMappingVerified !== true ||
         identity.actorOwnershipVerified !== true ||
-        identity.actorStatusVerified !== true ||
         identity.oneToOneVerified !== true) {
       throw fail("OWNER_ACTOR_MAPPING_UNVERIFIED");
     }
+    if (identity.actorStatusVerified !== true) throw fail("ACTOR_STATUS_UNVERIFIED");
 
     // The composite resolver is the sole Actor Master reader. Do not perform
     // a second actors/{actor_id} read in the Timer persistence adapter.
