@@ -302,7 +302,9 @@ test("Firestore Emulator: unapproved Actor status blocks Actor Master and USER_A
     const actorRead = await emulatorFetch(
       `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/actors/${localId}`
     );
-    assert.equal(actorRead.status, 404);
+    assert.equal(actorRead.status, 200);
+    const inactiveActor = await actorRead.json();
+    assert.equal(inactiveActor.fields.status.stringValue, "inactive");
 
     const accountRead = await emulatorFetch(
       `${emulatorRoot}/v1/projects/${projectId}/databases/${databaseId}/documents/${accountPath}`
