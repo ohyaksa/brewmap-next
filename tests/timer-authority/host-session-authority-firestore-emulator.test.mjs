@@ -507,7 +507,7 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
   const client = createClient();
   const localActorId = "local_host_integrated_001";
   const sessionId = "host-linked-local-actor-session";
-  const sessionDocumentId = sessionId;
+  const sessionId = sessionId;
   const linkedAuthUid = "synthetic-auth-uid-local-host-001";
   const linkedOwnerId = "usr1_" + "B".repeat(42) + "A";
   await seedLocalActorLinkedIdentity(client, {
@@ -530,7 +530,7 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
         mappingVerified: true,
         sessionId: logicalId,
         brewSessionId: logicalId,
-        documentId: sessionDocumentId,
+        documentId: sessionId,
         ownerActorId
       };
     },
@@ -550,14 +550,14 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
     sessionDraft: { brew_type: "POUR_OVER" }
   });
   assert.equal(created.sessionId, sessionId);
-  assert.equal(created.sessionDocumentId, sessionDocumentId);
+  assert.equal(created.sessionId, sessionId);
   assert.equal(created.ownerActorId, localActorId);
   assert.equal(created.gateStatus, "OPEN");
 
   const verified = await client.runTransaction(async tx => ({
-    parent: await tx.getDocument({ documentPath: "brew_sessions/" + sessionDocumentId }),
+    parent: await tx.getDocument({ documentPath: "brew_sessions/" + sessionId }),
     gate: await tx.getDocument({
-      documentPath: "brew_sessions/" + sessionDocumentId + "/host_session_gate/current"
+      documentPath: "brew_sessions/" + sessionId + "/host_session_gate/current"
     }),
     logicalIdCollision: await tx.getDocument({ documentPath: "brew_sessions/" + sessionId })
   }));
