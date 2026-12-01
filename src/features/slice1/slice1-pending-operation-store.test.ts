@@ -207,6 +207,26 @@ describe("Slice 1 durable pending operation store",()=>{
     await store.close();
   });
 
+  it("discards only an intact PREPARED intent and refuses SUBMITTED or mismatched records",async()=>{
+    const indexedDBProvider=new FakeIndexedDB();
+    const auth={currentUser:{uid:"firebase-user-a"}};
+    const store=createStore({indexedDBProvider,auth});
+
+    const prepared=await store.prepare("op_discard_prepared",beanRequest);
+    await expect(store.discardPrepared("op_discard_prepared","sha256:wrong"))
+      .rejects.toThrow("SLICE1_PENDING_RECORD_CHANGED");
+    expect(await store.listRecoverable()).toHaveLength(1);
+    await store.discardPrepared("op_discard_prepared",prepared.record.requestFingerprint);
+    expect(await store.listRecoverable()).toHaveLength(0);
+
+    const submitted=await store.prepare("op_discard_submitted",beanRequest);
+    await store.markSubmitted(submitted.record.operationId,submitted.record.requestFingerprint);
+    await expect(store.discardPrepared("op_discard_submitted",submitted.record.requestFingerprint))
+      .rejects.toThrow("SLICE1_PENDING_NOT_PREPARED");
+    expect(await store.listRecoverable()).toHaveLength(1);
+    await store.close();
+  });
+
   it("fails closed on corrupt stored payload fingerprints",async()=>{
     const indexedDBProvider=new FakeIndexedDB();
     const auth={currentUser:{uid:"firebase-user-a"}};
