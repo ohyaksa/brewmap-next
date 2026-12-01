@@ -1,4 +1,4 @@
-import type { BeanMasterView, PurchaseRecordView, RecipeVersionView } from "./slice1Types";
+import type { BeanMasterView, PurchaseRecordView } from "./slice1Types";
 import type { RecipeInput } from "../recipes/recipeValidation";
 
 const STORE_VERSION = 1;
