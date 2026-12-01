@@ -62,11 +62,11 @@ The current Worker Handler exposes only:
 
 GET reads Timer lifecycle. POST commits one of START / PAUSE / RESUME / STOP using operationId and expectedSequence. This route is not changed by this proposal.
 
-## 3. Candidate HTTP routes — unapproved
+## 3. Approved HTTP routes
 
-The paths below are a candidate naming proposal only. They are not present in the current Worker Handler and must not be implemented until 00 approves the route contract and the physical / runtime prerequisites are met.
+The paths below are the approved route baseline. PR #84 implements the route branches in the Worker handler. Host Create still requires a separately approved BrewSession mapper / validator before any Session or Gate write can occur.
 
-| Operation | Candidate method/path | Purpose |
+| Operation | Approved method/path | Purpose |
 |---|---|---|
 | Host Create | POST /v1/brew-sessions | Commit one Host-owned BrewSession and its initial OPEN Gate |
 | Host Cancel | POST /v1/brew-sessions/{sessionId}/cancel | Cancel a session before Timer START wins the shared Gate |
@@ -80,11 +80,11 @@ The existing Timer route remains:
 
 No alternate path, version, route alias, PATCH/DELETE method or public session query endpoint is proposed here.
 
-## 4. Candidate request contracts
+## 4. Approved request contracts
 
 ### 4.1 Host Create
 
-Candidate JSON body:
+Approved JSON body:
 
     {
       "sessionId": "<logical BrewSession ID>",
@@ -107,9 +107,9 @@ Rules:
 
 ### 4.2 Host Cancel
 
-Candidate route parameter: sessionId.
+Approved route parameter: sessionId.
 
-Candidate JSON body:
+Approved JSON body:
 
     {
       "operationId": "<client operation identifier>",
@@ -123,13 +123,13 @@ Rules:
 - sessionId comes only from the decoded route parameter. It must pass path/document ID validation in the trusted persistence adapter.
 - The server computes the request fingerprint from the canonical HostSessionCancelRequest contract; clients do not provide a fingerprint.
 
-## 5. Candidate response envelope
+## 5. Approved response envelope
 
-Responses below are sanitized public response candidates, not current runtime behavior. Never expose ownerActorId, ownerScopeId, owner_user_id, auth_uid, physical sessionDocumentId, Firestore paths, raw provider exceptions, secrets or internal mapper results.
+Responses below are the approved sanitized public response envelopes. Never expose ownerActorId, ownerScopeId, owner_user_id, auth_uid, physical sessionDocumentId, Firestore paths, raw provider exceptions, secrets or internal mapper results.
 
 ### 5.1 Host Create
 
-Candidate newly committed response:
+Approved newly committed response:
 
     HTTP 201
     {
@@ -139,7 +139,7 @@ Candidate newly committed response:
       "replay": false
     }
 
-Candidate exact replay response:
+Approved exact replay response:
 
     HTTP 200
     {
@@ -153,7 +153,7 @@ OPEN is the HostSessionGate state, not a BrewSession.session_status enum. Do not
 
 ### 5.2 Host Cancel
 
-Candidate newly committed response:
+Approved newly committed response:
 
     HTTP 200
     {
@@ -165,13 +165,13 @@ Candidate newly committed response:
       "replay": false
     }
 
-Candidate exact replay response has the same committed result and replay=true. committedAtMs must be taken from the stored verified Gate result on replay, not regenerated from current time.
+Exact replay response has the same committed result and replay=true. committedAtMs must be taken from the stored verified Gate result on replay, not regenerated from current time.
 
-## 6. Candidate error mapping
+## 6. Approved error mapping
 
 Only public-safe errors should cross the Worker boundary. Detailed internal causes remain server-side logs and must never include passwords, private keys, ID/refresh tokens, internal aliases, HMAC material or raw provider messages.
 
-| Condition | Candidate HTTP status | Public error |
+| Condition | Approved HTTP status | Public error |
 |---|---:|---|
 | Missing / invalid / expired Bearer or Firebase ID Token | 401 | UNAUTHENTICATED |
 | Request JSON malformed, missing field or unexpected field | 400 | INVALID_REQUEST |
@@ -188,7 +188,7 @@ Only public-safe errors should cross the Worker boundary. Detailed internal caus
 | Firestore quota / transient dependency outage | 503 | AUTHORITY_UNAVAILABLE |
 | Unknown internal failure | 503 | AUTHORITY_UNAVAILABLE |
 
-The exact 403-vs-404 policy for session enumeration and the complete internal error-code allow-list require 00 review before implementation. Do not automatically reuse the current Timer error mapper without checking HostSession-specific errors.
+Current implementation uses 403 ACCESS_DENIED for verified access denial and 404 SESSION_NOT_FOUND for an absent Session. Internal Actor/Session proof, mapper, schema and dependency failures are sanitized to 503 AUTHORITY_UNAVAILABLE. Raw provider errors and internal locator details are not returned.
 
 ## 7. Authentication and transaction composition
 
@@ -298,16 +298,13 @@ Before implementation PR acceptance:
 
 ## 11. Decision and protection record
 
-This proposal does not approve or implement:
-- Host Create / Cancel routes.
-- A default Worker Runtime entrypoint or deployment.
-- Physical Actor / BrewSession mapping, Actor.status tokens, mapper or validator.
-- New database entities, collections, fields or schema versions.
+The Host Create / Cancel HTTP contract is approved and implemented at the injectable Worker handler boundary. The following remain outside this approval:
+- A deployable default Worker Runtime entrypoint, production secret bindings or deployment.
+- A BrewSession mapper / validator and BrewInputSnapshot-to-plan_snapshot physical mapping.
+- New database entities, collections, fields, indexes or schema versions.
 - Production Auth/Firestore, Rules, Indexes, IAM, migration, merge or deploy.
 
-PR #38 stays Draft / Open / Unmerged. BM-SDB Schema v1.1.0, DB Design v2.4 and the approved three-path Identity Sidecar boundary remain unchanged.
-
-00 review required before implementation. The Create operationId idempotency gap must be explicitly decided; a route cannot be marked complete merely because an HTTP handler invokes the existing logical service.
+Actor Master and BrewSession physical paths/status are governed by approved DEC-12 and integrated in PR #84. Host Create replay semantics follow approved DEC-12B: exact logical Session ID + canonical mapped record + verified existing shared Gate; operationId is correlation-only. The remaining Create blocker is the BrewSession / BrewInputSnapshot mapper, not the former physical locator.
 
 
 ## 12. 2026-12-01 approval and implementation amendment
