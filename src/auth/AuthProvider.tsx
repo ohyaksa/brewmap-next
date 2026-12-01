@@ -1,5 +1,4 @@
 import {
-  createUserWithEmailAndPassword,
   getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
@@ -25,7 +24,6 @@ type AuthContextValue = {
   authError: unknown;
   clearAuthError: () => void;
   login: (email: string, password: string) => Promise<void>;
-  signup: (email: string, password: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
 };
@@ -37,7 +35,6 @@ const AuthContext = createContext<AuthContextValue>({
   authError: null,
   clearAuthError: () => undefined,
   login: async () => undefined,
-  signup: async () => undefined,
   loginWithGoogle: async () => undefined,
   logout: async () => undefined
 });
@@ -70,10 +67,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await signInWithEmailAndPassword(requireAuth(), email.trim(), password);
   }
 
-  async function signup(email: string, password: string) {
-    await createUserWithEmailAndPassword(requireAuth(), email.trim(), password);
-  }
-
   async function loginWithGoogle() {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
@@ -92,7 +85,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authError,
       clearAuthError: () => setAuthError(null),
       login,
-      signup,
       loginWithGoogle,
       logout
     }),
