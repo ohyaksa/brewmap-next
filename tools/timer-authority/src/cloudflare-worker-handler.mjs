@@ -24,7 +24,7 @@ function jsonResponse(body, status, extraHeaders = {}) {
   });
 }
 
-function errorResponse(error) {
+function errorResponse(error, routeKind = "timer") {
   const code = error?.code || "TIMER_AUTHORITY_UNAVAILABLE";
   if (code.includes("ID_TOKEN") || code.includes("AUTHENTICATED_UID") ||
       code.includes("BEARER") || code.includes("JWT_")) {
@@ -33,7 +33,7 @@ function errorResponse(error) {
   if ([
     "REQUEST_JSON_INVALID", "REQUEST_BODY_INVALID", "REQUEST_BODY_FIELDS_INVALID",
     "REQUEST_BODY_TOO_LARGE", "HOST_CREATE_BODY_INVALID", "HOST_CANCEL_BODY_INVALID",
-    "HOST_CREATE_BODY_TOO_LARGE", "HOST_SESSION_INPUT_INVALID",
+    "HOST_CREATE_BODY_TOO_LARGE", "HOST_CANCEL_BODY_TOO_LARGE", "HOST_SESSION_INPUT_INVALID",
     "HOST_SESSION_OWNER_INJECTION_REJECTED", "HOST_CREATE_PAYLOAD_NOT_JSON",
     "HOST_CREATE_PAYLOAD_NUMBER_INVALID", "HOST_CREATE_PAYLOAD_CIRCULAR",
     "HOST_CREATE_PAYLOAD_OBJECT_INVALID", "HOST_CREATE_SESSION_DRAFT_INVALID",
@@ -45,7 +45,8 @@ function errorResponse(error) {
   if (code === "BREW_SESSION_NOT_FOUND") {
     return jsonResponse({ status: "UNVERIFIED", error: "SESSION_NOT_FOUND" }, 404);
   }
-  if (code === "SESSION_ACCESS_DENIED" || code === "FIRESTORE_ACCESS_DENIED") {
+  if (code === "SESSION_ACCESS_DENIED" || code === "OWNER_ACTOR_MAPPING_UNVERIFIED" ||
+      code === "FIRESTORE_ACCESS_DENIED") {
     return jsonResponse({ status: "UNVERIFIED", error: "ACCESS_DENIED" }, 403);
   }
   if ([
@@ -57,7 +58,9 @@ function errorResponse(error) {
     return jsonResponse({ status: "UNVERIFIED", error: code }, 409);
   }
   if (code === "FIRESTORE_FREE_QUOTA_EXCEEDED") {
-    return jsonResponse({ status: "UNVERIFIED", error: "AUTHORITY_UNAVAILABLE" }, 503);
+    return routeKind === "timer"
+      ? jsonResponse({ status: "UNVERIFIED", error: "FREE_QUOTA_LIMIT" }, 503)
+      : jsonResponse({ status: "UNVERIFIED", error: "AUTHORITY_UNAVAILABLE" }, 503);
   }
   // Internal Actor/Session proof, mapper, schema, and dependency failures
   // deliberately collapse to one public-safe response.
@@ -259,6 +262,7 @@ export function createCloudflareTimerWorkerHandler({
   }
 
   return async function fetchHandler(request, env) {
+    let routeKind = "timer";
     try {
       if (!ALLOWED_METHODS.has(request.method)) {
         return jsonResponse({ status: "UNVERIFIED", error: "METHOD_NOT_ALLOWED" }, 405, {
@@ -287,6 +291,7 @@ export function createCloudflareTimerWorkerHandler({
 
       const route = parseRoute(new URL(request.url));
       if (!route) return jsonResponse({ status: "UNVERIFIED", error: "NOT_FOUND" }, 404);
+      routeKind = route.kind;
       const routeMethods = route.kind === "timer" ? new Set(["GET", "POST"]) : new Set(["POST"]);
       if (!routeMethods.has(request.method)) {
         return jsonResponse({ status: "UNVERIFIED", error: "METHOD_NOT_ALLOWED" }, 405, {
@@ -386,7 +391,7 @@ export function createCloudflareTimerWorkerHandler({
         replay: result.replay === true,
       }, 200, corsHeaders);
     } catch (error) {
-      const response = errorResponse(error);
+      const response = errorResponse(error, routeKind);
       return new Response(response.body, {
         status: response.status,
         headers: new Headers([
