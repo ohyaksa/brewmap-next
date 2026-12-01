@@ -8,11 +8,89 @@ const browser = await chromium.launch({
 
 const pageErrors = [];
 const baseUrl = "http://127.0.0.1:4173/brewmap-next/";
+
+async function installFirebaseAuthMock(page) {
+  const uid = "brewmap-browser-smoke-user";
+  const email = "brewmap-smoke@example.test";
+  const now = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(JSON.stringify({
+    iss: "https://securetoken.google.com/demo-brewmap-next",
+    aud: "demo-brewmap-next",
+    auth_time: now,
+    user_id: uid,
+    sub: uid,
+    iat: now,
+    exp: now + 3600,
+    email,
+    email_verified: true,
+    firebase: { identities: { email: [email] }, sign_in_provider: "password" }
+  })).toString("base64url");
+  const idToken = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0." + payload + ".test-signature";
+
+  await page.route("**/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        localId: uid,
+        email,
+        displayName: "BrewMap Browser Smoke",
+        idToken,
+        registered: true,
+        refreshToken: "brewmap-browser-smoke-refresh-token",
+        expiresIn: "3600"
+      })
+    });
+  });
+  await page.route("**/identitytoolkit.googleapis.com/v1/accounts:lookup?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        users: [{
+          localId: uid,
+          email,
+          emailVerified: true,
+          displayName: "BrewMap Browser Smoke",
+          providerUserInfo: [{ providerId: "password", federatedId: email, email, rawId: email }],
+          lastLoginAt: String(Date.now()),
+          createdAt: String(Date.now())
+        }]
+      })
+    });
+  });
+  await page.route("**/securetoken.googleapis.com/v1/token?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        access_token: idToken,
+        id_token: idToken,
+        refresh_token: "brewmap-browser-smoke-refresh-token",
+        expires_in: "3600",
+        token_type: "Bearer",
+        user_id: uid,
+        project_id: "demo-brewmap-next"
+      })
+    });
+  });
+}
+
+async function signInForBrowserSmoke(page) {
+  await page.getByLabel("이메일").fill("brewmap-smoke@example.test");
+  await page.getByLabel("비밀번호").fill("test-password-123");
+  await page.getByRole("button", { name: "이메일로 로그인" }).click();
+  await page.getByRole("button", { name: "BrewMotion" }).waitFor({ state: "visible" });
+}
+
 try {
   const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
   desktop.setDefaultTimeout(15000);
   desktop.on("pageerror", error => pageErrors.push(error.message));
+  await installFirebaseAuthMock(desktop);
   await desktop.goto(baseUrl, { waitUntil: "networkidle" });
+  await desktop.getByRole("heading", { name: "다시 만나서 반갑습니다." }).waitFor({ state: "visible" });
+  await signInForBrowserSmoke(desktop);
   await desktop.getByRole("button", { name: "BrewMotion" }).click();
   const canvas = desktop.locator(".brewmotion-canvas-wrap canvas");
   await canvas.waitFor({ state: "visible" });
@@ -84,7 +162,10 @@ try {
   });
   mobile.setDefaultTimeout(15000);
   mobile.on("pageerror", error => pageErrors.push(error.message));
+  await installFirebaseAuthMock(mobile);
   await mobile.goto(baseUrl, { waitUntil: "networkidle" });
+  await mobile.getByRole("heading", { name: "다시 만나서 반갑습니다." }).waitFor({ state: "visible" });
+  await signInForBrowserSmoke(mobile);
   await mobile.getByRole("button", { name: "메뉴 열기" }).click();
   await mobile.getByRole("button", { name: "BrewMotion" }).click();
   const mobileCanvas = mobile.locator(".brewmotion-canvas-wrap canvas");
@@ -121,6 +202,12 @@ try {
   assert.ok(mobileState.width <= mobileState.cssWidth * 2 + 2, "mobile canvas DPR must respect the Renderer 2x cap");
   await mobile.getByRole("button", { name: "Kalita Wave" }).click();
   assert.equal(await mobile.getByRole("button", { name: "Kalita Wave" }).getAttribute("aria-pressed"), "true");
+
+  await desktop.reload({ waitUntil: "networkidle" });
+  await desktop.getByRole("button", { name: "BrewMotion" }).waitFor({ state: "visible" });
+  await desktop.getByRole("button", { name: "로그아웃" }).click();
+  await desktop.getByRole("button", { name: "이메일로 로그인" }).waitFor({ state: "visible" });
+  await desktop.screenshot({ path: "/tmp/brewmap-react-login-desktop.png", fullPage: true });
   assert.deepEqual(pageErrors, [], "React BrewMotion browser session must not throw uncaught errors");
   console.log(JSON.stringify({ desktopState, mobileState, reentryState, pageErrors, result: "PASS" }, null, 2));
 } finally {
