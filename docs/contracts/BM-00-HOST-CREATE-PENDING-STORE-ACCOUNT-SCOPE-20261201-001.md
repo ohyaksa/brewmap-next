@@ -83,6 +83,7 @@ Automatic migration is unsafe because it would require guessing which account cr
 - This contract is for local browser Pending Store isolation only.
 - It is not a Production Identity/Actor physical mapping, Rules, IAM or server authorization approval.
 - `tools/host-session-client/src/firebase-auth-pending-store.mjs` now provides a narrow Firebase Modular SDK composition helper. It captures `auth.currentUser.uid` only after Auth initialization and supplies a live getter that reads `auth.currentUser` on each Store operation.
+- The composition helper reuses `assertFirebaseAuthUidDocumentId()` from the existing Identity Sidecar adapter, so client-side UID preflight matches the server's exact 1–128 code-point, well-formed, Firestore single-segment contract. The lower-level local namespace factory still accepts opaque 1–128 character values; the Firebase composition layer applies the stricter identity-sidecar rule because the server uses UID as the deterministic Crosswalk document ID.
 - The current PR #75 branch has no Host Create UI call site to wire; this helper is the approved client-side seam, not a full application integration or HTTP route.
 - Browser multi-tab, actual device storage quota, browser restart and physical Galaxy recovery acceptance remain separate tests.
 - The code is restricted to a Draft branch and automated tests. No Production Firebase, schema, Rules, indexes, IAM, data, migration, merge, or deployment operation is authorized.
@@ -92,6 +93,6 @@ Automatic migration is unsafe because it would require guessing which account cr
 - Separate Auth-UID-derived IndexedDB namespace: implemented in the fix branch.
 - Live Auth UID guard: implemented in the fix branch.
 - Account A/B and stale-session regression tests: added.
-- Firebase Modular SDK `auth.currentUser` composition helper: implemented; unit test added for Auth-not-ready, account switch, account isolation and same-account recovery.
+- Firebase Modular SDK `auth.currentUser` composition helper: implemented; unit test added for Auth-not-ready, invalid Sidecar UID, account switch, account isolation and same-account recovery.
 - CI exact-HEAD result for the Firebase composition helper: pending.
 - Independent review and browser physical acceptance: pending.
