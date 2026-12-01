@@ -10,6 +10,10 @@ describe("Firebase authentication error messages", () => {
     expect(getAuthErrorMessage({ code: "auth/email-already-in-use" })).toContain("이미 가입된 이메일");
   });
 
+  it("explains when Google redirect completes without a restored app session", () => {
+    expect(getAuthErrorMessage({ code: "auth/redirect-no-result" })).toContain("Google 계정 인증 후");
+  });
+
   it("does not expose unknown provider error details", () => {
     expect(getAuthErrorMessage({ code: "auth/internal-error", message: "private detail" })).toBe(
       "인증 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요."
