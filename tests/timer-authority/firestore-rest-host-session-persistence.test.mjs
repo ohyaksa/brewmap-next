@@ -476,7 +476,7 @@ test("Host Cancel cannot commit after Timer START has won the shared Gate", asyn
       brew_session_id: sessionId,
       owner_actor_id: actorId,
       brew_type: "single",
-      device_id,
+      device_id: deviceId,
       plan_snapshot: { parameters: {}, pour_events: [] },
       execution_events: [],
       session_status: "committed",
