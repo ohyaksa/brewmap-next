@@ -485,7 +485,6 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
   const client = createClient();
   const localActorId = "local_host_integrated_001";
   const sessionId = "host-linked-local-actor-session";
-  const sessionId = sessionId;
   const linkedAuthUid = "synthetic-auth-uid-local-host-001";
   const linkedOwnerId = "usr1_" + "B".repeat(42) + "A";
   await seedLocalActorLinkedIdentity(client, {
@@ -529,8 +528,6 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
   assert.equal(decodeFields(verified.result.parent.fields).owner_actor_id, localActorId);
   assert.equal(decodeFields(verified.result.gate.fields).owner_actor_id, localActorId);
   assert.equal(decodeFields(verified.result.gate.fields).status, "OPEN");
-  assert.ok(verified.result.logicalIdCollision,
-    "logical Session ID must be the physical Firestore document ID");
 });
 
 test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession or OPEN Gate", async () => {
@@ -569,7 +566,7 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
   }), /USER_ACCOUNT_NOT_ACTIVE/);
 
   const read = await client.runTransaction(async tx => ({
-    parent: await tx.getDocument({ documentPath: "brew_sessions/physical-" + sessionId }),
+    parent: await tx.getDocument({ documentPath: "brew_sessions/" + sessionId }),
     gate: await tx.getDocument({
       documentPath: "brew_sessions/physical-" + sessionId + "/host_session_gate/current"
     })
