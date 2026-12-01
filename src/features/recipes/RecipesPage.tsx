@@ -114,12 +114,27 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
       ?{kind:"recipe.version.append" as const,parentId,input:{...form},publishedAt}
       :{kind:"recipe.create" as const,input:{...form},publishedAt};
     const prepared=await pendingStore.prepare(operationId,request);
+    const preparedRequest=prepared.record.request;
+    let preparedParentId:string;
+    let preparedInput:RecipeInput;
+    let preparedPublishedAt:string;
+    if(preparedRequest.kind==="recipe.create"){
+     preparedParentId="";
+     preparedInput=preparedRequest.input;
+     preparedPublishedAt=preparedRequest.publishedAt;
+    }else if(preparedRequest.kind==="recipe.version.append"){
+     preparedParentId=preparedRequest.parentId;
+     preparedInput=preparedRequest.input;
+     preparedPublishedAt=preparedRequest.publishedAt;
+    }else{
+     throw new Error("SLICE1_PENDING_RECIPE_REQUEST_KIND_INVALID");
+    }
     operationIntent.current={
-     fingerprint:JSON.stringify({parentId:parentId||null,form:prepared.record.request.input}),
+     fingerprint:JSON.stringify({parentId:preparedParentId||null,form:preparedInput}),
      operationId,
-     parentId,
-     input:{...prepared.record.request.input},
-     publishedAt:prepared.record.request.publishedAt,
+     parentId:preparedParentId,
+     input:{...preparedInput},
+     publishedAt:preparedPublishedAt,
      requestFingerprint:prepared.record.requestFingerprint
     };
    }
