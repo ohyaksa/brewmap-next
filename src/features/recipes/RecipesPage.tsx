@@ -227,10 +227,10 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
     <p className="form-guidance">{selectedId?"현재 버전은 보존됩니다. 새 불변 버전을 추가합니다.":"저장 시 Recipe와 첫 번째 RecipeVersion이 하나의 Firestore transaction으로 생성됩니다."}</p>
     <form className="entry-form" onSubmit={saveVersion}>
      {recipeFields(form,update,true)}
-     {error&&<p className="form-error" role="alert">{error}</p>}
+     {pendingOperation&&<p className="form-guidance" role="status">이전 저장 요청의 결과를 확인 중입니다. 원래 입력·요청 ID·발행 시각을 그대로 사용합니다.</p>}{error&&<p className="form-error" role="alert">{error}</p>}
      <div className="form-actions">
      {pendingOperation&&operationIntent.current&&operationIntent.current.fingerprint!==JSON.stringify({parentId:selectedId||null,form})&&<button type="button" className="secondary-action" onClick={()=>{const intent=operationIntent.current!;setSelectedId(intent.parentId);setForm({...intent.input});setEditing(true);setMode("saved");setError("");}}>이전 레시피 요청 입력 복원</button>}
-     <button type="button" className="secondary-action" disabled={pendingOperation} onClick={()=>{operationIntent.current=null;setEditing(false);}}>취소</button><button className="primary-action" disabled={!repository||!pendingStore||!pendingStoreReady||saving||repositoryLoading||!recipesReady||pendingRecords.length>0&&!pendingOperation}>{saving?"저장 중…":pendingOperation?"동일 레시피 요청 결과 확인":selectedId?"새 RecipeVersion 발행":"레시피 저장 및 v1 발행"}</button></div>
+     <button type="button" className="secondary-action" disabled={pendingOperation} onClick={()=>{operationIntent.current=null;setEditing(false);}}>취소</button><button className="primary-action" disabled={!repository||!pendingStore||!pendingStoreReady||saving||repositoryLoading||!recipesReady||pendingRecords.length>0&&!pendingOperation}>{saving?"저장 중…":selectedId?"새 RecipeVersion 발행":"레시피 저장 및 v1 발행"}</button></div>
     </form>
    </section>}
   </div>:<section className="data-panel manual-panel">
