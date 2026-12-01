@@ -138,11 +138,12 @@ function validClockValue(value, code) {
 }
 
 function validateAuthUid(value) {
-  if (typeof value !== "string" || value.length === 0 || value.length > 128 ||
-      value !== value.trim()) {
+  // Firebase Auth UIDs are opaque 1–128 character identifiers. They are only
+  // hashed into the local database namespace; Firestore document-path rules
+  // must not be imposed on them here.
+  if (typeof value !== "string" || value.length === 0 || value.length > 128) {
     throw fail("HOST_CREATE_AUTH_UID_INVALID");
   }
-  validateFirestoreDocumentId(value, "HOST_CREATE_AUTH_UID");
   return value;
 }
 
