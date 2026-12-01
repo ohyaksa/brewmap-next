@@ -38,6 +38,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
   const [pendingStoreReady,setPendingStoreReady]=useState(false);
   const [pendingBeanRecords,setPendingBeanRecords]=useState<BeanPendingRecord[]>([]);
   const [pendingPurchaseRecords,setPendingPurchaseRecords]=useState<PurchasePendingRecord[]>([]);
+  const [discardConfirmId,setDiscardConfirmId]=useState("");
 
   const beanDataReady=Boolean(repository&&loadedRepository===repository&&!dataLoading);
   const purchaseDataReady=Boolean(repository&&selected&&loadedDetail&&loadedDetail.repository===repository&&loadedDetail.beanId===selected&&!detailDataLoading);
@@ -98,6 +99,23 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
     });
     return ()=>{current=false;};
   },[repository,pendingStore]);
+
+  async function discardPreparedPending(record:BeanPendingRecord|PurchasePendingRecord){
+    if(!pendingStore||record.state!=="PREPARED")return;
+    try{
+      await pendingStore.discardPrepared(record.operationId,record.requestFingerprint);
+      if(record.request.kind==="bean.create"){
+        setPendingBeanRecords((rows)=>rows.filter((row)=>row.operationId!==record.operationId));
+        if(beanIntent.current?.operationId===record.operationId){beanIntent.current=null;setPendingBeanIntent(false);}
+      }else{
+        setPendingPurchaseRecords((rows)=>rows.filter((row)=>row.operationId!==record.operationId));
+        if(purchaseIntent.current?.operationId===record.operationId){purchaseIntent.current=null;setPendingPurchaseIntent(false);}
+      }
+      setDiscardConfirmId("");setPendingStoreError("");
+    }catch(reason){
+      setPendingStoreError(reason instanceof Error?reason.message:"준비 단계 요청 폐기에 실패했습니다.");
+    }
+  }
 
   function restoreBeanPending(record:BeanPendingRecord){
     const input={...record.request.input};
@@ -256,7 +274,10 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
         {pendingBeanRecords.length>0&&<div className="form-guidance" role="status">
           <strong>미확정 원두 저장 요청 {pendingBeanRecords.length}건</strong>
           <p>이전 요청의 서버 저장 여부가 확인되지 않았습니다. 아래 요청을 복원해 같은 ID와 내용으로 결과를 확인하세요.</p>
-          {pendingBeanRecords.map((row)=><button type="button" className="secondary-action" key={row.operationId} disabled={saving} onClick={()=>restoreBeanPending(row)}>요청 복원: {row.request.input.name||"원두명 미입력"} · {new Date(row.createdAtMs).toLocaleString("ko-KR")}</button>)}
+          {pendingBeanRecords.map((row)=><div className="pending-operation-row" key={row.operationId}>
+            <button type="button" className="secondary-action" disabled={saving} onClick={()=>restoreBeanPending(row)}>요청 복원: {row.request.input.name||"원두명 미입력"} · {new Date(row.createdAtMs).toLocaleString("ko-KR")}</button>
+            {row.state==="PREPARED"?(discardConfirmId===row.operationId?<><span>서버 전송 전 요청임을 확인했습니다. 이 입력 요청을 폐기할까요?</span><button type="button" className="secondary-action" disabled={saving} onClick={()=>void discardPreparedPending(row)}>확인 후 폐기</button><button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId("")}>취소</button></>:<button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId(row.operationId)}>요청 폐기</button>):<span>서버 전송 단계 · 폐기 불가</span>}
+          </div>)}
         </div>}
         <form className="entry-form" onSubmit={addBean}>
           {field("원두명 · 필수","name","예: 에티오피아 구지")}
@@ -281,7 +302,10 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
         {pendingPurchaseRecords.length>0&&<div className="form-guidance" role="status">
           <strong>미확정 구매 저장 요청 {pendingPurchaseRecords.length}건</strong>
           <p>이전 요청의 서버 저장 여부가 확인되지 않았습니다. 요청을 복원해 같은 ID와 내용으로 결과를 확인하세요.</p>
-          {pendingPurchaseRecords.map((row)=><button type="button" className="secondary-action" key={row.operationId} disabled={saving} onClick={()=>restorePurchasePending(row)}>요청 복원: {row.request.input.product||row.request.input.seller||row.request.input.date} · {row.request.input.quantity}{row.request.input.unit}</button>)}
+          {pendingPurchaseRecords.map((row)=><div className="pending-operation-row" key={row.operationId}>
+            <button type="button" className="secondary-action" disabled={saving} onClick={()=>restorePurchasePending(row)}>요청 복원: {row.request.input.product||row.request.input.seller||row.request.input.date} · {row.request.input.quantity}{row.request.input.unit}</button>
+            {row.state==="PREPARED"?(discardConfirmId===row.operationId?<><span>서버 전송 전 요청임을 확인했습니다. 이 구매 요청을 폐기할까요?</span><button type="button" className="secondary-action" disabled={saving} onClick={()=>void discardPreparedPending(row)}>확인 후 폐기</button><button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId("")}>취소</button></>:<button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId(row.operationId)}>요청 폐기</button>):<span>서버 전송 단계 · 폐기 불가</span>}
+          </div>)}
         </div>}
         {!active?<p className="empty-state large">구매 이력을 입력하려면 먼저 원두를 등록하고 선택해 주세요.</p>:<>
           <div className="selected-bean"><span>선택 원두</span><strong>{active.name}</strong></div>
