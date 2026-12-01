@@ -36,7 +36,14 @@ jobs:
         run: npm test
       - name: Run BrewMotion unit tests
         run: node --test tests/brewmotion/*.test.mjs
-      - name: Build production bundle
+      - name: Build production bundle with isolated browser-test Firebase settings
+        env:
+          VITE_FIREBASE_API_KEY: browser-smoke-only-api-key
+          VITE_FIREBASE_AUTH_DOMAIN: demo-brewmap-next.firebaseapp.com
+          VITE_FIREBASE_PROJECT_ID: demo-brewmap-next
+          VITE_FIREBASE_STORAGE_BUCKET: demo-brewmap-next.appspot.com
+          VITE_FIREBASE_MESSAGING_SENDER_ID: "1234567890"
+          VITE_FIREBASE_APP_ID: "1:1234567890:web:browser-smoke-only"
         run: npm run build
       - name: Verify BrewMotion runtime assets were copied
         run: |

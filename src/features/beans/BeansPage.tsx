@@ -261,8 +261,8 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
 
   return <div className="beans-workspace">
     <div className="preview-notice">
-      <strong>{repository?"Demo Emulator · Firestore 저장 연결":"저장 차단 · 인증/소유자 확인 필요"}</strong>
-      <span>{repository?"원두와 구매 기록은 Demo Firestore Emulator에 저장되며 다시 접속해도 조회됩니다.":"저장하려면 Auth Emulator 로그인과 ACTIVE Demo IdentityCrosswalk / USER_ACCOUNT 확인이 필요합니다."}</span>
+      <strong>{repository?"Demo Emulator · Firestore 저장 연결":"저장 차단 · 승인된 저장소 연결 대기"}</strong>
+      <span>{repository?"원두와 구매 기록은 Demo Firestore Emulator에 저장되며 다시 접속해도 조회됩니다.":"일반 배포 환경의 Production 저장 어댑터는 아직 연결·승인되지 않았습니다. Demo Emulator 또는 승인된 저장소가 연결되기 전까지 데이터 읽기·쓰기를 차단합니다."}</span>
     </div>
     {(repositoryLoading||!beanDataReady)&&<p className="form-guidance" role="status">원두 데이터를 불러오는 중입니다.</p>}
     {(repositoryError||loadError)&&<p className="form-error" role="alert">{repositoryError||loadError}</p>}

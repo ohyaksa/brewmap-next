@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import LoginPage from "./auth/LoginPage";
 import { useAuth } from "./auth/AuthProvider";
 import { firebaseAuth, firebaseDemoEmulatorEnabled } from "./firebase";
 import { useSlice1Runtime } from "./features/slice1/Slice1RuntimeProvider";
@@ -25,7 +26,7 @@ export default function App() {
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
-  const { user, loading, configured } = useAuth();
+  const { user, loading, logout } = useAuth();
   const slice1 = useSlice1Runtime();
   const current = pageCopy[page];
 
@@ -51,6 +52,11 @@ export default function App() {
     if (firebaseAuth) await signOut(firebaseAuth);
   }
 
+  if (loading) {
+    return <main className="auth-page"><section className="auth-card auth-loading">BrewMap 인증 상태를 확인하고 있습니다...</section></main>;
+  }
+  if (!user && !firebaseDemoEmulatorEnabled) return <LoginPage />;
+
   return <div className="app-shell">
     <aside className={"sidebar " + (menuOpen ? "sidebar-open" : "")}>
       <div className="brand"><div className="brand-mark">B</div><div><strong>BrewMap</strong><span>PERSONAL COFFEE OS</span></div></div>
@@ -66,7 +72,7 @@ export default function App() {
       <header className="topbar">
         <button className="menu-toggle" onClick={() => setMenuOpen((open) => !open)} type="button" aria-label="메뉴 열기">☰</button>
         <div className="breadcrumb">BrewMap <span>/</span> {current.title}</div>
-        <div className="account-state"><span className={"status-indicator " + (configured ? "configured" : "")} />{loading ? "인증 확인 중" : user ? "로그인됨" : configured ? "로그아웃 상태" : "Firebase 연결 대기"}</div>
+        <div className="account-area">{user ? <><span className="account-email">{user.email ?? "Google 계정"}</span>{!firebaseDemoEmulatorEnabled && <button className="logout-action" type="button" onClick={() => void logout()}>로그아웃</button>}</> : <span className="account-email">LOCAL DEMO</span>}</div>
       </header>
       <div className="content">
         {firebaseDemoEmulatorEnabled && <section className="data-panel demo-auth-panel">

@@ -220,8 +220,8 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
 
  return <div className="recipes-workspace">
   <div className="preview-notice">
-   <strong>{repository?"Demo Emulator · Firestore 저장 연결":"저장 차단 · 인증/소유자 확인 필요"}</strong>
-   <span>{repository?"레시피와 불변 버전이 Demo Firestore에 저장됩니다. 다시 접속하면 버전 이력을 다시 불러옵니다.":"로그인과 ACTIVE 소유자 확인 후 저장 기능이 활성화됩니다. Manual Recipe 검증은 계속 미리보기로 사용할 수 있습니다."}</span>
+   <strong>{repository?"Demo Emulator · Firestore 저장 연결":"저장 차단 · 승인된 저장소 연결 대기"}</strong>
+   <span>{repository?"레시피와 불변 버전이 Demo Firestore에 저장됩니다. 다시 접속하면 버전 이력을 다시 불러옵니다.":"일반 배포 환경의 Production 저장 어댑터는 아직 연결·승인되지 않았습니다. Manual Recipe 검증만 미리보기로 사용할 수 있으며 저장은 차단됩니다."}</span>
   </div>
   {(repositoryLoading||loading)&&<p className="form-guidance" role="status">레시피 데이터를 불러오는 중입니다.</p>}
   {(repositoryError||loadError)&&<p className="form-error" role="alert">{repositoryError||loadError}</p>}
