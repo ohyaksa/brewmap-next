@@ -9,6 +9,9 @@ import { assertBrewSessionDocumentId } from "../../tools/timer-authority/src/bre
 import {
   createIndexedDbHostCreatePendingStore,
 } from "../../tools/host-session-client/src/host-create-pending-store.mjs";
+import {
+  createFirebaseAuthScopedHostCreatePendingStore,
+} from "../../tools/host-session-client/src/firebase-auth-pending-store.mjs";
 
 function clone(value) {
   return value === undefined ? undefined : structuredClone(value);
@@ -222,6 +225,64 @@ test("Host Session ID issuer and Option A persistence use identical Firestore do
     assert.throws(() => validateFirestoreDocumentId(value));
     assert.throws(() => assertBrewSessionDocumentId(value));
   }
+});
+
+test("Firebase Auth composition binds the Pending Store to the settled currentUser UID", async () => {
+  const indexedDBProvider = new FakeIndexedDB();
+  const auth = { currentUser: null };
+  assert.throws(
+    () => createFirebaseAuthScopedHostCreatePendingStore({
+      auth,
+      indexedDBProvider,
+      cryptoProvider: webcrypto,
+    }),
+    /HOST_CREATE_FIREBASE_AUTH_NOT_READY/
+  );
+
+  auth.currentUser = { uid: "firebase-user-a" };
+  const accountAStore = createFirebaseAuthScopedHostCreatePendingStore({
+    auth,
+    indexedDBProvider,
+    cryptoProvider: webcrypto,
+    now: () => 1000,
+  });
+  const prepared = await accountAStore.prepare({
+    sessionId: "bs_" + uuidA,
+    operationId: "op_" + uuidB,
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+  assert.equal(prepared.status, "CREATED");
+
+  // Firebase Auth switches the currentUser object; the old Store handle
+  // remains pinned to A and fails closed rather than reading through as B.
+  auth.currentUser = { uid: "firebase-user-b" };
+  await assert.rejects(
+    accountAStore.listRecoverable(),
+    /HOST_CREATE_AUTH_SCOPE_CHANGED/
+  );
+
+  const accountBStore = createFirebaseAuthScopedHostCreatePendingStore({
+    auth,
+    indexedDBProvider,
+    cryptoProvider: webcrypto,
+    now: () => 2000,
+  });
+  assert.equal(await accountBStore.get(prepared.record.sessionId), null);
+  assert.equal((await accountBStore.listRecoverable()).length, 0);
+
+  auth.currentUser = { uid: "firebase-user-a" };
+  const accountAAfterReauth = createFirebaseAuthScopedHostCreatePendingStore({
+    auth,
+    indexedDBProvider,
+    cryptoProvider: webcrypto,
+    now: () => 3000,
+  });
+  const recovered = await accountAAfterReauth.get(prepared.record.sessionId);
+  assert.equal(recovered.sessionId, prepared.record.sessionId);
+
+  await accountAStore.close();
+  await accountBStore.close();
+  await accountAAfterReauth.close();
 });
 
 test("Pending Store requires a live authenticated UID scope", () => {
