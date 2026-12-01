@@ -26,6 +26,7 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
  const [pendingStoreReady,setPendingStoreReady]=useState(false);
  const [pendingStoreError,setPendingStoreError]=useState("");
  const [pendingRecords,setPendingRecords]=useState<RecipePendingRecord[]>([]);
+ const [discardConfirmId,setDiscardConfirmId]=useState("");
  const saveLock=useRef(false);
  const operationIntent=useRef<{fingerprint:string;operationId:string;parentId:string;input:RecipeInput;publishedAt:string;requestFingerprint:string}|null>(null);
  const [loadError,setLoadError]=useState("");
