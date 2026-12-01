@@ -27,6 +27,8 @@ jobs:
         run: node --test tests/brewmotion/*.test.mjs
       - name: Verify Firebase preview configuration
         env:
+          VITE_FIREBASE_PROJECT_ID: brewmap-next
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_BREWMAP_NEXT }}
           VITE_FIREBASE_API_KEY: ${{ vars.BM_NEXT_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.BM_NEXT_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.BM_NEXT_FIREBASE_STORAGE_BUCKET }}
@@ -34,12 +36,14 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ vars.BM_NEXT_FIREBASE_APP_ID }}
         run: |
           set -eu
+          test "$VITE_FIREBASE_PROJECT_ID" = "brewmap-next"
+          test -n "$FIREBASE_SERVICE_ACCOUNT_JSON"
+          python3 -c 'import json,os; json.loads(os.environ["FIREBASE_SERVICE_ACCOUNT_JSON"])'
           test -n "$VITE_FIREBASE_API_KEY"
           test -n "$VITE_FIREBASE_AUTH_DOMAIN"
           test -n "$VITE_FIREBASE_STORAGE_BUCKET"
           test -n "$VITE_FIREBASE_MESSAGING_SENDER_ID"
           test -n "$VITE_FIREBASE_APP_ID"
-          test "brewmap-next" = "brewmap-next"
       - name: Build login preview
         env:
           VITE_FIREBASE_API_KEY: ${{ vars.BM_NEXT_FIREBASE_API_KEY }}
