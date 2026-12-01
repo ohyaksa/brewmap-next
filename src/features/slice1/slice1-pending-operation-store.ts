@@ -29,6 +29,7 @@ export interface Slice1PendingOperationStore {
   markSubmitted(operationId: string, expectedFingerprint: string): Promise<Slice1PendingOperationRecord>;
   listRecoverable(): Promise<readonly Slice1PendingOperationRecord[]>;
   remove(operationId: string, expectedFingerprint: string): Promise<void>;
+  discardPrepared(operationId: string, expectedFingerprint: string): Promise<void>;
   close(): Promise<void>;
 };
 
@@ -419,6 +420,51 @@ export function createFirebaseAuthScopedSlice1PendingOperationStore({
         if (!current) { setResult(undefined); return; }
         if (current.requestFingerprint !== expectedFingerprint) {
           abort(fail("SLICE1_PENDING_RECORD_CHANGED"));
+          return;
+        }
+        const request = store.delete(operationId);
+        request.onsuccess = () => setResult(undefined);
+      };
+    });
+    assertCurrentAuthUid(authUid, getAuthenticatedUid);
+  }
+
+  async function discardPrepared(operationId: string, expectedFingerprint: string): Promise<void> {
+    assertCurrentAuthUid(authUid, getAuthenticatedUid);
+    validateOperationId(operationId);
+    if (typeof expectedFingerprint !== "string" || !expectedFingerprint.startsWith("sha256:")) {
+      throw fail("SLICE1_PENDING_RECORD_CHANGED");
+    }
+
+    // Verify the complete record before entering the atomic state check/delete.
+    const existing = await get(operationId);
+    if (!existing) throw fail("SLICE1_PENDING_NOT_FOUND");
+    if (existing.requestFingerprint !== expectedFingerprint) {
+      throw fail("SLICE1_PENDING_RECORD_CHANGED");
+    }
+    if (existing.state !== "PREPARED") throw fail("SLICE1_PENDING_NOT_PREPARED");
+
+    const database = await db();
+    await transact<void>(database, "readwrite", (store, setResult, abort) => {
+      const read = store.get(operationId);
+      read.onsuccess = () => {
+        try {
+          assertCurrentAuthUid(authUid, getAuthenticatedUid);
+        } catch (error) {
+          abort(error);
+          return;
+        }
+        const current = read.result as Slice1PendingOperationRecord | undefined;
+        if (!current) {
+          abort(fail("SLICE1_PENDING_NOT_FOUND"));
+          return;
+        }
+        if (current.requestFingerprint !== expectedFingerprint) {
+          abort(fail("SLICE1_PENDING_RECORD_CHANGED"));
+          return;
+        }
+        if (current.state !== "PREPARED") {
+          abort(fail("SLICE1_PENDING_NOT_PREPARED"));
           return;
         }
         const request = store.delete(operationId);
