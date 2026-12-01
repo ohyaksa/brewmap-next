@@ -162,10 +162,12 @@ export function createFirestoreRestHostSessionPersistence({
     }
 
     const actorId = requiredDocumentId(identity.ownerActorId, "ACTOR_ID_INVALID");
-    const actorDocument = await tx.getDocument({ documentPath: "actors/" + actorId });
+    const actorDocumentPath = "actors/" + actorId;
+    const actorDocument = await tx.getDocument({ documentPath: actorDocumentPath });
     if (!actorDocument) throw fail("ACTOR_MASTER_NOT_FOUND");
     const actor = actorFields(actorDocument);
-    if (actor.actorId !== actorId ||
+    if (actorDocument.name.split("/documents/").at(-1) !== actorDocumentPath ||
+        actor.actorId !== actorId ||
         !["person", "organization", "system"].includes(actor.actorType)) {
       throw fail("ACTOR_MASTER_NOT_ACTIVE_OR_UNVERIFIED");
     }
