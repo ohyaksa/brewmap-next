@@ -29,17 +29,17 @@ The following are source-backed findings from the inspected repository revisions
 5. No `crypto.randomUUID`, Session ID generator, or Manual Start issuance implementation was found in the inspected repository search.
 6. PR #60 Option A makes a supplied logical Session ID the exact Firestore document ID after validation. It does not guarantee that the caller generates globally unique IDs.
 
-**Finding:** authoritative Host Manual Start ID issuance and durable client-side retry state are **NOT IMPLEMENTED / NOT EVIDENCED** in the inspected source. This is not a defect in PR #60's physical locator scope; it is a separate missing Host application-boundary responsibility.
+**Historical finding at proposal authoring:** authoritative Host Manual Start ID issuance and durable client-side retry state were not implemented in the source inspected at that time. The current implementation status is recorded in Section 13; this historical source finding is not the current repository status.
 
 ## 3. Responsibility boundary — recommended
 
 ### 3.1 Issuer
 
-Recommended issuer: **the trusted Host Manual Start application boundary on the client**, immediately after the user confirms a new Manual Start and before any Host Create network request.
+Approved issuer: **the trusted Host Manual Start application boundary on the client**, immediately after the user confirms a new Manual Start and before any Host Create network request.
 
 The client may generate opaque logical identifiers. It must never choose or supply owner identity. Auth UID, owner_user_id, actor_id, owner_actor_id and ownerScopeId continue to be derived only by the trusted server-side identity / persistence path.
 
-Recommended generation:
+Approved generation:
 - `sessionId = "bs_" + crypto.randomUUID()`
 - `operationId = "op_" + crypto.randomUUID()`
 
@@ -99,7 +99,7 @@ Storage rules:
 6. On app restart, load pending PREPARED / SUBMITTED operations and offer deterministic recovery; do not silently discard them.
 7. Do not create a second pending Host Create while the same user-intended creation is unresolved.
 
-The current repository does not yet contain this Host operation store. Its implementation and retention policy remain future work.
+At proposal authoring, this store was not yet implemented. It is now implemented as an IndexedDB-backed, Auth-UID-scoped pending store; see Section 13. Additional retention, cross-device recovery and backup behavior remain outside this approval.
 
 ## 5. State machine and retry semantics
 
@@ -175,7 +175,7 @@ Validation failure must produce zero Firestore transaction entries and zero writ
 | Firestore auto-ID | Native random ID generation | Does not by itself solve stable retry/restart recovery; requires ID to be obtained and durably retained before create; current Option A expects logical ID to be the document ID | Not selected |
 | Timestamp / counter / Local Actor-derived ID | Simple | Predictable, collision-prone, device-scoped, or violates identity separation | Reject |
 
-## 9. Required acceptance tests before implementation approval
+## 9. Required acceptance and regression tests
 
 1. CSPRNG unavailable: fail closed; no weak-random fallback and no network request.
 2. New Manual Start generates exactly one Session ID and one operation ID.
@@ -240,6 +240,8 @@ The BrewMap user approved the **client CSPRNG UUIDv4 + durable local pending ope
   - `tools/host-session-client/src/host-session-http-client.mjs`: verified Firebase ID Token Bearer request client for the approved Host Create / Host Cancel routes. It does not retry automatically or generate identifiers.
   - `tools/host-session-client/src/host-manual-start.mjs`: Manual Start coordinator. It checks pending recoveries, generates one ID pair, persists the exact payload, marks SUBMITTED before HTTP, and marks COMMITTED only after a validated server response. Retry uses the existing Session ID, operation ID and stored payload; it never generates a replacement pair.
   - Unit tests cover persist-before-network, retry with unchanged identifiers/payload, unresolved-operation blocking and single-flight concurrent Start.
+  - `tools/host-session-client/src/firebase-auth-host-manual-start.mjs`: one composition entrypoint binds the CSPRNG issuer, Firebase Auth UID-scoped IndexedDB store, ID-token HTTP client and Manual Start coordinator to the settled current user.
+  - The Timer Authority Worker workflow runs the new client and host-route regression tests.
 - HTTP API connection is implemented at the Worker handler factory boundary. A React Manual Start screen and production Worker default entrypoint are not yet connected.
 - Host Create will continue to fail closed until the separate BrewSession / BrewInputSnapshot physical mapper and validator are approved and injected. The pending store and coordinator do not claim that a session has been saved merely because identifiers were issued.
 - Host Create semantic replay follows DEC-12B: exact logical Session ID + exact canonical mapped BrewSession record + verified existing shared Gate; operationId remains correlation-only.
