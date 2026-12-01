@@ -252,6 +252,7 @@ export function createUserAccountActorBindingAdapter({
     const documentPath = "actors/" + requiredDocumentId(actorId, "ACTOR_ID_INVALID");
     const document = await tx.getDocument({ documentPath });
     if (!document) throw new Error("ACTOR_MASTER_NOT_FOUND");
+    assertDocumentNameMatches(document, documentPath, "ACTOR_MASTER_DOCUMENT_ID_MISMATCH");
     const actor = requireMappedActor(mappers.actorMasterFromDocument(document), actorId);
     if (actor.status !== "active") throw new Error("ACTOR_STATUS_UNVERIFIED");
     return actor;
@@ -316,6 +317,11 @@ export function createUserAccountActorBindingAdapter({
       const actorDocument = await tx.getDocument({ documentPath: actorDocumentPath });
 
       if (actorDocument) {
+        assertDocumentNameMatches(
+          actorDocument,
+          actorDocumentPath,
+          "ACTOR_MASTER_DOCUMENT_ID_MISMATCH"
+        );
         const actor = requireMappedActor(
           mappers.actorMasterFromDocument(actorDocument),
           localActorId
