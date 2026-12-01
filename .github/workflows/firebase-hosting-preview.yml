@@ -1,0 +1,59 @@
+name: BrewMap Next Firebase Hosting Preview (Manual Approval)
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+
+jobs:
+  deploy-preview:
+    if: >-
+      github.event.label.name == 'firebase-preview-approved' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run unit tests
+        run: npm test
+      - name: Run BrewMotion unit tests
+        run: node --test tests/brewmotion/*.test.mjs
+      - name: Verify Firebase preview configuration
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.BM_NEXT_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.BM_NEXT_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.BM_NEXT_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.BM_NEXT_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.BM_NEXT_FIREBASE_APP_ID }}
+        run: |
+          set -eu
+          test -n "$VITE_FIREBASE_API_KEY"
+          test -n "$VITE_FIREBASE_AUTH_DOMAIN"
+          test -n "$VITE_FIREBASE_STORAGE_BUCKET"
+          test -n "$VITE_FIREBASE_MESSAGING_SENDER_ID"
+          test -n "$VITE_FIREBASE_APP_ID"
+          test "brewmap-next" = "brewmap-next"
+      - name: Build login preview
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.BM_NEXT_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.BM_NEXT_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: brewmap-next
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.BM_NEXT_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.BM_NEXT_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.BM_NEXT_FIREBASE_APP_ID }}
+        run: npm run build
+      - name: Deploy to temporary Firebase Hosting preview channel
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: "${{ secrets.GITHUB_TOKEN }}"
+          firebaseServiceAccount: "${{ secrets.FIREBASE_SERVICE_ACCOUNT_BREWMAP_NEXT }}"
+          projectId: brewmap-next
+          channelId: galaxy-login-test
+          expires: 3d
