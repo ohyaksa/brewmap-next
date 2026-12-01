@@ -309,7 +309,7 @@ test("pre-start Host Cancel winner blocks Timer START with no Timer writes", asy
     (error) => error.code === "HOST_CANCEL_WON",
   );
   assert.equal(memory.lastWriteCount, 0);
-  assert.equal(memory.documents.size, 2);
+  assert.equal(memory.documents.size, 3); // Actor + parent Session + Gate
 });
 
 test("BrewSession logical ID is the physical Firestore document ID", async () => {
@@ -355,7 +355,10 @@ test("missing HostSessionGate fails closed instead of assuming OPEN", async () =
     (error) => error.code === "HOST_SESSION_GATE_UNAVAILABLE",
   );
   assert.equal(memory.lastWriteCount, 0);
-  assert.equal(memory.documents.size, 2); // Actor + parent Session until Host Cancel writer integration is verified", async () => {
+  assert.equal(memory.documents.size, 2); // Actor + parent Session
+});
+
+test("Timer START remains blocked until Host Cancel writer integration is verified", async () => {
   const { memory, service } = createFixture({ hostCancelGateIntegrationVerified: false });
   await assert.rejects(
     service.commitTransition({
@@ -367,5 +370,5 @@ test("missing HostSessionGate fails closed instead of assuming OPEN", async () =
     (error) => error.code === "HOST_CANCEL_GATE_WRITER_UNVERIFIED",
   );
   assert.equal(memory.lastWriteCount, 0);
-  assert.equal(memory.documents.size, 2);
+  assert.equal(memory.documents.size, 3); // Actor + parent Session + Gate
 });
