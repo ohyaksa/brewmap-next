@@ -125,8 +125,31 @@ async function seedSession(sessionId, ownerActorId = "actor-1") {
   await client.runTransaction(async (transaction) => {
     transaction.stageWrite({
       update: {
+        name: "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID +
+          "/documents/actors/" + ownerActorId,
+        fields: {
+          actor_id: { stringValue: ownerActorId },
+          actor_type: { stringValue: "person" },
+          display_name: { stringValue: "Worker Emulator Actor" },
+          status: { stringValue: "active" },
+          created_at: { timestampValue: new Date(nowMs).toISOString() },
+        },
+      },
+      currentDocument: { exists: false },
+    });
+    transaction.stageWrite({
+      update: {
         name: sessionPath,
-        fields: { owner_actor_id: { stringValue: ownerActorId } },
+        fields: {
+          brew_session_id: { stringValue: sessionId },
+          owner_actor_id: { stringValue: ownerActorId },
+          brew_type: { stringValue: "POUR_OVER" },
+          device_id: { nullValue: null },
+          plan_snapshot: { mapValue: { fields: {} } },
+          execution_events: { arrayValue: { values: [] } },
+          session_status: { stringValue: "PLANNED" },
+          created_at: { timestampValue: new Date(nowMs).toISOString() },
+        },
       },
       currentDocument: { exists: false },
     });
@@ -147,9 +170,6 @@ function createHandler() {
     resolveOwnerActorInTransaction: async ({ authUid }) => ({
       authUid, ownerUserId: "user-1", ownerActorId: "actor-1",
       lifecycleStatus: "ACTIVE", oneToOneVerified: true,
-    }),
-    resolveBrewSessionDocumentIdInTransaction: async ({ sessionId, ownerActorId }) => ({
-      mappingVerified: true, sessionId, brewSessionId: sessionId, documentId: sessionId, ownerActorId,
     }),
   });
 }
