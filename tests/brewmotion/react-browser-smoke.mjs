@@ -81,6 +81,8 @@ async function signInForBrowserSmoke(page) {
   await page.getByLabel("비밀번호").fill("test-password-123");
   await page.getByRole("button", { name: "이메일로 로그인" }).click();
   await page.getByRole("button", { name: "BrewMotion" }).waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "나의 커피 워크스페이스" }).waitFor({ state: "visible" });
+  await page.getByText("brewmap-smoke@example.test").waitFor({ state: "visible" });
 }
 
 try {
@@ -207,7 +209,15 @@ try {
   await desktop.getByRole("button", { name: "BrewMotion" }).waitFor({ state: "visible" });
   await desktop.getByRole("button", { name: "로그아웃" }).click();
   await desktop.getByRole("button", { name: "이메일로 로그인" }).waitFor({ state: "visible" });
+  await desktop.getByRole("heading", { name: "다시 만나서 반갑습니다." }).waitFor({ state: "visible" });
+  await desktop.getByText("brewmap-smoke@example.test").waitFor({ state: "hidden" });
   await desktop.screenshot({ path: "/tmp/brewmap-react-login-desktop.png", fullPage: true });
+
+  // Logout must persist across a full reload; protected workspace must not reappear.
+  await desktop.reload({ waitUntil: "networkidle" });
+  await desktop.getByRole("heading", { name: "다시 만나서 반갑습니다." }).waitFor({ state: "visible" });
+  assert.equal(await desktop.getByRole("button", { name: "로그아웃" }).count(), 0, "logout action must not remain visible after logout");
+  assert.equal(await desktop.getByRole("heading", { name: "나의 커피 워크스페이스" }).count(), 0, "protected workspace must not render after logout");
   assert.deepEqual(pageErrors, [], "React BrewMotion browser session must not throw uncaught errors");
   console.log(JSON.stringify({ desktopState, mobileState, reentryState, pageErrors, result: "PASS" }, null, 2));
 } finally {
