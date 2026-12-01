@@ -1,4 +1,5 @@
 import { createIndexedDbHostCreatePendingStore } from "./host-create-pending-store.mjs";
+import { assertFirebaseAuthUidDocumentId } from "../../database/src/user-account-actor-binding.mjs";
 
 /**
  * Firebase Modular SDK composition for the browser-local Host Create Pending Store.
@@ -24,10 +25,17 @@ export function createFirebaseAuthScopedHostCreatePendingStore({
     throw new TypeError("HOST_CREATE_FIREBASE_AUTH_INSTANCE_REQUIRED");
   }
 
-  const authUid = auth.currentUser?.uid;
-  if (typeof authUid !== "string" || authUid.length === 0) {
+  const currentUser = auth.currentUser;
+  if (!currentUser?.uid) {
     throw new Error("HOST_CREATE_FIREBASE_AUTH_NOT_READY");
   }
+  // Match the server-side Sidecar preflight exactly: the verified UID is used
+  // as the deterministic IdentityCrosswalk document ID, so Firestore
+  // single-segment / reserved-name constraints must be enforced here too.
+  const authUid = assertFirebaseAuthUidDocumentId(
+    currentUser.uid,
+    "HOST_CREATE_FIREBASE_AUTH_UID_INVALID",
+  );
 
   return createIndexedDbHostCreatePendingStore({
     indexedDBProvider,
