@@ -55,7 +55,8 @@ function makeAuthority(sessionId = "session-1") {
         sequence,
         type: request.command,
         serverConfirmedAtMs: now,
-        authority: "SERVER_CONFIRMED"
+        authority: "SERVER_CONFIRMED",
+        operationId: request.operationId
       };
       events.push(event);
       const result = {
