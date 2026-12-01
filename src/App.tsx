@@ -19,7 +19,7 @@ const pageCopy: Record<PageId, { title: string; description: string }> = {
 export default function App() {
   const [page, setPage] = useState<PageId>("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
-  const { user, loading, configured, logout } = useAuth();
+  const { user, loading, logout } = useAuth();
   const current = pageCopy[page];
 
   function navigate(value: string) {
