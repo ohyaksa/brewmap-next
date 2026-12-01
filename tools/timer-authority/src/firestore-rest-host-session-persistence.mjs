@@ -159,10 +159,10 @@ export function createFirestoreRestHostSessionPersistence({
         identity.lifecycleStatus !== "ACTIVE" ||
         identity.identityMappingVerified !== true ||
         identity.actorOwnershipVerified !== true ||
-        identity.actorStatusVerified !== true ||
         identity.oneToOneVerified !== true) {
       throw fail("OWNER_ACTOR_MAPPING_UNVERIFIED");
     }
+    if (identity.actorStatusVerified !== true) throw fail("ACTOR_STATUS_UNVERIFIED");
 
     // The composite resolver is the sole Actor Master reader. It verifies
     // actors/{actor_id}, actor_id, actor_type and exact status "active"
