@@ -84,22 +84,6 @@ function identityResolver({ tx, authUid }) {
   };
 }
 
-// Synthetic test-only policy stub. It is not evidence that "ACTIVE" is an approved persisted Actor.status token.
-function verifyTestActorStatus({ actorId, status }) {
-  return actorId === ACTOR_ID && status === "ACTIVE";
-}
-
-function sessionLocator({ tx, sessionId, ownerActorId }) {
-  if (!tx || ownerActorId !== ACTOR_ID) throw new Error("SYNTHETIC_SESSION_FIXTURE_MISMATCH");
-  return {
-    mappingVerified: true,
-    sessionId,
-    brewSessionId: sessionId,
-    documentId: sessionId,
-    ownerActorId,
-  };
-}
-
 function mapBrewSessionDraft({ sessionId, ownerActorId, sessionDraft }) {
   return {
     brew_session_id: sessionId,
@@ -155,8 +139,6 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
     databaseId: DATABASE_ID,
     getAuthenticatedUid,
     resolveOwnerActorInTransaction: identityResolver,
-    verifyActorStatus: verifyTestActorStatus,
-    resolveBrewSessionDocumentIdInTransaction: sessionLocator,
     mapBrewSessionDraft,
     validateBrewSessionRecord,
   });
@@ -167,7 +149,6 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
     databaseId: DATABASE_ID,
     getAuthenticatedUid,
     resolveOwnerActorInTransaction: identityResolver,
-    resolveBrewSessionDocumentIdInTransaction: sessionLocator,
     now: () => NOW_MS,
     hostCancelGateIntegrationVerified: true, // Emulator fixture only.
   });
@@ -269,8 +250,6 @@ function createAuthorities(client, sessionId, cancelOperationId) {
     databaseId: DATABASE_ID,
     getAuthenticatedUid,
     resolveOwnerActorInTransaction: identityResolver,
-    verifyActorStatus: verifyTestActorStatus,
-    resolveBrewSessionDocumentIdInTransaction: sessionLocator,
     mapBrewSessionDraft,
     validateBrewSessionRecord,
   });
@@ -280,7 +259,6 @@ function createAuthorities(client, sessionId, cancelOperationId) {
     databaseId: DATABASE_ID,
     getAuthenticatedUid,
     resolveOwnerActorInTransaction: identityResolver,
-    resolveBrewSessionDocumentIdInTransaction: sessionLocator,
     now: () => NOW_MS,
     hostCancelGateIntegrationVerified: true, // Emulator fixture only.
   });
@@ -522,18 +500,6 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
     databaseId: DATABASE_ID,
     getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
-    resolveBrewSessionDocumentIdInTransaction: async ({ tx, sessionId: logicalId, ownerActorId }) => {
-      if (!tx || logicalId !== sessionId || ownerActorId !== localActorId) {
-        throw new Error("LOCAL_ACTOR_SESSION_LOCATOR_FIXTURE_MISMATCH");
-      }
-      return {
-        mappingVerified: true,
-        sessionId: logicalId,
-        brewSessionId: logicalId,
-        documentId: sessionId,
-        ownerActorId
-      };
-    },
     mapBrewSessionDraft,
     validateBrewSessionRecord
   });
