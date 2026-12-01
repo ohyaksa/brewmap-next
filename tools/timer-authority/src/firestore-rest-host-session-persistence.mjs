@@ -106,8 +106,6 @@ export function createFirestoreRestHostSessionPersistence({
   databaseId = "(default)",
   getAuthenticatedUid,
   resolveOwnerActorInTransaction,
-  verifyActorStatus,
-  resolveBrewSessionDocumentIdInTransaction,
   mapBrewSessionDraft,
   validateBrewSessionRecord,
 } = {}) {
@@ -122,14 +120,6 @@ export function createFirestoreRestHostSessionPersistence({
   if (typeof resolveOwnerActorInTransaction !== "function") {
     throw new TypeError("APPROVED_OWNER_ACTOR_RESOLVER_REQUIRED");
   }
-  // BM-SDB Schema v1.1.0 declares Actor.status as a string without an approved token enum.
-  // Do not infer a persisted status token here; require a separately approved verifier.
-  if (typeof verifyActorStatus !== "function") {
-    throw new TypeError("APPROVED_ACTOR_STATUS_VERIFIER_REQUIRED");
-  }
-  if (typeof resolveBrewSessionDocumentIdInTransaction !== "function") {
-    throw new TypeError("APPROVED_BREW_SESSION_LOCATOR_REQUIRED");
-  }
   if (typeof mapBrewSessionDraft !== "function" ||
       typeof validateBrewSessionRecord !== "function") {
     throw new TypeError("APPROVED_BREW_SESSION_MAPPER_AND_VALIDATOR_REQUIRED");
@@ -140,8 +130,8 @@ export function createFirestoreRestHostSessionPersistence({
     databaseId,
   });
 
-  const sessionPath = (documentId) =>
-    "brew_sessions/" + requiredDocumentId(documentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
+  const sessionPath = (sessionId) =>
+    "brew_sessions/" + requiredDocumentId(sessionId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
 
   function requireTransaction(tx) {
     if (typeof tx?.getDocument !== "function" || typeof tx?.stageWrite !== "function") {
@@ -179,13 +169,9 @@ export function createFirestoreRestHostSessionPersistence({
         !["person", "organization", "system"].includes(actor.actorType)) {
       throw fail("ACTOR_MASTER_NOT_ACTIVE_OR_UNVERIFIED");
     }
-    let actorStatusApproved = false;
-    try {
-      actorStatusApproved = (await verifyActorStatus({ actorId, status: actor.status })) === true;
-    } catch {
-      actorStatusApproved = false;
-    }
-    if (!actorStatusApproved) throw fail("ACTOR_STATUS_UNVERIFIED");
+    // BM-00-DEC-20261201-001: only the approved persisted token "active"
+    // authorizes use. Missing, unknown, or "inactive" values fail closed.
+    if (actor.status !== "active") throw fail("ACTOR_STATUS_UNVERIFIED");
 
     return Object.freeze({
       authUid,
@@ -198,20 +184,12 @@ export function createFirestoreRestHostSessionPersistence({
   }
 
   async function resolveSessionDocument(tx, sessionId, identity) {
-    const logicalId = requiredText(sessionId, "SESSION_ID_REQUIRED");
-    const locator = await resolveBrewSessionDocumentIdInTransaction({
-      tx,
-      sessionId: logicalId,
-      ownerUserId: identity.ownerUserId,
-      ownerActorId: identity.ownerActorId,
-    });
-    if (!locator || locator.mappingVerified !== true ||
-        locator.sessionId !== logicalId ||
-        locator.brewSessionId !== logicalId ||
-        locator.ownerActorId !== identity.ownerActorId) {
-      throw fail("BREW_SESSION_LOCATOR_UNVERIFIED");
-    }
-    return requiredDocumentId(locator.documentId, "BREW_SESSION_DOCUMENT_ID_INVALID");
+    // BM-00-DEC-20261201-001: logical brew_session_id is the Firestore
+    // document ID. No alias, injected locator, or secondary mapping is used.
+    requireTransaction(tx);
+    const logicalId = requiredDocumentId(sessionId, "SESSION_ID_REQUIRED");
+    requiredDocumentId(identity?.ownerActorId, "OWNER_ACTOR_ID_REQUIRED");
+    return logicalId;
   }
 
   function assertMappedBrewSession(record, sessionId, ownerActorId) {
