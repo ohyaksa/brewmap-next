@@ -9,6 +9,9 @@ import { assertBrewSessionDocumentId } from "../../tools/timer-authority/src/bre
 import {
   createIndexedDbHostCreatePendingStore,
 } from "../../tools/host-session-client/src/host-create-pending-store.mjs";
+import {
+  createFirebaseAuthScopedHostCreatePendingStore,
+} from "../../tools/host-session-client/src/firebase-auth-pending-store.mjs";
 
 function clone(value) {
   return value === undefined ? undefined : structuredClone(value);
@@ -131,17 +134,26 @@ class FakeIndexedDB {
   }
 }
 
-function createStore({ indexedDBProvider = new FakeIndexedDB(), now = (() => {
-  let value = 1000;
-  return () => value++;
-})() } = {}) {
+function createStore({
+  indexedDBProvider = new FakeIndexedDB(),
+  authUid = "auth-user-a",
+  now = (() => {
+    let value = 1000;
+    return () => value++;
+  })(),
+} = {}) {
+  let currentAuthUid = authUid;
+  const store = createIndexedDbHostCreatePendingStore({
+    indexedDBProvider,
+    cryptoProvider: webcrypto,
+    authUid,
+    getAuthenticatedUid: () => currentAuthUid,
+    now,
+  });
   return {
     indexedDBProvider,
-    store: createIndexedDbHostCreatePendingStore({
-      indexedDBProvider,
-      cryptoProvider: webcrypto,
-      now,
-    }),
+    store,
+    setAuthenticatedUid(value) { currentAuthUid = value; },
   };
 }
 
@@ -213,6 +225,225 @@ test("Host Session ID issuer and Option A persistence use identical Firestore do
     assert.throws(() => validateFirestoreDocumentId(value));
     assert.throws(() => assertBrewSessionDocumentId(value));
   }
+});
+
+test("Firebase Auth composition binds the Pending Store to the settled currentUser UID", async () => {
+  const indexedDBProvider = new FakeIndexedDB();
+  const auth = { currentUser: null };
+  assert.throws(
+    () => createFirebaseAuthScopedHostCreatePendingStore({
+      auth,
+      indexedDBProvider,
+      cryptoProvider: webcrypto,
+    }),
+    /HOST_CREATE_FIREBASE_AUTH_NOT_READY/
+  );
+
+  auth.currentUser = { uid: "uid/with/slash" };
+  assert.throws(
+    () => createFirebaseAuthScopedHostCreatePendingStore({
+      auth,
+      indexedDBProvider,
+      cryptoProvider: webcrypto,
+    }),
+    /HOST_CREATE_FIREBASE_AUTH_UID_INVALID/
+  );
+
+  auth.currentUser = { uid: "firebase-user-a" };
+  const accountAStore = createFirebaseAuthScopedHostCreatePendingStore({
+    auth,
+    indexedDBProvider,
+    cryptoProvider: webcrypto,
+    now: () => 1000,
+  });
+  const prepared = await accountAStore.prepare({
+    sessionId: "bs_" + uuidA,
+    operationId: "op_" + uuidB,
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+  assert.equal(prepared.status, "CREATED");
+
+  // Firebase Auth switches the currentUser object; the old Store handle
+  // remains pinned to A and fails closed rather than reading through as B.
+  auth.currentUser = { uid: "firebase-user-b" };
+  await assert.rejects(
+    accountAStore.listRecoverable(),
+    /HOST_CREATE_AUTH_SCOPE_CHANGED/
+  );
+
+  const accountBStore = createFirebaseAuthScopedHostCreatePendingStore({
+    auth,
+    indexedDBProvider,
+    cryptoProvider: webcrypto,
+    now: () => 2000,
+  });
+  assert.equal(await accountBStore.get(prepared.record.sessionId), null);
+  assert.equal((await accountBStore.listRecoverable()).length, 0);
+
+  auth.currentUser = { uid: "firebase-user-a" };
+  const accountAAfterReauth = createFirebaseAuthScopedHostCreatePendingStore({
+    auth,
+    indexedDBProvider,
+    cryptoProvider: webcrypto,
+    now: () => 3000,
+  });
+  const recovered = await accountAAfterReauth.get(prepared.record.sessionId);
+  assert.equal(recovered.sessionId, prepared.record.sessionId);
+
+  await accountAStore.close();
+  await accountBStore.close();
+  await accountAAfterReauth.close();
+});
+
+test("Pending Store requires a live authenticated UID scope", () => {
+  const indexedDBProvider = new FakeIndexedDB();
+  assert.throws(
+    () => createIndexedDbHostCreatePendingStore({ indexedDBProvider }),
+    /HOST_CREATE_AUTH_UID_INVALID/
+  );
+  assert.throws(
+    () => createIndexedDbHostCreatePendingStore({ indexedDBProvider, authUid: "auth-user-a" }),
+    /HOST_CREATE_AUTH_UID_PROVIDER_REQUIRED/
+  );
+  assert.throws(
+    () => createIndexedDbHostCreatePendingStore({
+      indexedDBProvider,
+      authUid: "auth-user-a",
+      getAuthenticatedUid: () => null,
+    }),
+    /HOST_CREATE_AUTH_SCOPE_CHANGED/
+  );
+  assert.throws(
+    () => createIndexedDbHostCreatePendingStore({
+      indexedDBProvider,
+      authUid: "x".repeat(129),
+      getAuthenticatedUid: () => "x".repeat(129),
+    }),
+    /HOST_CREATE_AUTH_UID_INVALID/
+  );
+});
+
+test("Pending Store treats Auth UID as an opaque 1-128 character value, not a Firestore path", async () => {
+  const indexedDBProvider = new FakeIndexedDB();
+  const authUid = "uid/with/segments..";
+  const store = createIndexedDbHostCreatePendingStore({
+    indexedDBProvider,
+    cryptoProvider: webcrypto,
+    authUid,
+    getAuthenticatedUid: () => authUid,
+  });
+  const prepared = await store.prepare({
+    sessionId: "bs_" + uuidA,
+    operationId: "op_" + uuidB,
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+  assert.equal(prepared.status, "CREATED");
+  await store.close();
+});
+
+test("Pending Store namespaces records by Auth UID without persisting identity in payload", async () => {
+  const indexedDBProvider = new FakeIndexedDB();
+  const legacyRows = new Map([["legacy-session", {
+    sessionId: "legacy-session",
+    state: "PREPARED",
+  }]]);
+  indexedDBProvider.databases.set("brewmap-host-operations", {
+    version: 1,
+    stores: new Map([["pending_host_creates", legacyRows]]),
+  });
+
+  let currentAuthUid = "auth-user-a";
+  const accountA = createIndexedDbHostCreatePendingStore({
+    indexedDBProvider,
+    cryptoProvider: webcrypto,
+    authUid: "auth-user-a",
+    getAuthenticatedUid: () => currentAuthUid,
+  });
+  const preparedA = await accountA.prepare({
+    sessionId: "bs_" + uuidA,
+    operationId: "op_" + uuidB,
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+  assert.equal(preparedA.status, "CREATED");
+  assert.equal(Object.hasOwn(preparedA.record, "authUid"), false);
+  assert.equal(Object.hasOwn(preparedA.record, "ownerUserId"), false);
+  assert.equal(Object.hasOwn(preparedA.record.requestPayload, "authUid"), false);
+  assert.equal(Object.hasOwn(preparedA.record.requestPayload.sessionDraft, "authUid"), false);
+
+  const accountADatabaseName = [...indexedDBProvider.databases.keys()]
+    .find((name) => name.startsWith("brewmap-host-operations-v2-"));
+  assert.ok(accountADatabaseName);
+  assert.ok(!accountADatabaseName.includes("auth-user-a"));
+
+  currentAuthUid = "auth-user-b";
+  const accountB = createIndexedDbHostCreatePendingStore({
+    indexedDBProvider,
+    cryptoProvider: webcrypto,
+    authUid: "auth-user-b",
+    getAuthenticatedUid: () => currentAuthUid,
+  });
+  assert.equal(await accountB.get(preparedA.record.sessionId), null);
+  assert.equal((await accountB.listRecoverable()).length, 0);
+
+  const preparedB = await accountB.prepare({
+    sessionId: "bs_" + uuidC,
+    operationId: "op_" + uuidD,
+    sessionDraft: { brew_type: "AEROPRESS" },
+  });
+  assert.equal(preparedB.status, "CREATED");
+  assert.equal((await accountB.listRecoverable()).length, 1);
+
+  currentAuthUid = "auth-user-a";
+  const accountAAfterReload = createIndexedDbHostCreatePendingStore({
+    indexedDBProvider,
+    cryptoProvider: webcrypto,
+    authUid: "auth-user-a",
+    getAuthenticatedUid: () => currentAuthUid,
+  });
+  const recoveredA = await accountAAfterReload.listRecoverable();
+  assert.equal(recoveredA.length, 1);
+  assert.equal(recoveredA[0].sessionId, preparedA.record.sessionId);
+
+  // Legacy unscoped records remain untouched and are never auto-assigned to A or B.
+  assert.equal(legacyRows.size, 1);
+  assert.equal(legacyRows.has("legacy-session"), true);
+
+  await accountA.close();
+  await accountB.close();
+  await accountAAfterReload.close();
+});
+
+test("Pending Store invalidates stale handles on logout and account switch", async () => {
+  const { store, setAuthenticatedUid } = createStore();
+  const prepared = await store.prepare({
+    sessionId: "bs_" + uuidA,
+    operationId: "op_" + uuidB,
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+  await store.markSubmitted(prepared.record.sessionId);
+
+  setAuthenticatedUid(null);
+  await assert.rejects(store.get(prepared.record.sessionId), /HOST_CREATE_AUTH_SCOPE_CHANGED/);
+  await assert.rejects(store.listRecoverable(), /HOST_CREATE_AUTH_SCOPE_CHANGED/);
+  await assert.rejects(store.markSubmitted(prepared.record.sessionId), /HOST_CREATE_AUTH_SCOPE_CHANGED/);
+  await assert.rejects(store.markCommitted(prepared.record.sessionId, {
+    sessionId: prepared.record.sessionId,
+    gateStatus: "OPEN",
+    replay: false,
+  }), /HOST_CREATE_AUTH_SCOPE_CHANGED/);
+  await assert.rejects(store.prepare({
+    sessionId: "bs_" + uuidC,
+    operationId: "op_" + uuidD,
+    sessionDraft: { brew_type: "AEROPRESS" },
+  }), /HOST_CREATE_AUTH_SCOPE_CHANGED/);
+
+  setAuthenticatedUid("auth-user-b");
+  await assert.rejects(store.listRecoverable(), /HOST_CREATE_AUTH_SCOPE_CHANGED/);
+
+  // The same authenticated account can resume its own pending work after re-login.
+  setAuthenticatedUid("auth-user-a");
+  assert.equal((await store.listRecoverable()).length, 1);
+  await store.close();
 });
 
 test("Pending store persists PREPARED before exposing a recoverable request and supports state transitions", async () => {
@@ -315,6 +546,8 @@ test("Pending store survives store recreation and lists PREPARED / SUBMITTED for
   const restarted = createIndexedDbHostCreatePendingStore({
     indexedDBProvider,
     cryptoProvider: webcrypto,
+    authUid: "auth-user-a",
+    getAuthenticatedUid: () => "auth-user-a",
     now: () => 2000,
   });
   const recoverable = await restarted.listRecoverable();
@@ -331,6 +564,8 @@ test("Pending recovery fails closed when the stored request fingerprint is corru
   const store = createIndexedDbHostCreatePendingStore({
     indexedDBProvider,
     cryptoProvider: webcrypto,
+    authUid: "auth-user-a",
+    getAuthenticatedUid: () => "auth-user-a",
     now: () => 1000,
   });
   const prepared = await store.prepare({
@@ -338,8 +573,12 @@ test("Pending recovery fails closed when the stored request fingerprint is corru
     operationId: "op_" + uuidB,
     sessionDraft: { brew_type: "POUR_OVER" },
   });
+  const scopedDatabaseName = [...indexedDBProvider.databases.keys()]
+    .find((name) => name.startsWith("brewmap-host-operations-v2-"));
+  assert.ok(scopedDatabaseName);
+  assert.ok(!scopedDatabaseName.includes("auth-user-a"));
   const rows = indexedDBProvider.databases
-    .get("brewmap-host-operations")
+    .get(scopedDatabaseName)
     .stores.get("pending_host_creates");
   const corrupted = clone(rows.get(prepared.record.sessionId));
   corrupted.requestPayload.sessionDraft.brew_type = "AEROPRESS";
@@ -368,6 +607,8 @@ test("Pending store rejects owner injection, non-JSON payloads and unavailable f
   const noCryptoStore = createIndexedDbHostCreatePendingStore({
     indexedDBProvider: new FakeIndexedDB(),
     cryptoProvider: {},
+    authUid: "auth-user-a",
+    getAuthenticatedUid: () => "auth-user-a",
     now: () => 1000,
   });
   await assert.rejects(noCryptoStore.prepare({
