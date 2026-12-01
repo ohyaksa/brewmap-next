@@ -82,7 +82,7 @@ async function signInForBrowserSmoke(page) {
   await page.getByRole("button", { name: "이메일로 로그인" }).click();
   await page.getByRole("button", { name: "BrewMotion" }).waitFor({ state: "visible" });
   await page.getByRole("heading", { name: "나의 커피 워크스페이스" }).waitFor({ state: "visible" });
-  await page.getByText("brewmap-smoke@example.test").waitFor({ state: "visible" });
+  await page.waitForFunction(() => document.querySelector(".account-email")?.textContent?.trim() === "brewmap-smoke@example.test");
 }
 
 try {
@@ -210,7 +210,7 @@ try {
   await desktop.getByRole("button", { name: "로그아웃" }).click();
   await desktop.getByRole("button", { name: "이메일로 로그인" }).waitFor({ state: "visible" });
   await desktop.getByRole("heading", { name: "다시 만나서 반갑습니다." }).waitFor({ state: "visible" });
-  await desktop.getByText("brewmap-smoke@example.test").waitFor({ state: "hidden" });
+  await desktop.waitForFunction(() => !document.querySelector(".account-email"));
   await desktop.screenshot({ path: "/tmp/brewmap-react-login-desktop.png", fullPage: true });
 
   // Logout must persist across a full reload; protected workspace must not reappear.
