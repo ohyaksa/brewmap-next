@@ -162,6 +162,7 @@ test("Valid Auth UID enters one transaction and preserves the composite Actor pr
   assert.equal(resolved.result.oneToOneVerified, true);
   assert.equal(resolved.result.identityMappingVerified, true);
   assert.equal(resolved.result.actorOwnershipVerified, true);
+  assert.equal(resolved.result.actorStatusVerified, true);
   assert.equal(counters.transactionEntryCount, 1);
   assert.equal(counters.writeCount, 0);
   assert.equal(writes.length, 0);
@@ -553,6 +554,7 @@ test("HostSession resolver uses deterministic Sidecar document IDs inside the ca
     lifecycleStatus: "ACTIVE",
     identityMappingVerified: true,
     actorOwnershipVerified: true,
+    actorStatusVerified: true,
     oneToOneVerified: true
   });
   assert.deepEqual(pointReads.slice(0, 2), [crosswalkPath, accountPath]);
