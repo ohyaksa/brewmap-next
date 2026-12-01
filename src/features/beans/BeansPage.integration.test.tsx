@@ -70,7 +70,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
   it("blocks BeanMaster writes until the first BeanMaster read has settled", async () => {
     const pending = deferred<Array<typeof bean>>();
     const repository = makeRepository({ listBeans: vi.fn(() => pending.promise) });
-    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     const save = screen.getByRole("button", { name: "원두 마스터 저장" });
     expect(save).toHaveProperty("disabled", true);
     pending.resolve([]);
@@ -84,7 +84,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
       listLots: vi.fn(() => pendingLots.promise),
       listPurchases: vi.fn(async () => [])
     });
-    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button", { name: /Ethiopia Guji/ }));
     const save = screen.getByRole("button", { name: "구매 이력 저장" });
     expect(save).toHaveProperty("disabled", true);
@@ -93,13 +93,13 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
   });
 
   it("blocks BeanMaster writes when authentication/owner repository is unavailable", () => {
-    render(<BeansPage repository={null} repositoryLoading={false} repositoryError="" />);
+    render(<BeansPage repository={null} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     expect(screen.getByRole("button", { name: "원두 마스터 저장" })).toHaveProperty("disabled", true);
   });
 
   it("keeps BeanMaster input and validation, then writes and lists the saved bean", async () => {
     const repository = makeRepository();
-    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     await waitFor(() => expect(screen.getByRole("button", { name: "원두 마스터 저장" })).toHaveProperty("disabled", false));
 
     fireEvent.change(screen.getByLabelText(/원두명/), { target: { value: "Ethiopia Guji" } });
@@ -120,7 +120,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
       listLots: vi.fn(async () => [lot]),
       createPurchase: vi.fn(async (input: Omit<PurchaseRecordView, "id">, _operationId: string): Promise<PurchaseRecordView> => ({ ...input, id: "purchase-created" }))
     });
-    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
 
     const beanButton = await screen.findByRole("button", { name: /Ethiopia Guji/ });
     fireEvent.click(beanButton);
@@ -150,7 +150,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
         return { ...bean, ...input, id: "bean-created" };
       })
     });
-    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     await waitFor(() => expect(screen.getByRole("button", { name: "원두 마스터 저장" })).toHaveProperty("disabled", false));
     fireEvent.change(screen.getByLabelText(/원두명/), { target: { value: "Retry Bean" } });
     fireEvent.click(screen.getByRole("button", { name: "원두 마스터 저장" }));
@@ -170,7 +170,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
         return { ...bean, ...input, id: "bean-created" };
       })
     });
-    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     await waitFor(() => expect(screen.getByRole("button", { name: "원두 마스터 저장" })).toHaveProperty("disabled", false));
     fireEvent.change(screen.getByLabelText(/원두명/), { target: { value: "Retry Bean" } });
     fireEvent.click(screen.getByRole("button", { name: "원두 마스터 저장" }));
@@ -197,7 +197,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
         return { ...input, id: "purchase-created" };
       })
     });
-    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button", { name: /Ethiopia Guji/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: "구매 이력 저장" })).toHaveProperty("disabled", false));
     fireEvent.change(screen.getByLabelText(/구매량/), { target: { value: "250" } });
@@ -220,7 +220,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
       listBeans: vi.fn(async () => [bean]),
       createPurchase: vi.fn(async (input: Omit<PurchaseRecordView, "id">, _operationId: string): Promise<PurchaseRecordView> => ({ ...input, id: "purchase-created" }))
     });
-    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button", { name: /Ethiopia Guji/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: "구매 이력 저장" })).toHaveProperty("disabled", false));
     fireEvent.change(screen.getByLabelText(/구매 가격/), { target: { value: "1200" } });
@@ -247,7 +247,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
         return { ...input, id: "purchase-created" };
       })
     });
-    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button", { name: /Ethiopia Guji/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: "구매 이력 저장" })).toHaveProperty("disabled", false));
     fireEvent.change(screen.getByLabelText(/구매량/), { target: { value: "250" } });
