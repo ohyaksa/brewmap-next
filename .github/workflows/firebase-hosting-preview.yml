@@ -102,7 +102,7 @@ jobs:
 
           PREVIEW_URL="$(grep -Eo 'https://[^[:space:]]+' /tmp/firebase-hosting-preview.log \
             | sed 's/[),]$//' \
-            | grep -E '(web\\.app|firebaseapp\\.com)' \
+            | grep -E '(web\.app|firebaseapp\.com)' \
             | tail -n 1 || true)"
           test -n "$PREVIEW_URL"
           echo "preview_url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
