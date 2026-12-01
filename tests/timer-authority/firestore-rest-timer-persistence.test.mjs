@@ -121,7 +121,7 @@ function createFixture({
   });
   if (includeGate) {
   // Host/BrewSession initialization owns creation of the initial OPEN Gate.
-    memory.seed("brew_sessions/" + sessionDocumentId + "/host_session_gate/current", {
+    memory.seed("brew_sessions/session-1/host_session_gate/current", {
       extension_id: "BM-SDB-RAE",
       extension_version: "1.0.0",
       brew_session_id: "session-1",
