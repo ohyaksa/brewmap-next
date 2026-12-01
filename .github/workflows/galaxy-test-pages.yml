@@ -52,6 +52,10 @@ jobs:
             echo "Deployment stopped. Configure the BrewMap Next test Firebase web-app values as repository Actions secrets."
             exit 1
           fi
+          if [ "$VITE_FIREBASE_PROJECT_ID" != "brewmap-next" ]; then
+            echo "::error::Refusing deployment: VITE_FIREBASE_PROJECT_ID must be the isolated brewmap-next test project."
+            exit 1
+          fi
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
