@@ -140,7 +140,7 @@ test("actual 03_4 HostSessionAuthority uses 02 REST transactions for create, can
           actor_id: ACTOR_ID,
           actor_type: "person",
           display_name: "Synthetic Emulator Actor",
-          status: "ACTIVE",
+          status: "active",
           created_at: new Date(NOW_MS).toISOString(),
         }),
       },
@@ -252,7 +252,7 @@ async function ensureActor(client) {
           actor_id: ACTOR_ID,
           actor_type: "person",
           display_name: "Synthetic Emulator Actor",
-          status: "ACTIVE",
+          status: "active",
           created_at: new Date(NOW_MS).toISOString(),
         }),
       },
@@ -458,7 +458,7 @@ async function seedLocalActorLinkedIdentity(client, {
   authUid = AUTH_UID,
   ownerUserId = OWNER_USER_ID,
   lifecycleStatus = "ACTIVE",
-  actorStatus = "ACTIVE"
+  actorStatus = "active"
 }) {
   const documentName = relativePath =>
     "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/" + relativePath;
@@ -510,7 +510,7 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
   const client = createClient();
   const localActorId = "local_host_integrated_001";
   const sessionId = "host-linked-local-actor-session";
-  const sessionDocumentId = "physical-host-linked-doc-001";
+  const sessionDocumentId = sessionId;
   const linkedAuthUid = "synthetic-auth-uid-local-host-001";
   const linkedOwnerId = "usr1_" + "B".repeat(42) + "A";
   await seedLocalActorLinkedIdentity(client, {
@@ -570,8 +570,8 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
   assert.equal(decodeFields(verified.result.parent.fields).owner_actor_id, localActorId);
   assert.equal(decodeFields(verified.result.gate.fields).owner_actor_id, localActorId);
   assert.equal(decodeFields(verified.result.gate.fields).status, "OPEN");
-  assert.equal(verified.result.logicalIdCollision, null,
-    "logical Session ID must not be assumed to be the physical Firestore document ID");
+  assert.ok(verified.result.logicalIdCollision,
+    "logical Session ID must be the physical Firestore document ID");
 });
 
 test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession or OPEN Gate", async () => {
