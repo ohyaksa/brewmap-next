@@ -31,7 +31,7 @@ The following are source-backed findings from the inspected repository revisions
 
 **Historical finding at proposal authoring:** authoritative Host Manual Start ID issuance and durable client-side retry state were not implemented in the source inspected at that time. The current implementation status is recorded in Section 13; this historical source finding is not the current repository status.
 
-## 3. Responsibility boundary — recommended
+## 3. Approved responsibility boundary
 
 ### 3.1 Issuer
 
