@@ -246,7 +246,7 @@ test("same Operation ID and same request returns exact original result before se
   assert.deepEqual(replay, first);
   assert.equal(memory.lastWriteCount, 0);
   assert.equal(writesAfterFirst, 4);
-  assert.equal(memory.documents.size, 4 + 1); // parent Session + Gate + Head + Event + Operation
+  assert.equal(memory.documents.size, 4 + 2); // Actor + parent Session + Gate + Head + Event + Operation
 });
 
 test("same Operation ID with a different request is rejected without writes", async () => {
@@ -280,7 +280,7 @@ test("non-unique Actor mapping fails closed before any Timer write", async () =>
     }),
     (error) => error.code === "OWNER_ACTOR_MAPPING_UNVERIFIED",
   );
-  assert.equal(memory.documents.size, 2);
+  assert.equal(memory.documents.size, 3); // Actor + parent Session + Gate
 });
 
 test("pre-start Host Cancel winner blocks Timer START with no Timer writes", async () => {
@@ -355,10 +355,7 @@ test("missing HostSessionGate fails closed instead of assuming OPEN", async () =
     (error) => error.code === "HOST_SESSION_GATE_UNAVAILABLE",
   );
   assert.equal(memory.lastWriteCount, 0);
-  assert.equal(memory.documents.size, 1);
-});
-
-test("Timer START remains blocked until Host Cancel writer integration is verified", async () => {
+  assert.equal(memory.documents.size, 2); // Actor + parent Session until Host Cancel writer integration is verified", async () => {
   const { memory, service } = createFixture({ hostCancelGateIntegrationVerified: false });
   await assert.rejects(
     service.commitTransition({
