@@ -346,10 +346,11 @@ test("Host Create HTTP route commits BrewSession and OPEN Gate atomically and su
   assert.equal(Object.hasOwn(createdBody, "sessionDocumentId"), false);
 
   const client = createEmulatorRestClient();
-  const readBack = await client.runTransaction(async (transaction) => ({
+  const readBackRun = await client.runTransaction(async (transaction) => ({
     parent: await transaction.getDocument({ documentPath: "brew_sessions/" + sessionId }),
     gate: await transaction.getDocument({ documentPath: "brew_sessions/" + sessionId + "/host_session_gate/current" }),
   }));
+  const readBack = readBackRun.result;
   assert.ok(readBack.parent);
   assert.ok(readBack.gate);
   assert.equal(readBack.parent.fields.brew_session_id.stringValue, sessionId);
