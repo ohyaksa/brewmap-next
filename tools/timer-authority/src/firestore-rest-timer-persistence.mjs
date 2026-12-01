@@ -416,7 +416,6 @@ export function createFirestoreRestTimerPersistence({
   databaseId = "(default)",
   getAuthenticatedUid,
   resolveOwnerActorInTransaction,
-  resolveBrewSessionDocumentIdInTransaction,
   now = () => Date.now(),
   hostCancelGateIntegrationVerified = false,
 } = {}) {
@@ -427,10 +426,6 @@ export function createFirestoreRestTimerPersistence({
   if (typeof resolveOwnerActorInTransaction !== "function") {
     throw new TypeError("OWNER_ACTOR_TRANSACTION_RESOLVER_REQUIRED");
   }
-  if (typeof resolveBrewSessionDocumentIdInTransaction !== "function") {
-    throw new TypeError("BREW_SESSION_DOCUMENT_LOCATOR_REQUIRED");
-  }
-
   const sessionPath = (sessionDocumentId) =>
     "brew_sessions/" + requiredDocumentId(sessionDocumentId, "BREW_SESSION_DOCUMENT_ID_REQUIRED");
   const headPath = (sessionDocumentId) => sessionPath(sessionDocumentId) + "/timer_lifecycle/current";
@@ -464,27 +459,32 @@ export function createFirestoreRestTimerPersistence({
       throw fail("OWNER_ACTOR_MAPPING_UNVERIFIED");
     }
 
-    const locator = await resolveBrewSessionDocumentIdInTransaction({
-      tx,
-      sessionId,
-      ownerUserId: identity.ownerUserId,
-      ownerActorId: identity.ownerActorId,
-    });
-    if (!locator || locator.mappingVerified !== true ||
-        locator.sessionId !== sessionId ||
-        locator.brewSessionId !== sessionId ||
-        locator.ownerActorId !== identity.ownerActorId ||
-        typeof locator.documentId !== "string" || !locator.documentId ||
-        locator.documentId === "." || locator.documentId === ".." ||
-        locator.documentId.includes("/")) {
-      throw fail("BREW_SESSION_LOCATOR_UNVERIFIED");
+    // BM-00-DEC-20261201-001: verify the canonical Actor Master document.
+    const actorId = requiredDocumentId(identity.ownerActorId, "ACTOR_ID_INVALID");
+    const actorDocument = await tx.getDocument({ documentPath: "actors/" + actorId });
+    if (!actorDocument) throw fail("ACTOR_MASTER_NOT_FOUND");
+    const actorFieldsValue = documentFields(actorDocument);
+    const actorDocumentId = actorDocument.name.split("/documents/").at(-1);
+    if (actorDocumentId !== "actors/" + actorId ||
+        actorFieldsValue.actor_id !== actorId ||
+        !["person", "organization", "system"].includes(actorFieldsValue.actor_type)) {
+      throw fail("ACTOR_MASTER_NOT_ACTIVE_OR_UNVERIFIED");
     }
+    // The approved application policy is the exact persisted token "active".
+    // Missing, unknown, and "inactive" values fail closed.
+    if (actorFieldsValue.status !== "active") throw fail("ACTOR_STATUS_UNVERIFIED");
+
+    // Logical BrewSession ID is also its physical Firestore document ID.
+    const logicalSessionId = requiredDocumentId(sessionId, "SESSION_ID_REQUIRED");
     const sessionDocument = await tx.getDocument({
-      documentPath: sessionPath(locator.documentId),
+      documentPath: sessionPath(logicalSessionId),
     });
     if (!sessionDocument) throw fail("BREW_SESSION_NOT_FOUND");
     const sessionFields = documentFields(sessionDocument);
-    if (sessionFields.owner_actor_id !== identity.ownerActorId) {
+    const sessionDocumentId = sessionDocument.name.split("/documents/").at(-1);
+    if (sessionDocumentId !== "brew_sessions/" + logicalSessionId ||
+        sessionFields.brew_session_id !== logicalSessionId ||
+        sessionFields.owner_actor_id !== identity.ownerActorId) {
       throw fail("SESSION_ACCESS_DENIED");
     }
     return Object.freeze({
@@ -492,7 +492,7 @@ export function createFirestoreRestTimerPersistence({
       ownerUserId: identity.ownerUserId,
       ownerActorId: identity.ownerActorId,
       sessionDocument,
-      sessionDocumentId: locator.documentId,
+      sessionDocumentId: logicalSessionId,
     });
   }
 
