@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { validateManualRecipeInput, validateRecipeInput, type RecipeInput } from "./recipeValidation";
 import type { RecipeView, RecipeVersionView, Slice1ScreenRepository } from "../slice1/slice1Types";
+import type { Slice1PendingOperationRecord, Slice1PendingOperationStore } from "../slice1/slice1-pending-operation-store";
 type ManualRecipeInput = Omit<RecipeInput,"name">;
-type Props = { repository:Slice1ScreenRepository|null; repositoryLoading:boolean; repositoryError:string };
+type RecipePendingRecord = Slice1PendingOperationRecord & { request:Extract<Slice1PendingOperationRecord["request"],{kind:"recipe.create"|"recipe.version.append"}> };
+type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1PendingOperationStore|null; repositoryLoading:boolean; repositoryError:string };
 const emptyInput:RecipeInput={name:"",brewMethod:"",doseG:"15",contactWaterG:"225",bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""};
 const emptyManualInput:ManualRecipeInput={brewMethod:"",doseG:"15",contactWaterG:"225",bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""};
 const numberLabel=(value:string,unit:string)=>value?value+" "+unit:"—";
 
-export default function RecipesPage({repository,repositoryLoading,repositoryError}:Props) {
+export default function RecipesPage({repository,pendingStore,repositoryLoading,repositoryError}:Props) {
  const [recipes,setRecipes]=useState<RecipeView[]>([]);
  const [selectedId,setSelectedId]=useState("");
  const [mode,setMode]=useState<"saved"|"manual">("saved");
@@ -21,8 +23,11 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
  const [saving,setSaving]=useState(false);
  const [loadedRepository,setLoadedRepository]=useState<Slice1ScreenRepository|null>(null);
  const [pendingOperation,setPendingOperation]=useState(false);
+ const [pendingStoreReady,setPendingStoreReady]=useState(false);
+ const [pendingStoreError,setPendingStoreError]=useState("");
+ const [pendingRecords,setPendingRecords]=useState<RecipePendingRecord[]>([]);
  const saveLock=useRef(false);
- const operationIntent=useRef<{fingerprint:string;operationId:string;parentId:string;input:RecipeInput}|null>(null);
+ const operationIntent=useRef<{fingerprint:string;operationId:string;parentId:string;input:RecipeInput;publishedAt:string;requestFingerprint:string}|null>(null);
  const [loadError,setLoadError]=useState("");
  const recipesReady=Boolean(repository&&loadedRepository===repository&&!loading);
  const selected=recipes.find((recipe)=>recipe.id===selectedId);
@@ -45,9 +50,41 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
   return ()=>{active=false;};
  },[repository]);
 
- function beginNew(){operationIntent.current=null;setEditing(true);setSelectedId("");setForm(emptyInput);setError("");}
+ useEffect(()=>{
+  let active=true;
+  setPendingStoreReady(false);setPendingStoreError("");
+  if(!repository||!pendingStore){setPendingRecords([]);return;}
+  pendingStore.listRecoverable().then((rows)=>{
+   if(!active)return;
+   setPendingRecords(rows.filter((row)=>row.request.kind==="recipe.create"||row.request.kind==="recipe.version.append") as RecipePendingRecord[]);
+   setPendingStoreReady(true);
+  }).catch((reason:unknown)=>{
+   if(!active)return;
+   setPendingStoreError(reason instanceof Error?reason.message:"이전 레시피 요청을 복구하지 못했습니다. 안전을 위해 신규 저장을 차단했습니다.");
+   setPendingStoreReady(false);
+  });
+  return ()=>{active=false;};
+ },[repository,pendingStore]);
+
+ function restorePendingRecipe(record:RecipePendingRecord){
+  const request=record.request;
+  const parentId=request.kind==="recipe.version.append"?request.parentId:"";
+  const input={...request.input};
+  operationIntent.current={
+   fingerprint:JSON.stringify({parentId:parentId||null,form:input}),
+   operationId:record.operationId,
+   parentId,
+   input,
+   publishedAt:request.publishedAt,
+   requestFingerprint:record.requestFingerprint
+  };
+  setSelectedId(parentId);setForm(input);setMode("saved");setEditing(true);setPendingOperation(true);
+  setError("이전에 중단된 레시피 저장 요청을 복원했습니다. 저장을 누르면 같은 요청 ID와 원래 내용으로 결과를 확인합니다.");
+ }
+
+ function beginNew(){if(pendingRecords.length>0)return;operationIntent.current=null;setEditing(true);setSelectedId("");setForm(emptyInput);setError("");}
  function beginVersion(recipe:RecipeView){
-  if(pendingOperation)return;
+  if(pendingOperation||pendingRecords.length>0)return;
   const current=recipe.versions?.[recipe.versions.length-1];
   if(!current){setSelectedId(recipe.id);setEditing(false);setError("이 레시피에는 RecipeVersion이 없습니다. 데이터 정합성을 확인해야 합니다.");return;}
   operationIntent.current=null;
@@ -57,34 +94,56 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
   event.preventDefault();
   if(saveLock.current)return;
   if(!recipesReady||repositoryLoading){setError("레시피 최초 조회가 끝난 뒤 저장할 수 있습니다.");return;}
+  if(!pendingStore||!pendingStoreReady){setError("복구 저장소가 준비되지 않았습니다. 신규 저장을 차단했습니다.");return;}
+  if(pendingRecords.length>0&&!operationIntent.current){setError("먼저 미확정 레시피 저장 요청 중 하나를 복원해 처리해 주세요.");return;}
   const validation=validateRecipeInput(form);
   if(validation){setError(validation);return;}
   if(!repository){setError("인증 및 소유자 확인이 완료되어야 저장할 수 있습니다.");return;}
-  saveLock.current=true;setSaving(true);setError("");
   const fingerprint=JSON.stringify({parentId:selectedId||null,form});
   if(operationIntent.current&&operationIntent.current.fingerprint!==fingerprint){
    setError("이전 레시피 저장 요청의 결과가 아직 확인되지 않았습니다. 원래 입력을 복원한 뒤 동일 요청을 재시도해 주세요.");
-   saveLock.current=false;setSaving(false);
    return;
   }
-  if(!operationIntent.current){
-   operationIntent.current={fingerprint,operationId:crypto.randomUUID(),parentId:selectedId,input:{...form}};
-  }
-  const operationId=operationIntent.current.operationId;
+  saveLock.current=true;setSaving(true);setError("");
   try{
-   if(selectedId){
-    const version:RecipeVersionView=await repository.appendRecipeVersion(selectedId,form,operationId);
-    setRecipes((current)=>current.map((recipe)=>recipe.id===selectedId
+   if(!operationIntent.current){
+    const operationId=crypto.randomUUID();
+    const publishedAt=new Date().toISOString();
+    const parentId=selectedId;
+    const request=parentId
+      ?{kind:"recipe.version.append" as const,parentId,input:{...form},publishedAt}
+      :{kind:"recipe.create" as const,input:{...form},publishedAt};
+    const prepared=await pendingStore.prepare(operationId,request);
+    operationIntent.current={
+     fingerprint:JSON.stringify({parentId:parentId||null,form:prepared.record.request.input}),
+     operationId,
+     parentId,
+     input:{...prepared.record.request.input},
+     publishedAt:prepared.record.request.publishedAt,
+     requestFingerprint:prepared.record.requestFingerprint
+    };
+   }
+   const intent=operationIntent.current;
+   if(!intent)throw new Error("SLICE1_PENDING_INTENT_MISSING");
+   setPendingOperation(true);
+   await pendingStore.markSubmitted(intent.operationId,intent.requestFingerprint);
+   if(intent.parentId){
+    const version:RecipeVersionView=await repository.appendRecipeVersion(intent.parentId,intent.input,intent.operationId,intent.publishedAt);
+    setRecipes((current)=>current.map((recipe)=>recipe.id===intent.parentId
       ?{...recipe,versions:[...recipe.versions,version]}
       :recipe));
    }else{
-    const recipe=await repository.createRecipe(form,operationId);
+    const recipe=await repository.createRecipe(intent.input,intent.operationId,intent.publishedAt);
     setRecipes((current)=>[...current,recipe]);setSelectedId(recipe.id);
    }
+   await pendingStore.remove(intent.operationId,intent.requestFingerprint);
+   setPendingRecords((current)=>current.filter((row)=>row.operationId!==intent.operationId));
    operationIntent.current=null;setPendingOperation(false);
    setEditing(false);setError("");
-  }catch(reason){setPendingOperation(true);setError(reason instanceof Error?reason.message:"레시피 저장에 실패했습니다.");}
-  finally{saveLock.current=false;setSaving(false);}
+  }catch(reason){
+   setPendingOperation(Boolean(operationIntent.current));
+   setError(reason instanceof Error?reason.message:"레시피 저장 결과를 확인하지 못했습니다. 동일 요청을 다시 시도해 주세요.");
+  }finally{saveLock.current=false;setSaving(false);}
  }
  function update<K extends keyof RecipeInput>(key:K,value:RecipeInput[K]){
   setForm((current)=>({...current,[key]:value}));
@@ -126,6 +185,17 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
   </div>
   {(repositoryLoading||loading)&&<p className="form-guidance" role="status">레시피 데이터를 불러오는 중입니다.</p>}
   {(repositoryError||loadError)&&<p className="form-error" role="alert">{repositoryError||loadError}</p>}
+  {pendingStoreError&&<p className="form-error" role="alert">{pendingStoreError}</p>}
+  {!pendingStoreReady&&repository&&<p className="form-guidance" role="status">이전 저장 요청 복구 상태를 확인하는 중입니다.</p>}
+  {pendingRecords.length>0&&<div className="form-guidance" role="status">
+   <strong>미확정 레시피 저장 요청 {pendingRecords.length}건</strong>
+   <p>이전 요청의 서버 저장 여부가 확인되지 않았습니다. 요청을 복원해 같은 ID·같은 입력으로 결과를 확인하세요.</p>
+   {pendingRecords.map((row)=>{
+    const label=row.request.kind==="recipe.create"?"새 레시피":"레시피 버전";
+    const name=row.request.input.name;
+    return <button type="button" className="secondary-action" key={row.operationId} disabled={saving} onClick={()=>restorePendingRecipe(row)}>요청 복원: {name} · {label} · {new Date(row.createdAtMs).toLocaleString("ko-KR")}</button>;
+   })}
+  </div>}
   <div className="recipe-tabs" aria-label="레시피 유형 선택">
    <button type="button" disabled={pendingOperation} className={mode==="saved"?"active":""} aria-pressed={mode==="saved"} onClick={()=>{operationIntent.current=null;setMode("saved");setEditing(false);}}>저장 레시피</button>
    <button type="button" disabled={pendingOperation} className={mode==="manual"?"active":""} aria-pressed={mode==="manual"} onClick={()=>{operationIntent.current=null;setMode("manual");setEditing(false);}}>일회성 Manual Recipe</button>
@@ -133,7 +203,7 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
   {mode==="saved"?<div className="recipe-layout">
    <section className="data-panel">
     <div className="panel-heading"><div><p className="eyebrow">SAVED RECIPES</p><h2>나의 레시피</h2></div><span className="count-pill">{recipes.length}개 · {totalVersions} 버전</span></div>
-    <button type="button" className="primary-action full-action" onClick={beginNew} disabled={!repository||repositoryLoading||!recipesReady||pendingOperation}>＋ 새 레시피 등록</button>
+    <button type="button" className="primary-action full-action" onClick={beginNew} disabled={!repository||!pendingStore||!pendingStoreReady||repositoryLoading||!recipesReady||pendingOperation||pendingRecords.length>0}>＋ 새 레시피 등록</button>
     {recipes.length===0?<p className="empty-state large">저장된 레시피가 없습니다. 인증 후 새 레시피를 등록할 수 있습니다.</p>:
      <div className="record-list">{recipes.map((recipe)=>{
       const current=recipe.versions?.[recipe.versions.length-1];
@@ -160,7 +230,7 @@ export default function RecipesPage({repository,repositoryLoading,repositoryErro
      {error&&<p className="form-error" role="alert">{error}</p>}
      <div className="form-actions">
      {pendingOperation&&operationIntent.current&&operationIntent.current.fingerprint!==JSON.stringify({parentId:selectedId||null,form})&&<button type="button" className="secondary-action" onClick={()=>{const intent=operationIntent.current!;setSelectedId(intent.parentId);setForm({...intent.input});setEditing(true);setMode("saved");setError("");}}>이전 레시피 요청 입력 복원</button>}
-     <button type="button" className="secondary-action" disabled={pendingOperation} onClick={()=>{operationIntent.current=null;setEditing(false);}}>취소</button><button className="primary-action" disabled={!repository||saving||repositoryLoading||!recipesReady}>{saving?"저장 중…":selectedId?"새 RecipeVersion 발행":"레시피 저장 및 v1 발행"}</button></div>
+     <button type="button" className="secondary-action" disabled={pendingOperation} onClick={()=>{operationIntent.current=null;setEditing(false);}}>취소</button><button className="primary-action" disabled={!repository||!pendingStore||!pendingStoreReady||saving||repositoryLoading||!recipesReady||pendingRecords.length>0&&!pendingOperation}>{saving?"저장 중…":pendingOperation?"동일 레시피 요청 결과 확인":selectedId?"새 RecipeVersion 발행":"레시피 저장 및 v1 발행"}</button></div>
     </form>
    </section>}
   </div>:<section className="data-panel manual-panel">
