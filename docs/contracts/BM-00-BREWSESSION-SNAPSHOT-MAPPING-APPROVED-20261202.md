@@ -20,7 +20,7 @@
 
 The Host Create input is limited to the existing Session-domain fields:
 - Required: `brew_type`, `device_id`, `plan_snapshot`.
-- Optional existing references, copied only when supplied: `recipe_version_id`, `blend_profile_version_id`, `bean_id`, `coffee_lot_id`, `purchase_record_id`, `grinder_id`.
+- No additional top-level Session fields are accepted by this mapper. Any approved Recipe/LOT references or optional children must remain in their already-defined location and shape under the official contract; no top-level fields are added by inference.
 
 The trusted Writer derives:
 - `brew_session_id` from the issued session ID.

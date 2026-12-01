@@ -1,12 +1,8 @@
 const ALLOWED_DRAFT_FIELDS = new Set([
-  "brew_type", "device_id", "plan_snapshot", "recipe_version_id",
-  "blend_profile_version_id", "bean_id", "coffee_lot_id",
-  "purchase_record_id", "grinder_id"
+  "brew_type",
+  "device_id",
+  "plan_snapshot"
 ]);
-const OPTIONAL_REFERENCE_FIELDS = [
-  "recipe_version_id", "blend_profile_version_id", "bean_id",
-  "coffee_lot_id", "purchase_record_id", "grinder_id"
-];
 
 function fail(code) {
   const error = new Error(code);
@@ -85,14 +81,6 @@ export function createBrewSessionDraftMapper({ now = () => Date.now() } = {}) {
       session_status: "committed",
       created_at: serverDate.toISOString()
     };
-    for (const field of OPTIONAL_REFERENCE_FIELDS) {
-      if (!Object.hasOwn(sessionDraft, field)) continue;
-      const value = sessionDraft[field];
-      if (value !== null && (typeof value !== "string" || value !== value.trim() || !value)) {
-        throw fail("HOST_CREATE_SESSION_DRAFT_INVALID");
-      }
-      record[field] = value;
-    }
     return record;
   };
 }
