@@ -161,8 +161,7 @@ function requireMappedAccount(value, document) {
 
 function requireMappedActor(value, actorId) {
   if (!value || value.actorId !== actorId ||
-      !ACTOR_TYPES.has(value.actorType) ||
-      typeof value.status !== "string" || !value.status) {
+      !ACTOR_TYPES.has(value.actorType)) {
     throw new Error("ACTOR_MASTER_MAPPER_INVALID");
   }
   return value;
