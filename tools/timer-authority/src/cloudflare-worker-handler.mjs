@@ -114,15 +114,13 @@ async function readJsonBody(request) {
 /**
  * Factory for the Cloudflare Worker fetch handler.
  *
- * The verified Actor resolver is intentionally an injected dependency. The
- * repository still needs source-verified physical locators for Crosswalk,
- * USER_ACCOUNT and Actor; without that resolver, callers cannot construct an
- * active Worker and Timer writes remain fail-closed.
+ * The verified owner/Actor identity resolver remains an injected dependency.
+ * BrewSession physical identity is no longer injected: the approved logical
+ * brew_session_id is used directly as the Firestore document ID.
  */
 export function createCloudflareTimerWorkerHandler({
   createAuthorityService,
   resolveOwnerActorInTransaction,
-  resolveBrewSessionDocumentIdInTransaction,
   fetchImpl = globalThis.fetch,
   cryptoImpl = globalThis.crypto,
   now = () => Date.now(),
@@ -132,9 +130,6 @@ export function createCloudflareTimerWorkerHandler({
   }
   if (typeof resolveOwnerActorInTransaction !== "function") {
     throw new TypeError("OWNER_ACTOR_TRANSACTION_RESOLVER_REQUIRED");
-  }
-  if (typeof resolveBrewSessionDocumentIdInTransaction !== "function") {
-    throw new TypeError("BREW_SESSION_DOCUMENT_LOCATOR_REQUIRED");
   }
 
   let cachedAuth = null;
@@ -206,7 +201,6 @@ export function createCloudflareTimerWorkerHandler({
         databaseId: env.FIRESTORE_DATABASE_ID || "(default)",
         getAuthenticatedUid: async () => verified.uid,
         resolveOwnerActorInTransaction,
-        resolveBrewSessionDocumentIdInTransaction,
         now,
         // Default false in all environments; only a verified Host Cancel writer
         // integration may enable Timer START.
