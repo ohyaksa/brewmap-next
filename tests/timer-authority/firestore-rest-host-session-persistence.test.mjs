@@ -8,6 +8,7 @@ const sessionId = "session-host-adapter-1";
 const actorId = "actor-host-adapter-1";
 const documentId = sessionId;
 const now = "2026-11-28T14:00:00.000Z";
+const deviceId = "DEV-BLUE-BOTTLE-DRIPPER";
 
 function encode(value) {
   if (value === null) return { nullValue: null };
@@ -52,6 +53,11 @@ function fixture({
       status: actorStatus,
       created_at: now,
     }),
+    updateTime: now,
+  });
+  documents.set("brewing_devices/" + deviceId, {
+    name: "projects/" + projectId + "/databases/" + databaseId + "/documents/brewing_devices/" + deviceId,
+    fields: encodeFields({ device_id: deviceId }),
     updateTime: now,
   });
 
@@ -126,11 +132,11 @@ function fixture({
     mapBrewSessionDraft: ({ sessionId: inputSessionId, ownerActorId, sessionDraft }) => ({
       brew_session_id: inputSessionId,
       owner_actor_id: ownerActorId,
-      brew_type: sessionDraft.brew_type || "POUR_OVER",
-      device_id: null,
-      plan_snapshot: { parameters: sessionDraft.parameters ?? {}, pour_events: [] },
+      brew_type: sessionDraft.brew_type,
+      device_id: sessionDraft.device_id,
+      plan_snapshot: sessionDraft.plan_snapshot,
       execution_events: [],
-      session_status: "PLANNED",
+      session_status: "committed",
       created_at: now,
     }),
     validateBrewSessionRecord: (record) => ({
@@ -240,7 +246,7 @@ test("Host create adapter writes BrewSession and OPEN Gate in one REST transacti
       sessionId,
       operationId: "create-operation-1",
       ownerActorId: actor.ownerActorId,
-      sessionDraft: { brew_type: "POUR_OVER" },
+      sessionDraft: { brew_type: "single", device_id: deviceId, plan_snapshot: { parameters: {}, pour_events: [] } },
     });
     const gate = await tx.stageOpenGate({
       sessionId,
@@ -279,8 +285,8 @@ test("Host Create replay uses sessionId + canonical mapped payload; operationId 
   });
 
   const first = await runCreate("create-operation-first", {
-    brew_type: "POUR_OVER",
-    parameters: { grind: "14", water: { amount: 360, unit: "g" } },
+    brew_type: "single", device_id: deviceId,
+    plan_snapshot: { parameters: { grind: "14", water: { amount: 360, unit: "g" } }, pour_events: [] },
   });
   assert.equal(first.parent.replay, false);
   const writeCount = committedWrites.length;
@@ -288,8 +294,8 @@ test("Host Create replay uses sessionId + canonical mapped payload; operationId 
   // Same logical Session and semantically equal mapped data, but different
   // object key insertion order and a different correlation-only operationId.
   const replay = await runCreate("create-operation-retry", {
-    parameters: { water: { unit: "g", amount: 360 }, grind: "14" },
-    brew_type: "POUR_OVER",
+    plan_snapshot: { parameters: { water: { unit: "g", amount: 360 }, grind: "14" }, pour_events: [] },
+    device_id: deviceId, brew_type: "single",
   });
   assert.equal(replay.parent.replay, true);
   assert.equal(replay.gate.status, "OPEN");
@@ -325,16 +331,16 @@ test("Host Create rejects a different canonical mapped BrewSession payload with 
   });
 
   await runCreate("create-operation-first", {
-    brew_type: "POUR_OVER",
-    parameters: { grind: "14" },
+    brew_type: "single", device_id: deviceId,
+    plan_snapshot: { parameters: { grind: "14" }, pour_events: [] },
   });
   const writeCount = committedWrites.length;
   const storedBefore = structuredClone(documents.get("brew_sessions/" + documentId));
 
   await assert.rejects(
     () => runCreate("create-operation-different", {
-      brew_type: "IMMERSION",
-      parameters: { grind: "14" },
+      brew_type: "blend", device_id: deviceId,
+      plan_snapshot: { parameters: { grind: "14" }, pour_events: [] },
     }),
     error => error.code === "BREW_SESSION_IDEMPOTENCY_CONFLICT"
   );
@@ -351,7 +357,7 @@ test("Host create adapter rolls back parent when OPEN Gate staging fails", async
         sessionId,
         operationId: "create-operation-1",
         ownerActorId: actor.ownerActorId,
-        sessionDraft: {},
+        sessionDraft: { brew_type: "single", device_id: deviceId, plan_snapshot: { parameters: {}, pour_events: [] } },
       });
       await tx.stageOpenGate({
         sessionId,
@@ -371,7 +377,7 @@ test("Actor status must be the approved exact token active", async () => {
     await assert.rejects(
       adapter.runCreateBrewSessionTransaction(async (tx) => {
         const actor = await tx.resolveOwnerActor();
-        return tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: {} });
+        return tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: { brew_type: "single", device_id: deviceId, plan_snapshot: { parameters: {}, pour_events: [] } } });
       }),
       (error) => error.code === "ACTOR_STATUS_UNVERIFIED",
     );
@@ -385,7 +391,7 @@ test("non-unique identity mapping fails before BrewSession writes", async () => 
   await assert.rejects(
     adapter.runCreateBrewSessionTransaction(async (tx) => {
       const actor = await tx.resolveOwnerActor();
-      return tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: {} });
+      return tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: { brew_type: "single", device_id: deviceId, plan_snapshot: { parameters: {}, pour_events: [] } } });
     }),
   );
   assert.equal(documents.has("brew_sessions/" + documentId), false);
@@ -396,7 +402,7 @@ test("Host Cancel writes durable result to the same shared Gate transaction", as
   const { adapter, documents, committedWrites } = fixture();
   await adapter.runCreateBrewSessionTransaction(async (tx) => {
     const actor = await tx.resolveOwnerActor();
-    const parent = await tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: {} });
+    const parent = await tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: { brew_type: "single", device_id: deviceId, plan_snapshot: { parameters: {}, pour_events: [] } } });
     await tx.stageOpenGate({ sessionId, sessionDocumentId: parent.sessionDocumentId, ownerScopeId: actor.ownerScopeId });
   });
   committedWrites.length = 0;
@@ -440,7 +446,7 @@ test("Host Cancel cannot commit after Timer START has won the shared Gate", asyn
   const { adapter, committedWrites } = fixture();
   await adapter.runCreateBrewSessionTransaction(async (tx) => {
     const actor = await tx.resolveOwnerActor();
-    const parent = await tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: {} });
+    const parent = await tx.createBrewSession({ sessionId, operationId: "create-operation-1", ownerActorId: actor.ownerActorId, sessionDraft: { brew_type: "single", device_id: deviceId, plan_snapshot: { parameters: {}, pour_events: [] } } });
     await tx.stageOpenGate({ sessionId, sessionDocumentId: parent.sessionDocumentId, ownerScopeId: actor.ownerScopeId });
   });
   const gatePath = "brew_sessions/" + documentId + "/host_session_gate/current";
@@ -469,11 +475,11 @@ test("Host Cancel cannot commit after Timer START has won the shared Gate", asyn
     fields: encodeFields({
       brew_session_id: sessionId,
       owner_actor_id: actorId,
-      brew_type: "POUR_OVER",
-      device_id: null,
+      brew_type: "single",
+      device_id,
       plan_snapshot: { parameters: {}, pour_events: [] },
       execution_events: [],
-      session_status: "PLANNED",
+      session_status: "committed",
       created_at: now,
     }),
     updateTime: now,
