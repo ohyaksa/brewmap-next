@@ -475,4 +475,13 @@ test("Host HTTP routes reject malformed payloads and fail closed when the approv
   const oversizedBody = await oversized.json();
   assert.equal(oversized.status, 400, JSON.stringify(oversizedBody));
   assert.equal(oversizedBody.error, "INVALID_REQUEST");
+
+  const duplicatedIds = await hostWorkerRequest(createHandler(), "POST", "/v1/brew-sessions", {
+    sessionId: "same-id",
+    operationId: "same-id",
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+  const duplicatedIdsBody = await duplicatedIds.json();
+  assert.equal(duplicatedIds.status, 400, JSON.stringify(duplicatedIdsBody));
+  assert.equal(duplicatedIdsBody.error, "INVALID_REQUEST");
 });
