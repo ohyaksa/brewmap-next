@@ -207,6 +207,35 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
     expect(calls[0][2]).toBe(calls[1][2]);
   });
 
+  it("excludes Firestore-owned RecipeVersion metadata from a new editable version request", async () => {
+    const persistedVersion = {
+      ...version1,
+      ownerUserId: "demo-owner-secret",
+      parentId: "recipe-1",
+      versionNumber: 1,
+      isImmutable: true,
+      provenance: { createdAt: "2026-11-30T10:00:00.000Z" }
+    };
+    const repository = makeRepository({
+      listRecipes: vi.fn(async () => [{ ...recipe1, versions: [persistedVersion] }]),
+      appendRecipeVersion: vi.fn(async (_parentId: string, input: RecipeInput) => ({
+        ...input, id: "recipe-v2", versionNo: 2, publishedAt: "2026-12-01T02:50:00.000Z"
+      }))
+    });
+    render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Daily V60/ }));
+    fireEvent.click(screen.getByRole("button", { name: "새 버전 만들기" }));
+    fireEvent.click(screen.getByRole("button", { name: "새 RecipeVersion 발행" }));
+    await waitFor(() => expect(repository.appendRecipeVersion).toHaveBeenCalledTimes(1));
+    const submitted = vi.mocked(repository.appendRecipeVersion).mock.calls[0][1];
+    expect(submitted).toEqual(recipeInput);
+    expect(submitted).not.toHaveProperty("ownerUserId");
+    expect(submitted).not.toHaveProperty("parentId");
+    expect(submitted).not.toHaveProperty("versionNumber");
+    expect(submitted).not.toHaveProperty("isImmutable");
+    expect(submitted).not.toHaveProperty("provenance");
+  });
+
   it("recovers an interrupted Recipe create after remount with the original operation ID and publishedAt", async () => {
     const publishedAt="2026-12-01T02:40:00.000Z";
     const input:RecipeInput={...recipeInput,name:"Reload Daily V60"};
