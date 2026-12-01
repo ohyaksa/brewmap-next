@@ -30,7 +30,7 @@ This change preserves the approved decisions:
 Each Pending Store instance is bound to the exact Firebase Auth UID captured from the current authenticated session.
 
 - New database name: `brewmap-host-operations-v2-{sha256-hex}`.
-- Namespace input uses a versioned domain separator plus the exact Auth UID.
+- Namespace input uses a versioned domain separator plus the exact Auth UID. Firebase Auth UID validation follows its 1–128 character contract; no Firestore document-ID/path restriction is imposed because the UID is not used as a Firestore document ID.
 - Only the SHA-256 namespace hash appears in the IndexedDB database name. The raw UID is not written into the record or Host Create request payload.
 - The existing object store name and pending record fields remain unchanged.
 - The account namespace is local browser storage organization only; hashing is not encryption and does not make IndexedDB a security boundary.
