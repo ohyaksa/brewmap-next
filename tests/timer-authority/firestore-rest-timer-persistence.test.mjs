@@ -105,11 +105,18 @@ function createFixture({
   oneToOneVerified = true,
   includeGate = true,
   hostCancelGateIntegrationVerified = true,
-  sessionDocumentId = "session-1",
-  sessionMappingVerified = true,
+  actorStatus = "active",
 } = {}) {
   const memory = createMemoryFirestoreRestClient();
-  memory.seed("brew_sessions/" + sessionDocumentId, {
+  memory.seed("actors/actor-1", {
+    actor_id: "actor-1",
+    actor_type: "person",
+    display_name: "Timer Test Actor",
+    status: actorStatus,
+    created_at: "2026-11-28T14:00:00.000Z",
+  });
+  memory.seed("brew_sessions/session-1", {
+    brew_session_id: "session-1",
     owner_actor_id: "actor-1",
   });
   if (includeGate) {
@@ -140,13 +147,6 @@ function createFixture({
       ownerActorId: "actor-1",
       lifecycleStatus: "ACTIVE",
       oneToOneVerified,
-    }),
-    resolveBrewSessionDocumentIdInTransaction: async ({ sessionId, ownerActorId }) => ({
-      mappingVerified: sessionMappingVerified,
-      sessionId,
-      brewSessionId: sessionId,
-      documentId: sessionDocumentId,
-      ownerActorId,
     }),
     now: () => 1_800_000_000_000,
     // Synthetic unit fixture only; remote Host Cancel writer integration remains unverified.
@@ -312,35 +312,35 @@ test("pre-start Host Cancel winner blocks Timer START with no Timer writes", asy
   assert.equal(memory.documents.size, 2);
 });
 
-test("verified BrewSession document locator may differ from the logical Session ID", async () => {
-  const physicalDocumentId = "physical-session-document-42";
-  const { memory, service } = createFixture({ sessionDocumentId: physicalDocumentId });
+test("BrewSession logical ID is the physical Firestore document ID", async () => {
+  const { memory, service } = createFixture();
   const result = await service.commitTransition({
     sessionId: "session-1",
     command: "START",
-    operationId: "op-physical-locator",
+    operationId: "op-direct-session-id",
     expectedSequence: 0,
   });
 
   assert.equal(result.verification, "SERVER_CONFIRMED");
   const documentRoot = "projects/p/databases/(default)/documents/";
-  assert.ok(memory.documents.has(documentRoot + "brew_sessions/" + physicalDocumentId + "/timer_lifecycle/current"));
-  assert.ok(memory.documents.has(documentRoot + "brew_sessions/" + physicalDocumentId + "/host_session_gate/current"));
-  assert.equal(memory.documents.has(documentRoot + "brew_sessions/session-1/timer_lifecycle/current"), false);
+  assert.ok(memory.documents.has(documentRoot + "brew_sessions/session-1/timer_lifecycle/current"));
+  assert.ok(memory.documents.has(documentRoot + "brew_sessions/session-1/host_session_gate/current"));
 });
 
-test("unverified BrewSession document ID relationship fails closed before Timer writes", async () => {
-  const { memory, service } = createFixture({ sessionMappingVerified: false });
-  await assert.rejects(
-    service.commitTransition({
-      sessionId: "session-1",
-      command: "START",
-      operationId: "op-unverified-session-locator",
-      expectedSequence: 0,
-    }),
-    (error) => error.code === "BREW_SESSION_LOCATOR_UNVERIFIED",
-  );
-  assert.equal(memory.lastWriteCount, 0);
+test("missing, inactive, or unknown Actor status fails closed before Timer writes", async () => {
+  for (const actorStatus of ["inactive", "ACTIVE", "unknown", undefined]) {
+    const { memory, service } = createFixture({ actorStatus });
+    await assert.rejects(
+      service.commitTransition({
+        sessionId: "session-1",
+        command: "START",
+        operationId: "op-invalid-actor-status",
+        expectedSequence: 0,
+      }),
+      (error) => error.code === "ACTOR_STATUS_UNVERIFIED",
+    );
+    assert.equal(memory.lastWriteCount, 0);
+  }
 });
 
 test("missing HostSessionGate fails closed instead of assuming OPEN", async () => {
