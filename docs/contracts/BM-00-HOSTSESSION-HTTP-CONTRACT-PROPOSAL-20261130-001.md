@@ -95,7 +95,7 @@ Approved JSON body:
     }
 
 Rules:
-- sessionId and operationId are required.
+- sessionId and operationId are required and must be distinct values.
 - sessionDraft is required and must be a plain JSON object.
 - The final accepted sessionDraft schema is NOT defined here. It must be derived only from an approved existing BrewSession mapper and BM-SDB Schema v1.1.0. No new field or enum is authorized.
 - Reject unexpected top-level fields.
