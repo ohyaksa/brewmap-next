@@ -79,7 +79,7 @@ jobs:
 
           PREVIEW_URL="$(grep -Eo 'https://[^[:space:]]+' /tmp/firebase-hosting-preview.log \
             | sed 's/[),]$//' \
-            | grep -E '(web\\.app|firebaseapp\\.com)' \
+            | grep -E '(web\.app|firebaseapp\.com)' \
             | tail -n 1 || true)"
           test -n "$PREVIEW_URL"
           echo "preview_url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
@@ -111,7 +111,7 @@ jobs:
               'Channel: `galaxy-login-test` (expires in 3 days).',
               '',
               '> This preview uses the real `brewmap-next` Firebase project. Use a dedicated test account only; do not enter real personal or coffee records.'
-            ].join('\\n');
+            ].join('\n');
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
