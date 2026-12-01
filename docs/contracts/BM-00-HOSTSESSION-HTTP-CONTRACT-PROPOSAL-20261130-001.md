@@ -1,12 +1,12 @@
-# HostSession HTTP API Contract Proposal v0.1 DRAFT
+# HostSession HTTP API Contract v0.1 APPROVED
 
 - Document ID: BM-00-HOSTSESSION-HTTP-CONTRACT-20261130-001
-- Version: 0.1 DRAFT
+- Version: 0.1 APPROVED (2026-12-01)
 - Owner: 00 BrewMap integrated operations
 - Date: 2026-11-30 (Asia/Seoul)
 - Related implementation: PR #20 HostSessionAuthority, PR #38 Identity Sidecar / HostSession persistence preparation
 - Baselines: BM-SDB Schema v1.1.0, DB Design v2.4, Platform-Support Identity Sidecar v1.0.1 DRAFT
-- Status: Proposal only. No route, request/response DTO, Worker entrypoint, deployment or physical mapping is approved by this document.
+- Status: APPROVED by the BrewMap user on 2026-12-01. HTTP routes, request/response envelopes, error mapping, authentication composition, and existing HostSessionAuthority / DEC-12B semantics are approved for implementation. This approval does not approve a default Worker entrypoint, production configuration, mapper/validator, Firestore physical BrewInputSnapshot mapping, deployment, or Production changes.
 - Purpose: Translate the existing HostSessionAuthority method surface into a reviewable external HTTP contract without implementing routes or guessing physical mappings.
 
 ## 1. Non-negotiable boundaries
@@ -308,3 +308,22 @@ This proposal does not approve or implement:
 PR #38 stays Draft / Open / Unmerged. BM-SDB Schema v1.1.0, DB Design v2.4 and the approved three-path Identity Sidecar boundary remain unchanged.
 
 00 review required before implementation. The Create operationId idempotency gap must be explicitly decided; a route cannot be marked complete merely because an HTTP handler invokes the existing logical service.
+
+
+## 12. 2026-12-01 approval and implementation amendment
+
+- Approval: The BrewMap user approved this document in its then-current wording on 2026-12-01. The candidate route names and request/response/error contracts in Sections 3–7 are now the implementation baseline.
+- Approved routes:
+  - `POST /v1/brew-sessions`
+  - `POST /v1/brew-sessions/{sessionId}/cancel`
+  - Existing `GET/POST /v1/brew-sessions/{sessionId}/timer` remains unchanged.
+- Implementation branch: `integration/bm-next-unified-20261201`, PR #84 (Draft / Open / Unmerged).
+- Implemented source:
+  - `tools/timer-authority/src/cloudflare-worker-handler.mjs`: route parsing, bounded strict JSON inputs, Firebase ID Token verification, one shared Timer Authority instance, HostSessionAuthority wiring, sanitized response envelopes and route-specific public error mapping.
+  - `tools/timer-authority/src/firestore-rest-host-session-persistence.mjs`: Host Create and Cancel share the injected verified-UID resolver and caller-owned Firestore transaction; Host Create stages BrewSession + OPEN Gate atomically; Host Cancel uses the same Gate as Timer START.
+  - `tests/timer-authority/cloudflare-worker-firestore-emulator.test.mjs`: synthetic Demo Emulator coverage for Host Create new/replay/conflict, Host Cancel winner and Timer START rejection, malformed request, and missing-mapper fail-closed behavior.
+- Host Create remains intentionally unavailable (503 AUTHORITY_UNAVAILABLE) unless an approved `mapBrewSessionDraft` and `validateBrewSessionRecord` are injected. The current BrewSession / BrewInputSnapshot physical mapping draft does not approve treating `plan_snapshot.parameters` as the immutable BrewInputSnapshot. No field, enum, snapshot mapper or production schema mapping is invented by this amendment.
+- Host Cancel adapter construction does not require the Host Create mapper; it can authorize an existing BrewSession and arbitrate the shared Gate. It still requires the approved verified identity resolver and a valid existing Session/Gate.
+- The Worker handler remains a factory. A deployable default Worker entrypoint, production secret bindings, IAM, Rules, indexes, and CORS production configuration are not included in this approval or this implementation.
+- Exact PR-head validation is required after the latest commit. Unit/Emulator results must be read from CI; no claim of full acceptance is made before those checks complete.
+- Protection: BM-SDB Schema v1.1.0 / DB Design v2.4 unchanged; no Production Firebase/Auth/Firestore changes, no PR merge, no main update, and no Hosting deployment.
