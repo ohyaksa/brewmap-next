@@ -261,9 +261,9 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
 
   it("drops the prior owner's rendered BeanMaster data when the keyed page switches owner", async () => {
     const repository = makeRepository({ listBeans: vi.fn(async () => [bean]) });
-    const { rerender } = render(<BeansPage key="auth-uid-A" repository={repository} repositoryLoading={false} repositoryError="" />);
+    const { rerender } = render(<BeansPage key="auth-uid-A" repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     expect(await screen.findByRole("button", { name: /Ethiopia Guji/ })).not.toBeNull();
-    rerender(<BeansPage key="signed-out" repository={null} repositoryLoading={false} repositoryError="" />);
+    rerender(<BeansPage key="signed-out" repository={null} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     expect(screen.queryByRole("button", { name: /Ethiopia Guji/ })).toBeNull();
   });
 });
