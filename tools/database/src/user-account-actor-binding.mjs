@@ -477,6 +477,9 @@ export function createUserAccountActorBindingAdapter({
     if (bindings.length !== 1 || bindings[0].ownerUserId !== identity.ownerUserId) {
       throw new Error("USER_ACCOUNT_ACTOR_BINDING_NOT_UNIQUE");
     }
+    // readActor() above verifies the canonical actors/{actor_id} document,
+    // exact actor_id/type and the approved persisted status token "active".
+    // Expose this proof so HostSession and Timer consumers do not repeat the read.
     await readActor(tx, identity.actorIdCandidate);
 
     return Object.freeze({
@@ -486,8 +489,8 @@ export function createUserAccountActorBindingAdapter({
       lifecycleStatus: "ACTIVE",
       identityMappingVerified: true,
       actorOwnershipVerified: true,
-      // Existing HostSessionAuthority proof flag is only produced by this
-      // composite verifier, never by Sidecar mapping alone.
+      actorStatusVerified: true,
+      // These proof flags are emitted only by this composite transaction resolver.
       oneToOneVerified: true
     });
   }
