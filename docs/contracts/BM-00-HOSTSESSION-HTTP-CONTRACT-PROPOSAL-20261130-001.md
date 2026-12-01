@@ -145,11 +145,11 @@ Approved exact replay response:
     {
       "status": "COMMITTED",
       "sessionId": "<logical BrewSession ID>",
-      "gateStatus": "OPEN",
+      "gateStatus": "<verified current Gate status>",
       "replay": true
     }
 
-OPEN is the HostSessionGate state, not a BrewSession.session_status enum. Do not persist or infer BrewSession.session_status from this response label.
+For a new Host Create commit, gateStatus is OPEN. On an exact replay, gateStatus is the verified current shared HostSessionGate state: OPEN, START_COMMITTED, or CANCEL_COMMITTED. A replay must not reopen or rewrite the Gate. This field is the Gate state, not a BrewSession.session_status enum; do not persist or infer BrewSession.session_status from this response label.
 
 ### 5.2 Host Cancel
 
@@ -176,7 +176,8 @@ Only public-safe errors should cross the Worker boundary. Detailed internal caus
 | Missing / invalid / expired Bearer or Firebase ID Token | 401 | UNAUTHENTICATED |
 | Request JSON malformed, missing field or unexpected field | 400 | INVALID_REQUEST |
 | Disallowed Origin | 403 | ORIGIN_NOT_ALLOWED |
-| Verified owner cannot access the session / Actor proof not established | 403 or 404 after anti-enumeration decision | ACCESS_DENIED |
+| Verified owner cannot access an existing Session | 403 or 404 after anti-enumeration decision | ACCESS_DENIED |
+| Required Actor / identity proof is missing or unverified | 503 | AUTHORITY_UNAVAILABLE |
 | Session does not exist | 404 | SESSION_NOT_FOUND |
 | Host Cancel loses to Timer START | 409 | TIMER_START_WON |
 | Timer START loses to Host Cancel | 409 | HOST_CANCEL_WON |
