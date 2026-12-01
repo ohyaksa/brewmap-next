@@ -8,10 +8,8 @@ export default function LoginPage() {
     authError,
     clearAuthError,
     login,
-    signup,
     loginWithGoogle
   } = useAuth();
-  const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,11 +21,7 @@ export default function LoginPage() {
     setLocalError("");
     clearAuthError();
     try {
-      if (mode === "login") {
-        await login(email, password);
-      } else {
-        await signup(email, password);
-      }
+      await login(email, password);
     } catch (error) {
       setLocalError(getAuthErrorMessage(error));
     } finally {
@@ -67,12 +61,8 @@ export default function LoginPage() {
       <section className="auth-card">
         <div className="auth-brand"><span className="auth-brand-mark">B</span><span>BrewMap</span></div>
         <p className="auth-eyebrow">PERSONAL COFFEE OS</p>
-        <h1>{mode === "login" ? "다시 만나서 반갑습니다." : "BrewMap 시작하기"}</h1>
-        <p className="auth-description">
-          {mode === "login"
-            ? "로그인하여 나의 커피 기록을 이어가세요."
-            : "계정을 만들고 나만의 커피 워크스페이스를 시작하세요."}
-        </p>
+        <h1>다시 만나서 반갑습니다.</h1>
+        <p className="auth-description">로그인하여 나의 커피 기록을 이어가세요.</p>
 
         <form className="auth-form" onSubmit={submit}>
           <label>
@@ -90,17 +80,17 @@ export default function LoginPage() {
             비밀번호
             <input
               type="password"
-              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              autoComplete="current-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder="6자 이상 입력"
+              placeholder="비밀번호 입력"
               minLength={6}
               required
             />
           </label>
           {errorMessage && <p className="auth-error" role="alert">{errorMessage}</p>}
           <button className="auth-primary" type="submit" disabled={busy}>
-            {busy ? "처리 중..." : mode === "login" ? "이메일로 로그인" : "이메일로 회원가입"}
+            {busy ? "처리 중..." : "이메일로 로그인"}
           </button>
         </form>
 
@@ -110,19 +100,6 @@ export default function LoginPage() {
           Google 계정으로 계속하기
         </button>
 
-        <p className="auth-switch">
-          {mode === "login" ? "아직 계정이 없으신가요?" : "이미 계정이 있으신가요?"}
-          <button
-            type="button"
-            onClick={() => {
-              setMode(mode === "login" ? "signup" : "login");
-              setLocalError("");
-              clearAuthError();
-            }}
-          >
-            {mode === "login" ? "회원가입" : "로그인"}
-          </button>
-        </p>
         <p className="auth-footnote">계정 인증은 Firebase Authentication을 통해 처리됩니다.</p>
       </section>
     </main>
