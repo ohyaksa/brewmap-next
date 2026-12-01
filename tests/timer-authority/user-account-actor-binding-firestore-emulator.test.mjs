@@ -21,7 +21,7 @@ function accountDoc(owner, actor = null) {
       owner_user_id: fsString(owner),
       canonical_user_id: fsString("user123"),
       auth_uid: fsString("uid-a"),
-      account_lifecycle_status: fsString("active"),
+      account_lifecycle_status: fsString("ACTIVE"),
       ...(actor ? { actor_id: fsString(actor) } : {})
     } };
 }
@@ -149,7 +149,7 @@ test("Firestore Emulator: A binding writes USER_ACCOUNT.actor_id transactionally
   const fetchImpl = globalThis.fetch;
   await clearDatabase();
   try {
-    await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("active") });
+    await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("ACTIVE") });
     await seed(actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("active") });
     const adapter = buildAdapter();
     const bound = await adapter.bindActorToUserAccount({ ownerUserId: ownerId, actorId });
@@ -164,8 +164,8 @@ test("Firestore Emulator: A binding writes USER_ACCOUNT.actor_id transactionally
 test("Firestore Emulator: duplicate actor binding is rejected and no second account is written", async () => {
   await clearDatabase();
   try {
-    await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("active") });
-    await seed(otherAccountPath, { owner_user_id: fsString(otherOwnerId), account_lifecycle_status: fsString("active"), actor_id: fsString(actorId) });
+    await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("ACTIVE") });
+    await seed(otherAccountPath, { owner_user_id: fsString(otherOwnerId), account_lifecycle_status: fsString("ACTIVE"), actor_id: fsString(actorId) });
     await seed(actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("active") });
     const adapter = buildAdapter();
     await assert.rejects(adapter.bindActorToUserAccount({ ownerUserId: ownerId, actorId }),
@@ -182,8 +182,8 @@ test("Firestore Emulator: duplicate actor binding is rejected and no second acco
 test("Firestore Emulator: concurrent binding of one Actor to two accounts has exactly one winner", async () => {
   await clearDatabase();
   try {
-    await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("active") });
-    await seed(otherAccountPath, { owner_user_id: fsString(otherOwnerId), account_lifecycle_status: fsString("active") });
+    await seed(accountPath, { owner_user_id: fsString(ownerId), account_lifecycle_status: fsString("ACTIVE") });
+    await seed(otherAccountPath, { owner_user_id: fsString(otherOwnerId), account_lifecycle_status: fsString("ACTIVE") });
     await seed(actorPath, { actor_id: fsString(actorId), actor_type: fsString("person"), status: fsString("active") });
     const adapter = buildAdapter();
 
@@ -219,7 +219,7 @@ test("Firestore Emulator: Local Actor linking creates same-ID Actor Master and U
       owner_user_id: fsString(ownerId),
       canonical_user_id: fsString("user123"),
       auth_uid: fsString("uid-a"),
-      account_lifecycle_status: fsString("active")
+      account_lifecycle_status: fsString("ACTIVE")
     });
     await seed(xwalkPath, {
       auth_uid: fsString("uid-a"),
@@ -277,7 +277,7 @@ test("Firestore Emulator: unapproved Actor status blocks Actor Master and USER_A
       owner_user_id: fsString(ownerId),
       canonical_user_id: fsString("user123"),
       auth_uid: fsString("uid-a"),
-      account_lifecycle_status: fsString("active")
+      account_lifecycle_status: fsString("ACTIVE")
     });
     await seed("identity_crosswalks/uid-a", {
       auth_uid: fsString("uid-a"),
@@ -322,13 +322,13 @@ test("Firestore Emulator: concurrent same Local Actor ID linking has exactly one
       owner_user_id: fsString(ownerId),
       canonical_user_id: fsString("user123"),
       auth_uid: fsString("uid-a"),
-      account_lifecycle_status: fsString("active")
+      account_lifecycle_status: fsString("ACTIVE")
     });
     await seed(otherAccountPath, {
       owner_user_id: fsString(otherOwnerId),
       canonical_user_id: fsString("user456"),
       auth_uid: fsString("uid-b"),
-      account_lifecycle_status: fsString("active")
+      account_lifecycle_status: fsString("ACTIVE")
     });
     await seed("identity_crosswalks/uid-a", {
       auth_uid: fsString("uid-a"),
@@ -378,7 +378,7 @@ test("Firestore Emulator: USER_ACCOUNT reverse UID pointer mismatch blocks Local
       owner_user_id: fsString(ownerId),
       canonical_user_id: fsString("user123"),
       auth_uid: fsString("uid-other"),
-      account_lifecycle_status: fsString("active")
+      account_lifecycle_status: fsString("ACTIVE")
     });
     await seed("identity_crosswalks/uid-a", {
       auth_uid: fsString("uid-a"),
@@ -420,7 +420,7 @@ test("Firestore Emulator: HostSession owner resolver reads UID, Crosswalk, USER_
       owner_user_id: fsString(ownerId),
       canonical_user_id: fsString("user123"),
       auth_uid: fsString("uid-a"),
-      account_lifecycle_status: fsString("active"),
+      account_lifecycle_status: fsString("ACTIVE"),
       actor_id: fsString(localId)
     });
     await seed("identity_crosswalks/uid-a", {
