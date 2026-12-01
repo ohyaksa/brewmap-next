@@ -6,7 +6,7 @@ import { createUserAccountActorBindingAdapter } from "../../tools/database/src/u
 import { createFirestoreRestHostSessionPersistence } from "../../tools/timer-authority/src/firestore-rest-host-session-persistence.mjs";
 import { createFirestoreRestTimerPersistence } from "../../tools/timer-authority/src/firestore-rest-timer-persistence.mjs";
 import { createTimerAuthorityService } from "../../tools/timer-authority/src/timer-authority-service.mjs";
-import { createHostSessionAuthority } from "../../.deps/03_4-host/tools/host-session-authority/src/host-session-authority.mjs";
+import { createHostSessionAuthority } from "../../tools/host-session-authority/src/host-session-authority.mjs";
 
 const PROJECT_ID = "demo-brewmap-next";
 const EMULATOR_ROOT = "http://127.0.0.1:8080";
