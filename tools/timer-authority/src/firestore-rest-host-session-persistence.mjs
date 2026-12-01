@@ -120,10 +120,8 @@ export function createFirestoreRestHostSessionPersistence({
   if (typeof resolveOwnerActorInTransaction !== "function") {
     throw new TypeError("APPROVED_OWNER_ACTOR_RESOLVER_REQUIRED");
   }
-  if (typeof mapBrewSessionDraft !== "function" ||
-      typeof validateBrewSessionRecord !== "function") {
-    throw new TypeError("APPROVED_BREW_SESSION_MAPPER_AND_VALIDATOR_REQUIRED");
-  }
+  // BrewSession mapper/validator are required only for Host Create.
+  // Host Cancel can safely operate on an existing, already mapped Session.
 
   const gatePort = createFirestoreRestHostSessionGateTransactionPort({
     projectId,
