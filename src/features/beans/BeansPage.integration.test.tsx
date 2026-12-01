@@ -3,8 +3,38 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import BeansPage from "./BeansPage";
 import type { PurchaseRecordView, Slice1ScreenRepository } from "../slice1/slice1Types";
+import type { Slice1PendingOperationRecord, Slice1PendingOperationRequest, Slice1PendingOperationStore } from "../slice1/slice1-pending-operation-store";
 
-afterEach(cleanup);
+const pendingRows=new Map<string,Slice1PendingOperationRecord>();
+const pendingStore:Slice1PendingOperationStore={
+  async prepare(operationId:string,request:Slice1PendingOperationRequest){
+    const existing=pendingRows.get(operationId);
+    const requestFingerprint="sha256:test:"+JSON.stringify(request);
+    if(existing){
+      if(existing.requestFingerprint!==requestFingerprint)throw new Error("SLICE1_PENDING_OPERATION_CONFLICT");
+      return {status:"EXISTING" as const,record:existing};
+    }
+    const record:Slice1PendingOperationRecord={recordVersion:1,operationId,request,requestFingerprint,state:"PREPARED",createdAtMs:1000+pendingRows.size,lastAttemptAtMs:null};
+    pendingRows.set(operationId,record);
+    return {status:"CREATED" as const,record};
+  },
+  async markSubmitted(operationId:string,expectedFingerprint:string){
+    const row=pendingRows.get(operationId);
+    if(!row||row.requestFingerprint!==expectedFingerprint)throw new Error("SLICE1_PENDING_RECORD_CHANGED");
+    const updated={...row,state:"SUBMITTED" as const,lastAttemptAtMs:2000};
+    pendingRows.set(operationId,updated);
+    return updated;
+  },
+  async listRecoverable(){return [...pendingRows.values()];},
+  async remove(operationId:string,expectedFingerprint:string){
+    const row=pendingRows.get(operationId);
+    if(row&&row.requestFingerprint!==expectedFingerprint)throw new Error("SLICE1_PENDING_RECORD_CHANGED");
+    pendingRows.delete(operationId);
+  },
+  async close(){}
+};
+
+afterEach(()=>{cleanup();pendingRows.clear();});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -78,6 +108,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
 
     await waitFor(() => expect(repository.createBean).toHaveBeenCalledWith(
       expect.objectContaining({ name: "Ethiopia Guji", country: "Ethiopia" }),
+      expect.any(String),
       expect.any(String)
     ));
     expect(await screen.findByRole("button", { name: /Ethiopia Guji/ })).not.toBeNull();
@@ -104,6 +135,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     fireEvent.click(screen.getByRole("button", { name: "구매 이력 저장" }));
     await waitFor(() => expect(repository.createPurchase).toHaveBeenCalledWith(
       expect.objectContaining({ beanId: "bean-1", coffeeLotId: "lot-1", quantity: 200 }),
+      expect.any(String),
       expect.any(String)
     ));
     expect(await screen.findByText(/LOT 연결: lot-1/)).not.toBeNull();
