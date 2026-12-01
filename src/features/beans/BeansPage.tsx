@@ -153,7 +153,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
         const prepared=await pendingStore.prepare(operationId,{kind:"bean.create",input,createdAt});
         beanIntent.current={
           fingerprint:JSON.stringify(input),operationId,
-          input:{...prepared.record.request.input},
+          input:{...((prepared.record.request.kind==="bean.create")?prepared.record.request.input:input)},
           createdAt:prepared.record.request.kind==="bean.create"?prepared.record.request.createdAt:createdAt,
           requestFingerprint:prepared.record.requestFingerprint
         };
