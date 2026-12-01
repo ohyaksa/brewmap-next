@@ -455,26 +455,17 @@ export function createFirestoreRestTimerPersistence({
         typeof identity.ownerActorId !== "string" || !identity.ownerActorId ||
         identity.ownerActorId !== ownerId ||
         identity.lifecycleStatus !== "ACTIVE" ||
+        identity.identityMappingVerified !== true ||
+        identity.actorOwnershipVerified !== true ||
         identity.oneToOneVerified !== true) {
       throw fail("OWNER_ACTOR_MAPPING_UNVERIFIED");
     }
+    if (identity.actorStatusVerified !== true) throw fail("ACTOR_STATUS_UNVERIFIED");
 
-    // BM-00-DEC-20261201-001: verify the canonical Actor Master document.
-    const actorId = requiredDocumentId(identity.ownerActorId, "ACTOR_ID_INVALID");
-    const actorDocument = await tx.getDocument({ documentPath: "actors/" + actorId });
-    if (!actorDocument) throw fail("ACTOR_MASTER_NOT_FOUND");
-    const actorFieldsValue = documentFields(actorDocument);
-    const actorDocumentId = actorDocument.name.split("/documents/").at(-1);
-    if (actorDocumentId !== "actors/" + actorId ||
-        actorFieldsValue.actor_id !== actorId ||
-        !["person", "organization", "system"].includes(actorFieldsValue.actor_type)) {
-      throw fail("ACTOR_MASTER_NOT_ACTIVE_OR_UNVERIFIED");
-    }
-    // The approved application policy is the exact persisted token "active".
-    // Missing, unknown, and "inactive" values fail closed.
-    if (actorFieldsValue.status !== "active") throw fail("ACTOR_STATUS_UNVERIFIED");
+    // The composite resolver is the sole Actor Master reader. Do not perform
+    // a second actors/{actor_id} read in the Timer persistence adapter.
 
-    // Logical BrewSession ID is also its physical Firestore document ID.
+    // Logical BrewSession ID is also the Firestore document ID.
     const logicalSessionId = requiredDocumentId(sessionId, "SESSION_ID_REQUIRED");
     const sessionDocument = await tx.getDocument({
       documentPath: sessionPath(logicalSessionId),

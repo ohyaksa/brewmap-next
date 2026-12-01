@@ -110,11 +110,16 @@ function fixture({
     resolveOwnerActorInTransaction: async ({ tx, authUid }) => {
       resolverAuthUids.push(authUid);
       assert.ok(tx.transactionId);
+      const actorDocument = await tx.getDocument({ documentPath: "actors/" + actorId });
+      const actorFields = decodeFields(actorDocument?.fields || {});
       return {
         authUid,
         ownerUserId: "owner-user-1",
         ownerActorId: actorId,
         lifecycleStatus: "ACTIVE",
+        identityMappingVerified: identityVerified,
+        actorOwnershipVerified: identityVerified,
+        actorStatusVerified: actorFields.status === "active",
         oneToOneVerified: identityVerified,
       };
     },
@@ -493,7 +498,8 @@ test("Host Cancel cannot commit after Timer START has won the shared Gate", asyn
     getAuthenticatedUid: async () => "auth-uid-1",
     resolveOwnerActorInTransaction: async ({ authUid }) => ({
       authUid, ownerUserId: "owner-user-1", ownerActorId: actorId,
-      lifecycleStatus: "ACTIVE", oneToOneVerified: true,
+      lifecycleStatus: "ACTIVE", identityMappingVerified: true,
+      actorOwnershipVerified: true, actorStatusVerified: true, oneToOneVerified: true,
     }),
     mapBrewSessionDraft: () => ({}),
     validateBrewSessionRecord: () => ({ valid: true }),
