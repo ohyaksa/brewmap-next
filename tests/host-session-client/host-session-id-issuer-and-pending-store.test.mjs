@@ -239,6 +239,16 @@ test("Firebase Auth composition binds the Pending Store to the settled currentUs
     /HOST_CREATE_FIREBASE_AUTH_NOT_READY/
   );
 
+  auth.currentUser = { uid: "uid/with/slash" };
+  assert.throws(
+    () => createFirebaseAuthScopedHostCreatePendingStore({
+      auth,
+      indexedDBProvider,
+      cryptoProvider: webcrypto,
+    }),
+    /HOST_CREATE_FIREBASE_AUTH_UID_INVALID/
+  );
+
   auth.currentUser = { uid: "firebase-user-a" };
   const accountAStore = createFirebaseAuthScopedHostCreatePendingStore({
     auth,
