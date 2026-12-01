@@ -443,6 +443,7 @@ export function createFirebaseAuthScopedSlice1PendingOperationStore({
       throw fail("SLICE1_PENDING_RECORD_CHANGED");
     }
     if (existing.state !== "PREPARED") throw fail("SLICE1_PENDING_NOT_PREPARED");
+    const expectedRequest = canonicalJson(existing.request);
 
     const database = await db();
     await transact<void>(database, "readwrite", (store, setResult, abort) => {
@@ -467,6 +468,10 @@ export function createFirebaseAuthScopedSlice1PendingOperationStore({
           abort(fail("SLICE1_PENDING_NOT_PREPARED"));
           return;
         }
+        if (canonicalJson(current.request) !== expectedRequest) {
+          abort(fail("SLICE1_PENDING_RECORD_CHANGED"));
+          return;
+        }
         const request = store.delete(operationId);
         request.onsuccess = () => setResult(undefined);
       };
@@ -481,5 +486,5 @@ export function createFirebaseAuthScopedSlice1PendingOperationStore({
     databasePromise = null;
   }
 
-  return Object.freeze({ prepare, markSubmitted, listRecoverable, remove, close });
+  return Object.freeze({ prepare, markSubmitted, listRecoverable, remove, discardPrepared, close });
 }
