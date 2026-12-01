@@ -66,6 +66,8 @@ test("Pixel 7: authentication, BeanMaster, PurchaseRecord, RecipeVersion and rel
   await page.getByLabel("원두량 (g) · 필수").fill("18");
   await page.getByLabel("접촉수량 (g) · 필수").fill("270");
   await page.getByRole("button", { name: "새 RecipeVersion 발행" }).evaluate((element) => { const button = element as HTMLButtonElement; button.click(); button.click(); });
+  await page.waitForTimeout(1000);
+  console.log("SLICE1 E2E after RecipeVersion publish:", await page.locator("body").innerText());
   await expect(page.locator(".version-history-row")).toHaveCount(2);
   await expect(page.getByText("이전 버전 · 수정 불가", { exact: true })).toBeVisible();
 
