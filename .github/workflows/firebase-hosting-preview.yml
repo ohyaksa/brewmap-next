@@ -70,8 +70,9 @@ jobs:
           test -n "$VITE_FIREBASE_MESSAGING_SENDER_ID"
           test -n "$VITE_FIREBASE_APP_ID"
 
-      - name: Build login preview
+      - name: Build login preview for Firebase Hosting root path
         env:
+          BM_DEPLOY_TARGET: firebase
           VITE_FIREBASE_API_KEY: ${{ vars.BM_NEXT_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.BM_NEXT_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID: brewmap-next
@@ -79,6 +80,13 @@ jobs:
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.BM_NEXT_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ vars.BM_NEXT_FIREBASE_APP_ID }}
         run: npm run build
+
+      - name: Verify Firebase Hosting asset paths
+        run: |
+          set -eu
+          test -s dist/index.html
+          grep -Eq 'src="/assets/[^"]+\.js"' dist/index.html
+          ! grep -q '"/brewmap-next/assets/' dist/index.html
 
       - name: Authenticate to Google Cloud with Workload Identity Federation
         uses: google-github-actions/auth@v3
