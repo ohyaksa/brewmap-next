@@ -34,7 +34,7 @@ function RecipeScalingPreview({values}:{values:RecipeInput}) {
   <p className="form-guidance">원두량과 명시된 물의 질량만 비례 계산합니다. 추출 시간·온도·분쇄도·붓기 단계는 자동 변경하거나 추천하지 않습니다.</p>
   <form className="entry-form" onSubmit={runPreview}>
    <div className="form-grid two">
-    <label>목표 원두량 (g)<input inputMode="decimal" value={targetDoseG} onChange={(event)=>setTargetDoseG(event.target.value)} /></label>
+    <label>목표량 (g)<input inputMode="decimal" value={targetDoseG} onChange={(event)=>setTargetDoseG(event.target.value)} /></label>
     <div className="form-actions"><button type="submit" className="secondary-action">스케일 미리보기</button></div>
    </div>
   </form>
