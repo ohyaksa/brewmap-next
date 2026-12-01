@@ -8,13 +8,14 @@ import { isPageId, navigationItems, type PageId } from "./lib/navigation";
 import BeansPage from "./features/beans/BeansPage";
 import RecipesPage from "./features/recipes/RecipesPage";
 import BrewMotionPage from "./features/brewmotion/BrewMotionPage";
+import BrewIQPage from "./features/brewiq/BrewIQPage";
 
 const pageCopy: Record<PageId, { title: string; description: string }> = {
   dashboard: { title: "나의 커피 워크스페이스", description: "원두와 추출 경험을 한곳에서 관리합니다." },
   beans: { title: "원두 관리", description: "Bean Master와 구매 이력을 연결해 관리합니다." },
   recipes: { title: "추출 레시피", description: "드리퍼와 원두에 맞는 나만의 레시피를 관리합니다." },
   brewlog: { title: "추출 기록", description: "실제 추출 과정과 결과, 커피 노트를 축적합니다." },
-  brewiq: { title: "BrewIQ", description: "추출 조건 분석과 추천 기능을 준비하고 있습니다." },
+  brewiq: { title: "BrewIQ", description: "질량수지 분석과 검증된 추출 예측을 구분합니다." },
   vault: { title: "BrewVault", description: "커피 데이터를 안전하게 백업하고 복구합니다." },
   brewmotion: { title: "BrewMotion", description: "3D 브루잉 장면을 시각화하고 드리퍼를 선택합니다." }
 };
@@ -97,7 +98,7 @@ export default function App() {
           {user && slice1.error && <p className="form-error" role="alert">{slice1.error}</p>}
         </section>}
         <div className="page-heading"><div><p className="eyebrow">BREWMAP NEXT / {page.toUpperCase()}</p><h1>{current.title}</h1><p className="page-description">{current.description}</p></div><div className="today-chip">MY COFFEE JOURNAL</div></div>
-        {page === "beans" ? <BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /> : page === "recipes" ? <RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /> : page === "brewmotion" ? <BrewMotionPage /> : page === "dashboard" ? <>
+        {page === "beans" ? <BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /> : page === "recipes" ? <RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /> : page === "brewmotion" ? <BrewMotionPage /> : page === "brewiq" ? <BrewIQPage /> : page === "dashboard" ? <>
           <section className="welcome-panel"><div><p className="eyebrow light">YOUR COFFEE, ORGANIZED</p><h2>좋은 커피 경험을<br />차곡차곡 기록하세요.</h2><p>원두부터 구매, 레시피, 추출 노트까지 하나의 흐름으로 관리합니다.</p></div><div className="cup-art" aria-hidden="true"><div className="cup-steam">～</div><div className="cup">B</div><div className="cup-shadow" /></div></section>
           <section className="summary-grid">
             <article className="summary-card"><span>BEAN MASTER</span><strong>원두 관리</strong><p>원두 기본 정보와 구매 로트를 연결합니다.</p><button onClick={() => navigate("beans")} type="button">원두 관리 열기 ↗</button></article>

@@ -2,12 +2,52 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { validateManualRecipeInput, validateRecipeInput, type RecipeInput } from "./recipeValidation";
 import type { RecipeView, RecipeVersionView, Slice1ScreenRepository } from "../slice1/slice1Types";
 import type { Slice1PendingOperationRecord, Slice1PendingOperationStore } from "../slice1/slice1-pending-operation-store";
+import { previewRecipeScaling } from "../brewiq/brewiqRuntime";
 type ManualRecipeInput = Omit<RecipeInput,"name">;
 type RecipePendingRecord = Slice1PendingOperationRecord & { request:Extract<Slice1PendingOperationRecord["request"],{kind:"recipe.create"|"recipe.version.append"}> };
 type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1PendingOperationStore|null; repositoryLoading:boolean; repositoryError:string };
 const emptyInput:RecipeInput={name:"",brewMethod:"",doseG:"15",contactWaterG:"225",bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""};
 const emptyManualInput:ManualRecipeInput={brewMethod:"",doseG:"15",contactWaterG:"225",bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""};
 const numberLabel=(value:string,unit:string)=>value?value+" "+unit:"—";
+function RecipeScalingPreview({values}:{values:RecipeInput}) {
+ const [targetDoseG,setTargetDoseG]=useState("30");
+ const [result,setResult]=useState<ReturnType<typeof previewRecipeScaling>|null>(null);
+ const [previewError,setPreviewError]=useState("");
+ const fingerprint=JSON.stringify(values);
+ useEffect(()=>{setResult(null);setPreviewError("");},[fingerprint]);
+ function runPreview(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  try{
+   const next=previewRecipeScaling({values,targetDoseG});
+   setResult(next);
+   setPreviewError("");
+  }catch(reason){
+   setResult(null);
+   setPreviewError(reason instanceof Error?reason.message:"스케일 미리보기를 계산하지 못했습니다.");
+  }
+ }
+ const bypassValue=result&&Object.hasOwn(result.recipe,"bypass_water_g")
+  ?(result.recipe.bypass_water_g===null?"미설정(null)":String(result.recipe.bypass_water_g)+" g")
+  :"입력 없음";
+ return <section className="data-panel scaling-preview">
+  <div className="panel-heading"><div><p className="eyebrow">BREWIQ / RECIPE SCALING</p><h3>원두량 변경 미리보기</h3></div><span className="count-pill">저장 안 함</span></div>
+  <p className="form-guidance">원두량과 명시된 물의 질량만 비례 계산합니다. 추출 시간·온도·분쇄도·붓기 단계는 자동 변경하거나 추천하지 않습니다.</p>
+  <form className="entry-form" onSubmit={runPreview}>
+   <div className="form-grid two">
+    <label>목표 원두량 (g)<input inputMode="decimal" value={targetDoseG} onChange={(event)=>setTargetDoseG(event.target.value)} /></label>
+    <div className="form-actions"><button type="submit" className="secondary-action">스케일 미리보기</button></div>
+   </div>
+  </form>
+  {previewError&&<p className="form-error" role="alert">{previewError}</p>}
+  {result&&<div className="recipe-metrics" aria-live="polite">
+   <div><small>변경 원두량</small><strong>{result.recipe.dose_g} g</strong></div>
+   <div><small>접촉수량</small><strong>{result.recipe.contact_water_g} g</strong></div>
+   <div><small>바이패스 물</small><strong>{bypassValue}</strong></div>
+  </div>}
+  {result&&<p className="form-guidance">배율 {result.transformation.factor.toPrecision(5)} · {result.candidateStatus==="REVIEW_REQUIRED"?"붓기 단계 검토 필요":"비례 계산 완료 · 사용자 검토 필요"} · 이 결과는 RecipeVersion으로 저장되지 않습니다.</p>}
+ </section>;
+}
+
 
 export default function RecipesPage({repository,pendingStore,repositoryLoading,repositoryError}:Props) {
  const [recipes,setRecipes]=useState<RecipeView[]>([]);
@@ -270,6 +310,7 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
     <p className="form-guidance">{selectedId?"현재 버전은 보존됩니다. 새 불변 버전을 추가합니다.":"저장 시 Recipe와 첫 번째 RecipeVersion이 하나의 Firestore transaction으로 생성됩니다."}</p>
     <form className="entry-form" onSubmit={saveVersion}>
      {recipeFields(form,update,true)}
+     <RecipeScalingPreview values={form} />
      {pendingOperation&&<p className="form-guidance" role="status">이전 저장 요청의 결과를 확인 중입니다. 원래 입력·요청 ID·발행 시각을 그대로 사용합니다.</p>}{error&&<p className="form-error" role="alert">{error}</p>}
      <div className="form-actions">
      {pendingOperation&&operationIntent.current&&operationIntent.current.fingerprint!==JSON.stringify({parentId:selectedId||null,form})&&<button type="button" className="secondary-action" onClick={()=>{const intent=operationIntent.current!;setSelectedId(intent.parentId);setForm({...intent.input});setEditing(true);setMode("saved");setError("");}}>이전 레시피 요청 입력 복원</button>}
@@ -281,6 +322,7 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
    <p className="form-guidance">저장된 Recipe를 만들지 않고 이번 추출에 사용할 조건만 입력합니다. BrewSession 및 BrewInputSnapshot 저장은 아직 연결하지 않았습니다.</p>
    <form className="entry-form" onSubmit={validateManual}>
     {recipeFields({...manual,name:""},(key,value)=>{if(key!=="name")updateManual(key as keyof ManualRecipeInput,value);},false)}
+    <RecipeScalingPreview values={{...manual,name:""}} />
     {manualError&&<p className={manualValidated?"action-notice":"form-error"} role="status">{manualError}</p>}
     <div className="manual-summary"><strong>이번 추출 입력 요약</strong><span>{manual.brewMethod||"추출 방식 미입력"} · 원두 {manual.doseG||"—"}g · 접촉수량 {manual.contactWaterG||"—"}g</span><small>Recipe / RecipeVersion은 생성되지 않습니다.</small></div>
     <div className="form-actions"><button type="submit" className="primary-action">입력값 검증</button></div>
