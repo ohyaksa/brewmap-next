@@ -236,7 +236,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
     const version2={...input,id:"recipe-v2",versionNo:2,publishedAt};
     const repository=makeRepository({
       listRecipes:vi.fn(async()=>[recipe1]),
-      appendRecipeVersion:vi.fn(async (_parentId:string,recipeInput:RecipeInput,_operationId:string,_publishedAt:string)=>version2)
+      appendRecipeVersion:vi.fn(async (_parentId:string,_recipeInput:RecipeInput,_operationId:string,_publishedAt:string)=>version2)
     });
     render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button",{name:/요청 복원: Daily V60/}));
