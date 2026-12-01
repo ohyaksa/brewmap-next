@@ -141,13 +141,21 @@ function createFixture({
     projectId: "p",
     databaseId: "(default)",
     getAuthenticatedUid: async () => "auth-1",
-    resolveOwnerActorInTransaction: async ({ authUid }) => ({
-      authUid,
-      ownerUserId: "user-1",
-      ownerActorId: "actor-1",
-      lifecycleStatus: "ACTIVE",
-      oneToOneVerified,
-    }),
+    resolveOwnerActorInTransaction: async ({ tx, authUid }) => {
+      const actor = await tx.getDocument({ documentPath: "actors/actor-1" });
+      const status = actor?.fields?.status;
+      const actorStatusValue = status?.stringValue ?? status;
+      return {
+        authUid,
+        ownerUserId: "user-1",
+        ownerActorId: "actor-1",
+        lifecycleStatus: "ACTIVE",
+        identityMappingVerified: oneToOneVerified,
+        actorOwnershipVerified: oneToOneVerified,
+        actorStatusVerified: actorStatusValue === "active",
+        oneToOneVerified,
+      };
+    },
     now: () => 1_800_000_000_000,
     // Synthetic unit fixture only; remote Host Cancel writer integration remains unverified.
     hostCancelGateIntegrationVerified,
