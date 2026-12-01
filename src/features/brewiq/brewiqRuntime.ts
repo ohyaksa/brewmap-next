@@ -28,7 +28,17 @@ export function previewRecipeScaling({values,targetDoseG}) {
 }
 
 export function previewExtractionMassBalance({
-  brewMethod,doseG,waterInputG,measuredBeverageMassG=null,measuredTdsPercent=null
+  brewMethod,
+  doseG,
+  waterInputG,
+  measuredBeverageMassG = null,
+  measuredTdsPercent = null
+}: {
+  brewMethod: string;
+  doseG: number;
+  waterInputG: number;
+  measuredBeverageMassG?: number | null;
+  measuredTdsPercent?: number | null;
 }) {
   return predictExtraction({
     brewMethod,doseG,waterInputG,measuredBeverageMassG,measuredTdsPercent,
