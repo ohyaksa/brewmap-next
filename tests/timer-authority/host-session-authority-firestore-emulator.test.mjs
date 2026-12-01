@@ -421,7 +421,6 @@ function createLinkedIdentityAdapter(client, localActorId) {
         linkedIdentityQuery("user_accounts", "owner_user_id", ownerUserId),
       userAccountsByActorIdQuery: ({ actorId }) =>
         linkedIdentityQuery("user_accounts", "actor_id", actorId),
-      actorMasterDocument: ({ actorId }) => "actors/" + actorId,
       identityCrosswalkByAuthUidQuery: ({ authUid }) =>
         linkedIdentityQuery("identity_crosswalks", "auth_uid", authUid),
       identityCrosswalkByOwnerUserIdQuery: ({ ownerUserId }) =>
@@ -448,8 +447,6 @@ function createLinkedIdentityAdapter(client, localActorId) {
         ownerUserId: document.fields.owner_user_id?.stringValue
       })
     },
-    verifyActorStatus: ({ actorId, status }) =>
-      actorId === localActorId && status === "ACTIVE"
   });
 }
 
@@ -525,8 +522,6 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
     databaseId: DATABASE_ID,
     getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
-    verifyActorStatus: ({ actorId, status }) =>
-      actorId === localActorId && status === "ACTIVE",
     resolveBrewSessionDocumentIdInTransaction: async ({ tx, sessionId: logicalId, ownerActorId }) => {
       if (!tx || logicalId !== sessionId || ownerActorId !== localActorId) {
         throw new Error("LOCAL_ACTOR_SESSION_LOCATOR_FIXTURE_MISMATCH");
@@ -594,15 +589,6 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
     databaseId: DATABASE_ID,
     getAuthenticatedUid: async () => linkedAuthUid,
     resolveOwnerActorInTransaction: identityAdapter.resolveOwnerActorInTransaction,
-    verifyActorStatus: ({ actorId, status }) =>
-      actorId === localActorId && status === "ACTIVE",
-    resolveBrewSessionDocumentIdInTransaction: async ({ sessionId: logicalId, ownerActorId }) => ({
-      mappingVerified: true,
-      sessionId: logicalId,
-      brewSessionId: logicalId,
-      documentId: "physical-" + logicalId,
-      ownerActorId
-    }),
     mapBrewSessionDraft,
     validateBrewSessionRecord
   });
