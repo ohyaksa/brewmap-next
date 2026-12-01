@@ -163,6 +163,28 @@ async function readHostJsonBody(request, maxBytes, allowedFields, requiredFields
   return value;
 }
 
+const OWNER_IDENTITY_KEYS = new Set([
+  "owner_actor_id", "ownerActorId",
+  "owner_user_id", "ownerUserId",
+  "owner_scope_id", "ownerScopeId",
+  "actor_id", "actorId",
+  "auth_uid", "authUid",
+]);
+
+function rejectNestedOwnerIdentity(value) {
+  if (!value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const item of value) rejectNestedOwnerIdentity(item);
+    return;
+  }
+  for (const [key, child] of Object.entries(value)) {
+    if (OWNER_IDENTITY_KEYS.has(key)) {
+      throw hostBodyFailure("HOST_SESSION_OWNER_INJECTION_REJECTED");
+    }
+    rejectNestedOwnerIdentity(child);
+  }
+}
+
 async function readHostCreateBody(request) {
   const value = await readHostJsonBody(
     request,
@@ -181,6 +203,7 @@ async function readHostCreateBody(request) {
        Object.getPrototypeOf(value.sessionDraft) !== null)) {
     throw hostBodyFailure("HOST_SESSION_INPUT_INVALID");
   }
+  rejectNestedOwnerIdentity(value.sessionDraft);
   return Object.freeze({ sessionId, operationId, sessionDraft: value.sessionDraft });
 }
 

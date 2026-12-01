@@ -444,4 +444,25 @@ test("Host HTTP routes reject malformed payloads and fail closed when the approv
   const invalidBody = await invalid.json();
   assert.equal(invalid.status, 400, JSON.stringify(invalidBody));
   assert.equal(invalidBody.error, "INVALID_REQUEST");
+
+  const nestedOwner = await hostWorkerRequest(createHandler(), "POST", "/v1/brew-sessions", {
+    sessionId: "bs-" + randomUUID(),
+    operationId: "op-" + randomUUID(),
+    sessionDraft: {
+      brew_type: "POUR_OVER",
+      parameters: { owner_actor_id: "attacker-controlled" },
+    },
+  });
+  const nestedOwnerBody = await nestedOwner.json();
+  assert.equal(nestedOwner.status, 400, JSON.stringify(nestedOwnerBody));
+  assert.equal(nestedOwnerBody.error, "INVALID_REQUEST");
+
+  const oversized = await hostWorkerRequest(createHandler(), "POST", "/v1/brew-sessions", {
+    sessionId: "bs-" + randomUUID(),
+    operationId: "op-" + randomUUID(),
+    sessionDraft: { brew_type: "POUR_OVER", note: "x".repeat(33 * 1024) },
+  });
+  const oversizedBody = await oversized.json();
+  assert.equal(oversized.status, 400, JSON.stringify(oversizedBody));
+  assert.equal(oversizedBody.error, "INVALID_REQUEST");
 });
