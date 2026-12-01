@@ -58,11 +58,11 @@ test("Host Cancel HTTP client validates and sanitizes its response", async () =>
     baseUrl: "https://worker.example.test",
     getIdToken: async () => "token",
     fetchImpl: async (url, init) => {
-      assert.equal(url, "https://worker.example.test/v1/brew-sessions/bs%2Fbad/cancel");
+      assert.equal(url, "https://worker.example.test/v1/brew-sessions/bs-abc/cancel");
       assert.equal(init.method, "POST");
       return new Response(JSON.stringify({
         status: "CANCELLED",
-        sessionId: "bs/bad",
+        sessionId: "bs-abc",
         operationId: "op-2",
         reason: "USER_CANCELLED",
         committedAtMs: 123,
@@ -71,7 +71,7 @@ test("Host Cancel HTTP client validates and sanitizes its response", async () =>
     },
   });
   const result = await client.cancelSession({
-    sessionId: "bs/bad",
+    sessionId: "bs-abc",
     operationId: "op-2",
   });
   assert.equal(result.status, "CANCELLED");
@@ -88,4 +88,33 @@ test("Host HTTP client fails closed without an ID token", async () => {
     client.createBrewSession({ sessionId: "bs-1", operationId: "op-1", sessionDraft: {} }),
     /UNAUTHENTICATED/,
   );
+});
+
+test("Host HTTP client rejects invalid IDs and nested owner injection before network access", async () => {
+  let calls = 0;
+  const client = createHostSessionHttpClient({
+    getIdToken: async () => "token",
+    fetchImpl: async () => { calls += 1; throw new Error("MUST_NOT_FETCH"); },
+  });
+  await assert.rejects(
+    client.createBrewSession({
+      sessionId: "bs/invalid",
+      operationId: "op-1",
+      sessionDraft: {},
+    }),
+    /HOST_CREATE_INPUT_INVALID/,
+  );
+  await assert.rejects(
+    client.createBrewSession({
+      sessionId: "bs-valid",
+      operationId: "op-1",
+      sessionDraft: { parameters: { owner_actor_id: "attacker" } },
+    }),
+    /HOST_SESSION_OWNER_INJECTION_REJECTED/,
+  );
+  await assert.rejects(
+    client.cancelSession({ sessionId: "bs/invalid", operationId: "op-1" }),
+    /HOST_CANCEL_INPUT_INVALID/,
+  );
+  assert.equal(calls, 0);
 });

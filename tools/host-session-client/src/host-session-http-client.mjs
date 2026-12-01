@@ -1,3 +1,5 @@
+import { validateFirestoreDocumentId, validateHostOperationId } from "./host-session-id-issuer.mjs";
+
 function fail(code, message = code) {
   const error = new Error(message);
   error.code = code;
@@ -7,6 +9,26 @@ function fail(code, message = code) {
 function plainRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) &&
     (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+}
+
+const OWNER_IDENTITY_KEYS = new Set([
+  "owner_actor_id", "ownerActorId",
+  "owner_user_id", "ownerUserId",
+  "owner_scope_id", "ownerScopeId",
+  "actor_id", "actorId",
+  "auth_uid", "authUid",
+]);
+
+function rejectOwnerIdentity(value) {
+  if (!value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const item of value) rejectOwnerIdentity(item);
+    return;
+  }
+  for (const [key, child] of Object.entries(value)) {
+    if (OWNER_IDENTITY_KEYS.has(key)) throw fail("HOST_SESSION_OWNER_INJECTION_REJECTED");
+    rejectOwnerIdentity(child);
+  }
 }
 
 function normalizeBaseUrl(value) {
@@ -67,6 +89,7 @@ export function createHostSessionHttpClient({
         accept: "application/json",
       },
       cache: "no-store",
+      credentials: "omit",
       redirect: "error",
       body: JSON.stringify(payload),
     });
@@ -74,6 +97,19 @@ export function createHostSessionHttpClient({
   }
 
   async function createBrewSession(payload) {
+    if (!plainRecord(payload) ||
+        Object.keys(payload).length !== 3 ||
+        !Object.hasOwn(payload, "sessionId") ||
+        !Object.hasOwn(payload, "operationId") ||
+        !Object.hasOwn(payload, "sessionDraft") ||
+        !plainRecord(payload.sessionDraft)) {
+      throw fail("HOST_CREATE_INPUT_INVALID");
+    }
+    try {
+      validateFirestoreDocumentId(payload.sessionId);
+      validateHostOperationId(payload.operationId);
+    } catch { throw fail("HOST_CREATE_INPUT_INVALID"); }
+    rejectOwnerIdentity(payload.sessionDraft);
     const result = await post("/v1/brew-sessions", payload);
     if (result.status !== "COMMITTED" ||
         result.sessionId !== payload.sessionId ||
@@ -90,11 +126,11 @@ export function createHostSessionHttpClient({
   }
 
   async function cancelSession({ sessionId, operationId, reason = "USER_CANCELLED" } = {}) {
-    if (typeof sessionId !== "string" || !sessionId ||
-        typeof operationId !== "string" || !operationId ||
-        reason !== "USER_CANCELLED") {
-      throw fail("HOST_CANCEL_INPUT_INVALID");
-    }
+    if (reason !== "USER_CANCELLED") throw fail("HOST_CANCEL_INPUT_INVALID");
+    try {
+      validateFirestoreDocumentId(sessionId);
+      validateHostOperationId(operationId);
+    } catch { throw fail("HOST_CANCEL_INPUT_INVALID"); }
     const result = await post(
       "/v1/brew-sessions/" + encodeURIComponent(sessionId) + "/cancel",
       { operationId, reason },
