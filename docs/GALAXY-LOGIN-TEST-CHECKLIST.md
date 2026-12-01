@@ -39,8 +39,14 @@ GitHub 저장소 `ohyaksa/brewmap-next`에 아래 값을 등록한다.
 3. PR #83에 `firebase-preview-approved` 라벨을 추가한다.
 4. GitHub Actions의 Preview workflow가 테스트·빌드 후 `galaxy-login-test` Preview 채널에만 배포한다.
 5. Actions 실행 결과와 PR 댓글에 표시된 Preview URL을 확인한다.
-6. Preview URL의 hostname을 Firebase Console > Authentication > Settings > Authorized domains에 추가한다. Google Redirect 로그인은 접속 도메인이 허용 목록에 있어야 한다.
-7. Preview URL은 공개 가능한 주소이므로 테스트 기간에만 공유하고, 채널 만료 후 접근이 차단되는지 확인한다.
+6. Preview URL의 hostname을 Firebase Console > Authentication > Settings > Authorized domains에 추가한다.
+7. Preview 빌드의 `authDomain`을 앱과 동일한 Preview hostname으로 설정한다. Firebase 공식 가이드는 `.web.app` 호스트에서 Redirect 로그인을 사용할 때 앱 호스트와 Auth helper 호스트를 일치시키도록 안내한다.
+8. [Google Cloud Console > APIs & Services > Credentials](https://console.cloud.google.com/apis/credentials?project=brewmap-next)에서 Firebase Authentication에 연결된 Web OAuth 2.0 Client ID를 열고, Authorized redirect URIs에 다음 주소를 추가한다.
+   - `https://brewmap-next--galaxy-login-test-ida92brt.web.app/__/auth/handler`
+   - 기존 `https://brewmap-next.firebaseapp.com/__/auth/handler` 항목은 삭제하지 않는다.
+9. Preview URL은 공개 가능한 주소이므로 테스트 기간에만 공유하고, 채널 만료 후 접근이 차단되는지 확인한다.
+   
+중요: Firebase Authentication의 Authorized domains 등록과 Google OAuth Client의 Authorized redirect URI 등록은 서로 다른 설정이다. 둘 다 필요할 수 있다. 운영용 도메인·기존 redirect URI를 삭제하거나 교체하지 않는다.
 
 현재 `firebase-preview-approved` 라벨이 부여되어 임시 Preview 배포가 실행된 상태다. 최신 실행 결과는 PR #83의 GitHub Actions에서 확인한다. Preview 채널은 동일한 이름으로 재배포될 수 있으며, 매 배포 후 만료 시각과 버전을 다시 확인한다.
 
