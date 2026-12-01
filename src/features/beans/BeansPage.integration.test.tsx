@@ -273,7 +273,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
 
     render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button",{name:/요청 복원: Reload Bean/}));
-    fireEvent.click(screen.getByRole("button",{name:"동일 원두 요청 결과 확인"}));
+    fireEvent.click(screen.getByRole("button",{name:"원두 마스터 저장"}));
     await waitFor(()=>expect(repository.createBean).toHaveBeenCalledWith(requestInput,"op_bean_reload",createdAt));
     await waitFor(()=>expect(pendingRows.has("op_bean_reload")).toBe(false));
     expect(await screen.findByRole("button",{name:/Reload Bean/})).not.toBeNull();
@@ -295,8 +295,8 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     });
     render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button",{name:/요청 복원: Reload LOT/}));
-    await waitFor(()=>expect(screen.getByRole("button",{name:"동일 구매 요청 결과 확인"})).toHaveProperty("disabled",false));
-    fireEvent.click(screen.getByRole("button",{name:"동일 구매 요청 결과 확인"}));
+    await waitFor(()=>expect(screen.getByRole("button",{name:"구매 이력 저장"})).toHaveProperty("disabled",false));
+    fireEvent.click(screen.getByRole("button",{name:"구매 이력 저장"}));
     await waitFor(()=>expect(repository.createPurchase).toHaveBeenCalledWith(
       expect.objectContaining({beanId:"bean-1",coffeeLotId:"lot-1",quantity:250,product:"Reload LOT"}),
       "op_purchase_reload",
