@@ -4,8 +4,38 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import RecipesPage from "./RecipesPage";
 import type { RecipeInput } from "./recipeValidation";
 import type { RecipeView, Slice1ScreenRepository } from "../slice1/slice1Types";
+import type { Slice1PendingOperationRecord, Slice1PendingOperationRequest, Slice1PendingOperationStore } from "../slice1/slice1-pending-operation-store";
 
-afterEach(cleanup);
+const pendingRows=new Map<string,Slice1PendingOperationRecord>();
+const pendingStore:Slice1PendingOperationStore={
+  async prepare(operationId:string,request:Slice1PendingOperationRequest){
+    const existing=pendingRows.get(operationId);
+    const requestFingerprint="sha256:test:"+JSON.stringify(request);
+    if(existing){
+      if(existing.requestFingerprint!==requestFingerprint)throw new Error("SLICE1_PENDING_OPERATION_CONFLICT");
+      return {status:"EXISTING" as const,record:existing};
+    }
+    const record:Slice1PendingOperationRecord={recordVersion:1,operationId,request,requestFingerprint,state:"PREPARED",createdAtMs:1000+pendingRows.size,lastAttemptAtMs:null};
+    pendingRows.set(operationId,record);
+    return {status:"CREATED" as const,record};
+  },
+  async markSubmitted(operationId:string,expectedFingerprint:string){
+    const row=pendingRows.get(operationId);
+    if(!row||row.requestFingerprint!==expectedFingerprint)throw new Error("SLICE1_PENDING_RECORD_CHANGED");
+    const updated={...row,state:"SUBMITTED" as const,lastAttemptAtMs:2000};
+    pendingRows.set(operationId,updated);
+    return updated;
+  },
+  async listRecoverable(){return [...pendingRows.values()];},
+  async remove(operationId:string,expectedFingerprint:string){
+    const row=pendingRows.get(operationId);
+    if(row&&row.requestFingerprint!==expectedFingerprint)throw new Error("SLICE1_PENDING_RECORD_CHANGED");
+    pendingRows.delete(operationId);
+  },
+  async close(){}
+};
+
+afterEach(()=>{cleanup();pendingRows.clear();});
 
 const recipeInput: RecipeInput = {
   name: "Daily V60", brewMethod: "V60", doseG: "15", contactWaterG: "225",
@@ -41,7 +71,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
     const repository = makeRepository({
       listRecipes: vi.fn(() => new Promise<RecipeView[]>((resolve) => { resolveList = resolve; }))
     });
-    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     const create = screen.getByRole("button", { name: "＋ 새 레시피 등록" });
     expect(create).toHaveProperty("disabled", true);
     resolveList([]);
@@ -51,7 +81,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
   it("renders a Recipe with no versions as a data-integrity warning instead of crashing", async () => {
     const emptyVersionRecipe: RecipeView = { id: "recipe-empty", name: "Missing Version", versions: [] };
     const repository = makeRepository({ listRecipes: vi.fn(async () => [emptyVersionRecipe]) });
-    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     const row = await screen.findByRole("button", { name: /Missing Version/ });
     expect(row).toHaveProperty("disabled", false);
     fireEvent.click(row);
@@ -59,13 +89,13 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
   });
 
   it("blocks saved Recipe writes when authentication/owner repository is unavailable", () => {
-    render(<RecipesPage repository={null} repositoryLoading={false} repositoryError="" />);
+    render(<RecipesPage repository={null} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     expect(screen.getByRole("button", { name: "＋ 새 레시피 등록" })).toHaveProperty("disabled", true);
   });
 
   it("creates Recipe with its first RecipeVersion through one repository operation", async () => {
     const repository = makeRepository();
-    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     await waitFor(() => expect(screen.getByRole("button", { name: "＋ 새 레시피 등록" })).toHaveProperty("disabled", false));
 
     fireEvent.click(screen.getByRole("button", { name: "＋ 새 레시피 등록" }));
@@ -75,6 +105,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
 
     await waitFor(() => expect(repository.createRecipe).toHaveBeenCalledWith(
       expect.objectContaining({ name: "Daily V60", brewMethod: "V60" }),
+      expect.any(String),
       expect.any(String)
     ));
     expect(await screen.findAllByText("Daily V60")).not.toHaveLength(0);
@@ -88,7 +119,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
         ...input, id: "recipe-v2", versionNo: 2, publishedAt: "2026-11-30T11:00:00.000Z"
       }))
     });
-    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
 
     fireEvent.click(await screen.findByRole("button", { name: /Daily V60/ }));
     fireEvent.click(screen.getByRole("button", { name: "새 버전 만들기" }));
@@ -97,7 +128,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
     fireEvent.click(screen.getByRole("button", { name: "새 RecipeVersion 발행" }));
 
     await waitFor(() => expect(repository.appendRecipeVersion).toHaveBeenCalledWith(
-      "recipe-1", expect.objectContaining({ doseG: "18", contactWaterG: "270" }), expect.any(String)
+      "recipe-1", expect.objectContaining({ doseG: "18", contactWaterG: "270" }), expect.any(String), expect.any(String)
     ));
     expect((await screen.findAllByText("v2")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("v1").length).toBeGreaterThan(0);
@@ -113,7 +144,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
         return recipe1;
       })
     });
-    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     await waitFor(() => expect(screen.getByRole("button", { name: "＋ 새 레시피 등록" })).toHaveProperty("disabled", false));
     fireEvent.click(screen.getByRole("button", { name: "＋ 새 레시피 등록" }));
     fireEvent.change(screen.getByLabelText(/레시피 이름/), { target: { value: recipeInput.name } });
@@ -135,7 +166,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
         return recipe1;
       })
     });
-    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     await waitFor(() => expect(screen.getByRole("button", { name: "＋ 새 레시피 등록" })).toHaveProperty("disabled", false));
     fireEvent.click(screen.getByRole("button", { name: "＋ 새 레시피 등록" }));
     fireEvent.change(screen.getByLabelText(/레시피 이름/), { target: { value: recipeInput.name } });
@@ -164,7 +195,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
         return { ...input, id: "recipe-v2", versionNo: 2, publishedAt: "2026-11-30T11:00:00.000Z" };
       })
     });
-    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button", { name: /Daily V60/ }));
     fireEvent.click(screen.getByRole("button", { name: "새 버전 만들기" }));
     fireEvent.change(screen.getByLabelText(/원두량/), { target: { value: "18" } });
