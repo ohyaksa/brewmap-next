@@ -5,8 +5,8 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
-  checks: write
+  id-token: write
+  issues: write
 
 jobs:
   deploy-preview:
@@ -16,19 +16,23 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+
       - name: Run unit tests
         run: npm test
+
       - name: Run BrewMotion unit tests
         run: node --test tests/brewmotion/*.test.mjs
+
       - name: Verify Firebase preview configuration
         env:
           VITE_FIREBASE_PROJECT_ID: brewmap-next
-          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_BREWMAP_NEXT }}
           VITE_FIREBASE_API_KEY: ${{ vars.BM_NEXT_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.BM_NEXT_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.BM_NEXT_FIREBASE_STORAGE_BUCKET }}
@@ -37,13 +41,12 @@ jobs:
         run: |
           set -eu
           test "$VITE_FIREBASE_PROJECT_ID" = "brewmap-next"
-          test -n "$FIREBASE_SERVICE_ACCOUNT_JSON"
-          python3 -c 'import json,os; json.loads(os.environ["FIREBASE_SERVICE_ACCOUNT_JSON"])'
           test -n "$VITE_FIREBASE_API_KEY"
           test -n "$VITE_FIREBASE_AUTH_DOMAIN"
           test -n "$VITE_FIREBASE_STORAGE_BUCKET"
           test -n "$VITE_FIREBASE_MESSAGING_SENDER_ID"
           test -n "$VITE_FIREBASE_APP_ID"
+
       - name: Build login preview
         env:
           VITE_FIREBASE_API_KEY: ${{ vars.BM_NEXT_FIREBASE_API_KEY }}
@@ -53,11 +56,65 @@ jobs:
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.BM_NEXT_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ vars.BM_NEXT_FIREBASE_APP_ID }}
         run: npm run build
-      - name: Deploy to temporary Firebase Hosting preview channel
-        uses: FirebaseExtended/action-hosting-deploy@v0
+
+      - name: Authenticate to Google Cloud with Workload Identity Federation
+        uses: google-github-actions/auth@v3
         with:
-          repoToken: "${{ secrets.GITHUB_TOKEN }}"
-          firebaseServiceAccount: "${{ secrets.FIREBASE_SERVICE_ACCOUNT_BREWMAP_NEXT }}"
-          projectId: brewmap-next
-          channelId: galaxy-login-test
-          expires: 3d
+          project_id: brewmap-next
+          workload_identity_provider: projects/637905142922/locations/global/workloadIdentityPools/github-actions-pool/providers/github-actions-provider
+          service_account: bm-next-hosting-preview@brewmap-next.iam.gserviceaccount.com
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
+
+      - name: Deploy to temporary Firebase Hosting preview channel
+        id: deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          firebase hosting:channel:deploy galaxy-login-test \
+            --project brewmap-next \
+            --expires 3d \
+            --non-interactive 2>&1 | tee /tmp/firebase-hosting-preview.log
+
+          PREVIEW_URL="$(grep -Eo 'https://[^[:space:]]+' /tmp/firebase-hosting-preview.log \
+            | sed 's/[),]$//' \
+            | grep -E '(web\\.app|firebaseapp\\.com)' \
+            | tail -n 1 || true)"
+          test -n "$PREVIEW_URL"
+          echo "preview_url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Firebase Hosting Preview"
+            echo
+            echo "Preview URL: $PREVIEW_URL"
+            echo
+            echo "Channel: galaxy-login-test (expires in 3 days)"
+            echo
+            echo "This preview uses the real brewmap-next Firebase project. Use a dedicated test account only; do not enter real personal or coffee records."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comment preview URL on pull request
+        uses: actions/github-script@v7
+        env:
+          PREVIEW_URL: ${{ steps.deploy.outputs.preview_url }}
+        with:
+          script: |
+            const url = process.env.PREVIEW_URL;
+            if (!url) {
+              throw new Error('Firebase Hosting preview URL was not produced.');
+            }
+            const body = [
+              '## BrewMap Next Firebase Hosting Preview',
+              '',
+              `Preview URL: ${url}`,
+              '',
+              'Channel: `galaxy-login-test` (expires in 3 days).',
+              '',
+              '> This preview uses the real `brewmap-next` Firebase project. Use a dedicated test account only; do not enter real personal or coffee records.'
+            ].join('\\n');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body
+            });
