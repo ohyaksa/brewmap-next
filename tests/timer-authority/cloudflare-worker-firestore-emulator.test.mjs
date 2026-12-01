@@ -402,6 +402,16 @@ test("Host Cancel HTTP route commits shared Gate winner and prevents a later Tim
   assert.equal(typeof cancelBody.committedAtMs, "number");
   assert.equal(Object.hasOwn(cancelBody, "ownerScopeId"), false);
 
+  const createReplay = await hostWorkerRequest(handler, "POST", "/v1/brew-sessions", {
+    sessionId,
+    operationId: "op-" + randomUUID(),
+    sessionDraft: { brew_type: "POUR_OVER", parameters: {} },
+  });
+  const createReplayBody = await createReplay.json();
+  assert.equal(createReplay.status, 200, JSON.stringify(createReplayBody));
+  assert.equal(createReplayBody.replay, true);
+  assert.equal(createReplayBody.gateStatus, "CANCEL_COMMITTED");
+
   const start = await workerRequest(handler, "POST", sessionId, {
     command: "START",
     operationId: "timer-op-" + randomUUID(),
