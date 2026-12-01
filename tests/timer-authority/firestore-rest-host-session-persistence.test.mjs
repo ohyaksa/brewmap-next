@@ -361,7 +361,7 @@ test("Host create adapter rolls back parent when OPEN Gate staging fails", async
 });
 
 test("Actor status must be the approved exact token active", async () => {
-  for (const actorStatus of ["inactive", "ACTIVE", "unknown", undefined]) {
+  for (const actorStatus of ["inactive", "ACTIVE", "unknown", null]) {
     const { adapter, documents, committedWrites } = fixture({ actorStatus });
     await assert.rejects(
       adapter.runCreateBrewSessionTransaction(async (tx) => {
