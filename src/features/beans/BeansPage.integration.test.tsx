@@ -265,7 +265,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     const prepared=await pendingStore.prepare("op_bean_reload",{kind:"bean.create",input:requestInput,createdAt});
     await pendingStore.markSubmitted(prepared.record.operationId,prepared.record.requestFingerprint);
     const repository=makeRepository({
-      createBean:vi.fn(async (input:BeanInput,_operationId:string,_createdAt:string)=>({...bean,...input,id:"op_bean_reload"}))
+      createBean:vi.fn(async (input:Omit<typeof bean,"id">,_operationId:string,_createdAt:string)=>({...bean,...input,id:"op_bean_reload"}))
     });
     const firstPage=render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     expect(await screen.findByRole("button",{name:/요청 복원: Reload Bean/})).not.toBeNull();
@@ -280,18 +280,18 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
   });
 
   it("recovers an interrupted PurchaseRecord write with its original bean, lot, operation ID and createdAt", async () => {
-    const requestInput:PurchaseRecordView={
-      id:"",beanId:"bean-1",coffeeLotId:"lot-1",date:"2026-12-01",quantity:250,unit:"g",
+    const requestInput:Omit<PurchaseRecordView,"id">={
+      beanId:"bean-1",coffeeLotId:"lot-1",date:"2026-12-01",quantity:250,unit:"g",
       seller:"Demo Roaster",product:"Reload LOT",amount:"18000",currency:"KRW",
       roastDate:"2026-11-29",bestBefore:"",memo:"retry exactly"
     };
     const createdAt="2026-12-01T02:31:00.000Z";
-    const prepared=await pendingStore.prepare("op_purchase_reload",{kind:"purchase.create",input:((({id,...rest})=>rest)(requestInput)),createdAt});
+    const prepared=await pendingStore.prepare("op_purchase_reload",{kind:"purchase.create",input:requestInput,createdAt});
     await pendingStore.markSubmitted(prepared.record.operationId,prepared.record.requestFingerprint);
     const repository=makeRepository({
       listBeans:vi.fn(async()=>[bean]),
       listLots:vi.fn(async()=>[lot]),
-      createPurchase:vi.fn(async (input:PurchaseRecordView,_operationId:string,_createdAt:string)=>({...input,id:"op_purchase_reload"}))
+      createPurchase:vi.fn(async (input:Omit<PurchaseRecordView,"id">,_operationId:string,_createdAt:string)=>({...input,id:"op_purchase_reload"}))
     });
     render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button",{name:/요청 복원: Reload LOT/}));
