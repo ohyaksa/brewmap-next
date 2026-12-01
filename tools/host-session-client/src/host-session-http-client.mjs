@@ -108,6 +108,7 @@ export function createHostSessionHttpClient({
     try {
       validateFirestoreDocumentId(payload.sessionId);
       validateHostOperationId(payload.operationId);
+      if (payload.sessionId === payload.operationId) throw new Error("HOST_CREATE_IDS_NOT_DISTINCT");
     } catch { throw fail("HOST_CREATE_INPUT_INVALID"); }
     rejectOwnerIdentity(payload.sessionDraft);
     const result = await post("/v1/brew-sessions", payload);

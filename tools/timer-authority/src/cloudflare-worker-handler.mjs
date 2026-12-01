@@ -197,6 +197,7 @@ async function readHostCreateBody(request) {
   let operationId;
   try { operationId = validateHostOperationId(value.operationId); }
   catch { throw hostBodyFailure("HOST_OPERATION_ID_INVALID"); }
+  if (sessionId === operationId) throw hostBodyFailure("HOST_CREATE_IDS_NOT_DISTINCT");
   if (!value.sessionDraft || typeof value.sessionDraft !== "object" ||
       Array.isArray(value.sessionDraft) ||
       (Object.getPrototypeOf(value.sessionDraft) !== Object.prototype &&

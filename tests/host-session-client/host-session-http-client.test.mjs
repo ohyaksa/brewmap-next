@@ -118,3 +118,20 @@ test("Host HTTP client rejects invalid IDs and nested owner injection before net
   );
   assert.equal(calls, 0);
 });
+
+test("Host HTTP client rejects an identical Session ID and Operation ID", async () => {
+  let calls = 0;
+  const client = createHostSessionHttpClient({
+    getIdToken: async () => "token",
+    fetchImpl: async () => { calls += 1; throw new Error("MUST_NOT_FETCH"); },
+  });
+  await assert.rejects(
+    client.createBrewSession({
+      sessionId: "same-id",
+      operationId: "same-id",
+      sessionDraft: {},
+    }),
+    /HOST_CREATE_INPUT_INVALID/,
+  );
+  assert.equal(calls, 0);
+});
