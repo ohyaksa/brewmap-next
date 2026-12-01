@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHostManualStartCoordinator } from "../../tools/host-session-client/src/host-manual-start.mjs";
-const validDraft = () => { brew_type: "single", device_id: "DEV-BLUE-BOTTLE-DRIPPER", plan_snapshot: { parameters: {}, pour_events: [] } };
+const validDraft = () => ({ brew_type: "single", device_id: "DEV-BLUE-BOTTLE-DRIPPER", plan_snapshot: { parameters: {}, pour_events: [] } });
 
 function createFixture({ failFirstRequest = false, unresolved = [] } = {}) {
   const rows = new Map();
