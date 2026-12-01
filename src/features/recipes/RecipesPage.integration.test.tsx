@@ -64,6 +64,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
   it("creates Recipe with its first RecipeVersion through one repository operation", async () => {
     const repository = makeRepository();
     render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "＋ 새 레시피 등록" })).toHaveProperty("disabled", false));
 
     fireEvent.click(screen.getByRole("button", { name: "＋ 새 레시피 등록" }));
     fireEvent.change(screen.getByLabelText(/레시피 이름/), { target: { value: recipeInput.name } });
@@ -111,6 +112,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
       })
     });
     render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "＋ 새 레시피 등록" })).toHaveProperty("disabled", false));
     fireEvent.click(screen.getByRole("button", { name: "＋ 새 레시피 등록" }));
     fireEvent.change(screen.getByLabelText(/레시피 이름/), { target: { value: recipeInput.name } });
     fireEvent.change(screen.getByLabelText(/추출 방식/), { target: { value: recipeInput.brewMethod } });
@@ -132,6 +134,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
       })
     });
     render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "＋ 새 레시피 등록" })).toHaveProperty("disabled", false));
     fireEvent.click(screen.getByRole("button", { name: "＋ 새 레시피 등록" }));
     fireEvent.change(screen.getByLabelText(/레시피 이름/), { target: { value: recipeInput.name } });
     fireEvent.change(screen.getByLabelText(/추출 방식/), { target: { value: recipeInput.brewMethod } });
