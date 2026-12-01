@@ -45,6 +45,8 @@ jobs:
           ../../tests/timer-authority/firestore-rest-host-session-persistence.test.mjs
           ../../tests/timer-authority/host-session-gate-persistence.test.mjs
           ../../tests/host-session-client/host-session-id-issuer-and-pending-store.test.mjs
+          ../../tests/host-session-client/host-session-http-client.test.mjs
+          ../../tests/host-session-client/host-manual-start.test.mjs
           ../../tests/brewmotion/timer-core.test.mjs
           ../../tests/brewmotion/host-session-gate.test.mjs
           ../../tests/brewmotion/timer-authority-service.test.mjs
