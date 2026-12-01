@@ -516,7 +516,6 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
     sessionDraft: { brew_type: "POUR_OVER" }
   });
   assert.equal(created.sessionId, sessionId);
-  assert.equal(created.sessionId, sessionId);
   assert.equal(created.ownerActorId, localActorId);
   assert.equal(created.gateStatus, "OPEN");
 
@@ -525,7 +524,6 @@ test("Local Actor account link drives actual 03_4 HostSessionAuthority create th
     gate: await tx.getDocument({
       documentPath: "brew_sessions/" + sessionId + "/host_session_gate/current"
     }),
-    logicalIdCollision: await tx.getDocument({ documentPath: "brew_sessions/" + sessionId })
   }));
   assert.equal(decodeFields(verified.result.parent.fields).brew_session_id, sessionId);
   assert.equal(decodeFields(verified.result.parent.fields).owner_actor_id, localActorId);
