@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "./auth/AuthProvider";
+import LoginPage from "./auth/LoginPage";
 import { isPageId, navigationItems, type PageId } from "./lib/navigation";
 import BeansPage from "./features/beans/BeansPage";
 import RecipesPage from "./features/recipes/RecipesPage";
@@ -18,12 +19,22 @@ const pageCopy: Record<PageId, { title: string; description: string }> = {
 export default function App() {
   const [page, setPage] = useState<PageId>("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
-  const { user, loading, configured } = useAuth();
+  const { user, loading, configured, logout } = useAuth();
   const current = pageCopy[page];
+
   function navigate(value: string) {
     if (isPageId(value)) setPage(value);
     setMenuOpen(false);
   }
+
+  if (loading) {
+    return <main className="auth-page"><section className="auth-card auth-loading">BrewMap 인증 상태를 확인하고 있습니다...</section></main>;
+  }
+
+  if (!user) {
+    return <LoginPage />;
+  }
+
   return <div className="app-shell">
     <aside className={"sidebar " + (menuOpen ? "sidebar-open" : "")}>
       <div className="brand"><div className="brand-mark">B</div><div><strong>BrewMap</strong><span>PERSONAL COFFEE OS</span></div></div>
@@ -39,7 +50,10 @@ export default function App() {
       <header className="topbar">
         <button className="menu-toggle" onClick={() => setMenuOpen((open) => !open)} type="button" aria-label="메뉴 열기">☰</button>
         <div className="breadcrumb">BrewMap <span>/</span> {current.title}</div>
-        <div className="account-state"><span className={"status-indicator " + (configured ? "configured" : "")} />{loading ? "인증 확인 중" : user ? "로그인됨" : configured ? "로그아웃 상태" : "Firebase 연결 대기"}</div>
+        <div className="account-area">
+          <span className="account-email">{user.email ?? "Google 계정"}</span>
+          <button className="logout-action" type="button" onClick={() => void logout()}>로그아웃</button>
+        </div>
       </header>
       <div className="content">
         <div className="page-heading"><div><p className="eyebrow">BREWMAP NEXT / {page.toUpperCase()}</p><h1>{current.title}</h1><p className="page-description">{current.description}</p></div><div className="today-chip">MY COFFEE JOURNAL</div></div>
