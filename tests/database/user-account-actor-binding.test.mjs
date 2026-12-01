@@ -411,8 +411,6 @@ test("Local Actor account-link creates same-ID Actor Master and USER_ACCOUNT bin
     locators: {
       userAccountsByOwnerUserIdQuery: ({ ownerUserId }) => querySpec("user_accounts", "owner_user_id", ownerUserId),
       userAccountsByActorIdQuery: ({ actorId }) => querySpec("user_accounts", "actor_id", actorId),
-      actorMasterDocumentName: ({ actorId }) =>
-        "projects/demo-brewmap-next/databases/(default)/documents/actors/" + actorId,
     },
     mappers: {
       userAccountFromDocument: document => ({
@@ -490,7 +488,6 @@ test("Local Actor account-link ignores caller-supplied owner IDs and fails close
     locators: {
       userAccountsByOwnerUserIdQuery: () => querySpec("user_accounts", "owner_user_id", OWNER),
       userAccountsByActorIdQuery: () => querySpec("user_accounts", "actor_id", localActorId),
-      actorMasterDocumentName: () => "projects/demo-brewmap-next/databases/(default)/documents/actors/" + localActorId
     },
     mappers: {
       userAccountFromDocument: () => ({ ownerUserId: OWNER, actorId: null, lifecycleStatus: "ACTIVE" }),
