@@ -8,7 +8,7 @@
 - 운영 Hosting Live 채널에는 배포하지 않는다.
 - 운영 Firestore 데이터, Rules, IAM, DB Schema는 변경하지 않는다.
 
-중요: Firebase Hosting Preview URL은 임시 주소일 뿐, 연결된 Firebase 프로젝트의 실제 백엔드 리소스를 사용한다. 따라서 실기기에서는 전용 테스트 계정만 사용하고 실제 개인정보나 실제 커피 기록을 입력하지 않는다.
+중요: Firebase Hosting Preview URL은 임시 주소일 뿐, 연결된 Firebase 프로젝트의 실제 백엔드 리소스를 사용한다. Preview URL은 비밀번호 보호 사이트가 아니며 주소를 아는 사람은 접근할 수 있다. 따라서 실기기에서는 전용 테스트 계정만 사용하고 실제 개인정보나 실제 커피 기록을 입력하지 않는다.
 
 ## Preview 배포 전 준비
 
