@@ -1,0 +1,13 @@
+{
+  "name": "brewmap-brewiq-slice1",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated deterministic manual recipe mass-scaling utility",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
