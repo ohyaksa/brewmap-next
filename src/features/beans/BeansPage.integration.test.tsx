@@ -259,6 +259,52 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     expect(calls[0][1]).toBe(calls[1][1]);
   });
 
+  it("recovers an interrupted BeanMaster write after a page remount with the original operation ID and createdAt", async () => {
+    const requestInput={name:"Reload Bean",country:"Ethiopia",region:"Guji",farm:"",producer:"",varieties:"74110",process:"Honey",altitude:"1900"};
+    const createdAt="2026-12-01T02:30:00.000Z";
+    const prepared=await pendingStore.prepare("op_bean_reload",{kind:"bean.create",input:requestInput,createdAt});
+    await pendingStore.markSubmitted(prepared.record.operationId,prepared.record.requestFingerprint);
+    const repository=makeRepository({
+      createBean:vi.fn(async (input:BeanInput,_operationId:string,_createdAt:string)=>({...bean,...input,id:"op_bean_reload"}))
+    });
+    const firstPage=render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
+    expect(await screen.findByRole("button",{name:/요청 복원: Reload Bean/})).not.toBeNull();
+    firstPage.unmount();
+
+    render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
+    fireEvent.click(await screen.findByRole("button",{name:/요청 복원: Reload Bean/}));
+    fireEvent.click(screen.getByRole("button",{name:"동일 원두 요청 결과 확인"}));
+    await waitFor(()=>expect(repository.createBean).toHaveBeenCalledWith(requestInput,"op_bean_reload",createdAt));
+    await waitFor(()=>expect(pendingRows.has("op_bean_reload")).toBe(false));
+    expect(await screen.findByRole("button",{name:/Reload Bean/})).not.toBeNull();
+  });
+
+  it("recovers an interrupted PurchaseRecord write with its original bean, lot, operation ID and createdAt", async () => {
+    const requestInput:PurchaseRecordView={
+      id:"",beanId:"bean-1",coffeeLotId:"lot-1",date:"2026-12-01",quantity:250,unit:"g",
+      seller:"Demo Roaster",product:"Reload LOT",amount:"18000",currency:"KRW",
+      roastDate:"2026-11-29",bestBefore:"",memo:"retry exactly"
+    };
+    const createdAt="2026-12-01T02:31:00.000Z";
+    const prepared=await pendingStore.prepare("op_purchase_reload",{kind:"purchase.create",input:((({id,...rest})=>rest)(requestInput)),createdAt});
+    await pendingStore.markSubmitted(prepared.record.operationId,prepared.record.requestFingerprint);
+    const repository=makeRepository({
+      listBeans:vi.fn(async()=>[bean]),
+      listLots:vi.fn(async()=>[lot]),
+      createPurchase:vi.fn(async (input:PurchaseRecordView,_operationId:string,_createdAt:string)=>({...input,id:"op_purchase_reload"}))
+    });
+    render(<BeansPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
+    fireEvent.click(await screen.findByRole("button",{name:/요청 복원: Reload LOT/}));
+    await waitFor(()=>expect(screen.getByRole("button",{name:"동일 구매 요청 결과 확인"})).toHaveProperty("disabled",false));
+    fireEvent.click(screen.getByRole("button",{name:"동일 구매 요청 결과 확인"}));
+    await waitFor(()=>expect(repository.createPurchase).toHaveBeenCalledWith(
+      expect.objectContaining({beanId:"bean-1",coffeeLotId:"lot-1",quantity:250,product:"Reload LOT"}),
+      "op_purchase_reload",
+      createdAt
+    ));
+    await waitFor(()=>expect(pendingRows.has("op_purchase_reload")).toBe(false));
+  });
+
   it("drops the prior owner's rendered BeanMaster data when the keyed page switches owner", async () => {
     const repository = makeRepository({ listBeans: vi.fn(async () => [bean]) });
     const { rerender } = render(<BeansPage key="auth-uid-A" repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
