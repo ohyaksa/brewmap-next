@@ -157,23 +157,17 @@ export function createFirestoreRestHostSessionPersistence({
         typeof identity.ownerUserId !== "string" || !identity.ownerUserId ||
         typeof identity.ownerActorId !== "string" || !identity.ownerActorId ||
         identity.lifecycleStatus !== "ACTIVE" ||
+        identity.identityMappingVerified !== true ||
+        identity.actorOwnershipVerified !== true ||
+        identity.actorStatusVerified !== true ||
         identity.oneToOneVerified !== true) {
       throw fail("OWNER_ACTOR_MAPPING_UNVERIFIED");
     }
 
+    // The composite resolver is the sole Actor Master reader. It verifies
+    // actors/{actor_id}, actor_id, actor_type and exact status "active"
+    // inside this same caller-owned Firestore transaction.
     const actorId = requiredDocumentId(identity.ownerActorId, "ACTOR_ID_INVALID");
-    const actorDocumentPath = "actors/" + actorId;
-    const actorDocument = await tx.getDocument({ documentPath: actorDocumentPath });
-    if (!actorDocument) throw fail("ACTOR_MASTER_NOT_FOUND");
-    const actor = actorFields(actorDocument);
-    if (actorDocument.name.split("/documents/").at(-1) !== actorDocumentPath ||
-        actor.actorId !== actorId ||
-        !["person", "organization", "system"].includes(actor.actorType)) {
-      throw fail("ACTOR_MASTER_NOT_ACTIVE_OR_UNVERIFIED");
-    }
-    // BM-00-DEC-20261201-001: only the approved persisted token "active"
-    // authorizes use. Missing, unknown, or "inactive" values fail closed.
-    if (actor.status !== "active") throw fail("ACTOR_STATUS_UNVERIFIED");
 
     return Object.freeze({
       authUid,
