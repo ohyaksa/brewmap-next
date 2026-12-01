@@ -88,7 +88,19 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
   const current=recipe.versions?.[recipe.versions.length-1];
   if(!current){setSelectedId(recipe.id);setEditing(false);setError("이 레시피에는 RecipeVersion이 없습니다. 데이터 정합성을 확인해야 합니다.");return;}
   operationIntent.current=null;
-  setSelectedId(recipe.id);setForm({...current,name:recipe.name});setEditing(true);setError("");
+  const editableInput:RecipeInput={
+   name:recipe.name,
+   brewMethod:current.brewMethod,
+   doseG:current.doseG,
+   contactWaterG:current.contactWaterG,
+   bypassWaterG:current.bypassWaterG,
+   waterTempC:current.waterTempC,
+   brewTimeSeconds:current.brewTimeSeconds,
+   grinderSetting:current.grinderSetting,
+   grinderScale:current.grinderScale,
+   equipmentNote:current.equipmentNote
+  };
+  setSelectedId(recipe.id);setForm(editableInput);setEditing(true);setError("");
  }
  async function saveVersion(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
