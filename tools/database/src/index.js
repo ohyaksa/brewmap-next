@@ -28,3 +28,11 @@ export {
   restoreBackupToEmulator
 } from "./backup-package.js";
 export { parseLegacyCsv } from "./csv-import.js";
+
+export {
+  createLocalActorBackupPackage,
+  verifyLocalActorBackupPackage,
+  prepareLocalActorRestore,
+  applyLocalActorRestore,
+  LOCAL_ACTOR_BACKUP_SECTION
+} from "./local-actor-backup-adapter.mjs";
