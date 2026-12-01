@@ -328,7 +328,7 @@ test("BrewSession logical ID is the physical Firestore document ID", async () =>
 });
 
 test("missing, inactive, or unknown Actor status fails closed before Timer writes", async () => {
-  for (const actorStatus of ["inactive", "ACTIVE", "unknown", undefined]) {
+  for (const actorStatus of ["inactive", "ACTIVE", "unknown", null]) {
     const { memory, service } = createFixture({ actorStatus });
     await assert.rejects(
       service.commitTransition({
