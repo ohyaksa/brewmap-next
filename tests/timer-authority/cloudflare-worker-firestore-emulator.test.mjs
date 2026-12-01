@@ -179,7 +179,8 @@ function createHandler() {
     now: () => nowMs,
     resolveOwnerActorInTransaction: async ({ authUid }) => ({
       authUid, ownerUserId: "user-1", ownerActorId: "actor-1",
-      lifecycleStatus: "ACTIVE", oneToOneVerified: true,
+      lifecycleStatus: "ACTIVE", identityMappingVerified: true,
+      actorOwnershipVerified: true, actorStatusVerified: true, oneToOneVerified: true,
     }),
   });
 }
