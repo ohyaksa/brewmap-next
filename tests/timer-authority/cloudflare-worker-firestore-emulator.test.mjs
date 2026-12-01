@@ -1,6 +1,10 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { gunzipSync } from "node:zlib";
+import { createSchemaValidator } from "../../tools/database/src/schema-validator.js";
+import { BM_SDB_BREW_SESSION_ITEM_V1_1_0_GZIP_BASE64 } from "../../tools/database/src/bm-sdb-brew-session-item-v1.1.0.mjs";
+import { createBrewSessionDraftMapper } from "../../tools/timer-authority/src/brew-session-mapper.mjs";
 import { createCloudflareTimerWorkerHandler } from "../../tools/timer-authority/src/cloudflare-worker-handler.mjs";
 import { createTimerAuthorityService } from "../../tools/timer-authority/src/timer-authority-service.mjs";
 import { createFirestoreRestTransactionClient } from "../../tools/database/src/firestore-rest-transaction-client.mjs";
@@ -10,6 +14,11 @@ const PROJECT_ID = "demo-brewmap-next";
 const EMULATOR_ROOT = "http://127.0.0.1:8080";
 const DATABASE_ID = "(default)";
 const nowMs = 1_800_000_000_000;
+const DEVICE_ID = "DEV-BLUE-BOTTLE-DRIPPER";
+const brewSessionItemSchema = JSON.parse(
+  gunzipSync(Buffer.from(BM_SDB_BREW_SESSION_ITEM_V1_1_0_GZIP_BASE64, "base64")).toString("utf8")
+);
+const validateOfficialBrewSessionRecord = createSchemaValidator(brewSessionItemSchema);
 
 function b64url(bytes) { return Buffer.from(bytes).toString("base64url"); }
 function der(tag, body) {
@@ -116,7 +125,29 @@ const hostGatePort = createFirestoreRestHostSessionGateTransactionPort({
   databaseId: DATABASE_ID,
 });
 
+async function seedDevice() {
+  const client = createEmulatorRestClient();
+  const devicePath = "brewing_devices/" + DEVICE_ID;
+  await client.runTransaction(async (transaction) => {
+    const existing = await transaction.getDocument({ documentPath: devicePath });
+    if (existing) {
+      if (existing.fields?.device_id?.stringValue !== DEVICE_ID) {
+        throw new Error("WORKER_EMULATOR_DEVICE_FIXTURE_MISMATCH");
+      }
+      return;
+    }
+    transaction.stageWrite({
+      update: {
+        name: "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/" + devicePath,
+        fields: { device_id: { stringValue: DEVICE_ID } },
+      },
+      currentDocument: { exists: false },
+    });
+  });
+}
+
 async function seedSession(sessionId, ownerActorId = "actor-1") {
+  await seedDevice();
   const client = createEmulatorRestClient();
   const sessionPath = "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID +
     "/documents/brew_sessions/" + sessionId;
@@ -153,11 +184,14 @@ async function seedSession(sessionId, ownerActorId = "actor-1") {
         fields: {
           brew_session_id: { stringValue: sessionId },
           owner_actor_id: { stringValue: ownerActorId },
-          brew_type: { stringValue: "POUR_OVER" },
-          device_id: { nullValue: null },
-          plan_snapshot: { mapValue: { fields: {} } },
+          brew_type: { stringValue: "single" },
+          device_id: { stringValue: DEVICE_ID },
+          plan_snapshot: { mapValue: { fields: {
+            parameters: { mapValue: { fields: {} } },
+            pour_events: { arrayValue: { values: [] } },
+          } } },
           execution_events: { arrayValue: { values: [] } },
-          session_status: { stringValue: "PLANNED" },
+          session_status: { stringValue: "committed" },
           created_at: { timestampValue: new Date(nowMs).toISOString() },
         },
       },
@@ -182,31 +216,8 @@ function createHandler() {
       lifecycleStatus: "ACTIVE", identityMappingVerified: true,
       actorOwnershipVerified: true, actorStatusVerified: true, oneToOneVerified: true,
     }),
-    // Synthetic schema-complete test mapper only. This fixture deliberately
-    // does not approve a Production BrewInputSnapshot -> plan_snapshot mapping.
-    mapBrewSessionDraft: ({ sessionId, ownerActorId, sessionDraft }) => ({
-      brew_session_id: sessionId,
-      owner_actor_id: ownerActorId,
-      brew_type: sessionDraft.brew_type,
-      device_id: null,
-      plan_snapshot: {
-        parameters: sessionDraft.parameters || {},
-        pour_events: [],
-      },
-      execution_events: [],
-      session_status: "TEST_ONLY",
-      created_at: new Date(nowMs).toISOString(),
-    }),
-    validateBrewSessionRecord: (record) => ({
-      valid: record.brew_session_id.length > 0 &&
-        record.owner_actor_id === "actor-1" &&
-        typeof record.brew_type === "string" &&
-        record.plan_snapshot && typeof record.plan_snapshot.parameters === "object" &&
-        Array.isArray(record.plan_snapshot.pour_events) &&
-        Array.isArray(record.execution_events) &&
-        typeof record.session_status === "string" &&
-        typeof record.created_at === "string",
-    }),
+    mapBrewSessionDraft: createBrewSessionDraftMapper({ now: () => nowMs }),
+    validateBrewSessionRecord: validateOfficialBrewSessionRecord,
   });
 }
 function workerRequest(handler, method, sessionId, body) {
@@ -328,8 +339,9 @@ test("Host Create HTTP route commits BrewSession and OPEN Gate atomically and su
     sessionId,
     operationId: "op-" + randomUUID(),
     sessionDraft: {
-      brew_type: "POUR_OVER",
-      parameters: { dose_g: 18, contact_water_g: 270 },
+      brew_type: "single",
+      device_id: DEVICE_ID,
+      plan_snapshot: { parameters: {}, pour_events: [] },
     },
   };
 
@@ -355,6 +367,13 @@ test("Host Create HTTP route commits BrewSession and OPEN Gate atomically and su
   assert.ok(readBack.gate);
   assert.equal(readBack.parent.fields.brew_session_id.stringValue, sessionId);
   assert.equal(readBack.parent.fields.owner_actor_id.stringValue, "actor-1");
+  assert.equal(readBack.parent.fields.brew_type.stringValue, "single");
+  assert.equal(readBack.parent.fields.device_id.stringValue, DEVICE_ID);
+  assert.equal(readBack.parent.fields.session_status.stringValue, "committed");
+  assert.deepEqual(readBack.parent.fields.plan_snapshot.mapValue.fields, {
+    parameters: { mapValue: { fields: {} } },
+    pour_events: { arrayValue: { values: [] } },
+  });
   assert.equal(Object.hasOwn(readBack.parent.fields, "operation_id"), false);
 
   const replay = await hostWorkerRequest(handler, "POST", "/v1/brew-sessions", {
@@ -384,7 +403,7 @@ test("Host Cancel HTTP route commits shared Gate winner and prevents a later Tim
   const created = await hostWorkerRequest(handler, "POST", "/v1/brew-sessions", {
     sessionId,
     operationId: "op-" + randomUUID(),
-    sessionDraft: { brew_type: "POUR_OVER", parameters: {} },
+    sessionDraft: { brew_type: "single", device_id: DEVICE_ID, plan_snapshot: { parameters: {}, pour_events: [] } },
   });
   assert.equal(created.status, 201, await created.clone().text());
 
@@ -484,4 +503,51 @@ test("Host HTTP routes reject malformed payloads and fail closed when the approv
   const duplicatedIdsBody = await duplicatedIds.json();
   assert.equal(duplicatedIds.status, 400, JSON.stringify(duplicatedIdsBody));
   assert.equal(duplicatedIdsBody.error, "INVALID_REQUEST");
+});
+
+
+test("Host Create enforces official BrewSession Schema v1.1.0 and leaves no Session/Gate writes for invalid input", async () => {
+  const handler = createHandler();
+  await seedDevice();
+  const invalidCases = [
+    { label: "invalid brew_type", draft: { brew_type: "POUR_OVER", device_id: DEVICE_ID, plan_snapshot: { parameters: {}, pour_events: [] } } },
+    { label: "missing device_id", draft: { brew_type: "single", plan_snapshot: { parameters: {}, pour_events: [] } } },
+    { label: "missing parameters", draft: { brew_type: "single", device_id: DEVICE_ID, plan_snapshot: { pour_events: [] } } },
+    { label: "non-array pour_events", draft: { brew_type: "single", device_id: DEVICE_ID, plan_snapshot: { parameters: {}, pour_events: {} } } },
+  ];
+  const client = createEmulatorRestClient();
+  for (const item of invalidCases) {
+    const sessionId = "invalid-" + randomUUID();
+    const response = await hostWorkerRequest(handler, "POST", "/v1/brew-sessions", {
+      sessionId, operationId: "op-" + randomUUID(), sessionDraft: item.draft,
+    });
+    const body = await response.json();
+    assert.equal(response.status, 400, item.label + ": " + JSON.stringify(body));
+    const documents = await client.runTransaction(async (transaction) => ({
+      parent: await transaction.getDocument({ documentPath: "brew_sessions/" + sessionId }),
+      gate: await transaction.getDocument({ documentPath: "brew_sessions/" + sessionId + "/host_session_gate/current" }),
+    }));
+    assert.equal(documents.result.parent, null, item.label + " must not write a BrewSession");
+    assert.equal(documents.result.gate, null, item.label + " must not write a HostSessionGate");
+  }
+
+  const missingDeviceSessionId = "invalid-device-" + randomUUID();
+  const missingDevice = await hostWorkerRequest(handler, "POST", "/v1/brew-sessions", {
+    sessionId: missingDeviceSessionId,
+    operationId: "op-" + randomUUID(),
+    sessionDraft: {
+      brew_type: "single",
+      device_id: "DEV-NOT-REGISTERED",
+      plan_snapshot: { parameters: {}, pour_events: [] },
+    },
+  });
+  const missingDeviceBody = await missingDevice.json();
+  assert.equal(missingDevice.status, 400, JSON.stringify(missingDeviceBody));
+  assert.equal(missingDeviceBody.error, "INVALID_REQUEST");
+  const missingDeviceDocuments = await client.runTransaction(async (transaction) => ({
+    parent: await transaction.getDocument({ documentPath: "brew_sessions/" + missingDeviceSessionId }),
+    gate: await transaction.getDocument({ documentPath: "brew_sessions/" + missingDeviceSessionId + "/host_session_gate/current" }),
+  }));
+  assert.equal(missingDeviceDocuments.result.parent, null);
+  assert.equal(missingDeviceDocuments.result.gate, null);
 });

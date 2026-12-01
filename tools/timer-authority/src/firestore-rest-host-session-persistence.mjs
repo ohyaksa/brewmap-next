@@ -83,6 +83,15 @@ function sameValue(left, right) {
   return JSON.stringify(stable(left)) === JSON.stringify(stable(right));
 }
 
+async function assertCanonicalDeviceReference(transaction, record) {
+  const deviceId = requiredDocumentId(record?.device_id, "BREW_SESSION_DEVICE_REFERENCE_INVALID");
+  const device = await transaction.getDocument({ documentPath: "brewing_devices/" + deviceId });
+  if (!device) throw fail("BREW_SESSION_DEVICE_REFERENCE_NOT_FOUND");
+  if (device.fields?.device_id?.stringValue !== deviceId) {
+    throw fail("BREW_SESSION_DEVICE_REFERENCE_INVALID");
+  }
+}
+
 function actorFields(document) {
   const fields = document?.fields || {};
   return {
@@ -258,6 +267,9 @@ export function createFirestoreRestHostSessionPersistence({
             });
           }
 
+          // Canonical Device Master validation and the Session/Gate writes share
+          // this exact transaction. A missing or mismatched reference aborts all writes.
+          await assertCanonicalDeviceReference(restTx, record);
           restTx.stageWrite({
             update: {
               name: firestoreDocumentName(projectId, databaseId, path),
