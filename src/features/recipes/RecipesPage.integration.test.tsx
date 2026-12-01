@@ -36,6 +36,26 @@ function makeRepository(overrides: Partial<Slice1ScreenRepository> = {}) {
 }
 
 describe("RecipesPage Slice 1 UI persistence contract", () => {
+  it("blocks saved Recipe writes until the initial Recipe query has settled", async () => {
+    let resolveList!: (rows: RecipeView[]) => void;
+    const repository = makeRepository({
+      listRecipes: vi.fn(() => new Promise<RecipeView[]>((resolve) => { resolveList = resolve; }))
+    });
+    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    const create = screen.getByRole("button", { name: "＋ 새 레시피 등록" });
+    expect(create).toHaveProperty("disabled", true);
+    resolveList([]);
+    await waitFor(() => expect(create).toHaveProperty("disabled", false));
+  });
+
+  it("renders a Recipe with no versions as a data-integrity warning instead of crashing", async () => {
+    const emptyVersionRecipe: RecipeView = { id: "recipe-empty", name: "Missing Version", versions: [] };
+    const repository = makeRepository({ listRecipes: vi.fn(async () => [emptyVersionRecipe]) });
+    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    expect(await screen.findByText("버전 정보 없음 · 데이터 확인 필요")).not.toBeNull();
+    expect(screen.getByRole("button", { name: /Missing Version/ })).toHaveProperty("disabled", true);
+  });
+
   it("blocks saved Recipe writes when authentication/owner repository is unavailable", () => {
     render(<RecipesPage repository={null} repositoryLoading={false} repositoryError="" />);
     expect(screen.getByRole("button", { name: "＋ 새 레시피 등록" })).toHaveProperty("disabled", true);
@@ -100,6 +120,33 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
     await waitFor(() => expect(repository.createRecipe).toHaveBeenCalledTimes(2));
     const calls = vi.mocked(repository.createRecipe).mock.calls;
     expect(calls[0][1]).toBe(calls[1][1]);
+  });
+
+  it("does not issue a new Recipe operation ID after an ambiguous failure and restores the original payload", async () => {
+    let attempts = 0;
+    const repository = makeRepository({
+      createRecipe: vi.fn(async (_input: RecipeInput, _operationId: string) => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("network response unavailable");
+        return recipe1;
+      })
+    });
+    render(<RecipesPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    fireEvent.click(screen.getByRole("button", { name: "＋ 새 레시피 등록" }));
+    fireEvent.change(screen.getByLabelText(/레시피 이름/), { target: { value: recipeInput.name } });
+    fireEvent.change(screen.getByLabelText(/추출 방식/), { target: { value: recipeInput.brewMethod } });
+    fireEvent.click(screen.getByRole("button", { name: "레시피 저장 및 v1 발행" }));
+    expect(await screen.findByText("network response unavailable")).not.toBeNull();
+    fireEvent.change(screen.getByLabelText(/원두량/), { target: { value: "22" } });
+    fireEvent.click(screen.getByRole("button", { name: "레시피 저장 및 v1 발행" }));
+    expect(repository.createRecipe).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "이전 레시피 요청 입력 복원" }));
+    expect(screen.getByLabelText(/원두량/)).toHaveProperty("value", "15");
+    fireEvent.click(screen.getByRole("button", { name: "레시피 저장 및 v1 발행" }));
+    await waitFor(() => expect(repository.createRecipe).toHaveBeenCalledTimes(2));
+    const calls = vi.mocked(repository.createRecipe).mock.calls;
+    expect(calls[0][1]).toBe(calls[1][1]);
+    expect(calls[1][0].doseG).toBe("15");
   });
 
   it("reuses the same RecipeVersion operation ID after an ambiguous append retry", async () => {

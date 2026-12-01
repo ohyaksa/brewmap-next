@@ -6,6 +6,12 @@ import type { PurchaseRecordView, Slice1ScreenRepository } from "../slice1/slice
 
 afterEach(cleanup);
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 const bean = {
   id: "bean-1", name: "Ethiopia Guji", country: "Ethiopia", region: "Guji",
   farm: "Demo Farm", producer: "Demo Producer", varieties: "74110",
@@ -31,6 +37,31 @@ function makeRepository(overrides: Partial<Slice1ScreenRepository> = {}) {
 }
 
 describe("BeansPage Slice 1 UI persistence contract", () => {
+  it("blocks BeanMaster writes until the first BeanMaster read has settled", async () => {
+    const pending = deferred<Array<typeof bean>>();
+    const repository = makeRepository({ listBeans: vi.fn(() => pending.promise) });
+    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    const save = screen.getByRole("button", { name: "원두 마스터 저장" });
+    expect(save).toHaveProperty("disabled", true);
+    pending.resolve([]);
+    await waitFor(() => expect(save).toHaveProperty("disabled", false));
+  });
+
+  it("blocks PurchaseRecord writes until the selected bean's LOT and purchase reads have settled", async () => {
+    const pendingLots = deferred<Array<typeof lot>>();
+    const repository = makeRepository({
+      listBeans: vi.fn(async () => [bean]),
+      listLots: vi.fn(() => pendingLots.promise),
+      listPurchases: vi.fn(async () => [])
+    });
+    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ethiopia Guji/ }));
+    const save = screen.getByRole("button", { name: "구매 이력 저장" });
+    expect(save).toHaveProperty("disabled", true);
+    pendingLots.resolve([]);
+    await waitFor(() => expect(save).toHaveProperty("disabled", false));
+  });
+
   it("blocks BeanMaster writes when authentication/owner repository is unavailable", () => {
     render(<BeansPage repository={null} repositoryLoading={false} repositoryError="" />);
     expect(screen.getByRole("button", { name: "원두 마스터 저장" })).toHaveProperty("disabled", true);
@@ -94,6 +125,79 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     await waitFor(() => expect(repository.createBean).toHaveBeenCalledTimes(2));
     const calls = vi.mocked(repository.createBean).mock.calls;
     expect(calls[0][1]).toBe(calls[1][1]);
+  });
+
+  it("does not issue a new BeanMaster operation ID after an ambiguous failure and restores the original payload", async () => {
+    let attempts = 0;
+    const repository = makeRepository({
+      createBean: vi.fn(async (input: Record<string, any>, _operationId: string) => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("network response unavailable");
+        return { ...bean, ...input, id: "bean-created" };
+      })
+    });
+    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    fireEvent.change(screen.getByLabelText(/원두명/), { target: { value: "Retry Bean" } });
+    fireEvent.click(screen.getByRole("button", { name: "원두 마스터 저장" }));
+    expect(await screen.findByText("network response unavailable")).not.toBeNull();
+    fireEvent.change(screen.getByLabelText("국가"), { target: { value: "Changed country" } });
+    fireEvent.click(screen.getByRole("button", { name: "원두 마스터 저장" }));
+    expect(repository.createBean).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "이전 원두 요청 입력 복원" }));
+    expect(screen.getByLabelText("국가")).toHaveProperty("value", "");
+    fireEvent.click(screen.getByRole("button", { name: "원두 마스터 저장" }));
+    await waitFor(() => expect(repository.createBean).toHaveBeenCalledTimes(2));
+    const calls = vi.mocked(repository.createBean).mock.calls;
+    expect(calls[0][1]).toBe(calls[1][1]);
+    expect(calls[1][0].country).toBe("");
+  });
+
+  it("reuses the same PurchaseRecord operation ID after an ambiguous failure even when the form was edited", async () => {
+    let attempts = 0;
+    const repository = makeRepository({
+      listBeans: vi.fn(async () => [bean]),
+      createPurchase: vi.fn(async (input: Omit<PurchaseRecordView, "id">, _operationId: string): Promise<PurchaseRecordView> => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("network response unavailable");
+        return { ...input, id: "purchase-created" };
+      })
+    });
+    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ethiopia Guji/ }));
+    fireEvent.change(screen.getByLabelText(/구매량/), { target: { value: "250" } });
+    fireEvent.click(screen.getByRole("button", { name: "구매 이력 저장" }));
+    expect(await screen.findByText("network response unavailable")).not.toBeNull();
+    fireEvent.change(screen.getByLabelText(/판매처명/), { target: { value: "Changed seller" } });
+    fireEvent.click(screen.getByRole("button", { name: "구매 이력 저장" }));
+    expect(repository.createPurchase).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "이전 구매 요청 입력 복원" }));
+    expect(screen.getByLabelText(/판매처명/)).toHaveProperty("value", "");
+    fireEvent.click(screen.getByRole("button", { name: "구매 이력 저장" }));
+    await waitFor(() => expect(repository.createPurchase).toHaveBeenCalledTimes(2));
+    const calls = vi.mocked(repository.createPurchase).mock.calls;
+    expect(calls[0][1]).toBe(calls[1][1]);
+    expect(calls[1][0].quantity).toBe(250);
+  });
+
+  it("restores JPY support and complete purchase details in the history row", async () => {
+    const repository = makeRepository({
+      listBeans: vi.fn(async () => [bean]),
+      createPurchase: vi.fn(async (input: Omit<PurchaseRecordView, "id">, _operationId: string): Promise<PurchaseRecordView> => ({ ...input, id: "purchase-created" }))
+    });
+    render(<BeansPage repository={repository} repositoryLoading={false} repositoryError="" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ethiopia Guji/ }));
+    fireEvent.change(screen.getByLabelText(/구매 가격/), { target: { value: "1200" } });
+    fireEvent.change(screen.getByLabelText("통화"), { target: { value: "JPY" } });
+    fireEvent.change(screen.getByLabelText(/판매처명/), { target: { value: "Coffee Shop" } });
+    fireEvent.change(screen.getByLabelText(/상품명/), { target: { value: "LOT A" } });
+    fireEvent.change(screen.getByLabelText(/로스팅 날짜/), { target: { value: "2026-11-30" } });
+    fireEvent.change(screen.getByLabelText(/메모/), { target: { value: "Fresh roast" } });
+    fireEvent.click(screen.getByRole("button", { name: "구매 이력 저장" }));
+    expect(await screen.findByText("LOT A")).not.toBeNull();
+    expect(screen.getByText(/2026-11-30/)).not.toBeNull();
+    expect(screen.getByText(/Coffee Shop/)).not.toBeNull();
+    expect(screen.getByText(/Fresh roast/)).not.toBeNull();
+    expect(screen.getByText(/1,200 JPY/)).not.toBeNull();
   });
 
   it("reuses the same PurchaseRecord operation ID when a failed save is retried unchanged", async () => {
