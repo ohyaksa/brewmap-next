@@ -568,7 +568,7 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
   const read = await client.runTransaction(async tx => ({
     parent: await tx.getDocument({ documentPath: "brew_sessions/" + sessionId }),
     gate: await tx.getDocument({
-      documentPath: "brew_sessions/physical-" + sessionId + "/host_session_gate/current"
+      documentPath: "brew_sessions/" + sessionId + "/host_session_gate/current"
     })
   }));
   assert.equal(read.result.parent, null);
