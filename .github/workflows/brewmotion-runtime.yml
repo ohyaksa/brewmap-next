@@ -3,17 +3,16 @@ on:
   push:
     branches:
       - feat/20-brewmotion-renderer-20261127
+      - feat/20-brewmotion-interface-stabilization-20261128
+      - feat/20-brewmotion-host-renderer-boundary-20261128
     paths:
-      - "public/app.js"
-      - "public/index.html"
-      - "public/styles.css"
+      - "public/**"
       - "tests/brewmotion/**"
       - ".github/workflows/brewmotion-runtime.yml"
   pull_request:
     paths:
-      - "public/app.js"
-      - "public/index.html"
-      - "public/styles.css"
+      - "public/**"
+      - "tests/brewmotion/**"
   workflow_dispatch:
 
 permissions:

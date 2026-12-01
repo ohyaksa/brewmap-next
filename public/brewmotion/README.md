@@ -279,6 +279,7 @@ Until those gates are met, the Renderer remains an independently tested visualiz
 - `serverConfirmedAtMs` is the server read/reference instant (`serverNowUtcMs`) used to calculate the published `elapsedMs`. It is not the START event's `serverConfirmedAtMs`.
 - Re-entry requires a successful same-Session `reconcile()` result supplied by the owner before the bridge subscribes. The bridge itself never calls `reconcile()` or Timer lifecycle commands.
 - Session switch invalidates the old generation and detaches the old subscription before the new subscription is installed. Callbacks captured by an old generation cannot update the new Session.
+- On Session replacement, the bridge also publishes an explicit `null` projection to external observers before the next Session's first projection. If a synchronous subscription replay is followed by a failed subscription setup, the bridge revokes that externally published projection as well.
 - `UNVERIFIED` clears the previous elapsed immediately; malformed same-Session projections fail closed. Duplicate and reordered runtime tokens are rejected.
 - The existing StaticSceneRenderer frame-state seam reads the current projection from an injected `getTimerRuntimeProjection` callback. Host `view_revision` remains untouched.
 - The application demo entry point in `public/app.js` still uses its local demonstration timer and does not instantiate a production Timer Core/Host owner. Therefore the Renderer consumer seam is implemented and unit-tested, but end-to-end application wiring remains pending the actual Host owner/Gate path. This is not reported as a live production Timer integration.
@@ -288,9 +289,28 @@ Until those gates are met, the Renderer remains an independently tested visualiz
 - If an Observation is created, the result includes a `delivery` Promise resolving to `{status:"DELIVERED"|"FAILED", ...}`. A Promise-returning Host callback initially reports `deliveryStatus:"PENDING"`; a synchronous throw reports `FAILED` immediately.
 - Missing Host callback is `FAILED / HOST_DELIVERY_NOT_CONFIGURED`; it is never treated as a successful no-op.
 - Synchronous callback throw, asynchronous rejection, and malformed thenable access are converted to explicit failed delivery results. No automatic retry is performed; retry/idempotency remains a Host contract decision.
+- A returned thenable's `then` accessor is read once and the captured method is invoked, so stateful/throwing accessors cannot escape the explicit delivery-result boundary. `DELIVERED` still means callback completion only, not Host approval or persistence.
 - `StaticSceneRenderer` reports the eventual outcome through optional `onPourObservationResult`. This notification does not promote the Candidate to a durable or Confirmed event.
 - The local gesture is cleared before the Host callback runs. Pointer-up/cancel/disposal and Manual Pour Practice completion do not wait for Host delivery; Host failure cannot leave the local practice pointer active.
 - No durable event_id, authoritative sequence, Confirmed status, BrewSession write, or new persistence path is created by Renderer.
+
+
+## Renderer Observation identity, ordering, and disposal boundary — 2026-11-28
+
+- A Renderer Observation is a transient user-input record scoped to the currently committed Session ID supplied by the Host. It is not a BrewSession execution event, Timer Lifecycle event, or Confirmed Pour Event.
+- The Renderer creates a candidate `observationId` and prevents reusing that ID within the same Session for the lifetime of that Renderer-side adapter instance. This is an in-memory guard only; it is not durable idempotency and does not replace Host-side deduplication.
+- Each accepted gesture sample receives a local `sampleSequence` beginning at 1 and increasing by one. The sequence is scoped to that Observation only; it is not a durable execution sequence and does not establish server ordering.
+- Exact repeated samples with the same bed coordinates and diagnostic client timestamp are not appended. A known client timestamp lower than the preceding accepted sample, or an end timestamp lower than the final accepted sample, is rejected. Unknown client timestamps remain null and are never guessed.
+- If the committed Session changes during a gesture, the Observation is discarded. A missing Session, invalid sample, duplicate Observation ID, sample overflow, or invalid sequence also fails closed.
+- Renderer Safe-Stop permanently disposes the Observation adapter before disposing the pointer controller, because pointer-controller disposal emits a synchronous terminal gesture callback. The incomplete gesture is discarded; no new Host delivery is initiated.
+- Any asynchronous Host callback completion that arrives after Renderer disposal is ignored by the Renderer/UI result callback. This does not cancel a Host operation that had already been invoked before disposal; its result remains the Host's responsibility.
+- Host callback completion (`DELIVERED`) remains distinct from Host approval, durable persistence, or execution confirmation.
+
+### Host dependency status
+
+- The inspected 03_4 `HostSessionAuthority` exposes BrewSession create, Host Cancel, and Timer START authorization. Its 02 persistence adapter supports the shared OPEN/Cancel Gate transaction path.
+- No Host Pour Observation intake/Writer method or Confirmed Pour Event commit contract was found in those interfaces. 20_4 must continue to expose only the injected `onPourObservation` callback boundary and must not invent a Writer, Gate mutation, Firestore path, or confirmation status.
+- Auth UID → Owner/Actor mapping remains an upstream dependency. Renderer does not resolve or synthesize Actor identity.
 
 
 ## Host Integration Facade — 2026-11-28
@@ -342,3 +362,14 @@ The names `host.getCommittedSessionId`, `host.deliverPourObservation`, and `host
 - Clear the Timer Session on Host Session switch/end, and dispose the integration facade when the module is permanently unmounted.
 
 Automated facade tests: `node --test tests/brewmotion/integration-facade.test.mjs`.
+
+
+## Timer Core lifecycle domain
+
+`timer-core.mjs` is the pure lifecycle and authoritative elapsed-time domain core. It accepts only an injected authority port (`readLifecycle` and `commitTransition`) and derives elapsed time from server-confirmed UTC. It does not implement authentication, Owner/Session authorization, a Host Start/Cancel Gate, Firebase access, Firestore paths, persistence, API endpoints, or physical Schema mapping.
+
+The Host must first reconcile the same Session successfully, then pass that reconciliation result to `createBrewMotionIntegration().connectTimerCore()`. The integration facade exposes a read-only Runtime Projection to Renderer; it does not expose Timer lifecycle commands. The Host remains the sole caller of Timer Core commands and the owner of reconciliation, authority, and persistence.
+
+`timer-runtime-bridge.mjs` validates the seven-field Runtime Projection, rejects stale runtime tokens and cross-Session callbacks, and clears invalid or UNVERIFIED elapsed values. `integration-facade.mjs` is a composition point for an eventual Application Host; it is not itself the BrewSession Host or a server adapter.
+
+**Current application boundary:** `public/app.js` still uses a clearly labelled local demo timer and does not instantiate Timer Core or the integration facade. This integration branch adds the domain module and executable bridge-level tests; it does not claim live BrewSession, Host Gate, server authority, or persistence integration.
