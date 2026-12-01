@@ -1,7 +1,9 @@
 import {
+  browserLocalPersistence,
   getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithRedirect,
   signOut,
@@ -16,6 +18,10 @@ import {
   type ReactNode
 } from "react";
 import { firebaseAuth } from "../firebase";
+import { createAuthBootstrapGate } from "./authBootstrap";
+
+const GOOGLE_REDIRECT_PENDING_KEY = "brewmap.googleRedirectPending";
+const GOOGLE_REDIRECT_PENDING_TTL_MS = 5 * 60 * 1000;
 
 type AuthContextValue = {
   user: User | null;
@@ -46,6 +52,38 @@ function requireAuth() {
   return firebaseAuth;
 }
 
+function markGoogleRedirectPending() {
+  try {
+    window.sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, String(Date.now()));
+  } catch {
+    // Browser storage can be disabled; Firebase auth remains authoritative.
+  }
+}
+
+function hasRecentGoogleRedirectPending() {
+  try {
+    const value = window.sessionStorage.getItem(GOOGLE_REDIRECT_PENDING_KEY);
+    if (!value) return false;
+    const startedAt = Number(value);
+    const isRecent =
+      Number.isFinite(startedAt) &&
+      startedAt <= Date.now() &&
+      Date.now() - startedAt <= GOOGLE_REDIRECT_PENDING_TTL_MS;
+    if (!isRecent) window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+    return isRecent;
+  } catch {
+    return false;
+  }
+}
+
+function clearGoogleRedirectPending() {
+  try {
+    window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+  } catch {
+    // Ignore unavailable browser storage.
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(Boolean(firebaseAuth));
@@ -54,26 +92,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!firebaseAuth) return;
 
-    const unsubscribe = onAuthStateChanged(firebaseAuth, (nextUser) => {
-      setUser(nextUser);
-      setLoading(false);
+    let active = true;
+    const hadPendingGoogleRedirect = hasRecentGoogleRedirectPending();
+    const gate = createAuthBootstrapGate(() => {
+      if (active) setLoading(false);
     });
 
-    // Resolve the redirect result independently of the auth-state observer.
-    // If redirect processing fails, leave the loading screen and show the
-    // authentication error on the login page instead of waiting indefinitely.
+    const unsubscribe = onAuthStateChanged(
+      firebaseAuth,
+      (nextUser) => {
+        if (!active) return;
+        setUser(nextUser);
+        gate.markObserverReady();
+      },
+      (error: unknown) => {
+        if (!active) return;
+        setAuthError(error);
+        gate.markObserverReady();
+      }
+    );
+
+    let redirectUser: User | null = null;
+    let redirectError: unknown = null;
+
     void getRedirectResult(firebaseAuth)
       .then((result) => {
-        if (result?.user) setUser(result.user);
+        redirectUser = result?.user ?? null;
+        if (active && redirectUser) setUser(redirectUser);
       })
       .catch((error: unknown) => {
-        setAuthError(error);
+        redirectError = error;
+        if (active) setAuthError(error);
       })
       .finally(() => {
-        setLoading(false);
+        clearGoogleRedirectPending();
+
+        if (
+          active &&
+          hadPendingGoogleRedirect &&
+          !redirectUser &&
+          !firebaseAuth.currentUser &&
+          !redirectError
+        ) {
+          setAuthError({ code: "auth/redirect-no-result" });
+        }
+
+        gate.markRedirectReady();
       });
 
-    return unsubscribe;
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   async function login(email: string, password: string) {
@@ -81,12 +151,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function loginWithGoogle() {
+    const auth = requireAuth();
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
-    await signInWithRedirect(requireAuth(), provider);
+
+    // Make the intended session persistence explicit before leaving the app.
+    await setPersistence(auth, browserLocalPersistence);
+    markGoogleRedirectPending();
+
+    try {
+      await signInWithRedirect(auth, provider);
+    } catch (error) {
+      clearGoogleRedirectPending();
+      throw error;
+    }
   }
 
   async function logout() {
+    clearGoogleRedirectPending();
     await signOut(requireAuth());
   }
 
