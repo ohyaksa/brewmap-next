@@ -1,10 +1,10 @@
 # BM-00 — Host Manual Start Session ID Issuance Contract Proposal
 
 - Document ID: BM-00-HOST-SESSION-ID-ISSUANCE-20261130-001
-- Version: 0.1 DRAFT
+- Version: 0.1 APPROVED (2026-12-01)
 - Owner: 00 BrewMap integrated operations
 - Date: 2026-11-30 (Asia/Seoul)
-- Status: **Proposal only — not an approved runtime contract**
+- Status: **APPROVED by the BrewMap user on 2026-12-01 — implementation authorized**
 - Related: PR #20 HostSessionAuthority, PR #38 Identity Sidecar / HostSession preparation, PR #60 BrewSession physical locator Option A
 - Baselines: BM-SDB Schema v1.1.0 / DB Design v2.4 unchanged
 
@@ -214,15 +214,10 @@ This proposal does not:
 - Perform Production Firebase reads/writes, migration, merge, or deployment.
 - Claim that the recommended issuer or pending store currently exists.
 
-## 11. Decision requested
+## 11. Approval record
 
-00 recommends approving the **client CSPRNG UUIDv4 + durable local pending operation** model as the Host Manual Start issuance contract, subject to the approved DEC-12B Host Create semantic idempotency rule and the eventual client persistence implementation.
+The BrewMap user approved the **client CSPRNG UUIDv4 + durable local pending operation** model on 2026-12-01, subject to the approved DEC-12B Host Create semantic idempotency rule. This document is the implementation baseline for client-side Host Manual Start ID issuance and recovery.
 
-Until separately approved:
-- This document remains DRAFT.
-- No runtime code is changed.
-- PR #60 remains separate and unchanged.
-- No route, schema, or Production behavior is authorized.
 
 ## 12. Source references
 
@@ -232,3 +227,21 @@ Until separately approved:
 - HostSession HTTP contract proposal v0.1: `docs/contracts/BM-00-HOSTSESSION-HTTP-CONTRACT-PROPOSAL-20261130-001.md`
 - BrewSession physical locator decision: `docs/contracts/BM-00-BREWSESSION-PHYSICAL-LOCATOR-DECISION-20261130-001.md`
 - HostSessionAuthority source at PR #20 HEAD: `tools/host-session-authority/src/host-session-authority.mjs`
+
+
+## 13. 2026-12-01 implementation amendment
+
+- Approval: The BrewMap user approved this document in its then-current wording on 2026-12-01. No server-side ID allocator or new database entity is introduced.
+- Existing implementation reused:
+  - `tools/host-session-client/src/host-session-id-issuer.mjs`: CSPRNG UUIDv4 issuer and Firestore document-ID / operation-ID validators.
+  - `tools/host-session-client/src/host-create-pending-store.mjs`: Auth-UID-scoped IndexedDB pending Host Create record, SHA-256 semantic fingerprint, PREPARED / SUBMITTED / COMMITTED states, corruption detection and restart recovery.
+  - `tools/host-session-client/src/firebase-auth-pending-store.mjs`: store scoped to settled Firebase Auth currentUser UID; sign-out or account switch invalidates the stale handle.
+- New implementation:
+  - `tools/host-session-client/src/host-session-http-client.mjs`: verified Firebase ID Token Bearer request client for the approved Host Create / Host Cancel routes. It does not retry automatically or generate identifiers.
+  - `tools/host-session-client/src/host-manual-start.mjs`: Manual Start coordinator. It checks pending recoveries, generates one ID pair, persists the exact payload, marks SUBMITTED before HTTP, and marks COMMITTED only after a validated server response. Retry uses the existing Session ID, operation ID and stored payload; it never generates a replacement pair.
+  - Unit tests cover persist-before-network, retry with unchanged identifiers/payload, unresolved-operation blocking and single-flight concurrent Start.
+- HTTP API connection is implemented at the Worker handler factory boundary. A React Manual Start screen and production Worker default entrypoint are not yet connected.
+- Host Create will continue to fail closed until the separate BrewSession / BrewInputSnapshot physical mapper and validator are approved and injected. The pending store and coordinator do not claim that a session has been saved merely because identifiers were issued.
+- Host Create semantic replay follows DEC-12B: exact logical Session ID + exact canonical mapped BrewSession record + verified existing shared Gate; operationId remains correlation-only.
+- Production Auth/Firestore, Security Rules, IAM, indexes, account provisioning, deployment, migration and release are not authorized by this approval.
+- Protected baselines: BM-SDB Schema v1.1.0, DB Design v2.4, existing BrewMap v1.655 and Coffee Notes 1.0 remain unchanged.
