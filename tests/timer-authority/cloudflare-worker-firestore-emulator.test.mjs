@@ -22,6 +22,19 @@ const brewSessionItemSchema = JSON.parse(
 );
 const validateOfficialBrewSessionRecord = createSchemaValidator(brewSessionItemSchema);
 
+function decodeFirestoreValue(value) {
+  if (Object.hasOwn(value, "stringValue")) return value.stringValue;
+  if (Object.hasOwn(value, "integerValue")) return Number(value.integerValue);
+  if (Object.hasOwn(value, "doubleValue")) return Number(value.doubleValue);
+  if (Object.hasOwn(value, "booleanValue")) return value.booleanValue;
+  if (Object.hasOwn(value, "nullValue")) return null;
+  if (Object.hasOwn(value, "arrayValue")) return (value.arrayValue.values || []).map(decodeFirestoreValue);
+  if (Object.hasOwn(value, "mapValue")) {
+    return Object.fromEntries(Object.entries(value.mapValue.fields || {}).map(([key, item]) => [key, decodeFirestoreValue(item)]));
+  }
+  throw new Error("EMULATOR_TEST_VALUE_UNSUPPORTED");
+}
+
 function b64url(bytes) { return Buffer.from(bytes).toString("base64url"); }
 function der(tag, body) {
   const bytes = Buffer.from(body);
@@ -374,7 +387,7 @@ test("Host Create HTTP route commits BrewSession and OPEN Gate atomically and su
   assert.equal(readBack.parent.fields.brew_type.stringValue, "single");
   assert.equal(readBack.parent.fields.device_id.stringValue, DEVICE_ID);
   assert.equal(readBack.parent.fields.session_status.stringValue, "committed");
-  assert.deepEqual(decodeFields(readBack.parent.fields.plan_snapshot.mapValue.fields), {
+  assert.deepEqual(decodeFirestoreValue(readBack.parent.fields.plan_snapshot), {
     parameters: {},
     pour_events: [],
   });
