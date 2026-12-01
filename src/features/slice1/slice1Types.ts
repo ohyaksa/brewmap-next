@@ -6,11 +6,11 @@ export type RecipeVersionView = Readonly<RecipeInput> & { readonly id:string; re
 export type RecipeView = { readonly id:string; readonly name:string; readonly versions:readonly RecipeVersionView[] };
 export interface Slice1ScreenRepository {
  listBeans():Promise<BeanMasterView[]>;
- createBean(input:Omit<BeanMasterView,"id">,operationId:string):Promise<BeanMasterView>;
+ createBean(input:Omit<BeanMasterView,"id">,operationId:string,createdAt:string):Promise<BeanMasterView>;
  listLots(beanId:string):Promise<CoffeeLotView[]>;
  listPurchases(beanId:string):Promise<PurchaseRecordView[]>;
- createPurchase(input:Omit<PurchaseRecordView,"id">,operationId:string):Promise<PurchaseRecordView>;
+ createPurchase(input:Omit<PurchaseRecordView,"id">,operationId:string,createdAt:string):Promise<PurchaseRecordView>;
  listRecipes():Promise<RecipeView[]>;
- createRecipe(input:RecipeInput,operationId:string):Promise<RecipeView>;
- appendRecipeVersion(recipeId:string,input:RecipeInput,operationId:string):Promise<RecipeVersionView>;
+ createRecipe(input:RecipeInput,operationId:string,publishedAt:string):Promise<RecipeView>;
+ appendRecipeVersion(recipeId:string,input:RecipeInput,operationId:string,publishedAt:string):Promise<RecipeVersionView>;
 }
