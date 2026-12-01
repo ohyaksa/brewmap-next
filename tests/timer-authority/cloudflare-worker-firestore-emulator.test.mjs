@@ -371,9 +371,9 @@ test("Host Create HTTP route commits BrewSession and OPEN Gate atomically and su
   assert.equal(readBack.parent.fields.brew_type.stringValue, "single");
   assert.equal(readBack.parent.fields.device_id.stringValue, DEVICE_ID);
   assert.equal(readBack.parent.fields.session_status.stringValue, "committed");
-  assert.deepEqual(readBack.parent.fields.plan_snapshot.mapValue.fields, {
-    parameters: { mapValue: { fields: {} } },
-    pour_events: { arrayValue: { values: [] } },
+  assert.deepEqual(decodeFields(readBack.parent.fields.plan_snapshot.mapValue.fields), {
+    parameters: {},
+    pour_events: [],
   });
   assert.equal(Object.hasOwn(readBack.parent.fields, "operation_id"), false);
 
