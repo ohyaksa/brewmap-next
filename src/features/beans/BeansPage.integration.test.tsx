@@ -198,7 +198,7 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     fireEvent.change(screen.getByLabelText(/로스팅 날짜/), { target: { value: "2026-11-30" } });
     fireEvent.change(screen.getByLabelText(/메모/), { target: { value: "Fresh roast" } });
     fireEvent.click(screen.getByRole("button", { name: "구매 이력 저장" }));
-    expect(await screen.findByText(/Coffee Shop.*LOT A/)).not.toBeNull();
+    expect(await screen.findByText("LOT A", { exact: true })).not.toBeNull();
     expect(screen.getByText(/2026-11-30/)).not.toBeNull();
     expect(screen.getByText(/Coffee Shop/)).not.toBeNull();
     expect(screen.getByText(/Fresh roast/)).not.toBeNull();
