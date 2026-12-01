@@ -1,0 +1,74 @@
+name: BrewMap Next Galaxy S26 Ultra Test Deployment
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/galaxy-test-pages.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages-deployment
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out PR #79 isolated test branch
+        uses: actions/checkout@v4
+        with:
+          ref: deploy/galaxy-test-20261201
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Update npm
+        run: npm install --global npm@11
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run React unit tests
+        run: npm test
+      - name: Run BrewMotion unit tests
+        run: node --test tests/brewmotion/*.test.mjs
+      - name: Build production bundle
+        run: npm run build
+      - name: Verify GitHub Pages bundle and BrewMotion assets
+        run: |
+          test -s dist/index.html
+          test -s dist/static-scene-renderer.mjs
+          test -s dist/renderer-host.mjs
+          test -s dist/renderer-runtime.mjs
+          grep -q '/brewmap-next/' dist/index.html
+      - name: Install Playwright
+        run: npm install --no-save --no-package-lock playwright@1.56.0
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Start React production preview
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 >/tmp/brewmap-vite-preview.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/brewmap-next/ >/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/brewmap-vite-preview.log
+          exit 1
+      - name: Run desktop and mobile browser smoke tests
+        run: node tests/brewmotion/react-browser-smoke.mjs
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload BrewMap Next build
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - name: Deploy BrewMap Next Galaxy test site
+        id: deployment
+        uses: actions/deploy-pages@v4
