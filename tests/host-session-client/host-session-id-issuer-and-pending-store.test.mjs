@@ -252,6 +252,24 @@ test("Pending Store requires a live authenticated UID scope", () => {
   );
 });
 
+test("Pending Store treats Auth UID as an opaque 1-128 character value, not a Firestore path", async () => {
+  const indexedDBProvider = new FakeIndexedDB();
+  const authUid = "uid/with/segments..";
+  const store = createIndexedDbHostCreatePendingStore({
+    indexedDBProvider,
+    cryptoProvider: webcrypto,
+    authUid,
+    getAuthenticatedUid: () => authUid,
+  });
+  const prepared = await store.prepare({
+    sessionId: "bs_" + uuidA,
+    operationId: "op_" + uuidB,
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+  assert.equal(prepared.status, "CREATED");
+  await store.close();
+});
+
 test("Pending Store namespaces records by Auth UID without persisting identity in payload", async () => {
   const indexedDBProvider = new FakeIndexedDB();
   const legacyRows = new Map([["legacy-session", {
