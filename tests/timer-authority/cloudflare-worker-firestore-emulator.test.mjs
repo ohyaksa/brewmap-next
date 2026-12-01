@@ -182,6 +182,31 @@ function createHandler() {
       lifecycleStatus: "ACTIVE", identityMappingVerified: true,
       actorOwnershipVerified: true, actorStatusVerified: true, oneToOneVerified: true,
     }),
+    // Synthetic schema-complete test mapper only. This fixture deliberately
+    // does not approve a Production BrewInputSnapshot -> plan_snapshot mapping.
+    mapBrewSessionDraft: ({ sessionId, ownerActorId, sessionDraft }) => ({
+      brew_session_id: sessionId,
+      owner_actor_id: ownerActorId,
+      brew_type: sessionDraft.brew_type,
+      device_id: null,
+      plan_snapshot: {
+        parameters: sessionDraft.parameters || {},
+        pour_events: [],
+      },
+      execution_events: [],
+      session_status: "TEST_ONLY",
+      created_at: new Date(nowMs).toISOString(),
+    }),
+    validateBrewSessionRecord: (record) => ({
+      valid: record.brew_session_id.length > 0 &&
+        record.owner_actor_id === "actor-1" &&
+        typeof record.brew_type === "string" &&
+        record.plan_snapshot && typeof record.plan_snapshot.parameters === "object" &&
+        Array.isArray(record.plan_snapshot.pour_events) &&
+        Array.isArray(record.execution_events) &&
+        typeof record.session_status === "string" &&
+        typeof record.created_at === "string",
+    }),
   });
 }
 function workerRequest(handler, method, sessionId, body) {
@@ -202,6 +227,27 @@ function workerRequest(handler, method, sessionId, body) {
     FIRESTORE_SERVICE_ACCOUNT_EMAIL: "timer-worker@test.iam.gserviceaccount.com",
     FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\\nAQIDBA==\\n-----END PRIVATE KEY-----",
     // Synthetic Emulator test only; production must not enable before Host Cancel integration is proven.
+    BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED: "true",
+  });
+}
+
+function hostWorkerRequest(handler, method, route, body) {
+  return handler(new Request(
+    "https://worker.test" + route,
+    {
+      method,
+      headers: {
+        authorization: "Bearer " + makeIdToken(),
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    },
+  ), {
+    FIREBASE_PROJECT_ID: PROJECT_ID,
+    FIRESTORE_DATABASE_ID: DATABASE_ID,
+    FIRESTORE_API_ROOT: EMULATOR_ROOT + "/v1",
+    FIRESTORE_SERVICE_ACCOUNT_EMAIL: "timer-worker@test.iam.gserviceaccount.com",
+    FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\\nAQIDBA==\\n-----END PRIVATE KEY-----",
     BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED: "true",
   });
 }
@@ -272,4 +318,129 @@ test("pre-start Host Cancel gate blocks Timer START in the Firestore Emulator", 
   const body = await start.json();
   assert.equal(start.status, 409, JSON.stringify(body));
   assert.equal(body.error, "HOST_CANCEL_WON");
+});
+
+
+test("Host Create HTTP route commits BrewSession and OPEN Gate atomically and supports semantic replay", async () => {
+  const handler = createHandler();
+  const sessionId = "bs-" + randomUUID();
+  const requestBody = {
+    sessionId,
+    operationId: "op-" + randomUUID(),
+    sessionDraft: {
+      brew_type: "POUR_OVER",
+      parameters: { dose_g: 18, contact_water_g: 270 },
+    },
+  };
+
+  const created = await hostWorkerRequest(handler, "POST", "/v1/brew-sessions", requestBody);
+  const createdBody = await created.json();
+  assert.equal(created.status, 201, JSON.stringify(createdBody));
+  assert.deepEqual(createdBody, {
+    status: "COMMITTED",
+    sessionId,
+    gateStatus: "OPEN",
+    replay: false,
+  });
+  assert.equal(Object.hasOwn(createdBody, "ownerActorId"), false);
+  assert.equal(Object.hasOwn(createdBody, "sessionDocumentId"), false);
+
+  const client = createEmulatorRestClient();
+  const readBack = await client.runTransaction(async (transaction) => ({
+    parent: await transaction.getDocument({ documentPath: "brew_sessions/" + sessionId }),
+    gate: await transaction.getDocument({ documentPath: "brew_sessions/" + sessionId + "/host_session_gate/current" }),
+  }));
+  assert.ok(readBack.parent);
+  assert.ok(readBack.gate);
+  assert.equal(readBack.parent.fields.brew_session_id.stringValue, sessionId);
+  assert.equal(readBack.parent.fields.owner_actor_id.stringValue, "actor-1");
+  assert.equal(Object.hasOwn(readBack.parent.fields, "operation_id"), false);
+
+  const replay = await hostWorkerRequest(handler, "POST", "/v1/brew-sessions", {
+    ...requestBody,
+    operationId: "op-" + randomUUID(),
+  });
+  const replayBody = await replay.json();
+  assert.equal(replay.status, 200, JSON.stringify(replayBody));
+  assert.equal(replayBody.replay, true);
+  assert.equal(replayBody.sessionId, sessionId);
+
+  const conflict = await hostWorkerRequest(handler, "POST", "/v1/brew-sessions", {
+    ...requestBody,
+    sessionDraft: {
+      ...requestBody.sessionDraft,
+      parameters: { dose_g: 20, contact_water_g: 300 },
+    },
+  });
+  const conflictBody = await conflict.json();
+  assert.equal(conflict.status, 409, JSON.stringify(conflictBody));
+  assert.equal(conflictBody.error, "BREW_SESSION_IDEMPOTENCY_CONFLICT");
+});
+
+test("Host Cancel HTTP route commits shared Gate winner and prevents a later Timer START", async () => {
+  const handler = createHandler();
+  const sessionId = "bs-" + randomUUID();
+  const created = await hostWorkerRequest(handler, "POST", "/v1/brew-sessions", {
+    sessionId,
+    operationId: "op-" + randomUUID(),
+    sessionDraft: { brew_type: "POUR_OVER", parameters: {} },
+  });
+  assert.equal(created.status, 201, await created.clone().text());
+
+  const cancelled = await hostWorkerRequest(
+    handler,
+    "POST",
+    "/v1/brew-sessions/" + encodeURIComponent(sessionId) + "/cancel",
+    { operationId: "op-" + randomUUID(), reason: "USER_CANCELLED" },
+  );
+  const cancelBody = await cancelled.json();
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelBody));
+  assert.equal(cancelBody.status, "CANCELLED");
+  assert.equal(cancelBody.sessionId, sessionId);
+  assert.equal(cancelBody.reason, "USER_CANCELLED");
+  assert.equal(typeof cancelBody.committedAtMs, "number");
+  assert.equal(Object.hasOwn(cancelBody, "ownerScopeId"), false);
+
+  const start = await workerRequest(handler, "POST", sessionId, {
+    command: "START",
+    operationId: "timer-op-" + randomUUID(),
+    expectedSequence: 0,
+  });
+  const startBody = await start.json();
+  assert.equal(start.status, 409, JSON.stringify(startBody));
+  assert.equal(startBody.error, "HOST_CANCEL_WON");
+});
+
+test("Host HTTP routes reject malformed payloads and fail closed when the approved Session mapper is absent", async () => {
+  const handlerWithoutMapper = createCloudflareTimerWorkerHandler({
+    createAuthorityService: createTimerAuthorityService,
+    fetchImpl: emulatorFetch,
+    cryptoImpl: cryptoMock,
+    now: () => nowMs,
+    resolveOwnerActorInTransaction: async () => {
+      throw new Error("The mapper gate must stop before owner resolution");
+    },
+  });
+  const missingMapper = await hostWorkerRequest(
+    handlerWithoutMapper,
+    "POST",
+    "/v1/brew-sessions",
+    {
+      sessionId: "bs-" + randomUUID(),
+      operationId: "op-" + randomUUID(),
+      sessionDraft: { brew_type: "POUR_OVER" },
+    },
+  );
+  const missingMapperBody = await missingMapper.json();
+  assert.equal(missingMapper.status, 503, JSON.stringify(missingMapperBody));
+  assert.equal(missingMapperBody.error, "AUTHORITY_UNAVAILABLE");
+
+  const invalid = await hostWorkerRequest(createHandler(), "POST", "/v1/brew-sessions", {
+    sessionId: "invalid/id",
+    operationId: "op-" + randomUUID(),
+    sessionDraft: { brew_type: "POUR_OVER" },
+  });
+  const invalidBody = await invalid.json();
+  assert.equal(invalid.status, 400, JSON.stringify(invalidBody));
+  assert.equal(invalidBody.error, "INVALID_REQUEST");
 });
