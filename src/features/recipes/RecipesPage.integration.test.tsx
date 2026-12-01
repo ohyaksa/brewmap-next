@@ -32,6 +32,13 @@ const pendingStore:Slice1PendingOperationStore={
     if(row&&row.requestFingerprint!==expectedFingerprint)throw new Error("SLICE1_PENDING_RECORD_CHANGED");
     pendingRows.delete(operationId);
   },
+  async discardPrepared(operationId:string,expectedFingerprint:string){
+    const row=pendingRows.get(operationId);
+    if(!row)throw new Error("SLICE1_PENDING_NOT_FOUND");
+    if(row.requestFingerprint!==expectedFingerprint)throw new Error("SLICE1_PENDING_RECORD_CHANGED");
+    if(row.state!=="PREPARED")throw new Error("SLICE1_PENDING_NOT_PREPARED");
+    pendingRows.delete(operationId);
+  },
   async close(){}
 };
 
@@ -274,6 +281,19 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
     await waitFor(()=>expect(pendingRows.has("op_version_reload")).toBe(false));
     expect((await screen.findAllByText("v2")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("v1").length).toBeGreaterThan(0);
+  });
+
+  it("allows a user-confirmed discard of a PREPARED Recipe intent only", async () => {
+    const input:RecipeInput={...recipeInput,name:"Unsent Daily V60"};
+    await pendingStore.prepare("op_recipe_prepared_discard",{kind:"recipe.create",input,publishedAt:"2026-12-01T03:01:00.000Z"});
+    const repository=makeRepository();
+    render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
+    expect(await screen.findByRole("button",{name:/요청 복원: Unsent Daily V60/})).not.toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"요청 폐기"}));
+    fireEvent.click(screen.getByRole("button",{name:"확인 후 폐기"}));
+    await waitFor(()=>expect(pendingRows.has("op_recipe_prepared_discard")).toBe(false));
+    expect(screen.queryByRole("button",{name:/요청 복원: Unsent Daily V60/})).toBeNull();
+    expect(repository.createRecipe).not.toHaveBeenCalled();
   });
 
   it("drops the prior owner's rendered Recipe data when the keyed page switches owner", async () => {
