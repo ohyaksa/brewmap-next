@@ -222,7 +222,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
 
     render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button",{name:/요청 복원: Reload Daily V60/}));
-    fireEvent.click(screen.getByRole("button",{name:"동일 레시피 요청 결과 확인"}));
+    fireEvent.click(screen.getByRole("button",{name:"레시피 저장 및 v1 발행"}));
     await waitFor(()=>expect(repository.createRecipe).toHaveBeenCalledWith(input,"op_recipe_reload",publishedAt));
     await waitFor(()=>expect(pendingRows.has("op_recipe_reload")).toBe(false));
     expect((await screen.findAllByText("Reload Daily V60")).length).toBeGreaterThan(0);
@@ -240,7 +240,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
     });
     render(<RecipesPage repository={repository} pendingStore={pendingStore} repositoryLoading={false} repositoryError="" />);
     fireEvent.click(await screen.findByRole("button",{name:/요청 복원: Daily V60/}));
-    fireEvent.click(screen.getByRole("button",{name:"동일 레시피 요청 결과 확인"}));
+    fireEvent.click(screen.getByRole("button",{name:"레시피 저장 및 v1 발행"}));
     await waitFor(()=>expect(repository.appendRecipeVersion).toHaveBeenCalledWith("recipe-1",input,"op_version_reload",publishedAt));
     await waitFor(()=>expect(pendingRows.has("op_version_reload")).toBe(false));
     expect((await screen.findAllByText("v2")).length).toBeGreaterThan(0);
