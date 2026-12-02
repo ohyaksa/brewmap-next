@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Local emulator safety baseline only.
+    // All access remains denied until 20_3/00_9 confirm physical locators and
+    // 02/05 approve owner-isolation rules. Never deploy this file to production.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
