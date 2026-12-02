@@ -1,0 +1,172 @@
+/* BrewMap Next application shell.
+ * UI-only Slice 1: no Firebase, persistence, account, or legacy-data writes.
+ * BrewIQ here performs deterministic proportional mass scaling only.
+ */
+const modules = [
+  { id: "beans", label: "Beans", title: "원두", description: "BeanMaster와 구매별 CoffeeLot을 분리해 관리합니다." },
+  { id: "recipes", label: "Recipes", title: "레시피", description: "수동 레시피와 불변 RecipeVersion 이력을 관리합니다." },
+  { id: "brew", label: "Brew", title: "추출 준비", description: "사용자가 확정한 추출 입력을 준비합니다." },
+  { id: "brewlog", label: "BrewLog", title: "추출 기록", description: "실제 추출 세션과 커피 노트를 기록합니다." },
+  { id: "brewiq", label: "BrewIQ", title: "BrewIQ 질량 변환", description: "기준 레시피의 원두량에 맞춰 명시된 물 질량만 비례 변환합니다." },
+  { id: "brewlink", label: "BrewLink", title: "연결 탐색", description: "원두, 구매 로트, 레시피, 추출 기록의 관계를 탐색합니다." },
+  { id: "brewvault", label: "BrewVault", title: "백업 및 복구", description: "개인 커피 데이터의 백업·복구 기능을 준비합니다." },
+  { id: "brewmotion", label: "BrewMotion", title: "추출 타이머", description: "일반 경과 시간 타이머입니다. 푸어 단계 자동화는 포함하지 않습니다." },
+  { id: "more", label: "More", title: "도구 모음", description: "BrewIQ, BrewLink, BrewVault, BrewMotion 도구로 이동합니다." }
+];
+
+const app = document.querySelector("#app");
+let activeModule = "beans";
+let timerInterval = null;
+let elapsedSeconds = 0;
+let timerRunning = false;
+
+function escapeText(value) {
+  return String(value).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+}
+
+function shell() {
+  const current = modules.find((item) => item.id === activeModule) || modules[0];
+  app.innerHTML = `
+    <header class="topbar">
+      <a class="brand" href="#beans" aria-label="BrewMap 홈"><span class="brand-mark">B</span><span>BrewMap <b>Next</b></span></a>
+      <span class="environment-tag">UI 미리보기 · 저장 미연결</span>
+    </header>
+    <div class="layout">
+      <aside class="sidebar" aria-label="주요 메뉴">
+        <p class="nav-caption">WORKSPACE</p>
+        <nav class="side-nav">
+          ${modules.map((item) => `<button class="nav-item ${item.id === activeModule ? "active" : ""}" data-module="${item.id}" ${item.id === activeModule ? 'aria-current="page"' : ""}><span class="nav-dot"></span>${item.label}</button>`).join("")}
+        </nav>
+        <div class="sidebar-note"><strong>개인 커피 데이터</strong><span>계정 및 저장소 연결 전</span></div>
+      </aside>
+      <main class="main-content">
+        <div class="mobile-nav" aria-label="모바일 메뉴">
+          ${["beans","recipes","brew","brewlog","more"].map((id) => {
+            const item = modules.find((entry) => entry.id === id);
+            return `<button class="mobile-nav-item ${id === activeModule ? "active" : ""}" data-module="${id}">${item.label}</button>`;
+          }).join("")}
+        </div>
+        <div class="page-heading"><div><p class="eyebrow">BREWMAP NEXT</p><h1>${current.title}</h1><p class="page-description">${current.description}</p></div><span class="status-pill">저장 미연결</span></div>
+        <section id="module-view" class="module-view">${renderModule(activeModule)}</section>
+        <footer class="page-footer">BrewMap Next · 현재 화면은 UI/계산 검토용 Slice 1이며 운영 데이터와 연결되어 있지 않습니다.</footer>
+      </main>
+    </div>`;
+  app.querySelectorAll("[data-module]").forEach((button) => {
+    button.addEventListener("click", () => {
+      activeModule = button.dataset.module;
+      shell();
+    });
+  });
+  bindModule(activeModule);
+}
+
+function renderModule(id) {
+  if (id === "more") return `
+    <div class="panel">
+      <div class="panel-heading"><div><h2>도구 및 보조 기능</h2><p>사용할 도구를 선택하세요.</p></div></div>
+      <div class="tool-grid">
+        ${modules.filter((item) => ["brewiq","brewlink","brewvault","brewmotion"].includes(item.id)).map((item) => `<button class="tool-card" data-module="${item.id}"><strong>${item.label}</strong><span>${item.description}</span><em>열기 →</em></button>`).join("")}
+      </div>
+    </div>`;
+  if (id === "brewiq") return `
+    <div class="panel">
+      <div class="panel-heading"><div><h2>원두량 기준 질량 비례 변환</h2><p>원본 레시피를 변경하지 않는 계산 미리보기</p></div><span class="mini-tag">계산 가능</span></div>
+      <form id="scale-form" class="form-grid">
+        <label>추출 방식<input name="method" value="POUR_OVER" required maxlength="40"></label>
+        <label>기준 원두량 (g)<input name="sourceDose" type="number" min="0.01" step="any" value="15" required></label>
+        <label>목표 원두량 (g)<input name="targetDose" type="number" min="0.01" step="any" value="30" required></label>
+        <label>기준 접촉수량 (g)<input name="contactWater" type="number" min="0.01" step="any" value="250" required></label>
+        <label>바이패스 수량 (g)<input name="bypassWater" type="number" min="0" step="any" placeholder="미입력 시 변환하지 않음"></label>
+        <div class="form-actions"><button class="primary-button" type="submit">질량 변환 계산</button><button class="secondary-button" type="reset">초기화</button></div>
+      </form>
+      <div id="scale-result" class="result-area" aria-live="polite"><p class="empty-hint">입력값을 확인한 뒤 계산을 실행하세요.</p></div>
+    </div>
+    <div class="notice"><strong>계산 범위</strong><p>원두량 비율에 따라 접촉수량과 입력된 바이패스 수량만 변환합니다. 물 온도, 추출 시간, 분쇄도, 푸어 단계는 변환하지 않습니다. TDS/EY·향미 예측이나 최적 레시피 추천이 아닙니다.</p></div>`;
+  if (id === "brewmotion") return `
+    <div class="panel">
+      <div class="panel-heading"><div><h2>경과 시간 타이머</h2><p>단계별 푸어 계산 없이 전체 추출 시간만 측정합니다.</p></div><span class="mini-tag">로컬 화면 동작</span></div>
+      <div class="timer-face" id="timer-face">00:00</div>
+      <div class="timer-actions"><button id="timer-toggle" class="primary-button">시작</button><button id="timer-reset" class="secondary-button">초기화</button></div>
+      <p class="small-note">화면을 닫거나 새로고침하면 타이머 상태는 유지되지 않습니다. 백그라운드 정확성은 보장하지 않습니다.</p>
+    </div>`;
+  const labels = {
+    beans: ["원두 마스터", "구매 로트", "기존 데이터 가져오기"],
+    recipes: ["수동 레시피", "RecipeVersion 이력", "새 레시피 작성"],
+    brew: ["원두 선택", "레시피 또는 수동 입력", "최종 입력 확인"],
+    brewlog: ["추출 세션", "실제 추출 결과", "커피 노트 연결"],
+    brewlink: ["원두 ↔ 구매 로트", "레시피 ↔ 추출 세션", "커피 노트 ↔ 추출 세션"],
+    brewvault: ["백업 범위 확인", "가져오기 파일 검증", "복구 영향 미리보기"]
+  };
+  const list = labels[id] || [];
+  return `
+    <div class="panel">
+      <div class="panel-heading"><div><h2>${id === "beans" ? "원두 관리" : id === "recipes" ? "레시피 관리" : id === "brew" ? "추출 시작 전 확인" : id === "brewlog" ? "추출 기록 관리" : id === "brewlink" ? "관계 탐색" : "데이터 보호"}</h2><p>화면 구조만 준비된 상태이며 실제 데이터는 표시하지 않습니다.</p></div><span class="mini-tag">구현 대기</span></div>
+      <div class="feature-list">${list.map((label, index) => `<div class="feature-row"><span class="feature-index">0${index + 1}</span><span>${label}</span><span class="feature-state">저장/API 미연결</span></div>`).join("")}</div>
+    </div>
+    <div class="notice"><strong>데이터 안전 안내</strong><p>현재 화면은 빈 상태를 표시합니다. 임의 샘플 원두나 가짜 구매·추출 기록을 생성하지 않으며, Firebase·localStorage·CSV 데이터도 읽거나 변경하지 않습니다.</p></div>`;
+}
+
+function bindModule(id) {
+  if (id === "brewiq") {
+    const form = document.querySelector("#scale-form");
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const sourceDose = Number(data.get("sourceDose"));
+      const targetDose = Number(data.get("targetDose"));
+      const contactWater = Number(data.get("contactWater"));
+      const bypassRaw = String(data.get("bypassWater") || "").trim();
+      const result = document.querySelector("#scale-result");
+      if (!String(data.get("method") || "").trim() ||
+          !Number.isFinite(sourceDose) || sourceDose <= 0 ||
+          !Number.isFinite(targetDose) || targetDose <= 0 ||
+          !Number.isFinite(contactWater) || contactWater <= 0 ||
+          (bypassRaw !== "" && (!Number.isFinite(Number(bypassRaw)) || Number(bypassRaw) < 0))) {
+        result.innerHTML = '<p class="error-text">추출 방식과 원두량·접촉수량을 확인하세요. 바이패스는 0 이상의 숫자만 입력할 수 있습니다.</p>';
+        return;
+      }
+      const factor = targetDose / sourceDose;
+      const scaledContact = contactWater * factor;
+      const rows = [
+        ["변환 계수", factor.toFixed(4)],
+        ["목표 원두량", `${targetDose.toFixed(2)} g`],
+        ["변환 접촉수량", `${scaledContact.toFixed(2)} g`]
+      ];
+      if (bypassRaw !== "") rows.push(["변환 바이패스 수량", `${(Number(bypassRaw) * factor).toFixed(2)} g`]);
+      result.innerHTML = `<h3>계산 결과</h3><dl class="result-list">${rows.map(([key,value]) => `<div><dt>${escapeText(key)}</dt><dd>${escapeText(value)}</dd></div>`).join("")}</dl><p class="success-text">계산 완료 · 원본 입력은 변경되지 않았습니다.</p>`;
+    });
+    form.addEventListener("reset", () => {
+      document.querySelector("#scale-result").innerHTML = '<p class="empty-hint">입력값을 확인한 뒤 계산을 실행하세요.</p>';
+    });
+  }
+  if (id === "brewmotion") {
+    const face = document.querySelector("#timer-face");
+    const toggle = document.querySelector("#timer-toggle");
+    const reset = document.querySelector("#timer-reset");
+    const paint = () => {
+      face.textContent = `${String(Math.floor(elapsedSeconds / 60)).padStart(2,"0")}:${String(elapsedSeconds % 60).padStart(2,"0")}`;
+      toggle.textContent = timerRunning ? "일시정지" : "시작";
+    };
+    toggle.addEventListener("click", () => {
+      timerRunning = !timerRunning;
+      if (timerRunning) timerInterval = window.setInterval(() => {
+        elapsedSeconds += 1;
+        const currentFace = document.querySelector("#timer-face");
+        if (currentFace) currentFace.textContent = `${String(Math.floor(elapsedSeconds / 60)).padStart(2,"0")}:${String(elapsedSeconds % 60).padStart(2,"0")}`;
+      }, 1000);
+      else window.clearInterval(timerInterval);
+      paint();
+    });
+    reset.addEventListener("click", () => {
+      timerRunning = false;
+      window.clearInterval(timerInterval);
+      elapsedSeconds = 0;
+      paint();
+    });
+    paint();
+  }
+}
+
+shell();
