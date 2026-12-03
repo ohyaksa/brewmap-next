@@ -1,0 +1,16 @@
+{
+  // Candidate configuration only. Never deploy from an unreviewed branch.
+  "name": "brewmap-history",
+  "main": "src/historical-worker-entry.mjs",
+  "compatibility_date": "2026-12-03",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "vars": {
+    "FIREBASE_PROJECT_ID": "brewmap-next",
+    "BM_HISTORY_ENABLED": "false",
+    "BM_HISTORY_SERVER_REVIEWED": "false",
+    "BM_HISTORY_CREATE_ENABLED": "false",
+    "BM_HISTORY_IMPORT_RECOVERY_REVIEWED": "false",
+    "BREWMAP_ALLOWED_ORIGIN": "https://ohyaksa.github.io"
+  }
+}
