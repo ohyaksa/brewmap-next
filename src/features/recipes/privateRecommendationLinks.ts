@@ -11,7 +11,9 @@ const object=(v:unknown):Record<string,unknown>|null=>v!==null&&typeof v==="obje
 type BoundHistory=HistoryRecord&{source_document_sha256?:string;record_content_sha256?:string;content:HistoryRecord["content"]&{source_record_key?:string}};
 export function bindPrivateReviewLinks(value:unknown,records:readonly HistoryRecord[]){
  const p=object(value);
- if(!p||p.version!=="BM-HISTORY-LABEL-LINK-0.1.0-review"||p.status!=="PRIVATE_REVIEW_ONLY"||p.owner_actor_id!==null||!hash(p.source_document_sha256)||!Array.isArray(p.links)||p.links.length>100)throw Error("INVALID_LINK_PACKAGE");
+ if(!p||!["BM-HISTORY-LABEL-LINK-0.1.0-review","BM-HISTORY-LABEL-LINK-0.2.0-review"].includes(String(p.version))||p.status!=="PRIVATE_REVIEW_ONLY"||p.owner_actor_id!==null||!hash(p.source_document_sha256)||!Array.isArray(p.links)||p.links.length>100)throw Error("INVALID_LINK_PACKAGE");
+ const confirmation=object(p.identity_confirmation);
+ const aliasConfirmed=p.version==="BM-HISTORY-LABEL-LINK-0.2.0-review"&&confirmation?.decision_id==="BM-NEXT-ROOM200-KOKE-ALIAS-20261203"&&confirmation.source==="user_confirmation"&&confirmation.seller==="커피그대로"&&confirmation.product_name==="에티오피아 코케 허니"&&confirmation.scope==="this_private_history_only"&&confirmation.purchase_or_lot_verified===false;
  const sourceHash=p.source_document_sha256;
  const byKey=new Map<string,BoundHistory>();
  for(const r of records as readonly BoundHistory[]){
@@ -34,6 +36,9 @@ export function bindPrivateReviewLinks(value:unknown,records:readonly HistoryRec
   if(!device||device!==e.device_family||e.bean_label_raw!==c.bean_label_raw||e.device_label_raw!==c.device_label_raw||c.dose.unit!=="g"||typeof dose!=="number"||!Number.isFinite(dose)||dose<=0)throw Error("LINK_CONDITION_MISMATCH");
   let expected:Component[];
   if(c.bean_label_raw==="코케 허니"&&k===dose&&co===null)expected=[{beanKey:KOKE,ratioBp:10000}];
+  // User-confirmed alias for this private review package only. Do not populate
+  // missing component measurements or treat the label as lot verification.
+  else if(aliasConfirmed&&c.bean_label_raw==="코케/코체레"&&k===null&&co===null&&e.composition_basis==="user_confirmed_alias_single_label_total_dose")expected=[{beanKey:KOKE,ratioBp:10000}];
   else if(c.bean_label_raw==="코케 허니 + 콜롬비아 슈프리모"&&typeof k==="number"&&typeof co==="number"&&Number.isFinite(k)&&Number.isFinite(co)&&k>0&&co>0&&Math.abs(k+co-dose)<1e-8){
    const bp=Math.round(k/dose*10000);if(bp<=0||bp>=10000)throw Error("INVALID_BLEND");expected=[{beanKey:KOKE,ratioBp:bp},{beanKey:COLOMBIA_RECORDED_KEY,ratioBp:10000-bp}];
   }else throw Error("LINK_COMPOSITION_UNVERIFIED");
