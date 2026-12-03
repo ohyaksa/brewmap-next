@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import LoginPage from "./auth/LoginPage";
 import { useAuth } from "./auth/AuthProvider";
@@ -9,6 +9,7 @@ import BeansPage from "./features/beans/BeansPage";
 import RecipesPage from "./features/recipes/RecipesPage";
 import BrewMotionPage from "./features/brewmotion/BrewMotionPage";
 import BrewIQPage from "./features/brewiq/BrewIQPage";
+import type {AnalysisDraft} from "./features/brewiq/analysisDraft";
 import BrewLogPage from "./features/brewlog/BrewLogPage";
 
 const pageCopy: Record<PageId, { title: string; description: string }> = {
@@ -31,10 +32,18 @@ export default function App() {
   const { user, loading, logout } = useAuth();
   const slice1 = useSlice1Runtime();
   const current = pageCopy[page];
+  const [analysisTransfer,setAnalysisTransfer]=useState<{uid:string;draft:AnalysisDraft;revision:number}|null>(null);
+  const analysisDraft=user&&analysisTransfer?.uid===user.uid?analysisTransfer.draft:null;
+
+  useEffect(()=>{setAnalysisTransfer(previous=>previous?.uid===user?.uid?previous:null);},[user?.uid]);
 
   function navigate(value: string) {
-    if (isPageId(value)) setPage(value);
+    if (isPageId(value)) {setAnalysisTransfer(null);setPage(value);}
     setMenuOpen(false);
+  }
+  function analyzeRecipe(draft:AnalysisDraft){
+    if(!user)return;
+    setAnalysisTransfer(previous=>({uid:user.uid,draft,revision:(previous?.revision??0)+1}));setPage("brewiq");setMenuOpen(false);
   }
   async function authenticate(mode: "signin" | "signup", event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -99,7 +108,7 @@ export default function App() {
           {user && slice1.error && <p className="form-error" role="alert">{slice1.error}</p>}
         </section>}
         <div className="page-heading"><div><p className="eyebrow">BREWMAP NEXT / {page.toUpperCase()}</p><h1>{current.title}</h1><p className="page-description">{current.description}</p></div><div className="today-chip">MY COFFEE JOURNAL</div></div>
-        {page === "beans" ? <BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /> : page === "recipes" ? <RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /> : page === "brewmotion" ? <BrewMotionPage /> : page === "brewiq" ? <BrewIQPage /> : page === "brewlog" ? <BrewLogPage key={user?.uid ?? "signed-out"} user={user} /> : page === "dashboard" ? <>
+        {page === "beans" ? <BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /> : page === "recipes" ? <RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} onAnalyze={user?analyzeRecipe:undefined} /> : page === "brewmotion" ? <BrewMotionPage /> : page === "brewiq" ? <BrewIQPage key={(user?.uid??"signed-out")+":"+(analysisDraft?analysisTransfer?.revision??0:0)} draft={analysisDraft} /> : page === "brewlog" ? <BrewLogPage key={user?.uid ?? "signed-out"} user={user} /> : page === "dashboard" ? <>
           <section className="welcome-panel"><div><p className="eyebrow light">YOUR COFFEE, ORGANIZED</p><h2>좋은 커피 경험을<br />차곡차곡 기록하세요.</h2><p>원두부터 구매, 레시피, 추출 노트까지 하나의 흐름으로 관리합니다.</p></div><div className="cup-art" aria-hidden="true"><div className="cup-steam">～</div><div className="cup">B</div><div className="cup-shadow" /></div></section>
           <section className="summary-grid">
             <article className="summary-card"><span>BEAN MASTER</span><strong>원두 관리</strong><p>원두 기본 정보와 구매 로트를 연결합니다.</p><button onClick={() => navigate("beans")} type="button">원두 관리 열기 ↗</button></article>
