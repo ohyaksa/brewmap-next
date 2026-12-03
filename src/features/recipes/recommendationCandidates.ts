@@ -1,19 +1,20 @@
 import {DRIPPER_ORIGINAL_PRESETS,BARISTA_PRESETS} from "./originalRecipeCatalog";
+import {REVIEWED_ORIGINAL_SOURCES} from "./reviewedOriginalSources";
 import {BEAN_DRIPPER_RECIPE_CANDIDATES} from "./beanDripperRecipeCombinations";
 import type {HistoryRecord,RecordedValue} from "../brewlog/BrewLogPage";
 import type {RecipeView} from "../slice1/slice1Types";
 import type {SearchCandidate,BeanScope} from "./recipeSimilarity";
 const positive=(x:unknown):x is number=>typeof x==="number"&&Number.isFinite(x)&&x>0;
 const positiveOrNull=(x:unknown)=>positive(x)?x:null;
-const readMass=(x:RecordedValue|undefined)=>x?.unit==="g"&&positive(x.value)&&["recorded","reported_measured","reported_actual","reported_execution","reported_measured_provisional"].includes(x.value_origin)?x.value:null;
+const readMass=(x:RecordedValue|undefined)=>x?.unit==="g"&&positive(x.value)&&["recorded","reported_measured","reported_actual","reported_execution"].includes(x.value_origin)?x.value:null;
 export function buildPublicReviewCandidates():SearchCandidate[]{
  const originals=[...DRIPPER_ORIGINAL_PRESETS,...BARISTA_PRESETS].map(raw=>{
   const r=raw as unknown as Record<string,unknown>;
   const dose=positiveOrNull(r.coffeeDoseG??r.coffeeDose),water=positiveOrNull(r.waterAmountG??r.waterAmount);
   const dripper=typeof r.dripper==="string"?r.dripper:null;
   const ordinary=dripper!==null&&["hario","bluebottle","kalita"].includes(dripper)&&r.requiresSpecialEquipment!==true;
-  // Source labels and URLs are not a verified source-grade registry.
-  return {id:"original:"+String(r.id),title:String(r.name??r.recipeName??r.id),kind:"public_reference" as const,beanScope:{kind:"unknown" as const},deviceFamily:dripper,doseG:dose,ratio:dose!==null&&water!==null?water/dose:null,compatibility:ordinary?"family_reference" as const:"incompatible" as const,sourceGrade:"S5" as const,sourceGradeVerified:false};
+  const reviewed=ordinary?REVIEWED_ORIGINAL_SOURCES[String(r.id)]:undefined;
+  return {id:"original:"+String(r.id),title:String(r.name??r.recipeName??r.id),kind:"public_reference" as const,beanScope:reviewed?.scope??{kind:"unknown" as const},deviceFamily:dripper,doseG:dose,ratio:dose!==null&&water!==null?water/dose:null,compatibility:ordinary?"family_reference" as const:"incompatible" as const,sourceGrade:reviewed?.grade??"S5" as const,sourceGradeVerified:!!reviewed,sourceReviewNote:reviewed?.basis};
  });
  const derived=BEAN_DRIPPER_RECIPE_CANDIDATES.map(r=>({id:"derived:"+r.id,title:r.title,kind:"public_reference" as const,beanScope:{kind:"exact" as const,components:[{beanKey:"legacy:"+r.beanProfileId,ratioBp:10000}]},deviceFamily:r.dripperId,doseG:r.doseG,ratio:r.effectiveWaterG/r.doseG,compatibility:"family_reference" as const,sourceGrade:"S5" as const,sourceGradeVerified:false}));
  return [...originals,...derived];
