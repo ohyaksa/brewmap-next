@@ -76,6 +76,11 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
   await p.port.seedFixture("user_accounts",a.owner,{...acct,account_lifecycle_status:"SUSPENDED"});
   await assert.rejects(wa.save({requestId:"inactive",vendorProductId:one.vendor_product_id}),/USER_ACCOUNT_NOT_ACTIVE/);
   await p.port.seedFixture("user_accounts",a.owner,acct);
+  // Verify the existing one-to-one check still runs through the logical adapter.
+  const other=saved.user_accounts.find(x=>x.owner_user_id===b.owner);
+  await p.port.seedFixture("user_accounts",b.owner,{...other,actor_id:a.actor});
+  await assert.rejects(wa.save({requestId:"duplicate-binding",vendorProductId:one.vendor_product_id}),/USER_ACCOUNT_ACTOR_BINDING_NOT_UNIQUE/);
+  await p.port.seedFixture("user_accounts",b.owner,other);
   assert.equal(p.commits,9);
   const final=await p.port.listCollections();assert.deepEqual(pick(final,expected.collections),expected.collections);assert.deepEqual(pick(final,eq.collections),eq.collections);
   assert.equal(final.purchase_records.length,3);assert.equal(final.coffee_lots.length,1);assert.equal((await catalog(p).inspect()).status,"COMPLETE_REVIEW_ONLY");

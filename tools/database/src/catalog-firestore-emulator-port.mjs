@@ -50,9 +50,18 @@ export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,run
  async function runTransaction(work){
   const result=await client.runTransaction(async restTx=>{
    const cache=new Map(),staged=new Set();let bytes=0;
+   // The canonical resolver expects root logical names. Translate only after
+   // verifying exact physical namespace, collection and record ID. These
+   // projected documents are read-only; never use their names for writes.
+   function logicalIdentityDocument(col,id,d){
+    if(d===null)return null;
+    if(d.name!==prefix+path(col,id))fail("CATALOG_EMULATOR_DOCUMENT_MISMATCH");
+    if(d.fields?.[FIELDS[col]]?.stringValue!==id)fail("CATALOG_EMULATOR_ID_MISMATCH");
+    return Object.freeze({...d,name:prefix+col+"/"+id});
+   }
    const identityTransaction=identityReview===true?Object.freeze({
-    async getDocument({documentPath}){const [c,i,...rest]=documentPath.split("/");if(rest.length||!["identity_crosswalks","user_accounts","actors"].includes(c)||staged.size)fail("CATALOG_IDENTITY_PATH_FORBIDDEN");const p=path(c,i),d=await restTx.getDocument({documentPath:p});if(d&&d.name!==prefix+p)fail("CATALOG_EMULATOR_DOCUMENT_MISMATCH");return d;},
-    async runQuery({collectionId,structuredQuery,parentDocumentPath}){if(collectionId!=="user_accounts"||parentDocumentPath||staged.size||structuredQuery?.where?.fieldFilter?.field?.fieldPath!=="actor_id"||structuredQuery.where.fieldFilter.op!=="EQUAL"||typeof structuredQuery.where.fieldFilter.value?.stringValue!=="string")fail("CATALOG_IDENTITY_QUERY_FORBIDDEN");return restTx.runQuery({parentDocumentPath:parent,collectionId,structuredQuery});}
+    async getDocument({documentPath}){const [c,i,...rest]=documentPath.split("/");if(rest.length||!["identity_crosswalks","user_accounts","actors"].includes(c)||staged.size)fail("CATALOG_IDENTITY_PATH_FORBIDDEN");const p=path(c,i),d=await restTx.getDocument({documentPath:p});return logicalIdentityDocument(c,i,d);},
+    async runQuery({collectionId,structuredQuery,parentDocumentPath}){if(collectionId!=="user_accounts"||parentDocumentPath||staged.size||structuredQuery?.where?.fieldFilter?.field?.fieldPath!=="actor_id"||structuredQuery.where.fieldFilter.op!=="EQUAL"||typeof structuredQuery.where.fieldFilter.value?.stringValue!=="string")fail("CATALOG_IDENTITY_QUERY_FORBIDDEN");const rows=await restTx.runQuery({parentDocumentPath:parent,collectionId,structuredQuery});return rows.map(d=>logicalIdentityDocument(collectionId,d.name?.split("/").at(-1),d));}
    }):null;
    return work(Object.freeze({
     ...(identityTransaction?{identityTransaction}:{}),
