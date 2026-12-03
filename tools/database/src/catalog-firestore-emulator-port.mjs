@@ -2,10 +2,9 @@
 // No production endpoint, credential, publication or execution support.
 import {createFirestoreRestTransactionClient} from "./firestore-rest-transaction-client.mjs";
 import {CATALOG_REVIEW_ID_FIELDS as IDS} from "./vendor-catalog-rc3.mjs";
-const FIELDS=Object.freeze({...IDS,brewing_devices:"device_id"});
+const BASE_FIELDS=Object.freeze({...IDS,brewing_devices:"device_id"});
 const fail=c=>{throw Error(c);};
 function segment(s){if(typeof s!=="string"||!/^[-A-Za-z0-9_]{1,200}$/.test(s))fail("CATALOG_EMULATOR_SEGMENT_INVALID");return s;}
-function collection(c){if(!Object.hasOwn(FIELDS,c))fail("CATALOG_EMULATOR_COLLECTION_FORBIDDEN");return c;}
 function encode(v,insideArray=false){
  if(v===null)return {nullValue:null};
  if(typeof v==="string")return {stringValue:v};
@@ -28,12 +27,14 @@ function decode(v){
  fail("CATALOG_FIRESTORE_VALUE_INVALID");
 }
 function decodeFields(f){if(!f||typeof f!=="object"||Array.isArray(f))fail("CATALOG_FIRESTORE_FIELDS_INVALID");return Object.fromEntries(Object.entries(f).map(([k,v])=>[k,decode(v)]));}
-export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,runId,enabled=false,fetchImpl=globalThis.fetch}={}){
+export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,runId,enabled=false,stagedReview=false,fetchImpl=globalThis.fetch}={}){
  if(enabled!==true)fail("CATALOG_EMULATOR_DISABLED");
  if(projectId!=="demo-brewmap-next")fail("CATALOG_EMULATOR_NON_DEMO_FORBIDDEN");
  const origin=new URL(emulatorOrigin);
  if(origin.protocol!=="http:"||!["127.0.0.1","localhost","[::1]"].includes(origin.hostname)||!origin.port||origin.username||origin.password||origin.pathname!=="/"||origin.search||origin.hash)fail("CATALOG_EMULATOR_NON_LOOPBACK_FORBIDDEN");
  if(typeof fetchImpl!=="function")fail("CATALOG_EMULATOR_FETCH_REQUIRED");
+ const FIELDS=Object.freeze({...BASE_FIELDS,...(stagedReview===true?{staging_receipts:"receipt_id"}:{})});
+ function collection(c){if(!Object.hasOwn(FIELDS,c))fail("CATALOG_EMULATOR_COLLECTION_FORBIDDEN");return c;}
  const parent="catalog_emulator_runs/"+segment(runId);
  const prefix="projects/"+projectId+"/databases/(default)/documents/";
  const base=origin.origin+"/v1/"+prefix.slice(0,-1);
@@ -51,7 +52,7 @@ export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,run
    return work(Object.freeze({
     async get(col,id){const p=path(col,id);if(staged.size)fail("CATALOG_EMULATOR_READ_AFTER_WRITE");if(!cache.has(p))cache.set(p,read(col,id,await restTx.getDocument({documentPath:p})));return cache.get(p);},
     async create(col,id,r){
-     if(!Object.hasOwn(IDS,col))fail("CATALOG_EMULATOR_REFERENCE_WRITE_FORBIDDEN");
+     if(!Object.hasOwn(IDS,col)&&!(stagedReview===true&&col==="staging_receipts"))fail("CATALOG_EMULATOR_REFERENCE_WRITE_FORBIDDEN");
      const p=path(col,id);if(!cache.has(p)||cache.get(p)!==null||staged.has(p))fail("CATALOG_EMULATOR_CREATE_PRECONDITION");
      const write={update:{name:prefix+p,fields:encodeFields(check(col,id,r))},currentDocument:{exists:false}};
      const size=Buffer.byteLength(JSON.stringify(write),"utf8");bytes+=size;
