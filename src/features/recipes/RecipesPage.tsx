@@ -4,42 +4,51 @@ import type { RecipeView, RecipeVersionView, Slice1ScreenRepository } from "../s
 import type { Slice1PendingOperationRecord, Slice1PendingOperationStore } from "../slice1/slice1-pending-operation-store";
 import { previewRecipeScaling } from "../brewiq/brewiqRuntime";
 import OriginalRecipeCatalog from "./OriginalRecipeCatalog";
-import { FEIMA_600N_ENCORE_ANCHORS, convertFeima600NToEncoreDial, getFeima600NEncoreReferenceRows, type GrinderBrewMethod } from "./grinderDialReference";
+import { FEIMA_600N_TO_BREWMAP_D_ANCHORS, convertBaratzaEncoreToStandardD, convertFeima600NToStandardD, getFeima600NStandardDReferenceRows, type GrinderBrewMethod } from "./grinderDialReference";
 type ManualRecipeInput = Omit<RecipeInput,"name">;
 type RecipePendingRecord = Slice1PendingOperationRecord & { request:Extract<Slice1PendingOperationRecord["request"],{kind:"recipe.create"|"recipe.version.append"}> };
 type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1PendingOperationStore|null; repositoryLoading:boolean; repositoryError:string };
 const emptyInput:RecipeInput={name:"",brewMethod:"",doseG:"15",contactWaterG:"225",bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""};
 const emptyManualInput:ManualRecipeInput={brewMethod:"",doseG:"15",contactWaterG:"225",bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""};
 const numberLabel=(value:string,unit:string)=>value?value+" "+unit:"—";
-const grinderDialReferenceRows = getFeima600NEncoreReferenceRows();
+const grinderDialReferenceRows = getFeima600NStandardDReferenceRows();
 
 function GrinderDialReference() {
+ const [source,setSource]=useState<"feima"|"encore">("feima");
  const [method,setMethod]=useState<GrinderBrewMethod>("hand-drip");
- const [feimaSetting,setFeimaSetting]=useState("4.0");
- const anchor=FEIMA_600N_ENCORE_ANCHORS.find((item)=>item.method===method);
- const converted=convertFeima600NToEncoreDial(method,Number(feimaSetting));
+ const [physicalSetting,setPhysicalSetting]=useState("4.0");
+ const anchor=FEIMA_600N_TO_BREWMAP_D_ANCHORS.find((item)=>item.method===method);
+ const converted=source==="feima"
+  ?convertFeima600NToStandardD(method,Number(physicalSetting))
+  :convertBaratzaEncoreToStandardD(Number(physicalSetting));
  return <details className="form-guidance">
-  <summary>FEIMA 600N ↔ Baratza Encore D1~D40 환산표 및 계산기</summary>
-  <p>사용자가 제공한 추출 방식별 양 끝값 사이를 선형 보간합니다. FEIMA 600N의 0.5 눈금 단위별 대응값을 아래 표에 표시합니다.</p>
+  <summary>그라인더 눈금 → BrewMap 표준 입자도(D1~D40) 환산</summary>
+  <p>BrewMap의 D1~D40은 특정 그라인더의 물리적 눈금이 아니라, 그라인더 종류와 독립적으로 사용하는 BrewMap 자체 표준 입자도입니다.</p>
   <div className="form-grid two">
-   <label>환산 방식
-    <select value={method} onChange={(event)=>{const next=event.target.value as GrinderBrewMethod;setMethod(next);const nextAnchor=FEIMA_600N_ENCORE_ANCHORS.find((item)=>item.method===next);if(nextAnchor)setFeimaSetting(nextAnchor.feimaMin.toFixed(1));}}>
-     {FEIMA_600N_ENCORE_ANCHORS.map((item)=><option key={item.method} value={item.method}>{item.label}</option>)}
+   <label>그라인더 종류
+    <select value={source} onChange={(event)=>{const next=event.target.value as "feima"|"encore";setSource(next);setPhysicalSetting(next==="feima"?"4.0":"14");}}>
+     <option value="feima">FEIMA 600N</option>
+     <option value="encore">Baratza Encore</option>
     </select>
    </label>
-   <label>FEIMA 600N 눈금
-    <input type="number" inputMode="decimal" min={anchor?.feimaMin} max={anchor?.feimaMax} step="0.5" value={feimaSetting} onChange={(event)=>setFeimaSetting(event.target.value)} />
+   {source==="feima"&&<label>추출 방식
+    <select value={method} onChange={(event)=>{const next=event.target.value as GrinderBrewMethod;setMethod(next);const nextAnchor=FEIMA_600N_TO_BREWMAP_D_ANCHORS.find((item)=>item.method===next);if(nextAnchor)setPhysicalSetting(nextAnchor.feimaMin.toFixed(1));}}>
+     {FEIMA_600N_TO_BREWMAP_D_ANCHORS.map((item)=><option key={item.method} value={item.method}>{item.label}</option>)}
+    </select>}
+   </label>
+   <label>{source==="feima"?"FEIMA 600N 실제 눈금":"Baratza Encore 실제 눈금"}
+    <input type="number" inputMode="decimal" min={source==="feima"?anchor?.feimaMin:1} max={source==="feima"?anchor?.feimaMax:40} step={source==="feima"?"0.5":"1"} value={physicalSetting} onChange={(event)=>setPhysicalSetting(event.target.value)} />
    </label>
   </div>
-  <p><strong>환산 결과: {converted?converted.display:"해당 추출 방식의 범위를 벗어났습니다."}</strong></p>
+  <p><strong>BrewMap 표준 입자도: {converted?converted.display:"입력값을 확인해 주세요."}</strong></p>
   <div style={{overflowX:"auto"}}>
    <table>
-    <thead><tr><th scope="col">추출 방식</th><th scope="col">FEIMA 600N</th><th scope="col">Baratza Encore</th></tr></thead>
-    <tbody>{grinderDialReferenceRows.map((row)=><tr key={row.method+"-"+row.feima}><th scope="row">{row.method}</th><td>{row.feima}</td><td>{row.encore}</td></tr>)}</tbody>
+    <thead><tr><th scope="col">추출 방식</th><th scope="col">FEIMA 실제 눈금</th><th scope="col">BrewMap 표준 D</th><th scope="col">Encore 대응 눈금(편의 기준)</th></tr></thead>
+    <tbody>{grinderDialReferenceRows.map((row)=><tr key={row.method+"-"+row.feima}><th scope="row">{row.method}</th><td>{row.feima}</td><td>{row.standardD}</td><td>{row.encoreReference}</td></tr>)}</tbody>
    </table>
   </div>
-  <p>Baratza의 다이얼은 정수 D1~D40으로 표시합니다. 계산 결과가 D13.5처럼 소수이면 사사오입(0.5는 올림)하여 D14로 표시합니다. FEIMA 물리 눈금은 0.5 단위이며, 표 밖의 값은 외삽하지 않습니다.</p>
-  <p>이 표는 사용자 제공 자료의 방법별 양 끝값을 기준으로 한 환산입니다. 원두·배전도·레시피·장비 상태에 따라 실제 적정 눈금은 추출 결과로 조정하세요.</p>
+  <p>FEIMA 600N은 사용자가 제공한 추출 방식별 기준값 사이를 선형 보간하고, 0.5 눈금 단위로 표시합니다. D 결과가 D13.5처럼 소수이면 0.5를 올려 D14로 표시합니다. FEIMA 기준 범위 밖은 외삽하지 않습니다.</p>
+  <p>Baratza Encore는 편의상 실제 다이얼 1~40을 BrewMap D1~D40에 같은 숫자로 대응시킵니다. 따라서 화면의 D 값은 Encore 제조사 눈금 자체를 뜻하지 않으며, BrewMap 표준 입자도 값입니다.</p>
  </details>;
 }
 
@@ -285,8 +294,8 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
    </div>
    <div className="form-grid three">
     <label>추출 시간 (초)<input inputMode="numeric" value={values.brewTimeSeconds} onChange={(event)=>change("brewTimeSeconds",event.target.value)} placeholder="선택"/></label>
-    <label>그라인더 설정<input value={values.grinderSetting} onChange={(event)=>change("grinderSetting",event.target.value)} placeholder="예: D18"/></label>
-    <label>그라인더 눈금 체계<input value={values.grinderScale} onChange={(event)=>change("grinderScale",event.target.value)} placeholder="예: Baratza Encore D1~D40 / FEIMA 600N"/></label>
+    <label>그라인더 설정<input value={values.grinderSetting} onChange={(event)=>change("grinderSetting",event.target.value)} placeholder="예: 실제 눈금 또는 BrewMap D 값"/></label>
+    <label>그라인더 눈금 체계<input value={values.grinderScale} onChange={(event)=>change("grinderScale",event.target.value)} placeholder="예: 장비 모델 및 실제 눈금 체계"/></label>
    </div>
    <GrinderDialReference />
    <label>장비 및 기타 메모<textarea rows={2} value={values.equipmentNote} onChange={(event)=>change("equipmentNote",event.target.value)} placeholder="드리퍼, 필터, 주전자 등"/></label>
