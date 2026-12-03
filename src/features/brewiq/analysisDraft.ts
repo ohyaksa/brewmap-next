@@ -2,7 +2,7 @@
 // or a BrewSession plan_snapshot. No execution authority is conferred.
 import type {ManualRecipeInput,RecipeInput} from "../recipes/recipeValidation";
 import {validateManualRecipeInput} from "../recipes/recipeValidation";
-export type BrewMethod="POUR_OVER"|"AEROPRESS"|"MOKA_POT";
+export type BrewMethod="POUR_OVER"|"AEROPRESS"|"MOKA_POT"|"CLEVER";
 export type RecommendationComponent=Readonly<{beanKey:string;ratioBp:number}>;
 export type RecommendationReference=Readonly<{
  candidateId:string; name:string; candidateKind:"personal_history"|"saved_recipe"|"public_reference";
@@ -28,6 +28,7 @@ export type AnalysisDraft=Readonly<{
 export function normalizeAnalysisMethod(raw:string):BrewMethod|null{
  const s=raw.trim().toLowerCase().replace(/\s+/g," ");
  if(["pour_over","pour-over","pour over","pour-over / v60","v60","hario v60","blue bottle","kalita wave","핸드드립","핸드 드립"].includes(s))return "POUR_OVER";
+ if(["clever","clever dripper","클레버"].includes(s))return "CLEVER";
  if(["aeropress","aero press","에어로프레스"].includes(s))return "AEROPRESS";
  if(["moka_pot","moka pot","모카포트","모카 포트"].includes(s))return "MOKA_POT";
  return null;
