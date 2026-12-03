@@ -12,16 +12,16 @@ const date=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinit
 const fv=(v,unit=null)=>({source:{value:v,status:v===null?"not_stated":"user_entered",unit,raw_text:v===null?null:String(v),evidence_refs:[]},effective:{value:v,status:v===null?"not_yet_recorded":"user_override",unit,policy_id:null}});
 const keys=(x,allowed)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).every(k=>allowed.includes(k));
 const scoped=(r,owner)=>r&&((r.access_scope==="catalog"&&r.owner_actor_id==null)||(r.access_scope==="private"&&r.owner_actor_id===owner));
-export function createPurchaseReviewWriter({mode,port,resolveTrustedActor,validateItem,now=()=>new Date()}={}){
- must(mode==="isolated_test"&&typeof port?.runTransaction==="function"&&typeof resolveTrustedActor==="function"&&typeof validateItem==="function","PURCHASE_WRITER_DISABLED");
- async function owner(){
-  const c=await resolveTrustedActor();
+export function createPurchaseReviewWriter({mode,port,resolveTrustedActor,authenticatedIdentity=null,validateItem,now=()=>new Date()}={}){
+ must(mode==="isolated_test"&&typeof port?.runTransaction==="function"&&(typeof resolveTrustedActor==="function"||authenticatedIdentity&&typeof authenticatedIdentity.verifiedUid==="function"&&typeof authenticatedIdentity.resolveInTransaction==="function")&&typeof validateItem==="function","PURCHASE_WRITER_DISABLED");
+ async function owner(tx,uid){
+  const c=authenticatedIdentity?await authenticatedIdentity.resolveInTransaction(tx,uid):await resolveTrustedActor();
   must(c?.lifecycleStatus==="ACTIVE"&&id(c.actorId)&&c.bindingVerified===true,"PURCHASE_ACTOR_UNVERIFIED");
   return c.actorId;
  }
  async function actorCheck(tx,actorId){const a=await tx.get("actors",actorId);must(a?.actor_id===actorId&&a.status==="active"&&a.actor_type==="person","PURCHASE_ACTOR_INACTIVE");}
  async function save(raw){
-  const actorId=await owner(),input=structuredClone(raw);
+  const uid=authenticatedIdentity?await authenticatedIdentity.verifiedUid():null,input=structuredClone(raw);
   must(keys(input,["requestId","vendorProductId","beanId","purchaseDate","weightG","price","currency","quantity","lotId","newLot","roastBatchId","newRoast"]),"PURCHASE_INPUT_FIELDS");
   must(id(input.requestId)&&id(input.vendorProductId),"PURCHASE_ID_INVALID");
   const p={...input,beanId:input.beanId??null,purchaseDate:input.purchaseDate??null,weightG:input.weightG??null,price:input.price??null,currency:input.currency??null,quantity:input.quantity??null,lotId:input.lotId??null,newLot:input.newLot??null,roastBatchId:input.roastBatchId??null,newRoast:input.newRoast??null};
@@ -33,9 +33,10 @@ export function createPurchaseReviewWriter({mode,port,resolveTrustedActor,valida
   must(p.quantity===null||(Number.isSafeInteger(p.quantity)&&p.quantity>0),"PURCHASE_QUANTITY_INVALID");
   must(!(p.lotId&&p.newLot)&&!(p.roastBatchId&&p.newRoast),"PURCHASE_REFERENCE_CONFLICT");
   for(const x of [p.beanId,p.lotId,p.roastBatchId])must(x===null||id(x),"PURCHASE_REFERENCE_ID_INVALID");
-  const requestHash=hash(canon(p)),suffix=hash([actorId,p.requestId]),purchaseId="BM-PUR-"+suffix;
+  const requestHash=hash(canon(p));
   const createdAt=now().toISOString();
   return port.runTransaction(async tx=>{
+   const actorId=await owner(tx,uid),suffix=hash([actorId,p.requestId]),purchaseId="BM-PUR-"+suffix;
    await actorCheck(tx,actorId);
    const old=await tx.get("purchase_records",purchaseId);
    if(old){must(old.purchaser_actor_id===actorId&&old.request_hash===requestHash,"PURCHASE_REQUEST_CONFLICT");return {purchaseRecordId:purchaseId,createdCount:0,replayed:true};}
@@ -85,8 +86,8 @@ export function createPurchaseReviewWriter({mode,port,resolveTrustedActor,valida
   });
  }
  async function get(purchaseId){
-  must(id(purchaseId),"PURCHASE_ID_INVALID");const actorId=await owner();
-  return port.runTransaction(async tx=>{await actorCheck(tx,actorId);const r=await tx.get("purchase_records",purchaseId);return r?.purchaser_actor_id===actorId?r:null;});
+  must(id(purchaseId),"PURCHASE_ID_INVALID");const uid=authenticatedIdentity?await authenticatedIdentity.verifiedUid():null;
+  return port.runTransaction(async tx=>{const actorId=await owner(tx,uid);await actorCheck(tx,actorId);const r=await tx.get("purchase_records",purchaseId);return r?.purchaser_actor_id===actorId?r:null;});
  }
  return Object.freeze({save,get});
 }
