@@ -184,11 +184,42 @@ export const BEAN_DRIPPER_RECIPE_CANDIDATES: readonly BeanDripperRecipeCandidate
       .filter((item): item is BeanDripperRecipeCandidate => item !== null)
   );
 
+export type RoastLevelToken = "light" | "light_medium" | "medium" | "medium_dark" | "dark";
+export type RoastLevelCompatibility = "match" | "mismatch" | "unknown";
+
+function roastTokens(value: string): RoastLevelToken[] {
+  const normalized = value.toLocaleLowerCase();
+  const tokens: RoastLevelToken[] = [];
+  const hasLightMedium = /중약배전|light[- ]medium/.test(normalized);
+  const hasMediumDark = /중강배전|medium[- ]dark/.test(normalized);
+  if (hasLightMedium) tokens.push("light_medium");
+  if (hasMediumDark) tokens.push("medium_dark");
+
+  const withoutCompound = normalized
+    .replace(/중약배전|중강배전|light[- ]medium|medium[- ]dark/g, "");
+  if (/약배전|light/.test(withoutCompound)) tokens.push("light");
+  if (/중배전|medium/.test(withoutCompound)) tokens.push("medium");
+  if (/강배전|dark/.test(withoutCompound)) tokens.push("dark");
+  return [...new Set(tokens)];
+}
+
+export function classifyRoastLevelCompatibility(
+  profileRoastScope: string,
+  actualRoastLevel: string | null | undefined
+): RoastLevelCompatibility {
+  if (!actualRoastLevel?.trim()) return "unknown";
+  const profileTokens = roastTokens(profileRoastScope);
+  const actualToken = roastTokens(actualRoastLevel);
+  if (profileTokens.length === 0 || actualToken.length !== 1) return "unknown";
+  return profileTokens.includes(actualToken[0]) ? "match" : "mismatch";
+}
+
 export function findBeanDripperRecipeCandidates(filters: {
   originCountry?: string;
   variety?: string;
   roastLevel?: string;
   dripperId?: DripperKey;
+  actualRoastLevel?: string;
 } = {}): BeanDripperRecipeCandidate[] {
   const normalize = (value: string) => value.trim().toLocaleLowerCase();
   return BEAN_DRIPPER_RECIPE_CANDIDATES.filter((item) => {
@@ -196,6 +227,7 @@ export function findBeanDripperRecipeCandidates(filters: {
     if (filters.variety && !(item.variety ?? "").toLocaleLowerCase().includes(normalize(filters.variety))) return false;
     if (filters.roastLevel && !item.roastLevelScope.toLocaleLowerCase().includes(normalize(filters.roastLevel))) return false;
     if (filters.dripperId && item.dripperId !== filters.dripperId) return false;
+    if (filters.actualRoastLevel && classifyRoastLevelCompatibility(item.roastLevelScope, filters.actualRoastLevel) !== "match") return false;
     return true;
   });
 }
