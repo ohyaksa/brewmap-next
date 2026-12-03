@@ -49,10 +49,14 @@ test("historical Firestore: Auth Emulator identity, 27-document atomic import, r
  },fetchImpl:async(url,init)=>{if(String(url).includes(":commit"))commits++;if(String(url).includes(":beginTransaction"))begins++;return fetch(url,init);}});
  try{
   const a=await account(),b=await account(),org=await account("organization"),inactive=await account("person","inactive");
-  const original=pkg(),first=await adapter.importPackage({idToken:a.idToken,pkg:original});assert.equal(first.createdCount,27);assert.equal(first.skippedCount,0);
+  const original=pkg();
+  assert.deepEqual(await adapter.previewPackage({idToken:a.idToken,pkg:original}),{mode:"READ_ONLY_PREFLIGHT",wouldCreateCount:27,skippedCount:0,writeCount:0});
+  assert.equal(commits,0);
+  const first=await adapter.importPackage({idToken:a.idToken,pkg:original});assert.equal(first.createdCount,27);assert.equal(first.skippedCount,0);
   for(const id of first.recordIds)paths.push("historical_brew_records/"+id);
   assert.equal(commits,1);
   const repeat=await adapter.importPackage({idToken:a.idToken,pkg:original});assert.equal(repeat.createdCount,0);assert.equal(repeat.skippedCount,27);assert.equal(commits,1);
+  assert.deepEqual(await adapter.previewPackage({idToken:a.idToken,pkg:original}),{mode:"READ_ONLY_PREFLIGHT",wouldCreateCount:0,skippedCount:27,writeCount:0});assert.equal(commits,1);
   const rows=await adapter.listRecords({idToken:a.idToken});assert.equal(rows.length,27);assert.ok(rows.every(r=>r.owner_actor_id===a.actor&&r.content.device_label_raw===null&&r.content.water.unit==="mL"&&r.execution_eligible===false));assert.deepEqual(rows.map(r=>r.content),original.entries.map(e=>e.content));assert.equal(rows.reduce((s,r)=>s+r.content.dose.value,0),original.summary.dose_g_total);
   assert.deepEqual(await adapter.listRecords({idToken:b.idToken}),[]);
   const other=await adapter.importPackage({idToken:b.idToken,pkg:pkg(1)});paths.push("historical_brew_records/"+other.recordIds[0]);assert.equal(other.createdCount,1);assert.notEqual(first.recordIds[0],other.recordIds[0]);assert.equal((await adapter.listRecords({idToken:b.idToken})).length,1);assert.equal((await adapter.listRecords({idToken:a.idToken})).length,27);
