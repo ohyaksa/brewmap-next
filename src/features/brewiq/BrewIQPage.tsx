@@ -25,6 +25,7 @@ export default function BrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
   try{
    const snapshot=draft?editAnalysisDraft(draft,{brewMethod,doseG,contactWaterG:waterInputG}):buildAnalysisDraft({brewMethod,doseG,contactWaterG:waterInputG,bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""},{kind:"manual"});
    const optionalMeasurement=(v:string)=>{if(!v.trim())return null;if(!/^\d+(?:\.\d+)?$/.test(v.trim())||!Number.isFinite(Number(v)))throw Error("실측값은 일반 십진수로 입력해 주세요.");return Number(v);};
+   if(snapshot.source.kind==="recommendation_reference"&&snapshot.bypassWaterG===null&&(beverageMassG.trim()||tdsPercent.trim()))throw Error("추천 조건의 바이패스가 미확정입니다. 현재는 실측값 없이 새 계획의 질량수지만 분석할 수 있습니다.");
    if(snapshot.bypassWaterG!==null&&snapshot.bypassWaterG>0&&(beverageMassG.trim()||tdsPercent.trim()))throw Error("바이패스가 있는 레시피는 접촉수 기준 질량수지와 희석 후 실측 분석을 구분해야 합니다. 현재는 실측값 없이 조건만 분석할 수 있습니다.");
    const next=previewExtractionMassBalance({
     brewMethod:snapshot.brewMethod,doseG:snapshot.doseG,waterInputG:snapshot.contactWaterG,
@@ -37,6 +38,7 @@ export default function BrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
    setError(reason instanceof Error?reason.message:"분석을 계산하지 못했습니다.");
   }
  }
+ const reference=draft?.source.kind==="recommendation_reference"?draft.source.reference:null;
  const measured=result?.measured??null;
  const prediction=result?.prediction??null;
  return <div className="brewiq-workspace">
@@ -44,12 +46,13 @@ export default function BrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
    <strong>BrewIQ v0.1 · 모델 검증 전 분석</strong>
    <span>질량수지·실측값·모델 예측값을 구분합니다. 검증된 예측 모델이 연결되기 전에는 EY/TDS 예측 수치를 만들지 않습니다.</span>
   </div>
-  {draft&&<section className="data-panel"><h3>전달된 레시피 조건</h3><p>{draft.source.kind==="saved_recipe"?draft.source.name+" · v"+draft.source.versionNo:draft.source.kind==="catalog_reference"?draft.source.name+" · 참고용":"일회성 Manual Recipe"}</p><p>바이패스 {draft.bypassWaterG===null?"미입력":draft.bypassWaterG+"g"} · 온도 {draft.waterTempC===null?"미입력":draft.waterTempC+"°C"} · 시간 {draft.brewTimeSeconds===null?"미입력":draft.brewTimeSeconds+"초"}</p><p>그라인더 {draft.grinderSetting??"미입력"} {draft.grinderScale??""}</p><p className="form-guidance">접촉수량만 질량수지 입력으로 사용합니다. 바이패스와 기타 조건은 별도 보존하며 저장 또는 실행 승인하지 않습니다. 아래 입력을 변경하면 새 분석이 필요합니다.</p></section>}
+  {draft&&<section className="data-panel"><h3>전달된 레시피 조건</h3><p>{draft.source.kind==="saved_recipe"?draft.source.name+" · v"+draft.source.versionNo:draft.source.kind==="catalog_reference"?draft.source.name+" · 참고용":draft.source.kind==="recommendation_reference"?draft.source.reference.name+" · 추천 참고용":"일회성 Manual Recipe"}</p><p>바이패스 {draft.bypassWaterG===null?"미입력":draft.bypassWaterG+"g"} · 온도 {draft.waterTempC===null?"미입력":draft.waterTempC+"°C"} · 시간 {draft.brewTimeSeconds===null?"미입력":draft.brewTimeSeconds+"초"}</p><p>그라인더 {draft.grinderSetting??"미입력"} {draft.grinderScale??""}</p><p className="form-guidance">접촉수량만 질량수지 입력으로 사용합니다. 바이패스와 기타 조건은 별도 보존하며 저장 또는 실행 승인하지 않습니다. 아래 입력을 변경하면 새 분석이 필요합니다.</p></section>}
+  {reference&&<section className="data-panel"><h3>추천 출처 및 새 분석 조건</h3><p>추천 시 BRI {reference.bri.toFixed(1)} · 유사도 {reference.similarity.toFixed(1)}% · {reference.rankingPolicy}</p><p>원본: {reference.originalDoseG}g / {reference.originalWater.value===null?"물량 미기록":reference.originalWater.value+" "+(reference.originalWater.unit??"단위 미확인")} ({reference.originalWater.basis})</p><p>원본 원두 구성: {reference.originalBeanScope==="general_applicable"?"일반 적용 참고":reference.originalComponents.map(c=>c.beanKey+" "+c.ratioBp/100+"%").join(" / ")}</p><p>새 분석 원두 구성: {reference.selectedComponents.map(c=>c.beanKey+" "+c.ratioBp/100+"%").join(" / ")}</p><p>장비 계열: {reference.deviceFamily} · 실제 모델 미확정</p><p>{reference.originalConditionsNote}</p><p className="form-guidance">새 조건으로 분석합니다. 원본 추천점수는 당시 검색의 근거이며 수정 후 품질을 보장하지 않습니다. 이전 실측·평가·단계는 복사하지 않습니다.</p></section>}
   <section className="data-panel">
    <div className="panel-heading"><div><p className="eyebrow">EXTRACTION INPUT</p><h2>추출 질량수지 분석</h2></div><span className="count-pill">비저장 분석</span></div>
    <form className="entry-form" onSubmit={calculate}>
     <div className="form-grid two">
-     <label>추출 방식<select value={brewMethod} onChange={(event)=>{setBrewMethod(event.target.value as typeof brewMethod);changePlan();}}>{methods.map(method=><option key={method.value} value={method.value}>{method.label}</option>)}</select></label>
+     <label>추출 방식<select value={brewMethod} disabled={!!reference} onChange={(event)=>{setBrewMethod(event.target.value as typeof brewMethod);changePlan();}}>{methods.map(method=><option key={method.value} value={method.value}>{method.label}</option>)}</select></label>
      <label>원두량 (g)<input inputMode="decimal" value={doseG} onChange={(event)=>{setDoseG(event.target.value);changePlan();}} /></label>
     </div>
     <label>접촉수량 (g)<input inputMode="decimal" value={waterInputG} onChange={(event)=>{setWaterInputG(event.target.value);changePlan();}} /></label>
@@ -63,7 +66,7 @@ export default function BrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
   </section>
   {result&&calculatedDraft&&<section className="data-panel">
    <div className="panel-heading"><div><p className="eyebrow">CALCULATION RESULT</p><h2>분석 결과</h2></div><span className="count-pill">계산 완료</span></div>
-   <p className="form-guidance">분석 입력: {calculatedDraft.doseG}g / 접촉수 {calculatedDraft.contactWaterG}g · 원본 레시피 변경 없음</p>
+   <p className="form-guidance">분석 입력: {calculatedDraft.doseG}g / 접촉수 {calculatedDraft.contactWaterG}g · 원본 레시피 변경 없음</p>{reference&&(calculatedDraft.doseG!==draft?.doseG||calculatedDraft.contactWaterG!==draft?.contactWaterG)&&<p className="form-guidance">추천 전달 후 변경된 조건의 재분석입니다. 이전 BRI를 새 조건의 평가점수로 사용하지 않습니다.</p>}
    <div className="recipe-metrics">
     <div><small>물/원두 비율</small><strong>{result.massBalance.waterRatioGPerG.toFixed(3)} : 1</strong></div>
     <div><small>물 투입량</small><strong>{result.massBalance.waterInputG} g</strong></div>
