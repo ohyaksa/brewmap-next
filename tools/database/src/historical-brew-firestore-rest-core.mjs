@@ -1,6 +1,4 @@
-import candidate.
-// This entry point is restricted to loopback Firestore Emulator/demo projects.
-// No production credentials, browser route, or production enable switch.
+// Shared server-only historical import persistence. Use reviewed target-specific wrappers.
 import {assertFirebaseAuthUidDocumentId,assertFirestoreDocumentIdSegment,createUserAccountActorBindingAdapter} from "./user-account-actor-binding.mjs";
 import {createHistoricalImportService,historicalRecordId} from "./historical-brew-import-rc2.mjs";
 const COL="historical_brew_records";
