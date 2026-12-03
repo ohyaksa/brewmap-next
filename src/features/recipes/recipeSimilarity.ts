@@ -2,7 +2,7 @@
 import {BRI_REVIEW_POLICY,SIMILARITY_REVIEW_POLICY as policy} from "./recommendationReviewPolicy";
 import {rankWeightedCandidates,type EligibleCandidate} from "./weightedRecipeRanking";
 export type Component=Readonly<{beanKey:string;ratioBp:number}>;
-export type BeanScope=Readonly<{kind:"exact";components:readonly Component[]}|{kind:"general_applicable"}|{kind:"unknown"}>;
+export type BeanScope=Readonly<{kind:"exact";components:readonly Component[]}|{kind:"general_applicable";compositionType?:"single"|"blend"}|{kind:"unknown"}>;
 export type SearchConditions=Readonly<{components:readonly Component[];deviceFamily:string;doseG:number;ratio:number|null}>;
 export type SearchCandidate=Omit<EligibleCandidate,"similarity">&Readonly<{
  title:string;beanScope:BeanScope;deviceFamily:string|null;doseG:number|null;ratio:number|null;
@@ -26,7 +26,8 @@ export function compareRecipeConditions(query:SearchConditions,candidate:SearchC
  if(candidate.doseG!==null&&!positive(candidate.doseG)||candidate.ratio!==null&&!positive(candidate.ratio))throw Error("INVALID_CANDIDATE_CONDITION");
  const known=c.kind==="exact"?composition(c.components):null;
  const overlap=known?[...q].reduce((s,[k,bp])=>s+Math.min(bp,known.get(k)??0),0)/10000:null;
- const bean=overlap??(c.kind==="general_applicable"?policy.generalBeanApplicability:0);
+ const scopeMismatch=c.kind==="general_applicable"&&((c.compositionType==="single"&&q.size!==1)||(c.compositionType==="blend"&&q.size<2));
+ const bean=overlap??(c.kind==="general_applicable"&&!scopeMismatch?policy.generalBeanApplicability:0);
  const device=candidate.deviceFamily===query.deviceFamily&&["family_reference","verified_compatible"].includes(candidate.compatibility)?1:0;
  const dose=candidate.doseG===null?0:proximity(query.doseG,candidate.doseG);
  const ratio=query.ratio===null?null:candidate.ratio===null?0:proximity(query.ratio,candidate.ratio);
@@ -38,6 +39,7 @@ export function compareRecipeConditions(query:SearchConditions,candidate:SearchC
  const similarity=Math.floor(raw*10+1e-9)/10;
  const reasons:string[]=[];
  if(c.kind==="unknown")reasons.push("BEAN_SCOPE_UNCONFIRMED");
+ if(scopeMismatch)reasons.push("BEAN_SCOPE_COMPOSITION_MISMATCH");
  if(overlap===0)reasons.push("BEAN_COMPOSITION_NO_OVERLAP");
  if(!device)reasons.push("DEVICE_COMPATIBILITY_UNCONFIRMED_OR_MISMATCH");
  if(candidate.doseG===null)reasons.push("DOSE_UNCONFIRMED");
