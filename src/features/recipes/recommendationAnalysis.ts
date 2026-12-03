@@ -2,7 +2,7 @@
 // remain provenance, not actual observations or execution-ready instructions.
 import {DRIPPER_ORIGINAL_PRESETS,BARISTA_PRESETS,LEGACY_RECIPE_CATALOG_SOURCE} from "./originalRecipeCatalog";
 import {BEAN_DRIPPER_RECIPE_CANDIDATES} from "./beanDripperRecipeCombinations";
-import {historicalReviewCandidate,savedRecipeReviewCandidate,type ReviewedConditionLink} from "./recommendationCandidates";
+import {buildPublicReviewCandidates,historicalReviewCandidate,type ReviewedConditionLink} from "./recommendationCandidates";
 import {reviewRecipeCandidates,type SearchCandidate,type SearchConditions} from "./recipeSimilarity";
 import type {HistoryRecord} from "../brewlog/BrewLogPage";
 import type {RecipeView} from "../slice1/slice1Types";
@@ -18,6 +18,7 @@ export function resolveTransferReference({query,ranked,history,historyLinks,save
  if(!ranked.match.eligible||!positive(c.doseG)||!["bluebottle","hario","kalita"].includes(c.deviceFamily??"")||c.beanScope.kind==="unknown")return reject();
  let water:RecommendationReference["originalWater"],revision:string,note:string;
  let current:SearchCandidate=c;
+ if(c.kind==="public_reference"){const original=buildPublicReviewCandidates().find(x=>x.id===c.id);if(!original)return reject();current=original;}
  if(c.id.startsWith("original:")&&c.kind==="public_reference"){
   const r=[...DRIPPER_ORIGINAL_PRESETS,...BARISTA_PRESETS].find(x=>x.id===c.id.slice(9));
   if(!r||r.dripper!==c.deviceFamily||r.coffeeDoseG!==c.doseG||!positive(r.waterAmountG)||("requiresSpecialEquipment" in r&&r.requiresSpecialEquipment===true))return reject();
@@ -49,7 +50,7 @@ export function resolveTransferReference({query,ranked,history,historyLinks,save
   note="저장 버전 v"+v.versionNo+" / "+v.brewMethod+" / 원본 추출 계획, 실측 아님";
  }else return reject();
  const latest=reviewRecipeCandidates(query,[current]).ranked[0];
- if(!latest||latest.candidate.id!==c.id||latest.match.similarity!==ranked.match.similarity||latest.score.index!==ranked.score.index||current.doseG!==c.doseG||current.ratio!==c.ratio||current.deviceFamily!==c.deviceFamily)return reject();
+ if(!latest||latest.candidate.id!==c.id||latest.match.similarity!==ranked.match.similarity||latest.score.index!==ranked.score.index||latest.score.basis!==ranked.score.basis||latest.score.policyVersion!==ranked.score.policyVersion||latest.match.policyVersion!==ranked.match.policyVersion||current.doseG!==c.doseG||current.ratio!==c.ratio||current.deviceFamily!==c.deviceFamily||current.title!==c.title||JSON.stringify(current.beanScope)!==JSON.stringify(c.beanScope))return reject();
  return {candidateId:c.id,name:c.title,candidateKind:c.kind,deviceFamily:c.deviceFamily as TransferReference["deviceFamily"],originalDoseG:c.doseG,originalWater:water,originalBeanScope:c.beanScope.kind,originalComponents:c.beanScope.kind==="exact"?c.beanScope.components:[],selectedComponents:query.components,searchDoseG:query.doseG,searchRatio:query.ratio,rankingPolicy:ranked.score.policyVersion,similarityPolicy:ranked.match.policyVersion,similarity:ranked.match.similarity,bri:ranked.score.index,scoreBasis:ranked.score.basis,sourceRevision:revision,originalConditionsNote:note};
 }
 export function referenceContactWater(ref:TransferReference):number|null{
