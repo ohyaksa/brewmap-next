@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import BeanDripperRecipeCatalog from "./BeanDripperRecipeCatalog";
 import { BEAN_DRIPPER_RECIPE_CANDIDATES } from "./beanDripperRecipeCombinations";
+import { DRIPPER_DEVICE_SEED_CANDIDATES } from "./dripperDeviceSeedCandidates";
 
 afterEach(cleanup);
 
@@ -21,7 +22,7 @@ describe("bean and dripper recipe combinations", () => {
       expect(item.confidence).toBe("starting_point_only");
       expect(item.registrationStatus).toBe("catalog_candidate_not_official_db");
       expect(item.canonicalBeanId).toBeNull();
-      expect(item.canonicalDeviceId).toBeNull();
+      expect(item.canonicalDeviceId).not.toBeNull();
     }
   });
 
@@ -34,7 +35,7 @@ describe("bean and dripper recipe combinations", () => {
     }
   });
 
-  it("filters by origin and dripper without altering the source catalog", () => {
+  it("links each recipe candidate to one of the three canonical dripper seed IDs", () => {\n    expect(DRIPPER_DEVICE_SEED_CANDIDATES).toHaveLength(3);\n    const ids = new Set(DRIPPER_DEVICE_SEED_CANDIDATES.map((item) => item.device_id));\n    for (const item of BEAN_DRIPPER_RECIPE_CANDIDATES) expect(ids.has(item.canonicalDeviceId)).toBe(true);\n  });\n\n  it("filters by origin and dripper without altering the source catalog", () => {
     render(<BeanDripperRecipeCatalog />);
     expect(screen.getByText("72개 조합 표시")).not.toBeNull();
     fireEvent.change(screen.getByLabelText("드리퍼"), { target: { value: "hario" } });
