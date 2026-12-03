@@ -1,6 +1,8 @@
 import {useEffect,useMemo,useState} from "react";
 import type {User} from "firebase/auth";
 import {CLEVER_DEVICE_OPTIONS,cleverReference} from "./cleverReferenceCatalog";
+import {CLEVER_DERIVED_COUNT,findCleverDerived,cleverDerivedScenario,cleverDerivedAnalysis} from "./cleverDerivedCatalog";
+import {ROAST_OPTIONS,type RoastScenario} from "../brewiq/cleverScenarioModel";
 import type {AnalysisDraft} from "../brewiq/analysisDraft";
 import RecommendationTransfer from "./RecommendationTransfer";
 import {resolveTransferReference,type TransferReference} from "./recommendationAnalysis";
@@ -22,6 +24,10 @@ export default function RecipeRecommendationReview({user,savedRecipes,savedAvail
  const [second,setSecond]=useState("");
  const [secondPct,setSecondPct]=useState("25");
  const [device,setDevice]=useState("hario"),[dose,setDose]=useState("20"),[ratio,setRatio]=useState("15");
+ const [cleverRoast,setCleverRoast]=useState<RoastScenario>("light_medium");
+ const cleverSize=device==="DEV-CLEVER-DRIPPER-S"?"S":device==="DEV-CLEVER-DRIPPER-L"?"L":null;
+ const cleverDerived=cleverSize&&!second?findCleverDerived(bean,cleverSize,cleverRoast):null;
+ const cleverPlan=cleverDerived?cleverDerivedScenario(cleverDerived):null;
  const [history,setHistory]=useState<HistoryState|null>(null);
  const [localReview,setLocalReview]=useState<{uid:string;rows:HistoryRecord[];data:ReturnType<typeof bindPrivateReviewLinks>}|null>(null);
  const [linkError,setLinkError]=useState("");
@@ -71,6 +77,7 @@ export default function RecipeRecommendationReview({user,savedRecipes,savedAvail
   </div>
   <p>공개 후보 {catalog.length}건 · {savedAvailable?"저장 레시피 "+savedRecipes.length+"건":"저장 레시피 조회 미확인"} · {active?.status==="ready"?"개인 이력 "+active.rows.length+"건":active?.status==="loading"?"개인 이력 확인 중":active?.status==="error"?"개인 이력 조회 실패":"개인 이력 연결 미확인 (0건으로 간주하지 않음)"}</p>
   {active?.status==="ready"&&<div className="form-guidance"><label>개인 기록 연결 검토 파일 (로컬에서만 읽기)<input type="file" accept=".json,application/json" onChange={e=>void loadReview(e.target.files?.[0])}/></label><p>원본·내용 해시가 일치하는 개인 기록만 연결합니다. 원두명은 검색용 후보이며 실제 LOT 또는 공식 원두 ID를 확정하지 않습니다.</p>{bound&&<p>연결 파일 대조 {bound.matched}건 · 원두/장비 계열 검토 가능 {bound.ready}건</p>}{linkError&&<p role="alert">{linkError}</p>}</div>}
+  {cleverSize&&<section className="recipe-detail"><h3>원두별·배전도별 클레버 파생 레시피</h3><p>클레버 전체 {CLEVER_DERIVED_COUNT}개 별도 실험 후보 · 현재 원두 및 선택 규격에 해당하는 배전도 조건만 표시합니다. 기존 원본 레시피와 구분하며, 실제 구매 배전도를 확인하세요.</p><label>파생 레시피 배전도<select value={cleverRoast} onChange={e=>setCleverRoast(e.target.value as RoastScenario)}>{ROAST_OPTIONS.map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></label>{cleverDerived&&cleverPlan?<><strong>{cleverDerived.recipe.recipe_name}</strong><p>{cleverPlan.doseG}g / {cleverPlan.waterG}g · {cleverPlan.temperatureC}°C · D{cleverPlan.standardD} · 침지 {cleverPlan.immersionS}초 / 배수 {cleverPlan.drawdownS}초</p><p className="form-guidance">파생 시작 조건입니다. 검색 물량과 다를 수 있으며, BrewIQ에서 다시 수정할 수 있습니다. 원본 및 실제 평가를 변경하지 않습니다.</p>{user&&onAnalyze&&<button type="button" className="secondary-action" onClick={()=>onAnalyze(cleverDerivedAnalysis(cleverDerived))}>클레버 실험 예측으로 이동</button>}</>:<p>현재 단일 원두 24종만 파생 레시피를 지원합니다. 블렌드 또는 미확정 원두를 임의로 단일 원두로 바꾸지 않습니다.</p>}</section>}
   {!result?<p role="alert">원두 구성, 원두량 및 비율을 확인해 주세요.</p>:<>
    <h3>조건을 통과한 참고 추천</h3><p className="form-guidance">{result.rankingPolicy} · {result.similarityPolicy} · 검증된 출처 등급 또는 S5 검토 기준</p>
    {result.ranked.length===0?<p>현재 확인된 추천 후보가 없습니다.</p>:<div className="record-list">{result.ranked.map(r=><div className="recipe-detail" key={r.candidate.id}><strong>{r.candidate.title}</strong><p>BRI {r.score.index.toFixed(1)} · 유사도 {r.match.similarity.toFixed(1)}%</p><small>{r.score.basis==="source_prior"?"출처 기준치 "+r.score.appliedSourceGrade:r.score.basis==="legacy_personal_overall"?"기존 개인 평가 "+r.score.legacyOverall?.toFixed(1)+"/5":"개인 평가 또는 미평가 기준치"} · 참고용, 실제 장비 모델 확인 필요</small>{r.candidate.id.startsWith("original:")&&REVIEWED_ORIGINAL_SOURCES[r.candidate.id.slice(9)]&&<p className="form-guidance">{REVIEWED_ORIGINAL_SOURCES[r.candidate.id.slice(9)].basis}</p>}{r.candidate.id.startsWith("clever:")?<CleverReferenceDetail id={r.candidate.id}/>:user&&onAnalyze&&<button type="button" className="secondary-action" onClick={()=>selectCandidate(r)}>이 후보로 조건 선택</button>}</div>)}</div>}
