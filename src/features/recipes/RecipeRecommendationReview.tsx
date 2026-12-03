@@ -10,7 +10,7 @@ const catalog=buildPublicReviewCandidates();
 const reasonLabels:Record<string,string>={BEAN_SCOPE_UNCONFIRMED:"원두 적용 범위 미확인",BEAN_COMPOSITION_NO_OVERLAP:"원두 구성 불일치",DEVICE_COMPATIBILITY_UNCONFIRMED_OR_MISMATCH:"장비 호환 미확인/불일치",DOSE_UNCONFIRMED:"원두량 미확인",RATIO_UNCONFIRMED:"접촉수 비율 미확인",BELOW_SIMILARITY_THRESHOLD:"유사도 기준 미달"};
 type HistoryState={uid:string;status:"loading"|"ready"|"error";rows:HistoryRecord[]};
 const positiveDecimal=(v:string)=>/^\d+(?:\.\d+)?$/.test(v.trim())&&Number.isFinite(Number(v))&&Number(v)>0;
-export default function RecipeRecommendationReview({user,savedRecipes,historyApi=import.meta.env.VITE_BREWMAP_HISTORY_API_URL??""}:{user?:User|null;savedRecipes:readonly RecipeView[];historyApi?:string}){
+export default function RecipeRecommendationReview({user,savedRecipes,savedAvailable=false,historyApi=import.meta.env.VITE_BREWMAP_HISTORY_API_URL??""}:{user?:User|null;savedRecipes:readonly RecipeView[];savedAvailable?:boolean;historyApi?:string}){
  const [bean,setBean]=useState(beans[0]?.[0]??"");
  const [second,setSecond]=useState("");
  const [secondPct,setSecondPct]=useState("25");
@@ -28,7 +28,7 @@ export default function RecipeRecommendationReview({user,savedRecipes,historyApi
  const result=useMemo(()=>{
   if(!beans.some(([id])=>id===bean)||!positiveDecimal(dose)||(ratio.trim()!==""&&!positiveDecimal(ratio)))return null;
   const components:Component[]=[{beanKey:"legacy:"+bean,ratioBp:10000}];
-  if(second){const pct=Number(secondPct);if(second===bean||!beans.some(([id])=>id===second)||!positiveDecimal(secondPct)||pct>=100||!Number.isInteger(pct*100))return null;const bp=Math.round(pct*100);components[0]={beanKey:"legacy:"+bean,ratioBp:10000-bp};components.push({beanKey:"legacy:"+second,ratioBp:bp});}
+  if(second){const pct=Number(secondPct);if(second===bean||!beans.some(([id])=>id===second)||!positiveDecimal(secondPct)||pct>=100||Math.abs(pct*100-Math.round(pct*100))>1e-8)return null;const bp=Math.round(pct*100);components[0]={beanKey:"legacy:"+bean,ratioBp:10000-bp};components.push({beanKey:"legacy:"+second,ratioBp:bp});}
   const personal=(active?.status==="ready"?active.rows:[]).map(r=>historicalReviewCandidate(r));
   const saved=savedRecipes.map(r=>savedRecipeReviewCandidate(r)).filter((r):r is NonNullable<typeof r>=>r!==null);
   try{return reviewRecipeCandidates({components,deviceFamily:device,doseG:Number(dose),ratio:ratio.trim()?Number(ratio):null},[...catalog,...personal,...saved]);}catch{return null;}
@@ -44,7 +44,7 @@ export default function RecipeRecommendationReview({user,savedRecipes,historyApi
    <label>원두량 (g)<input inputMode="decimal" value={dose} onChange={e=>setDose(e.target.value)}/></label>
    <label>접촉수 비율 (선택, 1:n)<input inputMode="decimal" value={ratio} onChange={e=>setRatio(e.target.value)}/></label>
   </div>
-  <p>공개 후보 {catalog.length}건 · 저장 레시피 {savedRecipes.length}건 · {active?.status==="ready"?"개인 이력 "+active.rows.length+"건":active?.status==="loading"?"개인 이력 확인 중":active?.status==="error"?"개인 이력 조회 실패":"개인 이력 연결 미확인 (0건으로 간주하지 않음)"}</p>
+  <p>공개 후보 {catalog.length}건 · {savedAvailable?"저장 레시피 "+savedRecipes.length+"건":"저장 레시피 조회 미확인"} · {active?.status==="ready"?"개인 이력 "+active.rows.length+"건":active?.status==="loading"?"개인 이력 확인 중":active?.status==="error"?"개인 이력 조회 실패":"개인 이력 연결 미확인 (0건으로 간주하지 않음)"}</p>
   {!result?<p role="alert">원두 구성, 원두량 및 비율을 확인해 주세요.</p>:<>
    <h3>조건을 통과한 참고 추천</h3><p className="form-guidance">{result.rankingPolicy} · {result.similarityPolicy} · 출처 검증 전 공개 후보는 S5 기준만 적용</p>
    {result.ranked.length===0?<p>현재 확인된 추천 후보가 없습니다.</p>:<div className="record-list">{result.ranked.map(r=><div className="recipe-detail" key={r.candidate.id}><strong>{r.candidate.title}</strong><p>BRI {r.score.index.toFixed(1)} · 유사도 {r.match.similarity.toFixed(1)}%</p><small>{r.score.basis==="source_prior"?"출처 기준치 "+r.score.appliedSourceGrade:"개인 평가 또는 미평가 기준치"} · 참고용, 실제 장비 모델 확인 필요</small></div>)}</div>}
