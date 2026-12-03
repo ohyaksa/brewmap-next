@@ -61,7 +61,7 @@ export function createHistoricalFirestoreEmulatorAdapter({projectId,emulatorOrig
   const uid=assertFirebaseAuthUidDocumentId(verified?.uid,"AUTHENTICATED_UID_INVALID");
   const port={runTransaction:async work=>{
    const outcome=await client.runTransaction(async restTx=>{
-    let owner=null;const absent=new Set(),created=new Set();
+    let owner=null,batchBytes=0;const absent=new Set(),created=new Set();
     function requireOwner(){if(!owner)fail("HISTORICAL_OWNER_NOT_RESOLVED");return owner;}
     return work(Object.freeze({
      async resolveActiveOwner(authUid){
@@ -79,8 +79,12 @@ export function createHistoricalFirestoreEmulatorAdapter({projectId,emulatorOrig
       if(!absent.has(id)||created.has(id)||record.owner_actor_id!==o||record.historical_brew_id!==id||id!==historicalRecordId(o,record.source_document_sha256,record.content.source_record_key)||record.access_scope!=="private"||record.execution_eligible!==false||record.linked_brew_session_id!==null)fail("HISTORICAL_CREATE_SCOPE_INVALID");
       const fields=encodeFields(record);
       // Conservative request size ceiling, before any staging; no oversized record write.
-      if(Buffer.byteLength(JSON.stringify(fields),"utf8")>256*1024)fail("HISTORICAL_RECORD_TOO_LARGE");
-      restTx.stageWrite({update:{name:prefix+path(id),fields},currentDocument:{exists:false}});
+      const write={update:{name:prefix+path(id),fields},currentDocument:{exists:false}};
+      const bytes=Buffer.byteLength(JSON.stringify(write),"utf8");
+      if(bytes>256*1024)fail("HISTORICAL_RECORD_TOO_LARGE");
+      batchBytes+=bytes;
+      if(batchBytes>6*1024*1024)fail("HISTORICAL_BATCH_TOO_LARGE");
+      restTx.stageWrite(write);
       created.add(id);
      }
     }));
