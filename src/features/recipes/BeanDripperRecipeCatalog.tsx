@@ -147,6 +147,7 @@ function RecipeCandidateDetail({ item }: { item: BeanDripperRecipeCandidate }) {
         <div><dt>분쇄 가이드</dt><dd>{item.grindGuidance}</dd></div>
         <div><dt>목표 추출 시간</dt><dd>{item.targetTimeRangeSec ? formatTime(item.targetTimeRangeSec[0]) + "–" + formatTime(item.targetTimeRangeSec[1]) : "미기록"}</dd></div>
         <div><dt>원두별 드리퍼 권장</dt><dd>{item.isRecommendedDripper ? "권장 목록에 포함" : "비교 후보"}</dd></div>
+        <div><dt>연결 예정 Device ID</dt><dd>{item.canonicalDeviceId}</dd></div>
       </dl>
 
       <div className="source-recipe-steps">
