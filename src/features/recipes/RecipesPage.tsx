@@ -31,7 +31,7 @@ function GrinderDialReference() {
      <option value="encore">Baratza Encore</option>
     </select>
    </label>
-   {source==="feima"&&<label>추출 방식
+   {source==="feima"&&<label>환산 방식
     <select value={method} onChange={(event)=>{const next=event.target.value as GrinderBrewMethod;setMethod(next);const nextAnchor=FEIMA_600N_TO_BREWMAP_D_ANCHORS.find((item)=>item.method===next);if(nextAnchor)setPhysicalSetting(nextAnchor.feimaMin.toFixed(1));}}>
      {FEIMA_600N_TO_BREWMAP_D_ANCHORS.map((item)=><option key={item.method} value={item.method}>{item.label}</option>)}
     </select></label>}
