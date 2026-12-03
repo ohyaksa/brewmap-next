@@ -1,6 +1,7 @@
 import {useMemo,useState} from "react";
 import {CLEVER_BEAN_OPTIONS,CLEVER_DERIVED_COUNT,cleverDerivedById,cleverDerivedScenario,findCleverDerived} from "../recipes/cleverDerivedCatalog";
 import type {AnalysisDraft} from "./analysisDraft";
+import {preferredVendorBean} from "../recipes/preferredVendorBeans";
 import {CLEVER_MODEL,CLEVER_REVIEW_LIMITS,ROAST_OPTIONS,cleverTasteTendencies,predictCleverScenario,type CleverScenario,type CleverSize,type RoastScenario} from "./cleverScenarioModel";
 import {GRINDER_CHOICES,RATIO_PRESETS,decimal,ratioWater,currentRatio,reviewGrind,type GrinderChoice} from "./fullPlanReview";
 type Fields={doseG:string;waterG:string;temperatureC:string;immersionS:string;drawdownS:string;bypassG:string};
@@ -27,7 +28,7 @@ function Selection({item,draft}:{item:NonNullable<ReturnType<typeof findCleverDe
   const r=predictCleverScenario(x),t=cleverTasteTendencies(x,base);setResult(r);setTaste(t);
  }catch(e){setError(e instanceof Error?e.message:"계산 불가");}};
  return <section className="data-panel">
-  <h3>{item.recipe.recipe_name}</h3>
+  <h3>{item.recipe.recipe_name}</h3>{preferredVendorBean(item.recipe.applicability_scope.legacy_bean_profile_id)&&<p>우선 적용 상품: {preferredVendorBean(item.recipe.applicability_scope.legacy_bean_profile_id)?.productName} · 커피그대로. 기존 프로필 시작값을 참조하며 판매사 배전도 및 상품별 예측 보정은 미확인입니다.</p>}
   <p className="form-guidance">출처: {item.version.data_provenance.parent_recipe_version_id} · 가정 배전도(구매 배전도 아님) · {item.version.data_provenance.water_coffee_order==="water_first"?"물 먼저":"원두 먼저"} · 원본 타이머와 실제 접촉시간은 다를 수 있습니다.</p>
   {draft?.source.kind==="catalog_reference"&&<p>처음 전달된 참고 레시피: {draft.source.name} · 현재 선택 조건과 구분</p>}
   <div className="form-grid two">{(Object.keys(labels) as (keyof Fields)[]).map(k=><label key={k}>{labels[k]}<input inputMode="decimal" value={input[k]} onChange={e=>change(k,e.target.value)}/></label>)}</div>
