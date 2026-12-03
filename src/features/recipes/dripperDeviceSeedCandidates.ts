@@ -77,7 +77,7 @@ export const DRIPPER_DEVICE_SEED_CANDIDATES: readonly DripperDeviceSeedCandidate
     status: "pending_registration",
     source_urls: [
       "https://bluebottlecoffee.com/us/eng/brew-guides/pour-over",
-      "https://kr.bluebottlecoffee.com/blogs/brewing-guide/perfect-pour-over"
+      "https://kr.bluebottlecoffee.com/blogs/%EB%B8%8C%EB%A3%A8%EC%9E%89-%EA%B0%80%EC%9D%B4%EB%93%9C/%EC%99%84%EB%B2%BD%ED%95%9C-%ED%91%B8%EC%96%B4-%EC%98%A4%EB%B2%84%EB%A5%BC-%EC%9C%84%ED%95%B4"
     ]
   },
   {
