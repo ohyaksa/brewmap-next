@@ -69,16 +69,36 @@ export function validateHistoricalPackage(pkg,validateDefinition){
 export function createHistoricalImportService({port,validateDefinition,enabled=false}={}){
  if(enabled!==true)fail("HISTORICAL_IMPORT_DISABLED");
  if(typeof port?.runTransaction!=="function"||typeof validateDefinition!=="function")fail("TRUSTED_PORT_REQUIRED");
+ async function ownerFor(tx,verifiedAuth){
+  if(!verifiedAuth||typeof tx?.resolveActiveOwner!=="function")fail("VERIFIED_AUTH_REQUIRED");
+  const identity=await tx.resolveActiveOwner(verifiedAuth);
+  if(identity?.status!=="active"||identity?.actorType!=="person")fail("ACTIVE_PERSON_OWNER_REQUIRED");
+  return assertFirestoreDocumentIdSegment(identity.actorId,"OWNER_ACTOR_INVALID");
+ }
  return Object.freeze({
+  async listRecords({verifiedAuth}={}){
+   if(!verifiedAuth)fail("VERIFIED_AUTH_REQUIRED");
+   return port.runTransaction(async tx=>{
+    const owner=await ownerFor(tx,verifiedAuth);
+    if(typeof tx.listHistoricalByOwner!=="function")fail("OWNER_SCOPED_QUERY_REQUIRED");
+    const rows=await tx.listHistoricalByOwner(owner);
+    if(!Array.isArray(rows))fail("OWNER_SCOPED_QUERY_INVALID");
+    const seen=new Set();
+    for(const row of rows){
+     requireValid(validateDefinition,"HistoricalBrewRecord",row);
+     if(row.owner_actor_id!==owner||row.recorded_date!==row.content.recorded_date||row.record_content_sha256!==historicalContentHash(row.content)||row.historical_brew_id!==historicalRecordId(owner,row.source_document_sha256,row.content.source_record_key)||seen.has(row.historical_brew_id))fail("OWNER_SCOPE_OR_INTEGRITY_VIOLATION");
+     seen.add(row.historical_brew_id);
+    }
+    return safeCopy(rows).sort((a,b)=>a.recorded_date.localeCompare(b.recorded_date)||a.content.original_experiment_no-b.content.original_experiment_no||a.historical_brew_id.localeCompare(b.historical_brew_id));
+   });
+  },
   async importPackage({verifiedAuth,pkg}={}){
    if(!verifiedAuth)fail("VERIFIED_AUTH_REQUIRED");
    const p=validateHistoricalPackage(pkg,validateDefinition);
    return port.runTransaction(async tx=>{
     if(typeof tx?.resolveActiveOwner!=="function"||typeof tx?.getHistorical!=="function"||typeof tx?.createHistorical!=="function"||typeof tx?.serverNow!=="function")fail("TRANSACTION_PORT_INVALID");
     // verifiedAuth is supplied by trusted server, never a client-provided owner ID.
-    const identity=await tx.resolveActiveOwner(verifiedAuth);
-    if(identity?.status!=="active"||identity?.actorType!=="person")fail("ACTIVE_PERSON_OWNER_REQUIRED");
-    const owner=assertFirestoreDocumentIdSegment(identity.actorId,"OWNER_ACTOR_INVALID");
+    const owner=await ownerFor(tx,verifiedAuth);
     const importedAt=await tx.serverNow();
     if(typeof importedAt!=="string"||!Number.isFinite(Date.parse(importedAt)))fail("SERVER_TIME_INVALID");
     const create=[],skipped=[];
