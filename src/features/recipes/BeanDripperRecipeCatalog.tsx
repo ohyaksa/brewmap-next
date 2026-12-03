@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  BEAN_DRIPPER_RECIPE_CANDIDATES,
+  ACTIVE_DRIPPER_RECIPE_CANDIDATES,
   classifyRoastLevelCompatibility,
   type BeanDripperRecipeCandidate
 } from "./beanDripperRecipeCombinations";
@@ -21,15 +21,15 @@ export default function BeanDripperRecipeCatalog() {
   const [roast, setRoast] = useState("all");
   const [actualRoast, setActualRoast] = useState("all");
   const [dripper, setDripper] = useState("all");
-  const [selectedId, setSelectedId] = useState(BEAN_DRIPPER_RECIPE_CANDIDATES[0]?.id ?? "");
+  const [selectedId, setSelectedId] = useState(ACTIVE_DRIPPER_RECIPE_CANDIDATES[0]?.id ?? "");
 
-  const origins = useMemo(() => unique(BEAN_DRIPPER_RECIPE_CANDIDATES.map((item) => item.originCountry)), []);
-  const varieties = useMemo(() => unique(BEAN_DRIPPER_RECIPE_CANDIDATES.map((item) => item.variety)), []);
-  const roasts = useMemo(() => unique(BEAN_DRIPPER_RECIPE_CANDIDATES.map((item) => item.roastLevelScope)), []);
+  const origins = useMemo(() => unique(ACTIVE_DRIPPER_RECIPE_CANDIDATES.map((item) => item.originCountry)), []);
+  const varieties = useMemo(() => unique(ACTIVE_DRIPPER_RECIPE_CANDIDATES.map((item) => item.variety)), []);
+  const roasts = useMemo(() => unique(ACTIVE_DRIPPER_RECIPE_CANDIDATES.map((item) => item.roastLevelScope)), []);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
-    return BEAN_DRIPPER_RECIPE_CANDIDATES.filter((item) => {
+    return ACTIVE_DRIPPER_RECIPE_CANDIDATES.filter((item) => {
       if (origin !== "all" && item.originCountry !== origin) return false;
       if (variety !== "all" && item.variety !== variety) return false;
       if (roast !== "all" && item.roastLevelScope !== roast) return false;
@@ -53,11 +53,11 @@ export default function BeanDripperRecipeCatalog() {
           <p className="eyebrow">BEAN × DRIPPER STARTING MATRIX</p>
           <h2>원두 특성별 · 드리퍼별 조합 레시피</h2>
         </div>
-        <span className="count-pill">{BEAN_DRIPPER_RECIPE_CANDIDATES.length}개 조합</span>
+        <span className="count-pill">{ACTIVE_DRIPPER_RECIPE_CANDIDATES.length}개 조합</span>
       </div>
 
       <p className="form-guidance">
-        v1.655의 24개 원두 프로필에 연결된 제조사 드리퍼 레시피를 조합한 시작 레시피 후보입니다.
+        기존 24종과 신규 상품 참조 6종의 제조사 드리퍼 레시피 기반 시작 후보입니다.
         산지·품종·배전도·드리퍼 조건으로 찾을 수 있습니다. 실측 검증을 마친 확정 레시피와는 구분합니다.
       </p>
 
@@ -104,7 +104,7 @@ export default function BeanDripperRecipeCatalog() {
       </div>
 
       <div className="bean-dripper-summary">
-        <span>원두 프로필 24종</span>
+        <span>원두 프로필 {new Set(ACTIVE_DRIPPER_RECIPE_CANDIDATES.map(r=>r.beanProfileId)).size}종</span>
         <span>드리퍼 3종</span>
         <strong>{filtered.length}개 조합 표시</strong>
       </div>

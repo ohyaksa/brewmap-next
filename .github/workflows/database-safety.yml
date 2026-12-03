@@ -36,6 +36,12 @@ jobs:
           path: .deps/local-actor
       - name: Unit tests
         run: npm test
+      - name: Build standalone RC2 historical validators
+        run: |
+          node scripts/build-historical-validator.mjs
+          node -e 'const v=require("./generated/historical-validator.cjs"); if(v.HistoricalPendingPackage({})!==false || v.HistoricalBrewRecord({})!==false)process.exit(1)'
+      - name: Bundle history Worker (dry-run only, no deployment)
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.history.jsonc --outdir "${RUNNER_TEMP}/brewmap-history-worker"
       - name: Local Actor backup integration against PR #32 source
         run: node --test test/local-actor-backup-adapter.integration.mjs
       - name: Firestore and Auth Emulator tests

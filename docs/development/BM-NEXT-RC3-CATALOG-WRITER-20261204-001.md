@@ -1,0 +1,7 @@
+# BM-NEXT-RC3-CATALOG-WRITER-20261204-001 — review candidate
+- Previous PR #87 HEAD 01af9dbd: exact CI 6/6 PASS. 
+- Maps 13 approved product references (7 preferred + G2 + 5 additions), six separate BeanMaster candidates, 78 recipe/version pairs (18 pour-over + 60 Clever), with explicit candidate IDs. Seven preferred product-to-legacy BeanMaster identities remain unresolved; no automatic replacement. 
+- All seller facts are source-reported snapshot values; effective values remain null. No lot, purchase, roast batch, measured extraction, or history created. SourceEvidence refers to internal review snapshot, not a newly retrieved source. S5 provisional.
+- New logical writer has preview, isolated-test create-only transaction, schema/business/ref checks, exact idempotent replay and conflict zero-write. No physical Firestore mapping, credentials, production transport or publication/execute authority. Existing legacy registry is read-only. Kalita 155/185 ambiguous: device_id null and two candidate device IDs.
+- Candidate records count: 190 (1 source + 13 evidence + 1 vendor + 6 beans + 13 products + 78 recipes + 78 versions = 190). Actual production write count 0. Tests use a synthetic transaction store with reference fixtures, not deployed Firestore.
+- Remaining: existing registry identity resolution and physical locator/authorization contract, actual Emulator adapter and tests, official source review, rest of 411 recipe candidates, DB acceptance and integration. No merge/main/deploy. 

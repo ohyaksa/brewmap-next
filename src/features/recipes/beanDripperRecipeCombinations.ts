@@ -1,3 +1,4 @@
+import {ADDITIONAL_VENDOR_BEANS} from "./additionalVendorBeans";
 import {
   DRIPPER_ORIGINAL_PRESETS,
   LEGACY_BEAN_PROFILES
@@ -184,6 +185,15 @@ export const BEAN_DRIPPER_RECIPE_CANDIDATES: readonly BeanDripperRecipeCandidate
       .filter((item): item is BeanDripperRecipeCandidate => item !== null)
   );
 
+// G2 is an independent product reference; borrow only G1 starting recipe conditions.
+export const G2_DRIPPER_RECIPE_CANDIDATES: readonly BeanDripperRecipeCandidate[] = BEAN_DRIPPER_RECIPE_CANDIDATES.filter(r=>r.beanProfileId==="yirgacheffe").map(r=>({...r,id:r.id.replace("yirgacheffe__","yirgacheffe_g2__"),beanProfileId:"yirgacheffe_g2",beanName:"에티오피아 예가체프 G2 하이커머셜",title:"에티오피아 예가체프 G2 하이커머셜 × "+r.dripperName,originRegion:"Ethiopia Yirgacheffe",variety:"Heirloom",roastLevelScope:"판매사 배전도 미확인",adjustmentNote:"G1 레시피의 수치 시작점만 참고; G2 실측 및 배전도 미확인",verificationStatus:"separate_catalog_reference",warnings:[...r.warnings,"G2는 별도 상품 후보이며 G1의 향미·평가·LOT는 승계하지 않습니다."]}));
+export const ADDITIONAL_DRIPPER_RECIPE_CANDIDATES: readonly BeanDripperRecipeCandidate[]=ADDITIONAL_VENDOR_BEANS.flatMap(p=>BEAN_DRIPPER_RECIPE_CANDIDATES.filter(r=>r.beanProfileId===p.referenceProfileId).map(r=>{
+ const preset=PRESETS_BY_ID.get(r.sourcePresetId);
+ const meta=preset as (SourcePreset & {secondarySourceUrl?:string})|undefined;
+ return {...r,id:p.id+"__"+r.dripperId,beanProfileId:p.id,beanName:p.productName,title:p.productName+" × "+r.dripperName,originCountry:p.country,originRegion:p.region,variety:p.variety,process:p.decaffeination?p.decaffeination+" Decaf (기초 가공 미확인)":p.process,roastLevelScope:"판매사 배전도 미확인",isRecommendedDripper:false,adjustmentNote:"유사 프로필 "+p.referenceProfileId+"의 수치 시작점만 참고; 실제 배전도 및 실측 미확인",verificationStatus:"separate_catalog_reference",sourceUrls:[...new Set([p.sourceUrl,preset?.sourceUrl,meta?.secondarySourceUrl].filter((x):x is string=>typeof x==="string"&&x.length>0))],warnings:["기존 원두와 별도 상품 참조; LOT, 관능 평가, 원두 ID를 승계하지 않습니다.","유사 프로필 수치의 실험 시작점이며 실제 배전도에 따라 조정해야 합니다.","정식 DB 등록 및 실행 전 검증 필요"]};
+}));
+export const ACTIVE_DRIPPER_RECIPE_CANDIDATES=[...BEAN_DRIPPER_RECIPE_CANDIDATES,...G2_DRIPPER_RECIPE_CANDIDATES,...ADDITIONAL_DRIPPER_RECIPE_CANDIDATES];
+
 export type RoastLevelToken = "light" | "light_medium" | "medium" | "medium_dark" | "dark";
 export type RoastLevelCompatibility = "match" | "mismatch" | "unknown";
 
@@ -222,7 +232,7 @@ export function findBeanDripperRecipeCandidates(filters: {
   actualRoastLevel?: string;
 } = {}): BeanDripperRecipeCandidate[] {
   const normalize = (value: string) => value.trim().toLocaleLowerCase();
-  return BEAN_DRIPPER_RECIPE_CANDIDATES.filter((item) => {
+  return ACTIVE_DRIPPER_RECIPE_CANDIDATES.filter((item) => {
     if (filters.originCountry && normalize(item.originCountry) !== normalize(filters.originCountry)) return false;
     if (filters.variety && !(item.variety ?? "").toLocaleLowerCase().includes(normalize(filters.variety))) return false;
     if (filters.roastLevel && !item.roastLevelScope.toLocaleLowerCase().includes(normalize(filters.roastLevel))) return false;

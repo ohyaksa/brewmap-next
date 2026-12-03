@@ -3,6 +3,7 @@ export type RecipeVersionSelection = {
   recipe_version_id: string;
   version: string;
   is_immutable: boolean;
+  readiness_status?: "ready" | "ready_with_defaults" | "needs_input" | "reference_only";
   parameters: Record<string, unknown>;
   pour_events: readonly Record<string, unknown>[];
 };
@@ -57,6 +58,11 @@ export function buildBrewSessionRecipeReference(input: {
   const deviceId = requiredId(input.deviceId, "device_id");
 
   if (!recipe.is_immutable) throw new Error("RECIPE_VERSION_NOT_IMMUTABLE");
+  // RC1 import candidates must never be passed to the executable snapshot builder.
+  // Undefined retains the approved legacy selection contract; new RC1 records carry readiness_status.
+  if (recipe.readiness_status !== undefined && recipe.readiness_status !== "ready" && recipe.readiness_status !== "ready_with_defaults") {
+    throw new Error("RECIPE_VERSION_NOT_EXECUTION_READY");
+  }
   if (!recipe.parameters || typeof recipe.parameters !== "object" || Array.isArray(recipe.parameters)) {
     throw new Error("RECIPE_VERSION_PARAMETERS_REQUIRED");
   }

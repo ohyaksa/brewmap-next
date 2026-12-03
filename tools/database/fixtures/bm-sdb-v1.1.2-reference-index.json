@@ -1,0 +1,1622 @@
+{
+  "source": {
+    "filename": "BrewMap_Standard_DB_BM-SDB_v1.1.2_CANDIDATE.json",
+    "source_file_bytes_metadata": 2544157,
+    "raw_hash_verified": false,
+    "selected_collection_counts": {
+      "bean_masters": 24,
+      "brewing_devices": 8,
+      "sources": 85,
+      "source_evidence": 85,
+      "recipes": 37
+    },
+    "legacy_blob_sha": "d9d68136ee45dbd315985ee56de6b30585cde075",
+    "legacy_next_base": "ec53e97b4a65cd8bcf391703e2567188775fedc3"
+  },
+  "bean_masters": [
+    {
+      "bean_id": "geisha",
+      "canonical_name": "파나마 에스메랄다 게이샤 (워시드)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-F0C13EDC61DA"
+      ]
+    },
+    {
+      "bean_id": "ethiopia_gesha_natural",
+      "canonical_name": "에티오피아 게샤 빌리지 (내추럴)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ]
+    },
+    {
+      "bean_id": "yirgacheffe",
+      "canonical_name": "에티오피아 예가체프 G1 (워시드)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ]
+    },
+    {
+      "bean_id": "ethiopia_koke_honey",
+      "canonical_name": "에티오피아 코케 / 코체레 (허니)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ]
+    },
+    {
+      "bean_id": "ethiopia_sidama_washed",
+      "canonical_name": "에티오피아 시다마 / 구지 (워시드)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ]
+    },
+    {
+      "bean_id": "ethiopia_guji_natural",
+      "canonical_name": "에티오피아 구지 G1 (내추럴)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ]
+    },
+    {
+      "bean_id": "kenya",
+      "canonical_name": "케냐 AA (워시드)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-C41A66858D57"
+      ]
+    },
+    {
+      "bean_id": "rwanda_bourbon_washed",
+      "canonical_name": "르완다 버번 (워시드)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-FBF10F066E3A"
+      ]
+    },
+    {
+      "bean_id": "burundi_washed",
+      "canonical_name": "부룬디 (워시드)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ]
+    },
+    {
+      "bean_id": "tanzania_kilimanjaro_washed",
+      "canonical_name": "탄자니아 킬리만자로 AA (워시드)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-FBF10F066E3A"
+      ]
+    },
+    {
+      "bean_id": "colombia",
+      "canonical_name": "콜롬비아 후일라 / 수프리모 (워시드)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-B1B4A80DE47E",
+        "EVD-BRR-SRC-BEANBROTHERS-KALITA-WAVE"
+      ]
+    },
+    {
+      "bean_id": "colombia_pink_bourbon",
+      "canonical_name": "콜롬비아 핑크 버번 (워시드 / 허니 / 내추럴)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-B1B4A80DE47E"
+      ]
+    },
+    {
+      "bean_id": "thailand",
+      "canonical_name": "태국 치앙마이 티피카 (워시드 / 허니)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": []
+    },
+    {
+      "bean_id": "guatemala",
+      "canonical_name": "과테말라 안티구아 SHB (워시드)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-6F68BFE77153"
+      ]
+    },
+    {
+      "bean_id": "costa_rica_honey",
+      "canonical_name": "코스타리카 따라주 (허니 / 화이트 허니)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-AE02A355BEE9"
+      ]
+    },
+    {
+      "bean_id": "el_salvador_pacamara",
+      "canonical_name": "엘살바도르 파카마라 (워시드 / 허니)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ]
+    },
+    {
+      "bean_id": "brazil_cerrado",
+      "canonical_name": "브라질 세하도 / 모지아나 (내추럴 · 펄프드 내추럴)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-8B8FACDAB671"
+      ]
+    },
+    {
+      "bean_id": "honduras_marcala",
+      "canonical_name": "온두라스 마르칼라 (워시드 / 허니)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ]
+    },
+    {
+      "bean_id": "peru_cajamarca_washed",
+      "canonical_name": "페루 카하마르카 (워시드)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ]
+    },
+    {
+      "bean_id": "mandheling",
+      "canonical_name": "인도네시아 수마트라 만델링 G1 (웻헐드)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ]
+    },
+    {
+      "bean_id": "indonesia_toraja",
+      "canonical_name": "인도네시아 술라웨시 토라자 (공정 라벨 확인)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ]
+    },
+    {
+      "bean_id": "india_monsooned_malabar",
+      "canonical_name": "인도 몬순 말라바르 (몬순 가공)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": []
+    },
+    {
+      "bean_id": "darkblend",
+      "canonical_name": "다크 초콜릿 계열 하우스 블렌드 (강배전)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-6B37D0CFF1BD"
+      ]
+    },
+    {
+      "bean_id": "colombia_decaf_ea",
+      "canonical_name": "콜롬비아 슈가케인(EA) 디카페인 (배전도 확인)",
+      "verification_status": "legacy_v1_655_unverified_profile",
+      "source_evidence_refs": [
+        "EVD-LEGACY-B1B4A80DE47E"
+      ]
+    }
+  ],
+  "brewing_devices": [
+    {
+      "device_id": "DEV-BLUE-BOTTLE-DRIPPER",
+      "device_name": "Blue Bottle Coffee Dripper",
+      "device_family": "blue_bottle_dripper",
+      "status": "supported_core",
+      "brew_method": "percolation_pourover"
+    },
+    {
+      "device_id": "DEV-HARIO-V60-CLASSIC",
+      "device_name": "Hario V60 Classic",
+      "device_family": "hario_v60_classic",
+      "status": "supported_core",
+      "brew_method": "percolation_pourover"
+    },
+    {
+      "device_id": "DEV-KALITA-WAVE-185",
+      "device_name": "Kalita Wave 185 S",
+      "device_family": "kalita_wave",
+      "status": "supported_core",
+      "brew_method": "percolation_pourover"
+    },
+    {
+      "device_id": "DEV-KALITA-WAVE-155",
+      "device_name": "Kalita Wave 155",
+      "device_family": "kalita_wave",
+      "status": "supported_device_recipe_not_yet_curated",
+      "brew_method": "percolation_pourover"
+    },
+    {
+      "device_id": "DEV-HARIO-SWITCH",
+      "device_name": "Hario V60 Switch",
+      "device_family": "hario_switch",
+      "status": "future_device_recipe_family_separate",
+      "brew_method": "immersion_then_percolation"
+    },
+    {
+      "device_id": "DEV-CLEVER-DRIPPER",
+      "device_name": "Clever Dripper",
+      "device_family": "clever_dripper",
+      "status": "future_device_recipe_family_separate",
+      "brew_method": "immersion_then_percolation"
+    },
+    {
+      "device_id": "DEV-AEROPRESS",
+      "device_name": "AeroPress",
+      "device_family": "aeropress",
+      "status": "future_brewer_family_separate",
+      "brew_method": "immersion_pressure_assisted"
+    },
+    {
+      "device_id": "DEV-MOKA-POT",
+      "device_name": "Moka Pot",
+      "device_family": "moka_pot",
+      "status": "future_brewer_family_separate",
+      "brew_method": "stovetop_pressure"
+    }
+  ],
+  "sources": [
+    {
+      "source_id": "BRR-SRC-BB-001",
+      "url": "https://bluebottlecoffee.com/us/eng/brew-guides/pour-over",
+      "source_grade": "S1",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-GOTA-CLASSIC",
+      "url": "https://gota.cafe/ko/recipes/blue-bottle/blue-bottle-pourover",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-GOTA-RICH",
+      "url": "https://gota.cafe/ko/recipes/blue-bottle/blue-bottle-official",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-GOTA-SINGLE",
+      "url": "https://gota.cafe/ko/recipes/blue-bottle/blue-bottle-single-pour",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-PROJECT-BARISTA",
+      "url": "https://projectbarista.com/blue-bottle-dripper/",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-COFFEE4M",
+      "url": "https://coffee4m.com/%EB%B8%94%EB%A3%A8%EB%B3%B4%ED%8B%80-%ED%95%B8%EB%93%9C%EB%93%9C%EB%A6%BD-%EB%A0%88%EC%8B%9C%ED%94%BC/",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-BB-JP-OFFICIAL",
+      "url": "https://store.bluebottlecoffee.jp/pages/dripbrew",
+      "source_grade": "S1",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-COFFEE-APRIL-240",
+      "url": "https://www.youtube.com/watch?v=CkhmHSH0Y58",
+      "source_grade": "S2",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-BB-SUPPORT-2CUP",
+      "url": "https://support.bluebottlecoffee.com/hc/en-us/articles/13154617368219-Can-you-brew-two-cups-of-coffee-in-the-Blue-Bottle-Dripper",
+      "source_grade": "S1",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-REDDIT-POUROVER-4-6",
+      "url": "https://www.reddit.com/r/pourover/comments/1m3mc3j/blue_bottle_dripper/",
+      "source_grade": "S5",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-REDDIT-POUROVER-SUGGESTION",
+      "url": "https://www.reddit.com/r/pourover/comments/1m3mc3j/blue_bottle_dripper/",
+      "source_grade": "S5",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-REDDIT-COFFEE-TRAINER",
+      "url": "https://www.reddit.com/r/Coffee/comments/gshe1s/blue_bottle_dripper_owners/",
+      "source_grade": "S5",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-REDDIT-COFFEE-18RATIO",
+      "url": "https://www.reddit.com/r/Coffee/comments/gshe1s/blue_bottle_dripper_owners/",
+      "source_grade": "S5",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-AJE-COFFEE",
+      "url": "https://aje.coffee/blue-bottle-dripper/",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-REDDIT-FIRST-EXPERIENCE",
+      "url": "https://www.reddit.com/r/Coffee/comments/urxxyx/first_experience_with_blue_bottle_dripper/",
+      "source_grade": "S5",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-REDDIT-OTHER-TIPS",
+      "url": "https://www.reddit.com/r/Coffee/comments/rztmvq/blue_bottle_dripper_other_recipes_and_tips/",
+      "source_grade": "S5",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-REDDIT-LARGE-BATCH",
+      "url": "https://www.reddit.com/r/pourover/comments/1icdc1s/how_big_of_a_cup_do_you_typically_brew/",
+      "source_grade": "S5",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-PRIMA-GEORGE-HOWELL",
+      "url": "https://prima-coffee.com/learn/article/brewing-guides/comparing-kalita-wave-recipes/33005",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-REDDIT-OSMOTIC-FLOW",
+      "url": "https://www.reddit.com/r/pourover/comments/qdtw4v/switched_it_up_tonight_first_time_with_this_one/",
+      "source_grade": "S5",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-GOTA-INOUT",
+      "url": "https://gota.cafe/en/recipes/blue-bottle/blue-bottle-20g",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-GOTA-DARK",
+      "url": "https://gota.cafe/ja/recipes/blue-bottle/blue-bottle-dark",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-GOTA-FULL",
+      "url": "https://gota.cafe/ja/recipes/blue-bottle/blue-bottle-full",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-GOTA-ICED",
+      "url": "https://gota.cafe/ja/recipes/blue-bottle/blue-bottle-iced",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-GOTA-QUICK",
+      "url": "https://gota.cafe/ja/recipes/blue-bottle/blue-bottle-no-rinse",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-GOTA-STRONG",
+      "url": "https://gota.cafe/ja/recipes/blue-bottle/blue-bottle-strong",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-ONIMAGA-INSERT",
+      "url": "https://onimaga.jp/bluebottlecoffee-dripper.html",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-LIVEJAPAN-FUJIOKA",
+      "url": "https://livejapan.com/ko/in-tokyo/in-pref-tokyo/in-ebisu_nakameguro/article-a0000917/",
+      "source_grade": "S2",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-BB-HOT-OVER-ICE",
+      "url": "https://bluebottlecoffee.com/us/eng/brew-guides/hot-over-ice",
+      "source_grade": "S1",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-GOTA-RICH-SNAPSHOT-20261107",
+      "url": "https://gota.cafe/ko/recipes/blue-bottle/blue-bottle-official",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-HARIO-KOREA",
+      "url": "https://hariokorea.com/v60/",
+      "source_grade": "S1",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-HARIO-UK-EXPERT",
+      "url": "https://www.hario.co.uk/pages/brew-guides-v60-expert",
+      "source_grade": "S1",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-TETSU",
+      "url": "https://www.hario.co.uk/blogs/hario-ambassadors/hario-v60-recipe-interview-with-hario-ambassador-tetsu-kasuya",
+      "source_grade": "S2",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-SCOTT",
+      "url": "https://www.hario.co.uk/blogs/hario-ambassadors/hario-v60-recipe-interview-with-hario-ambassador-scott-rao",
+      "source_grade": "S2",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-ODD",
+      "url": "https://www.hario.co.uk/blogs/hario-ambassadors/hario-v60-recipe-interview-with-hario-ambassador-odd-steinar-tollefsen",
+      "source_grade": "S2",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-AGNIESZKA",
+      "url": "https://www.hario.co.uk/blogs/hario-ambassadors/hario-v60-recipe-interview-with-hario-ambassador-agnieszka-rojewska",
+      "source_grade": "S2",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-JAMES-ULTIMATE",
+      "url": "https://www.hario.co.uk/blogs/hario-ambassadors/hario-v60-recipe-interview-with-hario-ambassador-james-hoffmann",
+      "source_grade": "S2",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-PIERRE",
+      "url": "https://www.hario.co.uk/blogs/hario-ambassadors/hario-v60-recipe-interview-with-hario-ambassador-pierre-de-chanterac",
+      "source_grade": "S2",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-OFFICIAL",
+      "url": "https://gota.cafe/en/recipes/v60-02/hario-official-v60",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-ONEPOUR",
+      "url": "https://gota.cafe/en/recipes/v60-02/v60-one-pour",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-PULSE",
+      "url": "https://gota.cafe/en/recipes/v60-02/v60-pulse-pour",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-SWEET",
+      "url": "https://gota.cafe/en/recipes/v60-02/v60-sweet-spot",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-DARK",
+      "url": "https://gota.cafe/en/recipes/v60-02/v60-dark-roast",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-TWOCUP",
+      "url": "https://gota.cafe/en/recipes/v60-02/v60-two-cup",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-ONYX",
+      "url": "https://gota.cafe/en/recipes/v60-02/onyx-v60",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-STUMPTOWN",
+      "url": "https://gota.cafe/en/recipes/v60-02/stumptown-v60",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-HEDRICK121",
+      "url": "https://gota.cafe/en/recipes/v60-02/hedrick-121",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-HEDRICK-EASY",
+      "url": "https://gota.cafe/en/recipes/v60-02/hedrick-ultimate-v60",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-WENDELBOE",
+      "url": "https://gota.cafe/en/recipes/v60-02/wendelboe-v60",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-OSMOTIC",
+      "url": "https://gota.cafe/en/recipes/v60-02/osmotic-flow-v60",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-INTEL",
+      "url": "https://gota.cafe/en/recipes/v60-02/intelligentsia-v60",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-BH",
+      "url": "https://gota.cafe/en/recipes/v60-02/v60-dark-roast-low-temp",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-PRODIGAL",
+      "url": "https://prodigalroasters.com/blogs/tips/v60-recipe",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-HOFFMANN-ONECUP",
+      "url": "https://www.hario-usa.com/blogs/recipes-and-more-from-friends/james-hoffmann-1-cup-v60-technique",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GOTA-CATALOG",
+      "url": "https://gota.cafe/en/recipes/v60-02",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-HARIO-UK-GRIND-GUIDE",
+      "url": "https://www.hario.co.uk/blogs/news/find-your-perfect-grind-a-hario-coffee-grinder-guide",
+      "source_grade": "S1",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-GROUNDS-TRUTH-2026",
+      "url": "https://www.groundstruthcoffee.com/v60-recipe",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-LAMILL",
+      "url": "https://device.report/m/c06514b74dec23fd26b28797aca42d3385a3797376fc11a31d47b160f6a5ca04.pdf",
+      "source_grade": "S4",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-20GRAMS-ROASTERY",
+      "url": "https://20gramscoffeeroastery.com/pages/v60-brew-guide",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-COAVA",
+      "url": "https://coavacoffee.com/brew-methods/v60",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-NUANCE",
+      "url": "https://nuancecoffeeroasters.com/brew-better/v60-guide/",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-TIM-WENDELBOE-ICED-ONEWAY",
+      "url": "https://onewayvalve.coffee/recipes/fb83e598-05ce-4a34-900d-8a3aae06b3ed",
+      "source_grade": "S5",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-KOFFEEKULT-QUICK",
+      "url": "https://support.koffeekult.com/support/solutions/articles/36000077420-pour-over-hario-v60-brewing-101-",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-NAMUSAIRO-V60",
+      "url": "https://namusairo.com/product/%EC%88%B2/27/",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-COFFEE-BREW-GUIDE",
+      "url": "https://www.coffeebrewguide.com/v60/",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-PETE-LICATA-HARIO-EU",
+      "url": "https://www.hario-europe.com/blogs/hario-community/v60-ambassadors-pete-licata",
+      "source_grade": "S2",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-HARIO-UK-2026-09",
+      "url": "https://www.hario.co.uk/blogs/news/how-to-brew-coffee-with-hario-v60-coffee-dripper",
+      "source_grade": "S1",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-HARIO-JP-BASIC",
+      "url": "https://www.hario.cc/V60/v60series.html",
+      "source_grade": "S1",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-HV-INSTINCT-N1-VIDEO",
+      "url": "https://www.youtube.com/watch?v=o6XvL0RSByA",
+      "source_grade": "S3",
+      "verification_status": "source_recorded"
+    },
+    {
+      "source_id": "BRR-SRC-BB-KR-OFFICIAL-POUROVER",
+      "url": "https://kr.bluebottlecoffee.com/blogs/%EB%B8%8C%EB%A3%A8%EC%9E%89-%EA%B0%80%EC%9D%B4%EB%93%9C/%EC%99%84%EB%B2%BD%ED%95%9C-%ED%91%B8%EC%96%B4-%EC%98%A4%EB%B2%84%EB%A5%BC-%EC%9C%84%ED%95%B4",
+      "source_grade": "S1",
+      "verification_status": "partial"
+    },
+    {
+      "source_id": "BRR-SRC-KALITA-WAVE185-OFFICIAL-INSTRUCTIONS",
+      "url": "https://ep-shopify.s3.amazonaws.com/related-documents/kalita/kalita-wave-brewing-instructions.pdf",
+      "source_grade": "S1",
+      "verification_status": "partial"
+    },
+    {
+      "source_id": "BRR-SRC-KALITA-WAVE-SERIES-PRODUCT",
+      "url": "https://www.kalita.co.jp/products/waveseries",
+      "source_grade": "S1",
+      "verification_status": "verified"
+    },
+    {
+      "source_id": "BRR-SRC-KALITA-USA-GENERAL-POUROVER",
+      "url": "https://kalitausa.com/blogs/news/brew-like-a-pro-the-kalita-pour-over-method-for-exceptional-coffee",
+      "source_grade": "S1",
+      "verification_status": "verified_primary_page"
+    },
+    {
+      "source_id": "BRR-SRC-BEANBROTHERS-KALITA-WAVE",
+      "url": "https://beanbrothers.co.kr/info/coffeewiki_detail?cateCd=006009004&cateNm=&goodsNo=1000000576",
+      "source_grade": "S3",
+      "verification_status": "verified_primary_page"
+    },
+    {
+      "source_id": "BRR-SRC-BB-DRIPPER-PRODUCT-KR",
+      "url": "https://kr.bluebottlecoffee.com/products/bluebottle-coffee-dripper",
+      "source_grade": "S1",
+      "verification_status": "verified_primary_product_page"
+    },
+    {
+      "source_id": "BRR-SRC-KALITA-WAVE185S-PRODUCT",
+      "url": "https://www.kalita.co.jp/products/dripper/3633",
+      "source_grade": "S1",
+      "verification_status": "verified_primary_product_page"
+    },
+    {
+      "source_id": "SRC-LEGACY-F0C13EDC61DA",
+      "url": "https://brewster.co.kr/beans",
+      "source_grade": "S5",
+      "verification_status": "not_reverified"
+    },
+    {
+      "source_id": "SRC-LEGACY-5734653D46FC",
+      "url": "https://brewster.co.kr/guide/origin/ethiopia",
+      "source_grade": "S5",
+      "verification_status": "not_reverified"
+    },
+    {
+      "source_id": "SRC-LEGACY-C41A66858D57",
+      "url": "https://brewster.co.kr/guide/origin/kenya",
+      "source_grade": "S5",
+      "verification_status": "not_reverified"
+    },
+    {
+      "source_id": "SRC-LEGACY-FBF10F066E3A",
+      "url": "https://brewster.co.kr/guide/taste/floral",
+      "source_grade": "S5",
+      "verification_status": "not_reverified"
+    },
+    {
+      "source_id": "SRC-LEGACY-2D5AEDC680D4",
+      "url": "https://brewster.co.kr/",
+      "source_grade": "S5",
+      "verification_status": "not_reverified"
+    },
+    {
+      "source_id": "SRC-LEGACY-B1B4A80DE47E",
+      "url": "https://brewster.co.kr/guide/origin/colombia",
+      "source_grade": "S5",
+      "verification_status": "not_reverified"
+    },
+    {
+      "source_id": "SRC-LEGACY-6F68BFE77153",
+      "url": "https://brewster.co.kr/guide/origin/guatemala",
+      "source_grade": "S5",
+      "verification_status": "not_reverified"
+    },
+    {
+      "source_id": "SRC-LEGACY-AE02A355BEE9",
+      "url": "https://brewster.co.kr/guide/origin/costa-rica",
+      "source_grade": "S5",
+      "verification_status": "not_reverified"
+    },
+    {
+      "source_id": "SRC-LEGACY-8B8FACDAB671",
+      "url": "https://brewster.co.kr/guide/process/natural",
+      "source_grade": "S5",
+      "verification_status": "not_reverified"
+    },
+    {
+      "source_id": "SRC-LEGACY-6B37D0CFF1BD",
+      "url": "https://blog.bluebottlecoffee.com/posts/brew-theory-extraction-strength-and-finding-the-sweet-spot-for-pour-over-coffee",
+      "source_grade": "S5",
+      "verification_status": "not_reverified"
+    }
+  ],
+  "source_evidence": [
+    {
+      "evidence_id": "EVD-BRR-SRC-BB-001",
+      "source_id": "BRR-SRC-BB-001",
+      "url": "https://bluebottlecoffee.com/us/eng/brew-guides/pour-over",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-GOTA-CLASSIC",
+      "source_id": "BRR-SRC-GOTA-CLASSIC",
+      "url": "https://gota.cafe/ko/recipes/blue-bottle/blue-bottle-pourover",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-GOTA-RICH",
+      "source_id": "BRR-SRC-GOTA-RICH",
+      "url": "https://gota.cafe/ko/recipes/blue-bottle/blue-bottle-official",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-GOTA-SINGLE",
+      "source_id": "BRR-SRC-GOTA-SINGLE",
+      "url": "https://gota.cafe/ko/recipes/blue-bottle/blue-bottle-single-pour",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-PROJECT-BARISTA",
+      "source_id": "BRR-SRC-PROJECT-BARISTA",
+      "url": "https://projectbarista.com/blue-bottle-dripper/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-COFFEE4M",
+      "source_id": "BRR-SRC-COFFEE4M",
+      "url": "https://coffee4m.com/%EB%B8%94%EB%A3%A8%EB%B3%B4%ED%8B%80-%ED%95%B8%EB%93%9C%EB%93%9C%EB%A6%BD-%EB%A0%88%EC%8B%9C%ED%94%BC/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-BB-JP-OFFICIAL",
+      "source_id": "BRR-SRC-BB-JP-OFFICIAL",
+      "url": "https://store.bluebottlecoffee.jp/pages/dripbrew",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-COFFEE-APRIL-240",
+      "source_id": "BRR-SRC-COFFEE-APRIL-240",
+      "url": "https://www.youtube.com/watch?v=CkhmHSH0Y58",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-BB-SUPPORT-2CUP",
+      "source_id": "BRR-SRC-BB-SUPPORT-2CUP",
+      "url": "https://support.bluebottlecoffee.com/hc/en-us/articles/13154617368219-Can-you-brew-two-cups-of-coffee-in-the-Blue-Bottle-Dripper",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-REDDIT-POUROVER-4-6",
+      "source_id": "BRR-SRC-REDDIT-POUROVER-4-6",
+      "url": "https://www.reddit.com/r/pourover/comments/1m3mc3j/blue_bottle_dripper/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-REDDIT-POUROVER-SUGGESTION",
+      "source_id": "BRR-SRC-REDDIT-POUROVER-SUGGESTION",
+      "url": "https://www.reddit.com/r/pourover/comments/1m3mc3j/blue_bottle_dripper/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-REDDIT-COFFEE-TRAINER",
+      "source_id": "BRR-SRC-REDDIT-COFFEE-TRAINER",
+      "url": "https://www.reddit.com/r/Coffee/comments/gshe1s/blue_bottle_dripper_owners/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-REDDIT-COFFEE-18RATIO",
+      "source_id": "BRR-SRC-REDDIT-COFFEE-18RATIO",
+      "url": "https://www.reddit.com/r/Coffee/comments/gshe1s/blue_bottle_dripper_owners/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-AJE-COFFEE",
+      "source_id": "BRR-SRC-AJE-COFFEE",
+      "url": "https://aje.coffee/blue-bottle-dripper/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-REDDIT-FIRST-EXPERIENCE",
+      "source_id": "BRR-SRC-REDDIT-FIRST-EXPERIENCE",
+      "url": "https://www.reddit.com/r/Coffee/comments/urxxyx/first_experience_with_blue_bottle_dripper/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-REDDIT-OTHER-TIPS",
+      "source_id": "BRR-SRC-REDDIT-OTHER-TIPS",
+      "url": "https://www.reddit.com/r/Coffee/comments/rztmvq/blue_bottle_dripper_other_recipes_and_tips/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-REDDIT-LARGE-BATCH",
+      "source_id": "BRR-SRC-REDDIT-LARGE-BATCH",
+      "url": "https://www.reddit.com/r/pourover/comments/1icdc1s/how_big_of_a_cup_do_you_typically_brew/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-PRIMA-GEORGE-HOWELL",
+      "source_id": "BRR-SRC-PRIMA-GEORGE-HOWELL",
+      "url": "https://prima-coffee.com/learn/article/brewing-guides/comparing-kalita-wave-recipes/33005",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-REDDIT-OSMOTIC-FLOW",
+      "source_id": "BRR-SRC-REDDIT-OSMOTIC-FLOW",
+      "url": "https://www.reddit.com/r/pourover/comments/qdtw4v/switched_it_up_tonight_first_time_with_this_one/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-GOTA-INOUT",
+      "source_id": "BRR-SRC-GOTA-INOUT",
+      "url": "https://gota.cafe/en/recipes/blue-bottle/blue-bottle-20g",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-GOTA-DARK",
+      "source_id": "BRR-SRC-GOTA-DARK",
+      "url": "https://gota.cafe/ja/recipes/blue-bottle/blue-bottle-dark",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-GOTA-FULL",
+      "source_id": "BRR-SRC-GOTA-FULL",
+      "url": "https://gota.cafe/ja/recipes/blue-bottle/blue-bottle-full",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-GOTA-ICED",
+      "source_id": "BRR-SRC-GOTA-ICED",
+      "url": "https://gota.cafe/ja/recipes/blue-bottle/blue-bottle-iced",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-GOTA-QUICK",
+      "source_id": "BRR-SRC-GOTA-QUICK",
+      "url": "https://gota.cafe/ja/recipes/blue-bottle/blue-bottle-no-rinse",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-GOTA-STRONG",
+      "source_id": "BRR-SRC-GOTA-STRONG",
+      "url": "https://gota.cafe/ja/recipes/blue-bottle/blue-bottle-strong",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-ONIMAGA-INSERT",
+      "source_id": "BRR-SRC-ONIMAGA-INSERT",
+      "url": "https://onimaga.jp/bluebottlecoffee-dripper.html",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-LIVEJAPAN-FUJIOKA",
+      "source_id": "BRR-SRC-LIVEJAPAN-FUJIOKA",
+      "url": "https://livejapan.com/ko/in-tokyo/in-pref-tokyo/in-ebisu_nakameguro/article-a0000917/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-BB-HOT-OVER-ICE",
+      "source_id": "BRR-SRC-BB-HOT-OVER-ICE",
+      "url": "https://bluebottlecoffee.com/us/eng/brew-guides/hot-over-ice",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-GOTA-RICH-SNAPSHOT-20261107",
+      "source_id": "BRR-SRC-GOTA-RICH-SNAPSHOT-20261107",
+      "url": "https://gota.cafe/ko/recipes/blue-bottle/blue-bottle-official",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-HARIO-KOREA",
+      "source_id": "BRR-SRC-HV-HARIO-KOREA",
+      "url": "https://hariokorea.com/v60/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-HARIO-UK-EXPERT",
+      "source_id": "BRR-SRC-HV-HARIO-UK-EXPERT",
+      "url": "https://www.hario.co.uk/pages/brew-guides-v60-expert",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-TETSU",
+      "source_id": "BRR-SRC-HV-TETSU",
+      "url": "https://www.hario.co.uk/blogs/hario-ambassadors/hario-v60-recipe-interview-with-hario-ambassador-tetsu-kasuya",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-SCOTT",
+      "source_id": "BRR-SRC-HV-SCOTT",
+      "url": "https://www.hario.co.uk/blogs/hario-ambassadors/hario-v60-recipe-interview-with-hario-ambassador-scott-rao",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-ODD",
+      "source_id": "BRR-SRC-HV-ODD",
+      "url": "https://www.hario.co.uk/blogs/hario-ambassadors/hario-v60-recipe-interview-with-hario-ambassador-odd-steinar-tollefsen",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-AGNIESZKA",
+      "source_id": "BRR-SRC-HV-AGNIESZKA",
+      "url": "https://www.hario.co.uk/blogs/hario-ambassadors/hario-v60-recipe-interview-with-hario-ambassador-agnieszka-rojewska",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-JAMES-ULTIMATE",
+      "source_id": "BRR-SRC-HV-JAMES-ULTIMATE",
+      "url": "https://www.hario.co.uk/blogs/hario-ambassadors/hario-v60-recipe-interview-with-hario-ambassador-james-hoffmann",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-PIERRE",
+      "source_id": "BRR-SRC-HV-PIERRE",
+      "url": "https://www.hario.co.uk/blogs/hario-ambassadors/hario-v60-recipe-interview-with-hario-ambassador-pierre-de-chanterac",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-OFFICIAL",
+      "source_id": "BRR-SRC-HV-GOTA-OFFICIAL",
+      "url": "https://gota.cafe/en/recipes/v60-02/hario-official-v60",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-ONEPOUR",
+      "source_id": "BRR-SRC-HV-GOTA-ONEPOUR",
+      "url": "https://gota.cafe/en/recipes/v60-02/v60-one-pour",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-PULSE",
+      "source_id": "BRR-SRC-HV-GOTA-PULSE",
+      "url": "https://gota.cafe/en/recipes/v60-02/v60-pulse-pour",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-SWEET",
+      "source_id": "BRR-SRC-HV-GOTA-SWEET",
+      "url": "https://gota.cafe/en/recipes/v60-02/v60-sweet-spot",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-DARK",
+      "source_id": "BRR-SRC-HV-GOTA-DARK",
+      "url": "https://gota.cafe/en/recipes/v60-02/v60-dark-roast",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-TWOCUP",
+      "source_id": "BRR-SRC-HV-GOTA-TWOCUP",
+      "url": "https://gota.cafe/en/recipes/v60-02/v60-two-cup",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-ONYX",
+      "source_id": "BRR-SRC-HV-GOTA-ONYX",
+      "url": "https://gota.cafe/en/recipes/v60-02/onyx-v60",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-STUMPTOWN",
+      "source_id": "BRR-SRC-HV-GOTA-STUMPTOWN",
+      "url": "https://gota.cafe/en/recipes/v60-02/stumptown-v60",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-HEDRICK121",
+      "source_id": "BRR-SRC-HV-GOTA-HEDRICK121",
+      "url": "https://gota.cafe/en/recipes/v60-02/hedrick-121",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-HEDRICK-EASY",
+      "source_id": "BRR-SRC-HV-GOTA-HEDRICK-EASY",
+      "url": "https://gota.cafe/en/recipes/v60-02/hedrick-ultimate-v60",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-WENDELBOE",
+      "source_id": "BRR-SRC-HV-GOTA-WENDELBOE",
+      "url": "https://gota.cafe/en/recipes/v60-02/wendelboe-v60",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-OSMOTIC",
+      "source_id": "BRR-SRC-HV-GOTA-OSMOTIC",
+      "url": "https://gota.cafe/en/recipes/v60-02/osmotic-flow-v60",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-INTEL",
+      "source_id": "BRR-SRC-HV-GOTA-INTEL",
+      "url": "https://gota.cafe/en/recipes/v60-02/intelligentsia-v60",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-BH",
+      "source_id": "BRR-SRC-HV-GOTA-BH",
+      "url": "https://gota.cafe/en/recipes/v60-02/v60-dark-roast-low-temp",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-PRODIGAL",
+      "source_id": "BRR-SRC-HV-PRODIGAL",
+      "url": "https://prodigalroasters.com/blogs/tips/v60-recipe",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-HOFFMANN-ONECUP",
+      "source_id": "BRR-SRC-HV-HOFFMANN-ONECUP",
+      "url": "https://www.hario-usa.com/blogs/recipes-and-more-from-friends/james-hoffmann-1-cup-v60-technique",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GOTA-CATALOG",
+      "source_id": "BRR-SRC-HV-GOTA-CATALOG",
+      "url": "https://gota.cafe/en/recipes/v60-02",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-HARIO-UK-GRIND-GUIDE",
+      "source_id": "BRR-SRC-HV-HARIO-UK-GRIND-GUIDE",
+      "url": "https://www.hario.co.uk/blogs/news/find-your-perfect-grind-a-hario-coffee-grinder-guide",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-GROUNDS-TRUTH-2026",
+      "source_id": "BRR-SRC-HV-GROUNDS-TRUTH-2026",
+      "url": "https://www.groundstruthcoffee.com/v60-recipe",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-LAMILL",
+      "source_id": "BRR-SRC-HV-LAMILL",
+      "url": "https://device.report/m/c06514b74dec23fd26b28797aca42d3385a3797376fc11a31d47b160f6a5ca04.pdf",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-20GRAMS-ROASTERY",
+      "source_id": "BRR-SRC-HV-20GRAMS-ROASTERY",
+      "url": "https://20gramscoffeeroastery.com/pages/v60-brew-guide",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-COAVA",
+      "source_id": "BRR-SRC-HV-COAVA",
+      "url": "https://coavacoffee.com/brew-methods/v60",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-NUANCE",
+      "source_id": "BRR-SRC-HV-NUANCE",
+      "url": "https://nuancecoffeeroasters.com/brew-better/v60-guide/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-TIM-WENDELBOE-ICED-ONEWAY",
+      "source_id": "BRR-SRC-HV-TIM-WENDELBOE-ICED-ONEWAY",
+      "url": "https://onewayvalve.coffee/recipes/fb83e598-05ce-4a34-900d-8a3aae06b3ed",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-KOFFEEKULT-QUICK",
+      "source_id": "BRR-SRC-HV-KOFFEEKULT-QUICK",
+      "url": "https://support.koffeekult.com/support/solutions/articles/36000077420-pour-over-hario-v60-brewing-101-",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-NAMUSAIRO-V60",
+      "source_id": "BRR-SRC-HV-NAMUSAIRO-V60",
+      "url": "https://namusairo.com/product/%EC%88%B2/27/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-COFFEE-BREW-GUIDE",
+      "source_id": "BRR-SRC-HV-COFFEE-BREW-GUIDE",
+      "url": "https://www.coffeebrewguide.com/v60/",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-PETE-LICATA-HARIO-EU",
+      "source_id": "BRR-SRC-HV-PETE-LICATA-HARIO-EU",
+      "url": "https://www.hario-europe.com/blogs/hario-community/v60-ambassadors-pete-licata",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-HARIO-UK-2026-09",
+      "source_id": "BRR-SRC-HV-HARIO-UK-2026-09",
+      "url": "https://www.hario.co.uk/blogs/news/how-to-brew-coffee-with-hario-v60-coffee-dripper",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-HARIO-JP-BASIC",
+      "source_id": "BRR-SRC-HV-HARIO-JP-BASIC",
+      "url": "https://www.hario.cc/V60/v60series.html",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-HV-INSTINCT-N1-VIDEO",
+      "source_id": "BRR-SRC-HV-INSTINCT-N1-VIDEO",
+      "url": "https://www.youtube.com/watch?v=o6XvL0RSByA",
+      "verification_status": "source_recorded"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-BB-KR-OFFICIAL-POUROVER",
+      "source_id": "BRR-SRC-BB-KR-OFFICIAL-POUROVER",
+      "url": "https://kr.bluebottlecoffee.com/blogs/%EB%B8%8C%EB%A3%A8%EC%9E%89-%EA%B0%80%EC%9D%B4%EB%93%9C/%EC%99%84%EB%B2%BD%ED%95%9C-%ED%91%B8%EC%96%B4-%EC%98%A4%EB%B2%84%EB%A5%BC-%EC%9C%84%ED%95%B4",
+      "verification_status": "partial"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-KALITA-WAVE185-OFFICIAL-INSTRUCTIONS",
+      "source_id": "BRR-SRC-KALITA-WAVE185-OFFICIAL-INSTRUCTIONS",
+      "url": "https://ep-shopify.s3.amazonaws.com/related-documents/kalita/kalita-wave-brewing-instructions.pdf",
+      "verification_status": "partial"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-KALITA-WAVE-SERIES-PRODUCT",
+      "source_id": "BRR-SRC-KALITA-WAVE-SERIES-PRODUCT",
+      "url": "https://www.kalita.co.jp/products/waveseries",
+      "verification_status": "verified"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-KALITA-USA-GENERAL-POUROVER",
+      "source_id": "BRR-SRC-KALITA-USA-GENERAL-POUROVER",
+      "url": "https://kalitausa.com/blogs/news/brew-like-a-pro-the-kalita-pour-over-method-for-exceptional-coffee",
+      "verification_status": "verified_primary_page"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-BEANBROTHERS-KALITA-WAVE",
+      "source_id": "BRR-SRC-BEANBROTHERS-KALITA-WAVE",
+      "url": "https://beanbrothers.co.kr/info/coffeewiki_detail?cateCd=006009004&cateNm=&goodsNo=1000000576",
+      "verification_status": "verified_primary_page"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-BB-DRIPPER-PRODUCT-KR",
+      "source_id": "BRR-SRC-BB-DRIPPER-PRODUCT-KR",
+      "url": "https://kr.bluebottlecoffee.com/products/bluebottle-coffee-dripper",
+      "verification_status": "verified_primary_product_page"
+    },
+    {
+      "evidence_id": "EVD-BRR-SRC-KALITA-WAVE185S-PRODUCT",
+      "source_id": "BRR-SRC-KALITA-WAVE185S-PRODUCT",
+      "url": "https://www.kalita.co.jp/products/dripper/3633",
+      "verification_status": "verified_primary_product_page"
+    },
+    {
+      "evidence_id": "EVD-LEGACY-F0C13EDC61DA",
+      "source_id": "SRC-LEGACY-F0C13EDC61DA",
+      "url": "https://brewster.co.kr/beans",
+      "verification_status": "not_reverified"
+    },
+    {
+      "evidence_id": "EVD-LEGACY-5734653D46FC",
+      "source_id": "SRC-LEGACY-5734653D46FC",
+      "url": "https://brewster.co.kr/guide/origin/ethiopia",
+      "verification_status": "not_reverified"
+    },
+    {
+      "evidence_id": "EVD-LEGACY-C41A66858D57",
+      "source_id": "SRC-LEGACY-C41A66858D57",
+      "url": "https://brewster.co.kr/guide/origin/kenya",
+      "verification_status": "not_reverified"
+    },
+    {
+      "evidence_id": "EVD-LEGACY-FBF10F066E3A",
+      "source_id": "SRC-LEGACY-FBF10F066E3A",
+      "url": "https://brewster.co.kr/guide/taste/floral",
+      "verification_status": "not_reverified"
+    },
+    {
+      "evidence_id": "EVD-LEGACY-2D5AEDC680D4",
+      "source_id": "SRC-LEGACY-2D5AEDC680D4",
+      "url": "https://brewster.co.kr/",
+      "verification_status": "not_reverified"
+    },
+    {
+      "evidence_id": "EVD-LEGACY-B1B4A80DE47E",
+      "source_id": "SRC-LEGACY-B1B4A80DE47E",
+      "url": "https://brewster.co.kr/guide/origin/colombia",
+      "verification_status": "not_reverified"
+    },
+    {
+      "evidence_id": "EVD-LEGACY-6F68BFE77153",
+      "source_id": "SRC-LEGACY-6F68BFE77153",
+      "url": "https://brewster.co.kr/guide/origin/guatemala",
+      "verification_status": "not_reverified"
+    },
+    {
+      "evidence_id": "EVD-LEGACY-AE02A355BEE9",
+      "source_id": "SRC-LEGACY-AE02A355BEE9",
+      "url": "https://brewster.co.kr/guide/origin/costa-rica",
+      "verification_status": "not_reverified"
+    },
+    {
+      "evidence_id": "EVD-LEGACY-8B8FACDAB671",
+      "source_id": "SRC-LEGACY-8B8FACDAB671",
+      "url": "https://brewster.co.kr/guide/process/natural",
+      "verification_status": "not_reverified"
+    },
+    {
+      "evidence_id": "EVD-LEGACY-6B37D0CFF1BD",
+      "source_id": "SRC-LEGACY-6B37D0CFF1BD",
+      "url": "https://blog.bluebottlecoffee.com/posts/brew-theory-extraction-strength-and-finding-the-sweet-spot-for-pour-over-coffee",
+      "verification_status": "not_reverified"
+    }
+  ],
+  "recipes": [
+    {
+      "recipe_id": "RCP-BB-KR-SO-001",
+      "recipe_name": "Blue Bottle Korea Official — Single Origin 22g / 350g",
+      "device_id": "DEV-BLUE-BOTTLE-DRIPPER",
+      "source_refs": [
+        "EVD-BRR-SRC-BB-KR-OFFICIAL-POUROVER"
+      ],
+      "catalog_status": "baseline_default"
+    },
+    {
+      "recipe_id": "RCP-BB-JP-SO-001",
+      "recipe_name": "Blue Bottle Japan Official — Single Origin 23g / 350g Four Pour",
+      "device_id": "DEV-BLUE-BOTTLE-DRIPPER",
+      "source_refs": [
+        "EVD-BRR-SRC-BB-JP-OFFICIAL"
+      ],
+      "catalog_status": "approved_official_alternative"
+    },
+    {
+      "recipe_id": "RCP-BB-SUPPORT-2CUP-001",
+      "recipe_name": "Blue Bottle Official Support — 50g / 700g Two-Cup Batch",
+      "device_id": "DEV-BLUE-BOTTLE-DRIPPER",
+      "source_refs": [
+        "EVD-BRR-SRC-BB-SUPPORT-2CUP"
+      ],
+      "catalog_status": "approved_official_alternative"
+    },
+    {
+      "recipe_id": "RCP-HV-UK-2026-001",
+      "recipe_name": "HARIO UK 2026 — Classic V60 15g / 250g",
+      "device_id": "DEV-HARIO-V60-CLASSIC",
+      "source_refs": [
+        "EVD-BRR-SRC-HV-HARIO-UK-2026-09"
+      ],
+      "catalog_status": "baseline_default"
+    },
+    {
+      "recipe_id": "RCP-HV-JP-DOSE-SCALED-001",
+      "recipe_name": "HARIO Japan Official — Dose-Scaled 3-Part V60 Method",
+      "device_id": "DEV-HARIO-V60-CLASSIC",
+      "source_refs": [
+        "EVD-BRR-SRC-HV-HARIO-JP-BASIC"
+      ],
+      "catalog_status": "approved_official_parametric_alternative"
+    },
+    {
+      "recipe_id": "RCP-KW-WAVE185-OFFICIAL-001",
+      "recipe_name": "Kalita Official Wave 185 — 20g / 320g Continuous Circular Pour",
+      "device_id": "DEV-KALITA-WAVE-185",
+      "source_refs": [
+        "EVD-BRR-SRC-KALITA-WAVE185-OFFICIAL-INSTRUCTIONS",
+        "EVD-BRR-SRC-KALITA-USA-GENERAL-POUROVER"
+      ],
+      "catalog_status": "baseline_default"
+    },
+    {
+      "recipe_id": "RCP-KW-USA-GENERAL-001",
+      "recipe_name": "Kalita USA Official — General 20g / 320g Incremental Circular Pour",
+      "device_id": null,
+      "source_refs": [
+        "EVD-BRR-SRC-KALITA-USA-GENERAL-POUROVER"
+      ],
+      "catalog_status": "approved_official_general_alternative"
+    },
+    {
+      "recipe_id": "RCP-KW-BEANBROTHERS-WAVE-001",
+      "recipe_name": "Bean Brothers — Colombia Laureles Kalita Wave 3-Pour",
+      "device_id": null,
+      "source_refs": [
+        "EVD-BRR-SRC-BEANBROTHERS-KALITA-WAVE"
+      ],
+      "catalog_status": "approved_roaster_specific_alternative"
+    },
+    {
+      "recipe_id": "BRR-HV-001",
+      "recipe_name": "HARIO KOREA — V60 기본 배수 레시피(공식 비율형)",
+      "device_id": "DEV-HARIO-V60-CLASSIC",
+      "source_refs": [
+        "EVD-BRR-SRC-HV-HARIO-KOREA"
+      ],
+      "catalog_status": "research_candidate_not_operational"
+    },
+    {
+      "recipe_id": "BRR-HV-002",
+      "recipe_name": "Hario UK Expert V60 Brew Guide (V60 02)",
+      "device_id": "DEV-HARIO-V60-CLASSIC",
+      "source_refs": [
+        "EVD-BRR-SRC-HV-HARIO-UK-EXPERT"
+      ],
+      "catalog_status": "research_candidate_not_operational"
+    },
+    {
+      "recipe_id": "BRR-HV-003",
+      "recipe_name": "Tetsu Kasuya 4:6 Method — Hario UK Ambassador Recipe",
+      "device_id": "DEV-HARIO-V60-CLASSIC",
+      "source_refs": [
+        "EVD-BRR-SRC-HV-TETSU"
+      ],
+      "catalog_status": "research_candidate_not_operational"
+    },
+    {
+      "recipe_id": "BRR-HV-007",
+      "recipe_name": "James Hoffmann Ultimate V60 — Hario UK Ambassador Page",
+      "device_id": "DEV-HARIO-V60-CLASSIC",
+      "source_refs": [
+        "EVD-BRR-SRC-HV-JAMES-ULTIMATE"
+      ],
+      "catalog_status": "research_candidate_not_operational"
+    },
+    {
+      "recipe_id": "BRR-HV-024",
+      "recipe_name": "James Hoffmann — 1-Cup V60 Technique (Hario USA)",
+      "device_id": "DEV-HARIO-V60-CLASSIC",
+      "source_refs": [
+        "EVD-BRR-SRC-HV-HOFFMANN-ONECUP"
+      ],
+      "catalog_status": "research_candidate_not_operational"
+    },
+    {
+      "recipe_id": "RCP-BEAN-GEISHA",
+      "recipe_name": "파나마 에스메랄다 게이샤 (워시드) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-F0C13EDC61DA"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-ETHIOPIA-GESHA-NATURAL",
+      "recipe_name": "에티오피아 게샤 빌리지 (내추럴) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-YIRGACHEFFE",
+      "recipe_name": "에티오피아 예가체프 G1 (워시드) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-ETHIOPIA-KOKE-HONEY",
+      "recipe_name": "에티오피아 코케 / 코체레 (허니) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-ETHIOPIA-SIDAMA-WASHED",
+      "recipe_name": "에티오피아 시다마 / 구지 (워시드) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-ETHIOPIA-GUJI-NATURAL",
+      "recipe_name": "에티오피아 구지 G1 (내추럴) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-KENYA",
+      "recipe_name": "케냐 AA (워시드) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-C41A66858D57"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-RWANDA-BOURBON-WASHED",
+      "recipe_name": "르완다 버번 (워시드) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-FBF10F066E3A"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-BURUNDI-WASHED",
+      "recipe_name": "부룬디 (워시드) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-TANZANIA-KILIMANJARO-WASHED",
+      "recipe_name": "탄자니아 킬리만자로 AA (워시드) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-FBF10F066E3A"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-COLOMBIA",
+      "recipe_name": "콜롬비아 후일라 / 수프리모 (워시드) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-B1B4A80DE47E",
+        "EVD-BRR-SRC-BEANBROTHERS-KALITA-WAVE"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-COLOMBIA-PINK-BOURBON",
+      "recipe_name": "콜롬비아 핑크 버번 (워시드 / 허니 / 내추럴) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-B1B4A80DE47E"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-THAILAND",
+      "recipe_name": "태국 치앙마이 티피카 (워시드 / 허니) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-GUATEMALA",
+      "recipe_name": "과테말라 안티구아 SHB (워시드) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-6F68BFE77153"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-COSTA-RICA-HONEY",
+      "recipe_name": "코스타리카 따라주 (허니 / 화이트 허니) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-AE02A355BEE9"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-EL-SALVADOR-PACAMARA",
+      "recipe_name": "엘살바도르 파카마라 (워시드 / 허니) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-BRAZIL-CERRADO",
+      "recipe_name": "브라질 세하도 / 모지아나 (내추럴 · 펄프드 내추럴) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-8B8FACDAB671"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-HONDURAS-MARCALA",
+      "recipe_name": "온두라스 마르칼라 (워시드 / 허니) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-PERU-CAJAMARCA-WASHED",
+      "recipe_name": "페루 카하마르카 (워시드) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-MANDHELING",
+      "recipe_name": "인도네시아 수마트라 만델링 G1 (웻헐드) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-INDONESIA-TORAJA",
+      "recipe_name": "인도네시아 술라웨시 토라자 (공정 라벨 확인) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-INDIA-MONSOONED-MALABAR",
+      "recipe_name": "인도 몬순 말라바르 (몬순 가공) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-DARKBLEND",
+      "recipe_name": "다크 초콜릿 계열 하우스 블렌드 (강배전) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-6B37D0CFF1BD"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    },
+    {
+      "recipe_id": "RCP-BEAN-COLOMBIA-DECAF-EA",
+      "recipe_name": "콜롬비아 슈가케인(EA) 디카페인 (배전도 확인) — Legacy Bean Starting Profile",
+      "device_id": null,
+      "source_refs": [
+        "EVD-LEGACY-B1B4A80DE47E"
+      ],
+      "catalog_status": "legacy_starting_profile_unverified"
+    }
+  ]
+}

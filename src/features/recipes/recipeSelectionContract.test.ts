@@ -62,3 +62,19 @@ describe("Recipe selection reference contract", () => {
     )).toThrow("BREWIQ_RESULT_INPUT_REFERENCE_MISMATCH");
   });
 });
+
+describe("RC1 migration execution guard", () => {
+  it.each(["reference_only", "needs_input"] as const)("blocks %s legacy candidates", (readiness_status) => {
+    expect(() => buildBrewSessionRecipeReference({
+      recipeVersion: {...recipeVersion, readiness_status},
+      deviceId: "hario_v60"
+    })).toThrow("RECIPE_VERSION_NOT_EXECUTION_READY");
+  });
+  it.each(["ready", "ready_with_defaults"] as const)("retains approved %s snapshot path", (readiness_status) => {
+    const r = buildBrewSessionRecipeReference({
+      recipeVersion: {...recipeVersion, readiness_status},
+      deviceId: "hario_v60"
+    });
+    expect(r.plan_snapshot.recipe_version_ref).toBe(recipeVersion.recipe_version_id);
+  });
+});

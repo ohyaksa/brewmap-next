@@ -51,10 +51,10 @@ describe("bean and dripper recipe combinations", () => {
 
   it("filters by origin and dripper without altering the source catalog", () => {
     render(<BeanDripperRecipeCatalog />);
-    expect(screen.getByText("72개 조합 표시")).not.toBeNull();
+    expect(screen.getByText("90개 조합 표시")).not.toBeNull();
     fireEvent.change(screen.getByLabelText("드리퍼"), { target: { value: "hario" } });
-    expect(screen.getByText("24개 조합 표시")).not.toBeNull();
+    expect(screen.getByText("30개 조합 표시")).not.toBeNull();
     fireEvent.change(screen.getByLabelText("산지"), { target: { value: "에티오피아" } });
-    expect(screen.getByText("5개 조합 표시")).not.toBeNull();
+    expect(screen.getByText("8개 조합 표시")).not.toBeNull();
   });
 });

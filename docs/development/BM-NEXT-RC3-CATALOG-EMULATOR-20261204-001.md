@@ -1,0 +1,5 @@
+# BM-NEXT-RC3-CATALOG-EMULATOR-20261204-001
+Local demo-brewmap-next + loopback only; isolated catalog_emulator_runs/{runId} subcollections are test locators, NOT approved production collection paths.
+Adapter connects the existing Mapper/Writer to real Firestore REST transaction client; all reads before writes, create precondition exists:false, bounded transaction payload, read cache. Fixture seed/cleanup separate from candidate write path. No production transport.
+Tests: preview zero writes, 190 creates, actual query with exact field comparison, replay zero creates, SHA-256 catalog backup and restore of queried records into fresh namespace with pinned reference fixtures, tamper rejection, conflict/missing reference zero commits, deny-by-default direct access, non-demo/non-loopback target rejection. Backup is test-only in-memory JSON; not a persisted BrewVault or full production disaster recovery mechanism.
+CI: npm run test:emulator (existing historical and owner tests preserved). No production data/Rules/IAM/deploy/merge.

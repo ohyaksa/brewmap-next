@@ -28,6 +28,44 @@ jobs:
       - name: Verify read-only Firebase Hosting access
         run: firebase hosting:sites:list --project brewmap-next --non-interactive
 
+      # One-off read-only diagnostic for the RC2 historical import PR.
+      # Existing Hosting WIF identity only; no new roles, no document reads or writes.
+      - name: Inspect Firestore connectivity and IAM (read-only)
+        if: github.event.pull_request.number == 87
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, urllib.request, urllib.error
+          project = "brewmap-next"
+          permissions = ["datastore.databases.getMetadata", "datastore.databases.get", "datastore.entities.get", "datastore.entities.list", "datastore.entities.create", "firebaseauth.users.get"]
+          try:
+              token = subprocess.check_output(["gcloud", "auth", "print-access-token", "--quiet"], text=True, stderr=subprocess.DEVNULL).strip()
+          except Exception:
+              print("PREFLIGHT_AUTH=UNAVAILABLE")
+              raise SystemExit(0)
+          def check(url, body=None):
+              request = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(), headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}, method="GET" if body is None else "POST")
+              try:
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      return response.status, json.load(response)
+              except urllib.error.HTTPError as error:
+                  return error.code, {}
+              except Exception:
+                  return 0, {}
+          code, data = check("https://firestore.googleapis.com/v1/projects/"+project+"/databases/(default)")
+          print("PREFLIGHT_DATABASE_HTTP="+str(code))
+          if code==200:
+              print("PREFLIGHT_DATABASE_TYPE="+str(data.get("type","UNKNOWN")))
+              print("PREFLIGHT_DATABASE_LOCATION="+str(data.get("locationId","UNKNOWN")))
+          code, data = check("https://cloudresourcemanager.googleapis.com/v3/projects/"+project+":testIamPermissions", {"permissions":permissions})
+          print("PREFLIGHT_PROJECT_IAM_HTTP="+str(code))
+          if code==200:
+              granted=set(data.get("permissions",[]))
+              for permission in permissions:
+                  print("PREFLIGHT_PERMISSION "+permission+"="+("PRESENT" if permission in granted else "NOT_RETURNED"))
+          print("PREFLIGHT_MODE=HOSTING_IDENTITY_READ_ONLY_NO_DOCUMENT_ACCESS")
+          PY
+
   deploy-preview:
     needs: validate-wif
     if: >-

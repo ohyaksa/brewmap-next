@@ -459,7 +459,7 @@ export function createUserAccountActorBindingAdapter({
     });
   }
 
-  async function resolveOwnerActorInTransaction({ tx, authUid } = {}) {
+  async function resolveOwnerActorInTransaction({ tx, authUid, requirePersonActor = false } = {}) {
     assertFirebaseAuthUidDocumentId(authUid);
     if (typeof tx?.runQuery !== "function" || typeof tx?.getDocument !== "function") {
       throw new TypeError("CALLER_OWNED_FIRESTORE_TRANSACTION_REQUIRED");
@@ -480,7 +480,8 @@ export function createUserAccountActorBindingAdapter({
     // readActor() above verifies the canonical actors/{actor_id} document,
     // exact actor_id/type and the approved persisted status token "active".
     // Expose this proof so HostSession and Timer consumers do not repeat the read.
-    await readActor(tx, identity.actorIdCandidate);
+    const actor = await readActor(tx, identity.actorIdCandidate);
+    if (requirePersonActor === true && actor.actorType !== "person") throw new Error("PERSON_ACTOR_REQUIRED");
 
     return Object.freeze({
       authUid: identity.authUid,

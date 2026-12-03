@@ -1,0 +1,2109 @@
+{
+  "contract_version": "BM-CLEVER-G2-START-0.1.0-review",
+  "status": "REVIEW_ONLY",
+  "write_count": 0,
+  "recipes": [
+    {
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-light",
+      "recipe_name": "에티오피아 예가체프 G2 하이커머셜 · 약배전 · Clever S",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "converted",
+      "device_id": "DEV-CLEVER-DRIPPER-S",
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "light",
+        "roast_is_purchase_fact": false,
+        "device_size": "S",
+        "parent_recipe_id": "BM-REC-CLEVER-OZONE-S",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S5",
+      "source_refs": [
+        "BM-EVD-CLEVER-OZONE-S"
+      ],
+      "current_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-light-V1",
+      "registration_basis": "combined",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-light_medium",
+      "recipe_name": "에티오피아 예가체프 G2 하이커머셜 · 중약배전 · Clever S",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "converted",
+      "device_id": "DEV-CLEVER-DRIPPER-S",
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "light_medium",
+        "roast_is_purchase_fact": false,
+        "device_size": "S",
+        "parent_recipe_id": "BM-REC-CLEVER-OZONE-S",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S5",
+      "source_refs": [
+        "BM-EVD-CLEVER-OZONE-S"
+      ],
+      "current_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-light_medium-V1",
+      "registration_basis": "combined",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-medium",
+      "recipe_name": "에티오피아 예가체프 G2 하이커머셜 · 중배전 · Clever S",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "converted",
+      "device_id": "DEV-CLEVER-DRIPPER-S",
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "medium",
+        "roast_is_purchase_fact": false,
+        "device_size": "S",
+        "parent_recipe_id": "BM-REC-CLEVER-OZONE-S",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S5",
+      "source_refs": [
+        "BM-EVD-CLEVER-OZONE-S"
+      ],
+      "current_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-medium-V1",
+      "registration_basis": "combined",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-medium_dark",
+      "recipe_name": "에티오피아 예가체프 G2 하이커머셜 · 중강배전 · Clever S",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "converted",
+      "device_id": "DEV-CLEVER-DRIPPER-S",
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "medium_dark",
+        "roast_is_purchase_fact": false,
+        "device_size": "S",
+        "parent_recipe_id": "BM-REC-CLEVER-OZONE-S",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S5",
+      "source_refs": [
+        "BM-EVD-CLEVER-OZONE-S"
+      ],
+      "current_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-medium_dark-V1",
+      "registration_basis": "combined",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-dark",
+      "recipe_name": "에티오피아 예가체프 G2 하이커머셜 · 강배전 · Clever S",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "converted",
+      "device_id": "DEV-CLEVER-DRIPPER-S",
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "dark",
+        "roast_is_purchase_fact": false,
+        "device_size": "S",
+        "parent_recipe_id": "BM-REC-CLEVER-OZONE-S",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S5",
+      "source_refs": [
+        "BM-EVD-CLEVER-OZONE-S"
+      ],
+      "current_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-dark-V1",
+      "registration_basis": "combined",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-light",
+      "recipe_name": "에티오피아 예가체프 G2 하이커머셜 · 약배전 · Clever L",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "converted",
+      "device_id": "DEV-CLEVER-DRIPPER-L",
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "light",
+        "roast_is_purchase_fact": false,
+        "device_size": "L",
+        "parent_recipe_id": "BM-REC-CLEVER-SUBTEXT-L",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S5",
+      "source_refs": [
+        "BM-EVD-CLEVER-SUBTEXT-L"
+      ],
+      "current_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-light-V1",
+      "registration_basis": "combined",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-light_medium",
+      "recipe_name": "에티오피아 예가체프 G2 하이커머셜 · 중약배전 · Clever L",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "converted",
+      "device_id": "DEV-CLEVER-DRIPPER-L",
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "light_medium",
+        "roast_is_purchase_fact": false,
+        "device_size": "L",
+        "parent_recipe_id": "BM-REC-CLEVER-SUBTEXT-L",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S5",
+      "source_refs": [
+        "BM-EVD-CLEVER-SUBTEXT-L"
+      ],
+      "current_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-light_medium-V1",
+      "registration_basis": "combined",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-medium",
+      "recipe_name": "에티오피아 예가체프 G2 하이커머셜 · 중배전 · Clever L",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "converted",
+      "device_id": "DEV-CLEVER-DRIPPER-L",
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "medium",
+        "roast_is_purchase_fact": false,
+        "device_size": "L",
+        "parent_recipe_id": "BM-REC-CLEVER-SUBTEXT-L",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S5",
+      "source_refs": [
+        "BM-EVD-CLEVER-SUBTEXT-L"
+      ],
+      "current_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-medium-V1",
+      "registration_basis": "combined",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-medium_dark",
+      "recipe_name": "에티오피아 예가체프 G2 하이커머셜 · 중강배전 · Clever L",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "converted",
+      "device_id": "DEV-CLEVER-DRIPPER-L",
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "medium_dark",
+        "roast_is_purchase_fact": false,
+        "device_size": "L",
+        "parent_recipe_id": "BM-REC-CLEVER-SUBTEXT-L",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S5",
+      "source_refs": [
+        "BM-EVD-CLEVER-SUBTEXT-L"
+      ],
+      "current_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-medium_dark-V1",
+      "registration_basis": "combined",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-dark",
+      "recipe_name": "에티오피아 예가체프 G2 하이커머셜 · 강배전 · Clever L",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "converted",
+      "device_id": "DEV-CLEVER-DRIPPER-L",
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "dark",
+        "roast_is_purchase_fact": false,
+        "device_size": "L",
+        "parent_recipe_id": "BM-REC-CLEVER-SUBTEXT-L",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S5",
+      "source_refs": [
+        "BM-EVD-CLEVER-SUBTEXT-L"
+      ],
+      "current_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-dark-V1",
+      "registration_basis": "combined",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    }
+  ],
+  "recipe_versions": [
+    {
+      "recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-light-V1",
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-light",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "light",
+        "roast_is_purchase_fact": false,
+        "device_size": "S",
+        "parent_recipe_id": "BM-REC-CLEVER-OZONE-S",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 15,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 15,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "parent dose retained"
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 250,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 240,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "legacy bean ratio × dose, rounded 0.1g"
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": 95,
+            "status": "source_reported",
+            "unit": "°C",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 95,
+            "status": "calculated",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "hypothetical roast temperature + bounded legacy bean offset"
+          }
+        },
+        "grind": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "BM-D",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 18,
+            "status": "calculated",
+            "unit": "BM-D",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "experimental roast start point, not particle size measurement"
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "contact water / dose"
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 195,
+            "status": "calculated",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "review scenario release reference + assumed drawdown"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 0,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "scenario assumes no bypass"
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "parent_recipe_version_id": "BM-REC-CLEVER-OZONE-S-V1",
+        "derivation_policy": "BM-CLEVER-G2-START-0.1.0-review",
+        "legacy_bean_profile_id": "yirgacheffe",
+        "legacy_roast_scope": "G1 reference only; G2 seller roast unknown",
+        "legacy_bean_temperature_c": 95,
+        "legacy_bean_ratio": 16,
+        "legacy_tasting_notes": [],
+        "water_coffee_order": "coffee_first",
+        "source_timer_origin": "water_pour_start",
+        "release_reference_s": 135,
+        "immersion_scenario_s": 135,
+        "drawdown_scenario_s": 60,
+        "scenario_time_basis": "contact duration assumption; parent timer origin not necessarily equivalent",
+        "source_url": "https://ozonecoffee.co.uk/pages/brew-guide-clever-dripper",
+        "not_validated": true,
+        "reference_g1_recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe-S-light-V1",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "vendor_product_policy": "BM-NEXT-GDERO-DEFAULT-20261204-001@1.1.0"
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    },
+    {
+      "recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-light_medium-V1",
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-light_medium",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "light_medium",
+        "roast_is_purchase_fact": false,
+        "device_size": "S",
+        "parent_recipe_id": "BM-REC-CLEVER-OZONE-S",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 15,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 15,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "parent dose retained"
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 250,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 240,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "legacy bean ratio × dose, rounded 0.1g"
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": 95,
+            "status": "source_reported",
+            "unit": "°C",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 93,
+            "status": "calculated",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "hypothetical roast temperature + bounded legacy bean offset"
+          }
+        },
+        "grind": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "BM-D",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 19,
+            "status": "calculated",
+            "unit": "BM-D",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "experimental roast start point, not particle size measurement"
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "contact water / dose"
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 195,
+            "status": "calculated",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "review scenario release reference + assumed drawdown"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 0,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "scenario assumes no bypass"
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "parent_recipe_version_id": "BM-REC-CLEVER-OZONE-S-V1",
+        "derivation_policy": "BM-CLEVER-G2-START-0.1.0-review",
+        "legacy_bean_profile_id": "yirgacheffe",
+        "legacy_roast_scope": "G1 reference only; G2 seller roast unknown",
+        "legacy_bean_temperature_c": 95,
+        "legacy_bean_ratio": 16,
+        "legacy_tasting_notes": [],
+        "water_coffee_order": "coffee_first",
+        "source_timer_origin": "water_pour_start",
+        "release_reference_s": 135,
+        "immersion_scenario_s": 135,
+        "drawdown_scenario_s": 60,
+        "scenario_time_basis": "contact duration assumption; parent timer origin not necessarily equivalent",
+        "source_url": "https://ozonecoffee.co.uk/pages/brew-guide-clever-dripper",
+        "not_validated": true,
+        "reference_g1_recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe-S-light_medium-V1",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "vendor_product_policy": "BM-NEXT-GDERO-DEFAULT-20261204-001@1.1.0"
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    },
+    {
+      "recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-medium-V1",
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-medium",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "medium",
+        "roast_is_purchase_fact": false,
+        "device_size": "S",
+        "parent_recipe_id": "BM-REC-CLEVER-OZONE-S",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 15,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 15,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "parent dose retained"
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 250,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 240,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "legacy bean ratio × dose, rounded 0.1g"
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": 95,
+            "status": "source_reported",
+            "unit": "°C",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 91,
+            "status": "calculated",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "hypothetical roast temperature + bounded legacy bean offset"
+          }
+        },
+        "grind": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "BM-D",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 20,
+            "status": "calculated",
+            "unit": "BM-D",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "experimental roast start point, not particle size measurement"
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "contact water / dose"
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 195,
+            "status": "calculated",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "review scenario release reference + assumed drawdown"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 0,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "scenario assumes no bypass"
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "parent_recipe_version_id": "BM-REC-CLEVER-OZONE-S-V1",
+        "derivation_policy": "BM-CLEVER-G2-START-0.1.0-review",
+        "legacy_bean_profile_id": "yirgacheffe",
+        "legacy_roast_scope": "G1 reference only; G2 seller roast unknown",
+        "legacy_bean_temperature_c": 95,
+        "legacy_bean_ratio": 16,
+        "legacy_tasting_notes": [],
+        "water_coffee_order": "coffee_first",
+        "source_timer_origin": "water_pour_start",
+        "release_reference_s": 135,
+        "immersion_scenario_s": 135,
+        "drawdown_scenario_s": 60,
+        "scenario_time_basis": "contact duration assumption; parent timer origin not necessarily equivalent",
+        "source_url": "https://ozonecoffee.co.uk/pages/brew-guide-clever-dripper",
+        "not_validated": true,
+        "reference_g1_recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe-S-medium-V1",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "vendor_product_policy": "BM-NEXT-GDERO-DEFAULT-20261204-001@1.1.0"
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    },
+    {
+      "recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-medium_dark-V1",
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-medium_dark",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "medium_dark",
+        "roast_is_purchase_fact": false,
+        "device_size": "S",
+        "parent_recipe_id": "BM-REC-CLEVER-OZONE-S",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 15,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 15,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "parent dose retained"
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 250,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 240,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "legacy bean ratio × dose, rounded 0.1g"
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": 95,
+            "status": "source_reported",
+            "unit": "°C",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 89,
+            "status": "calculated",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "hypothetical roast temperature + bounded legacy bean offset"
+          }
+        },
+        "grind": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "BM-D",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 21,
+            "status": "calculated",
+            "unit": "BM-D",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "experimental roast start point, not particle size measurement"
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "contact water / dose"
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 195,
+            "status": "calculated",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "review scenario release reference + assumed drawdown"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 0,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "scenario assumes no bypass"
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "parent_recipe_version_id": "BM-REC-CLEVER-OZONE-S-V1",
+        "derivation_policy": "BM-CLEVER-G2-START-0.1.0-review",
+        "legacy_bean_profile_id": "yirgacheffe",
+        "legacy_roast_scope": "G1 reference only; G2 seller roast unknown",
+        "legacy_bean_temperature_c": 95,
+        "legacy_bean_ratio": 16,
+        "legacy_tasting_notes": [],
+        "water_coffee_order": "coffee_first",
+        "source_timer_origin": "water_pour_start",
+        "release_reference_s": 135,
+        "immersion_scenario_s": 135,
+        "drawdown_scenario_s": 60,
+        "scenario_time_basis": "contact duration assumption; parent timer origin not necessarily equivalent",
+        "source_url": "https://ozonecoffee.co.uk/pages/brew-guide-clever-dripper",
+        "not_validated": true,
+        "reference_g1_recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe-S-medium_dark-V1",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "vendor_product_policy": "BM-NEXT-GDERO-DEFAULT-20261204-001@1.1.0"
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    },
+    {
+      "recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-dark-V1",
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-S-dark",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "dark",
+        "roast_is_purchase_fact": false,
+        "device_size": "S",
+        "parent_recipe_id": "BM-REC-CLEVER-OZONE-S",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 15,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 15,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "parent dose retained"
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 250,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 240,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "legacy bean ratio × dose, rounded 0.1g"
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": 95,
+            "status": "source_reported",
+            "unit": "°C",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 87,
+            "status": "calculated",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "hypothetical roast temperature + bounded legacy bean offset"
+          }
+        },
+        "grind": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "BM-D",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 22,
+            "status": "calculated",
+            "unit": "BM-D",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "experimental roast start point, not particle size measurement"
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "contact water / dose"
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 195,
+            "status": "calculated",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "review scenario release reference + assumed drawdown"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 0,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "scenario assumes no bypass"
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "parent_recipe_version_id": "BM-REC-CLEVER-OZONE-S-V1",
+        "derivation_policy": "BM-CLEVER-G2-START-0.1.0-review",
+        "legacy_bean_profile_id": "yirgacheffe",
+        "legacy_roast_scope": "G1 reference only; G2 seller roast unknown",
+        "legacy_bean_temperature_c": 95,
+        "legacy_bean_ratio": 16,
+        "legacy_tasting_notes": [],
+        "water_coffee_order": "coffee_first",
+        "source_timer_origin": "water_pour_start",
+        "release_reference_s": 135,
+        "immersion_scenario_s": 135,
+        "drawdown_scenario_s": 60,
+        "scenario_time_basis": "contact duration assumption; parent timer origin not necessarily equivalent",
+        "source_url": "https://ozonecoffee.co.uk/pages/brew-guide-clever-dripper",
+        "not_validated": true,
+        "reference_g1_recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe-S-dark-V1",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "vendor_product_policy": "BM-NEXT-GDERO-DEFAULT-20261204-001@1.1.0"
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    },
+    {
+      "recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-light-V1",
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-light",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "light",
+        "roast_is_purchase_fact": false,
+        "device_size": "L",
+        "parent_recipe_id": "BM-REC-CLEVER-SUBTEXT-L",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 16,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "parent dose retained"
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 240,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 256,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "legacy bean ratio × dose, rounded 0.1g"
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "°C",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 95,
+            "status": "calculated",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "hypothetical roast temperature + bounded legacy bean offset"
+          }
+        },
+        "grind": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "BM-D",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 18,
+            "status": "calculated",
+            "unit": "BM-D",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "experimental roast start point, not particle size measurement"
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "contact water / dose"
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 195,
+            "status": "calculated",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "review scenario release reference + assumed drawdown"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 0,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "scenario assumes no bypass"
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "parent_recipe_version_id": "BM-REC-CLEVER-SUBTEXT-L-V1",
+        "derivation_policy": "BM-CLEVER-G2-START-0.1.0-review",
+        "legacy_bean_profile_id": "yirgacheffe",
+        "legacy_roast_scope": "G1 reference only; G2 seller roast unknown",
+        "legacy_bean_temperature_c": 95,
+        "legacy_bean_ratio": 16,
+        "legacy_tasting_notes": [],
+        "water_coffee_order": "water_first",
+        "source_timer_origin": "not_stated",
+        "release_reference_s": 120,
+        "immersion_scenario_s": 120,
+        "drawdown_scenario_s": 75,
+        "scenario_time_basis": "contact duration assumption; parent timer origin not necessarily equivalent",
+        "source_url": "https://www.subtext.coffee/en-us/pages/clever-dripper-brew-guide",
+        "not_validated": true,
+        "reference_g1_recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe-L-light-V1",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "vendor_product_policy": "BM-NEXT-GDERO-DEFAULT-20261204-001@1.1.0"
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    },
+    {
+      "recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-light_medium-V1",
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-light_medium",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "light_medium",
+        "roast_is_purchase_fact": false,
+        "device_size": "L",
+        "parent_recipe_id": "BM-REC-CLEVER-SUBTEXT-L",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 16,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "parent dose retained"
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 240,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 256,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "legacy bean ratio × dose, rounded 0.1g"
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "°C",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 93,
+            "status": "calculated",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "hypothetical roast temperature + bounded legacy bean offset"
+          }
+        },
+        "grind": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "BM-D",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 19,
+            "status": "calculated",
+            "unit": "BM-D",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "experimental roast start point, not particle size measurement"
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "contact water / dose"
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 195,
+            "status": "calculated",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "review scenario release reference + assumed drawdown"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 0,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "scenario assumes no bypass"
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "parent_recipe_version_id": "BM-REC-CLEVER-SUBTEXT-L-V1",
+        "derivation_policy": "BM-CLEVER-G2-START-0.1.0-review",
+        "legacy_bean_profile_id": "yirgacheffe",
+        "legacy_roast_scope": "G1 reference only; G2 seller roast unknown",
+        "legacy_bean_temperature_c": 95,
+        "legacy_bean_ratio": 16,
+        "legacy_tasting_notes": [],
+        "water_coffee_order": "water_first",
+        "source_timer_origin": "not_stated",
+        "release_reference_s": 120,
+        "immersion_scenario_s": 120,
+        "drawdown_scenario_s": 75,
+        "scenario_time_basis": "contact duration assumption; parent timer origin not necessarily equivalent",
+        "source_url": "https://www.subtext.coffee/en-us/pages/clever-dripper-brew-guide",
+        "not_validated": true,
+        "reference_g1_recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe-L-light_medium-V1",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "vendor_product_policy": "BM-NEXT-GDERO-DEFAULT-20261204-001@1.1.0"
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    },
+    {
+      "recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-medium-V1",
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-medium",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "medium",
+        "roast_is_purchase_fact": false,
+        "device_size": "L",
+        "parent_recipe_id": "BM-REC-CLEVER-SUBTEXT-L",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 16,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "parent dose retained"
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 240,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 256,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "legacy bean ratio × dose, rounded 0.1g"
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "°C",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 91,
+            "status": "calculated",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "hypothetical roast temperature + bounded legacy bean offset"
+          }
+        },
+        "grind": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "BM-D",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 20,
+            "status": "calculated",
+            "unit": "BM-D",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "experimental roast start point, not particle size measurement"
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "contact water / dose"
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 195,
+            "status": "calculated",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "review scenario release reference + assumed drawdown"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 0,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "scenario assumes no bypass"
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "parent_recipe_version_id": "BM-REC-CLEVER-SUBTEXT-L-V1",
+        "derivation_policy": "BM-CLEVER-G2-START-0.1.0-review",
+        "legacy_bean_profile_id": "yirgacheffe",
+        "legacy_roast_scope": "G1 reference only; G2 seller roast unknown",
+        "legacy_bean_temperature_c": 95,
+        "legacy_bean_ratio": 16,
+        "legacy_tasting_notes": [],
+        "water_coffee_order": "water_first",
+        "source_timer_origin": "not_stated",
+        "release_reference_s": 120,
+        "immersion_scenario_s": 120,
+        "drawdown_scenario_s": 75,
+        "scenario_time_basis": "contact duration assumption; parent timer origin not necessarily equivalent",
+        "source_url": "https://www.subtext.coffee/en-us/pages/clever-dripper-brew-guide",
+        "not_validated": true,
+        "reference_g1_recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe-L-medium-V1",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "vendor_product_policy": "BM-NEXT-GDERO-DEFAULT-20261204-001@1.1.0"
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    },
+    {
+      "recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-medium_dark-V1",
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-medium_dark",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "medium_dark",
+        "roast_is_purchase_fact": false,
+        "device_size": "L",
+        "parent_recipe_id": "BM-REC-CLEVER-SUBTEXT-L",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 16,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "parent dose retained"
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 240,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 256,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "legacy bean ratio × dose, rounded 0.1g"
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "°C",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 89,
+            "status": "calculated",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "hypothetical roast temperature + bounded legacy bean offset"
+          }
+        },
+        "grind": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "BM-D",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 21,
+            "status": "calculated",
+            "unit": "BM-D",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "experimental roast start point, not particle size measurement"
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "contact water / dose"
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 195,
+            "status": "calculated",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "review scenario release reference + assumed drawdown"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 0,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "scenario assumes no bypass"
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "parent_recipe_version_id": "BM-REC-CLEVER-SUBTEXT-L-V1",
+        "derivation_policy": "BM-CLEVER-G2-START-0.1.0-review",
+        "legacy_bean_profile_id": "yirgacheffe",
+        "legacy_roast_scope": "G1 reference only; G2 seller roast unknown",
+        "legacy_bean_temperature_c": 95,
+        "legacy_bean_ratio": 16,
+        "legacy_tasting_notes": [],
+        "water_coffee_order": "water_first",
+        "source_timer_origin": "not_stated",
+        "release_reference_s": 120,
+        "immersion_scenario_s": 120,
+        "drawdown_scenario_s": 75,
+        "scenario_time_basis": "contact duration assumption; parent timer origin not necessarily equivalent",
+        "source_url": "https://www.subtext.coffee/en-us/pages/clever-dripper-brew-guide",
+        "not_validated": true,
+        "reference_g1_recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe-L-medium_dark-V1",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "vendor_product_policy": "BM-NEXT-GDERO-DEFAULT-20261204-001@1.1.0"
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    },
+    {
+      "recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-dark-V1",
+      "recipe_id": "BM-REC-CLEVER-DERIVED-yirgacheffe_g2-L-dark",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "legacy_bean_profile_id": "yirgacheffe",
+        "bean_identity_status": "separate_catalog_reference",
+        "roast_scenario": "dark",
+        "roast_is_purchase_fact": false,
+        "device_size": "L",
+        "parent_recipe_id": "BM-REC-CLEVER-SUBTEXT-L",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "legacy_reference_is_same_bean": false
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 16,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "parent dose retained"
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 240,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 256,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "legacy bean ratio × dose, rounded 0.1g"
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "°C",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 87,
+            "status": "calculated",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "hypothetical roast temperature + bounded legacy bean offset"
+          }
+        },
+        "grind": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "BM-D",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 22,
+            "status": "calculated",
+            "unit": "BM-D",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "experimental roast start point, not particle size measurement"
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "contact water / dose"
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 195,
+            "status": "calculated",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "review scenario release reference + assumed drawdown"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": 0,
+            "status": "calculated",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [],
+            "derivation": "scenario assumes no bypass"
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "parent_recipe_version_id": "BM-REC-CLEVER-SUBTEXT-L-V1",
+        "derivation_policy": "BM-CLEVER-G2-START-0.1.0-review",
+        "legacy_bean_profile_id": "yirgacheffe",
+        "legacy_roast_scope": "G1 reference only; G2 seller roast unknown",
+        "legacy_bean_temperature_c": 95,
+        "legacy_bean_ratio": 16,
+        "legacy_tasting_notes": [],
+        "water_coffee_order": "water_first",
+        "source_timer_origin": "not_stated",
+        "release_reference_s": 120,
+        "immersion_scenario_s": 120,
+        "drawdown_scenario_s": 75,
+        "scenario_time_basis": "contact duration assumption; parent timer origin not necessarily equivalent",
+        "source_url": "https://www.subtext.coffee/en-us/pages/clever-dripper-brew-guide",
+        "not_validated": true,
+        "reference_g1_recipe_version_id": "BM-REC-CLEVER-DERIVED-yirgacheffe-L-dark-V1",
+        "active_bean_profile_id": "yirgacheffe_g2",
+        "vendor_product_policy": "BM-NEXT-GDERO-DEFAULT-20261204-001@1.1.0"
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    }
+  ]
+}
