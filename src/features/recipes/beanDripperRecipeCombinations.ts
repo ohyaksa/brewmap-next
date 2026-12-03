@@ -172,7 +172,7 @@ function createCandidate(beanProfileId: string, bean: BeanProfile, dripperId: Dr
       "이 레시피는 v1.655의 일반 시작값을 조합한 후보이며 해당 BeanMaster·LOT로 실측 검증된 레시피가 아닙니다.",
       "산지·품종·배전도는 레거시 원두 프로필의 권장 범위입니다. 실제 구매 RoastBatch의 배전도와 일치하는지 확인해야 합니다.",
       "단계별 물량은 제조사 원본 푸어 일정의 누적 비율을 보존해 목표 비율에 맞춘 계산값입니다. 원본 일정의 수치와 구분합니다.",
-      "정식 DB 등록은 BeanMaster ID, canonical Device ID, Source/SourceEvidence ID 및 Source Grade 사전 연결 후 진행합니다."
+      "정식 DB 등록은 BeanMaster ID crosswalk, Device Master seed 등록, Source/SourceEvidence ID 및 승인된 Source Grade 사전 연결 후 진행합니다."
     ]
   };
 }
