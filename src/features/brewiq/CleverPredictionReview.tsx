@@ -28,7 +28,7 @@ function Selection({item,draft}:{item:NonNullable<ReturnType<typeof findCleverDe
   const r=predictCleverScenario(x),t=cleverTasteTendencies(x,base);setResult(r);setTaste(t);
  }catch(e){setError(e instanceof Error?e.message:"계산 불가");}};
  return <section className="data-panel">
-  <h3>{item.recipe.recipe_name}</h3>{preferredVendorBean(item.recipe.applicability_scope.legacy_bean_profile_id)&&<p>우선 적용 상품: {preferredVendorBean(item.recipe.applicability_scope.legacy_bean_profile_id)?.productName} · 커피그대로. 기존 프로필 시작값을 참조하며 판매사 배전도 및 상품별 예측 보정은 미확인입니다.</p>}
+  <h3>{item.recipe.recipe_name}</h3>{preferredVendorBean(("active_bean_profile_id" in item.recipe.applicability_scope?item.recipe.applicability_scope.active_bean_profile_id:item.recipe.applicability_scope.legacy_bean_profile_id))&&<p>우선 적용 상품: {preferredVendorBean(("active_bean_profile_id" in item.recipe.applicability_scope?item.recipe.applicability_scope.active_bean_profile_id:item.recipe.applicability_scope.legacy_bean_profile_id))?.productName} · 커피그대로. 기존 프로필 시작값을 참조하며 판매사 배전도 및 상품별 예측 보정은 미확인입니다.</p>}
   <p className="form-guidance">출처: {item.version.data_provenance.parent_recipe_version_id} · 가정 배전도(구매 배전도 아님) · {item.version.data_provenance.water_coffee_order==="water_first"?"물 먼저":"원두 먼저"} · 원본 타이머와 실제 접촉시간은 다를 수 있습니다.</p>
   {draft?.source.kind==="catalog_reference"&&<p>처음 전달된 참고 레시피: {draft.source.name} · 현재 선택 조건과 구분</p>}
   <div className="form-grid two">{(Object.keys(labels) as (keyof Fields)[]).map(k=><label key={k}>{labels[k]}<input inputMode="decimal" value={input[k]} onChange={e=>change(k,e.target.value)}/></label>)}</div>
@@ -47,7 +47,7 @@ function Selection({item,draft}:{item:NonNullable<ReturnType<typeof findCleverDe
    <div><small>총 용출률 (잔류액 포함)</small><strong>{result.central.totalDissolvedEyPercent.toFixed(2)}%</strong></div>
    <div><small>물 회수율 (희석 전)</small><strong>{result.central.waterRecoveryPercent.toFixed(1)}%</strong></div></div>
    <p className="form-guidance">범위는 계수 민감도 시나리오이며 통계 신뢰구간이 아닙니다. 컵 기준 EY=TDS×최종 추출액량/원두량. 총 용출률은 잔류액 속 고형분까지 포함하여 별도로 표시합니다.</p>
-   <h3>예상 맛의 변화 방향 (정성 가설)</h3><p>{taste.strength}</p><ul><li>산미: {taste.acidity}</li><li>단맛: {taste.sweetness}</li><li>쓴맛: {taste.bitterness}</li><li>바디: {taste.body}</li></ul><p>원두 참고 향미: {item.version.data_provenance.legacy_tasting_notes.join(" / ")} (실제 로트의 평가 아님)</p>
+   <h3>예상 맛의 변화 방향 (정성 가설)</h3><p>{taste.strength}</p><ul><li>산미: {taste.acidity}</li><li>단맛: {taste.sweetness}</li><li>쓴맛: {taste.bitterness}</li><li>바디: {taste.body}</li></ul><p>원두 참고 향미: {item.version.data_provenance.legacy_tasting_notes.join(" / ")||"미확인"} (실제 로트의 평가 아님)</p>
   </section>}
   <details className="form-guidance"><summary>연구 모델의 가정과 근거</summary><p>평형 용출률 약 21% 참고. 가정: 기준 속도 {CLEVER_MODEL.baseRatePerS}/s, 온도 Q10 {CLEVER_MODEL.temperatureQ10}, D 한 단계 감쇠계수 {CLEVER_MODEL.dStepRate}, 배수시간 가중치 {CLEVER_MODEL.drawdownWeight}, 잔류 용액 {CLEVER_MODEL.retainedSolutionGPerG}g/g. 배전도 속도 배수 0.85~1.15. 속도 ±25%, 잔류액 2~3g/g 민감도. 균질 용액 가정이며 별도 여과층 이동/막힘/열손실은 검증하지 않았습니다.</p><p><a href="https://doi.org/10.1038/s41598-021-85787-1" target="_blank" rel="noreferrer">침지식 평형 및 질량수지 연구</a> · <a href="https://doi.org/10.1038/s41598-024-69867-6" target="_blank" rel="noreferrer">침지식 관능 연구</a></p></details>
   <p className="form-guidance">BrewSession 저장, BrewMotion 실행, 실제 평가 및 운영 예측으로 자동 등록하지 않습니다.</p>
@@ -55,7 +55,7 @@ function Selection({item,draft}:{item:NonNullable<ReturnType<typeof findCleverDe
 }
 export default function CleverPredictionReview({draft}:{draft?:AnalysisDraft|null}){
  const incoming=draft?.source.kind==="catalog_reference"?cleverDerivedById(draft.source.candidateId):null;
- const [bean,setBean]=useState(incoming?.recipe.applicability_scope.legacy_bean_profile_id??"ethiopia_koke_honey");
+ const [bean,setBean]=useState((incoming?("active_bean_profile_id" in incoming.recipe.applicability_scope?incoming.recipe.applicability_scope.active_bean_profile_id:incoming.recipe.applicability_scope.legacy_bean_profile_id):"ethiopia_koke_honey"));
  const [size,setSize]=useState<CleverSize>((incoming?.recipe.applicability_scope.device_size as CleverSize)??"S");
  const [roast,setRoast]=useState<RoastScenario>((incoming?.recipe.applicability_scope.roast_scenario as RoastScenario)??"light_medium");
  const item=useMemo(()=>findCleverDerived(bean,size,roast),[bean,size,roast]);
