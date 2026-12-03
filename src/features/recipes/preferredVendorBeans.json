@@ -1,6 +1,6 @@
 {
   "policy_id": "BM-NEXT-GDERO-DEFAULT-20261204-001",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "status": "user_approved_preferred_reference",
   "source": {
     "notion_page_id": "42ae5a4c-ed89-8165-b4d4-fd3111d4f122",
@@ -66,18 +66,18 @@
       "recipeBasis": "legacy_starting_point_only"
     },
     {
-      "legacyProfileId": "yirgacheffe",
+      "legacyProfileId": "yirgacheffe_g2",
       "sourceCode": "S08",
       "vendor": "커피그대로",
       "productName": "에티오피아 예가체프 G2 하이커머셜",
       "region": "Ethiopia Yirgacheffe",
       "variety": "Heirloom",
       "process": "Washed",
-      "relation": "preferred_product_reference",
+      "relation": "separate_grade_reference",
       "sameBeanMasterConfirmed": false,
       "lotVerified": false,
       "sellerRoastLevel": null,
-      "recipeBasis": "legacy_starting_point_only"
+      "recipeBasis": "yirgacheffe_G1_starting_point_only"
     },
     {
       "legacyProfileId": "ethiopia_koke_honey",
@@ -139,5 +139,13 @@
       "productName": "에티오피아 아리차 내추럴 예가체프 G1 스페셜티",
       "reason": "no exact matching legacy profile"
     }
-  ]
+  ],
+  "supersedes": "1.0.0",
+  "gradeSeparation": {
+    "G1": "yirgacheffe",
+    "G2": "yirgacheffe_g2",
+    "G2SearchKey": "catalog:gdero_yirgacheffe_g2",
+    "sameBeanMasterConfirmed": false,
+    "automaticHistoryRelink": false
+  }
 }
