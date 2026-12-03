@@ -1,4 +1,5 @@
 import {useState} from "react";
+import {preferredComponentLabel} from "./preferredVendorBeans";
 import {buildRecommendationAnalysis,referenceContactWater,searchWater,type TransferReference} from "./recommendationAnalysis";
 import type {AnalysisDraft,RecommendationReference} from "../brewiq/analysisDraft";
 const basisLabel:Record<string,string>={legacy_reference_water_not_verified_contact:"레거시 원본 안내값 (접촉수 확인 필요)",derived_reference_calculated:"파생 계산값 (실측 아님)",saved_plan_reference:"저장 계획",reported_measured:"과거 보고 실측",recorded:"과거 기록",recorded_unverified:"실측 미확인",reported_measured_provisional:"잠정 실측",reported_measured_conflict:"측정 충돌",not_recorded:"미기록",planned:"계획"};
@@ -16,7 +17,7 @@ export default function RecommendationTransfer({reference:r,onAnalyze,onCancel}:
   <p>원본 원두량 {r.originalDoseG}g · 원본 물량 {r.originalWater.value===null?"미기록":String(r.originalWater.value)+" "+(r.originalWater.unit??"단위 미확인")} ({basisLabel[r.originalWater.basis]??r.originalWater.basis})</p>
   <p>{r.originalConditionsNote}</p>
   <p>원본 원두 구성: {r.originalBeanScope==="general_applicable"?"일반 적용 참고":r.originalComponents.map(x=>x.beanKey+" "+x.ratioBp/100+"%").join(" / ")}</p>
-  <p>새 분석 원두 구성: {r.selectedComponents.map(x=>x.beanKey+" "+x.ratioBp/100+"%").join(" / ")}</p>
+  <p>새 분석 원두 구성: {r.selectedComponents.map(x=>preferredComponentLabel(x.beanKey)+" "+x.ratioBp/100+"%").join(" / ")}</p>
   <p className="form-guidance">새 분석에는 검색에서 선택한 원두 구성을 사용합니다. 후보의 원두 구성과 다를 수 있습니다. 물량을 선택하거나 직접 입력하세요. 과거 물량의 mL를 g으로 환산하지 않습니다.</p>
   <div className="form-actions">
    <button type="button" className="secondary-action" disabled={originalWater===null} onClick={applyReference}>후보의 원두량·물량 사용</button>
