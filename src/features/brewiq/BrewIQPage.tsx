@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { previewExtractionMassBalance } from "./brewiqRuntime";
 import type {AnalysisDraft} from "./analysisDraft";
 import CleverPredictionReview from "./CleverPredictionReview";
+import {preferredComponentLabel} from "../recipes/preferredVendorBeans";
 import FullPlanEditor,{type PlanDetails} from "./FullPlanEditor";
 import {buildFullPlanReview,currentRatio,ratioWater,RATIO_PRESETS,decimal,type PlanReview} from "./fullPlanReview";
 
@@ -63,7 +64,7 @@ function StandardBrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
    <span>질량수지·실측값·모델 예측값을 구분합니다. 검증된 예측 모델이 연결되기 전에는 EY/TDS 예측 수치를 만들지 않습니다.</span>
   </div>
   {draft&&<section className="data-panel"><h3>전달된 레시피 조건</h3><p>{draft.source.kind==="saved_recipe"?draft.source.name+" · v"+draft.source.versionNo:draft.source.kind==="catalog_reference"?draft.source.name+" · 참고용":draft.source.kind==="recommendation_reference"?draft.source.reference.name+" · 추천 참고용":"일회성 Manual Recipe"}</p><p>바이패스 {draft.bypassWaterG===null?"미입력":draft.bypassWaterG+"g"} · 온도 {draft.waterTempC===null?"미입력":draft.waterTempC+"°C"} · 시간 {draft.brewTimeSeconds===null?"미입력":draft.brewTimeSeconds+"초"}</p><p>그라인더 {draft.grinderSetting??"미입력"} {draft.grinderScale??""}</p><p className="form-guidance">접촉수량만 질량수지 입력으로 사용합니다. 바이패스와 기타 조건은 별도 보존하며 저장 또는 실행 승인하지 않습니다. 아래 입력을 변경하면 새 분석이 필요합니다.</p></section>}
-  {reference&&<section className="data-panel"><h3>추천 출처 및 새 분석 조건</h3><p>추천 시 BRI {reference.bri.toFixed(1)} · 유사도 {reference.similarity.toFixed(1)}% · {reference.rankingPolicy}</p><p>원본: {reference.originalDoseG}g / {reference.originalWater.value===null?"물량 미기록":reference.originalWater.value+" "+(reference.originalWater.unit??"단위 미확인")} ({reference.originalWater.basis})</p><p>원본 원두 구성: {reference.originalBeanScope==="general_applicable"?"일반 적용 참고":reference.originalComponents.map(c=>c.beanKey+" "+c.ratioBp/100+"%").join(" / ")}</p><p>새 분석 원두 구성: {reference.selectedComponents.map(c=>c.beanKey+" "+c.ratioBp/100+"%").join(" / ")}</p><p>장비 계열: {reference.deviceFamily} · 실제 모델 미확정</p><p>{reference.originalConditionsNote}</p><p className="form-guidance">새 조건으로 분석합니다. 원본 추천점수는 당시 검색의 근거이며 수정 후 품질을 보장하지 않습니다. 이전 실측·평가·단계는 복사하지 않습니다.</p></section>}
+  {reference&&<section className="data-panel"><h3>추천 출처 및 새 분석 조건</h3><p>추천 시 BRI {reference.bri.toFixed(1)} · 유사도 {reference.similarity.toFixed(1)}% · {reference.rankingPolicy}</p><p>원본: {reference.originalDoseG}g / {reference.originalWater.value===null?"물량 미기록":reference.originalWater.value+" "+(reference.originalWater.unit??"단위 미확인")} ({reference.originalWater.basis})</p><p>원본 원두 구성: {reference.originalBeanScope==="general_applicable"?"일반 적용 참고":reference.originalComponents.map(c=>c.beanKey+" "+c.ratioBp/100+"%").join(" / ")}</p><p>새 분석 원두 구성: {reference.selectedComponents.map(c=>preferredComponentLabel(c.beanKey)+" "+c.ratioBp/100+"%").join(" / ")}</p><p>장비 계열: {reference.deviceFamily} · 실제 모델 미확정</p><p>{reference.originalConditionsNote}</p><p className="form-guidance">새 조건으로 분석합니다. 원본 추천점수는 당시 검색의 근거이며 수정 후 품질을 보장하지 않습니다. 이전 실측·평가·단계는 복사하지 않습니다.</p></section>}
   <section className="data-panel">
    <div className="panel-heading"><div><p className="eyebrow">EXTRACTION INPUT</p><h2>추출 질량수지 분석</h2></div><span className="count-pill">비저장 분석</span></div>
    <form className="entry-form" onSubmit={calculate}>
