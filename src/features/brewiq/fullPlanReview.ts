@@ -35,7 +35,7 @@ export type GrindReview=Readonly<{choice:GrinderChoice;nativeSetting:string|null
 export function reviewGrind(choice:GrinderChoice,setting:string,method:BrewMethod,legacyScale:string|null=null):GrindReview{
  const raw=setting.trim();
  if(!GRINDER_CHOICES.some(x=>x.id===choice))throw Error("그라인더 종류를 확인해 주세요.");
- if(choice==="unselected"||!raw)return Object.freeze({choice,nativeSetting:raw||null,nativeScale:choice==="unselected"?legacyScale:choice,rawD:null,standardD:null,profileVersion:null,basis:"unconfirmed"});
+ if(choice==="unselected"||!raw)return Object.freeze({choice,nativeSetting:raw||null,nativeScale:choice==="unselected"?legacyScale:choice==="standard_d"?null:choice,rawD:null,standardD:null,profileVersion:null,basis:"unconfirmed"});
  const n=decimal(raw);if(n===null)throw Error("그라인더 눈금은 숫자로 입력해 주세요.");
  let d:number|null=null,basis:GrindReview["basis"]="user_convention",profile:string|null="BM-D-20261203-review";
  if(choice==="standard_d"){if(Number.isInteger(n)&&n>=1&&n<=40)d=n;basis="direct_standard";profile=null;}
@@ -44,7 +44,7 @@ export function reviewGrind(choice:GrinderChoice,setting:string,method:BrewMetho
  if(choice==="c40_mk4_standard"){d=interpolate(n,C40);basis="public_starting_point";}
  if(choice==="c3_classic"){d=interpolate(n,C3);basis="public_starting_point";}
  if(d===null||d<1||d>40)throw Error("선택한 모델·추출 방식의 지원 눈금 범위를 확인해 주세요. 범위 밖은 환산하지 않습니다.");
- return Object.freeze({choice,nativeSetting:raw,nativeScale:choice,rawD:d,standardD:Math.floor(d+0.5),profileVersion:profile,basis});
+ return Object.freeze({choice,nativeSetting:choice==="standard_d"?null:raw,nativeScale:choice==="standard_d"?null:choice,rawD:d,standardD:Math.floor(d+0.5),profileVersion:profile,basis});
 }
 export type StageInput={amountG:string;pourS:string;waitS:string};
 export type ReviewedStage=Readonly<{sequence:number;addedG:number;cumulativeG:number;pourS:number;waitS:number;startS:number;pourEndS:number;endS:number}>;
@@ -54,6 +54,7 @@ function tenths(v:string,label:string,zeroAllowed=false){
  return Math.round(n*10);
 }
 export function reviewStages(input:readonly StageInput[],contactWaterG:number,plannedTimeS:number|null,method:BrewMethod){
+ if(!Number.isFinite(contactWaterG)||contactWaterG<=0||(plannedTimeS!==null&&(!Number.isFinite(plannedTimeS)||plannedTimeS<0)))throw Error("접촉수량과 전체 추출시간을 확인해 주세요.");
  if(input.length===0)return {stages:Object.freeze([]) as readonly ReviewedStage[],stageStatus:"not_entered" as const,stageTimeS:null,unallocatedTimeS:null};
  if(method!=="POUR_OVER")throw Error("현재 분할 주입 계획은 푸어오버만 지원합니다.");
  if(input.length>30)throw Error("분할 주입 계획은 최대 30단계까지 검토할 수 있습니다.");
@@ -66,8 +67,9 @@ export function reviewStages(input:readonly StageInput[],contactWaterG:number,pl
  });
  const total=tenths(String(contactWaterG),"접촉수량");
  if(water!==total)throw Error("단계별 주입량 합계와 접촉수량이 일치해야 합니다. 자동 보정하지 않습니다.");
- if(plannedTimeS!==null&&plannedTimeS+1e-8<time/10)throw Error("전체 추출시간은 붓기·대기 시간 합계보다 짧을 수 없습니다.");
- return {stages:Object.freeze(stages),stageStatus:"complete" as const,stageTimeS:time/10,unallocatedTimeS:plannedTimeS===null?null:Math.round((plannedTimeS-time/10)*1e6)/1e6};
+ const planned=plannedTimeS===null?null:tenths(String(plannedTimeS),"전체 추출시간",true);
+ if(planned!==null&&planned<time)throw Error("전체 추출시간은 붓기·대기 시간 합계보다 짧을 수 없습니다.");
+ return {stages:Object.freeze(stages),stageStatus:"complete" as const,stageTimeS:time/10,unallocatedTimeS:planned===null?null:(planned-time)/10};
 }
 export function buildFullPlanReview({values,source,grinderChoice,stages}:{values:ManualRecipeInput;source:AnalysisSource;grinderChoice:GrinderChoice;stages:readonly StageInput[]}):PlanReview{
  const analysis=buildAnalysisDraft(values,source);
