@@ -35,7 +35,15 @@ describe("bean and dripper recipe combinations", () => {
     }
   });
 
-  it("links each recipe candidate to one of the three canonical dripper seed IDs", () => {\n    expect(DRIPPER_DEVICE_SEED_CANDIDATES).toHaveLength(3);\n    const ids = new Set(DRIPPER_DEVICE_SEED_CANDIDATES.map((item) => item.device_id));\n    for (const item of BEAN_DRIPPER_RECIPE_CANDIDATES) expect(ids.has(item.canonicalDeviceId)).toBe(true);\n  });\n\n  it("filters by origin and dripper without altering the source catalog", () => {
+  it("links each recipe candidate to one of the three canonical dripper seed IDs", () => {\n    expect(DRIPPER_DEVICE_SEED_CANDIDATES).toHaveLength(3);\n    const ids = new Set(DRIPPER_DEVICE_SEED_CANDIDATES.map((item) => item.device_id));\n    for (const item of BEAN_DRIPPER_RECIPE_CANDIDATES) expect(ids.has(item.canonicalDeviceId)).toBe(true);\n  });\n\n  it("matches actual roast levels only when they fall inside the legacy profile range", () => {
+    expect(classifyRoastLevelCompatibility("약배전~중약배전 (Light to Light-Medium)", "light")).toBe("match");
+    expect(classifyRoastLevelCompatibility("약배전~중약배전 (Light to Light-Medium)", "light_medium")).toBe("match");
+    expect(classifyRoastLevelCompatibility("약배전~중약배전 (Light to Light-Medium)", "dark")).toBe("mismatch");
+    expect(classifyRoastLevelCompatibility("로스터 배전도 우선 (통상 중배전~중강배전)", "medium_dark")).toBe("match");
+    expect(classifyRoastLevelCompatibility("배전도 미기록", "medium")).toBe("unknown");
+  });
+
+  it("filters by origin and dripper without altering the source catalog", () => {
     render(<BeanDripperRecipeCatalog />);
     expect(screen.getByText("72개 조합 표시")).not.toBeNull();
     fireEvent.change(screen.getByLabelText("드리퍼"), { target: { value: "hario" } });
