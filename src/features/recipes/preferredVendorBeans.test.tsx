@@ -3,7 +3,9 @@ import {afterEach,describe,it,expect} from "vitest";
 import {cleanup,render,screen,fireEvent,within} from "@testing-library/react";
 import {PREFERRED_VENDOR_PRODUCTS,preferredVendorBean,preferredBeanLabel,preferredComponentLabel,G2_PROFILE_ID,G2_SEARCH_KEY} from "./preferredVendorBeans";
 import {LEGACY_BEAN_PROFILES} from "./originalRecipeCatalog";
-import {BEAN_DRIPPER_RECIPE_CANDIDATES} from "./beanDripperRecipeCombinations";
+import {buildPublicReviewCandidates} from "./recommendationCandidates";
+import {reviewRecipeCandidates} from "./recipeSimilarity";
+import {BEAN_DRIPPER_RECIPE_CANDIDATES,G2_DRIPPER_RECIPE_CANDIDATES} from "./beanDripperRecipeCombinations";
 import {CLEVER_BEAN_OPTIONS,CLEVER_DERIVED_COUNT,findCleverDerived} from "./cleverDerivedCatalog";
 import RecipeRecommendationReview from "./RecipeRecommendationReview";
 afterEach(cleanup);
@@ -18,6 +20,13 @@ describe("approved preferred Coffeegdero products",()=>{
   expect(LEGACY_BEAN_PROFILES.yirgacheffe.name).toContain("G1");
   expect(BEAN_DRIPPER_RECIPE_CANDIDATES).toHaveLength(72);expect(CLEVER_DERIVED_COUNT).toBe(250);
   expect(findCleverDerived("ethiopia_koke_honey","S","light_medium")?.version.data_provenance.legacy_bean_profile_id).toBe("ethiopia_koke_honey");
+ });
+ it("keeps G1 and G2 recipe identities separate and borrows starting values only",()=>{
+  expect(G2_DRIPPER_RECIPE_CANDIDATES).toHaveLength(3);
+  const g1=findCleverDerived("yirgacheffe","S","light")!,g2=findCleverDerived(G2_PROFILE_ID,"S","light")!;
+  expect(g1.recipe.recipe_id).not.toBe(g2.recipe.recipe_id);expect(g2.version.data_provenance.legacy_tasting_notes).toEqual([]);
+  const rows=buildPublicReviewCandidates(),q={components:[{beanKey:G2_SEARCH_KEY,ratioBp:10000}],deviceFamily:"hario",doseG:15,ratio:16};
+  const ranked=reviewRecipeCandidates(q,rows).ranked;expect(ranked.some(x=>x.candidate.id==="derived:yirgacheffe_g2__hario")).toBe(true);expect(ranked.some(x=>x.candidate.id==="derived:yirgacheffe__hario")).toBe(false);
  });
  it("shows the approved product in selection and keeps previous recipe source identities",()=>{
   render(<RecipeRecommendationReview savedRecipes={[]} historyApi=""/>);
