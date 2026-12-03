@@ -51,6 +51,7 @@ export function buildAnalysisDraft(values:ManualRecipeInput|RecipeInput,source:A
  if([doseG,contactWaterG,bypassWaterG,waterTempC,brewTimeSeconds].some(n=>n!==null&&!Number.isFinite(n)))throw Error("유한한 수치를 입력해 주세요.");
  if(source.kind==="saved_recipe"&&(!source.recipeId.trim()||!source.recipeVersionId.trim()||!Number.isInteger(source.versionNo)||source.versionNo<1))throw Error("레시피 버전 참조를 확인해 주세요.");
  if(source.kind==="catalog_reference"&&!source.candidateId.trim())throw Error("참고 레시피 ID를 확인해 주세요.");
+ if(brewMethod==="CLEVER"&&(source.kind!=="catalog_reference"||!source.candidateId.startsWith("clever-derived:")))throw Error("클레버는 원두·배전도·규격별 파생 참고 레시피에서 연구 예측을 시작해 주세요.");
  if(source.kind==="recommendation_reference"&&brewMethod!=="POUR_OVER")throw Error("추천 드리퍼의 추출 방식은 푸어오버로 유지해 주세요.");
  const frozenSource=source.kind==="recommendation_reference"?Object.freeze({kind:source.kind,reference:freezeRecommendation(source.reference)}):Object.freeze({...source});
  return Object.freeze({source:frozenSource,brewMethod,rawBrewMethod:values.brewMethod,doseG,contactWaterG,bypassWaterG,waterTempC,brewTimeSeconds,grinderSetting:textOrNull(values.grinderSetting),grinderScale:textOrNull(values.grinderScale),equipmentNote:textOrNull(values.equipmentNote)});
