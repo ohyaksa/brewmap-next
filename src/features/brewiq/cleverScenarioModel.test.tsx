@@ -11,8 +11,8 @@ afterEach(cleanup);
 const item=findCleverDerived("ethiopia_koke_honey","S","light_medium")!;
 const base=cleverDerivedScenario(item);
 describe("Clever uncalibrated prediction and recipe handoff",()=>{
- it("preserves the 240 candidates, original references, exact roast/size selection and derived identity",()=>{
-  expect(CLEVER_DERIVED_COUNT).toBe(240);expect(base.size).toBe("S");expect(base.roast).toBe("light_medium");expect(base.doseG).toBe(15);expect(base.waterG).toBe(240);expect(base.standardD).toBe(19);
+ it("preserves the 250 candidates, original references, exact roast/size selection and derived identity",()=>{
+  expect(CLEVER_DERIVED_COUNT).toBe(250);expect(base.size).toBe("S");expect(base.roast).toBe("light_medium");expect(base.doseG).toBe(15);expect(base.waterG).toBe(240);expect(base.standardD).toBe(19);
   expect(findCleverDerived("ethiopia_koke_honey","L","dark")?.recipe.device_id).toBe("DEV-CLEVER-DRIPPER-L");
   expect(findCleverDerived("missing","S","light")).toBeNull();expect(item.version.data_provenance.parent_recipe_version_id).toBe("BM-REC-CLEVER-OZONE-S-V1");
   expect(cleverDerivedAnalysis(item).brewMethod).toBe("CLEVER");
