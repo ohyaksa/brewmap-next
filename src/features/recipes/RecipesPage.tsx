@@ -4,6 +4,7 @@ import type { RecipeView, RecipeVersionView, Slice1ScreenRepository } from "../s
 import type { Slice1PendingOperationRecord, Slice1PendingOperationStore } from "../slice1/slice1-pending-operation-store";
 import { previewRecipeScaling } from "../brewiq/brewiqRuntime";
 import OriginalRecipeCatalog from "./OriginalRecipeCatalog";
+import BeanDripperRecipeCatalog from "./BeanDripperRecipeCatalog";
 type ManualRecipeInput = Omit<RecipeInput,"name">;
 type RecipePendingRecord = Slice1PendingOperationRecord & { request:Extract<Slice1PendingOperationRecord["request"],{kind:"recipe.create"|"recipe.version.append"}> };
 type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1PendingOperationStore|null; repositoryLoading:boolean; repositoryError:string };
@@ -53,7 +54,7 @@ function RecipeScalingPreview({values}:{values:RecipeInput}) {
 export default function RecipesPage({repository,pendingStore,repositoryLoading,repositoryError}:Props) {
  const [recipes,setRecipes]=useState<RecipeView[]>([]);
  const [selectedId,setSelectedId]=useState("");
- const [mode,setMode]=useState<"saved"|"manual"|"catalog">("saved");
+ const [mode,setMode]=useState<"saved"|"manual"|"catalog"|"beanMatrix">("saved");
  const [editing,setEditing]=useState(false);
  const [form,setForm]=useState<RecipeInput>(emptyInput);
  const [error,setError]=useState("");
@@ -283,6 +284,7 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
   <div className="recipe-tabs" aria-label="레시피 유형 선택">
    <button type="button" disabled={pendingOperation} className={mode==="saved"?"active":""} aria-pressed={mode==="saved"} onClick={()=>{operationIntent.current=null;setMode("saved");setEditing(false);}}>내 저장 레시피</button>
    <button type="button" disabled={pendingOperation} className={mode==="catalog"?"active":""} aria-pressed={mode==="catalog"} onClick={()=>{operationIntent.current=null;setMode("catalog");setEditing(false);}}>공식·바리스타 원본</button>
+   <button type="button" disabled={pendingOperation} className={mode==="beanMatrix"?"active":""} aria-pressed={mode==="beanMatrix"} onClick={()=>{operationIntent.current=null;setMode("beanMatrix");setEditing(false);}}>원두×드리퍼 조합</button>
    <button type="button" disabled={pendingOperation} className={mode==="manual"?"active":""} aria-pressed={mode==="manual"} onClick={()=>{operationIntent.current=null;setMode("manual");setEditing(false);}}>일회성 Manual Recipe</button>
   </div>
   {mode==="saved"?<div className="recipe-layout">
@@ -329,6 +331,6 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
     <div className="manual-summary"><strong>이번 추출 입력 요약</strong><span>{manual.brewMethod||"추출 방식 미입력"} · 원두 {manual.doseG||"—"}g · 접촉수량 {manual.contactWaterG||"—"}g</span><small>Recipe / RecipeVersion은 생성되지 않습니다.</small></div>
     <div className="form-actions"><button type="submit" className="primary-action">입력값 검증</button></div>
    </form>
-  </section>:<OriginalRecipeCatalog/>}
+  </section>:mode==="catalog"?<OriginalRecipeCatalog/>:<BeanDripperRecipeCatalog/>}
  </div>;
 }
