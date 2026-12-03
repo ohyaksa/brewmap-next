@@ -9,7 +9,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "test:emulator": "firebase emulators:exec --only auth,firestore --project demo-brewmap-next --config firebase.emulator.json \"node --test test/emulator-deny-by-default.js test/emulator-auth-adapter.js test/emulator-historical-import.mjs test/emulator-catalog-rc3.mjs test/emulator-unified-catalog-rc3.mjs test/emulator-equipment-catalog-rc3.mjs\"",
+    "test:emulator": "firebase emulators:exec --only auth,firestore --project demo-brewmap-next --config firebase.emulator.json \"node --test test/emulator-deny-by-default.js test/emulator-auth-adapter.js test/emulator-historical-import.mjs test/emulator-catalog-rc3.mjs test/emulator-unified-catalog-rc3.mjs test/emulator-equipment-catalog-rc3.mjs test/emulator-purchase-review-rc3.mjs\"",
     "validate:schema": "node ./src/schema-validator.js"
   },
   "dependencies": {

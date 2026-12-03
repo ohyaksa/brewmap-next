@@ -27,13 +27,13 @@ function decode(v){
  fail("CATALOG_FIRESTORE_VALUE_INVALID");
 }
 function decodeFields(f){if(!f||typeof f!=="object"||Array.isArray(f))fail("CATALOG_FIRESTORE_FIELDS_INVALID");return Object.fromEntries(Object.entries(f).map(([k,v])=>[k,decode(v)]));}
-export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,runId,enabled=false,stagedReview=false,equipmentReview=false,fetchImpl=globalThis.fetch}={}){
+export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,runId,enabled=false,stagedReview=false,equipmentReview=false,purchaseReview=false,fetchImpl=globalThis.fetch}={}){
  if(enabled!==true)fail("CATALOG_EMULATOR_DISABLED");
  if(projectId!=="demo-brewmap-next")fail("CATALOG_EMULATOR_NON_DEMO_FORBIDDEN");
  const origin=new URL(emulatorOrigin);
  if(origin.protocol!=="http:"||!["127.0.0.1","localhost","[::1]"].includes(origin.hostname)||!origin.port||origin.username||origin.password||origin.pathname!=="/"||origin.search||origin.hash)fail("CATALOG_EMULATOR_NON_LOOPBACK_FORBIDDEN");
  if(typeof fetchImpl!=="function")fail("CATALOG_EMULATOR_FETCH_REQUIRED");
- const FIELDS=Object.freeze({...BASE_FIELDS,...(stagedReview===true?{staging_receipts:"receipt_id"}:{}),...(equipmentReview===true?{grinders:"grinder_id",grinder_conversion_profiles:"conversion_profile_id"}:{})});
+ const FIELDS=Object.freeze({...BASE_FIELDS,...(stagedReview===true?{staging_receipts:"receipt_id"}:{}),...(equipmentReview===true?{grinders:"grinder_id",grinder_conversion_profiles:"conversion_profile_id"}:{}),...(purchaseReview===true?{actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id"}:{})});
  function collection(c){if(!Object.hasOwn(FIELDS,c))fail("CATALOG_EMULATOR_COLLECTION_FORBIDDEN");return c;}
  const parent="catalog_emulator_runs/"+segment(runId);
  const prefix="projects/"+projectId+"/databases/(default)/documents/";
@@ -52,7 +52,7 @@ export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,run
    return work(Object.freeze({
     async get(col,id){const p=path(col,id);if(staged.size)fail("CATALOG_EMULATOR_READ_AFTER_WRITE");if(!cache.has(p))cache.set(p,read(col,id,await restTx.getDocument({documentPath:p})));return cache.get(p);},
     async create(col,id,r){
-     if(!Object.hasOwn(IDS,col)&&!(stagedReview===true&&col==="staging_receipts")&&!(equipmentReview===true&&["brewing_devices","grinders","grinder_conversion_profiles"].includes(col)))fail("CATALOG_EMULATOR_REFERENCE_WRITE_FORBIDDEN");
+     if(!Object.hasOwn(IDS,col)&&!(stagedReview===true&&col==="staging_receipts")&&!(equipmentReview===true&&["brewing_devices","grinders","grinder_conversion_profiles"].includes(col))&&!(purchaseReview===true&&["purchase_records","coffee_lots","roast_batches"].includes(col)))fail("CATALOG_EMULATOR_REFERENCE_WRITE_FORBIDDEN");
      const p=path(col,id);if(!cache.has(p)||cache.get(p)!==null||staged.has(p))fail("CATALOG_EMULATOR_CREATE_PRECONDITION");
      const write={update:{name:prefix+p,fields:encodeFields(check(col,id,r))},currentDocument:{exists:false}};
      const size=Buffer.byteLength(JSON.stringify(write),"utf8");bytes+=size;
