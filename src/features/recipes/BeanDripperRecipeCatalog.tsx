@@ -83,6 +83,16 @@ export default function BeanDripperRecipeCatalog() {
             {roasts.map((value) => <option key={value} value={value}>{value}</option>)}
           </select>
         </label>
+        <label>실제 배전도 (선택)
+          <select value={actualRoast} onChange={(event) => setActualRoast(event.target.value)}>
+            <option value="all">실제 배전도 미지정</option>
+            <option value="light">약배전</option>
+            <option value="light_medium">중약배전</option>
+            <option value="medium">중배전</option>
+            <option value="medium_dark">중강배전</option>
+            <option value="dark">강배전</option>
+          </select>
+        </label>
         <label>드리퍼
           <select value={dripper} onChange={(event) => setDripper(event.target.value)}>
             <option value="all">전체 드리퍼</option>
