@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState} from "react";
 import type {User} from "firebase/auth";
+import {CLEVER_DEVICE_OPTIONS,cleverReference} from "./cleverReferenceCatalog";
 import type {AnalysisDraft} from "../brewiq/analysisDraft";
 import RecommendationTransfer from "./RecommendationTransfer";
 import {resolveTransferReference,type TransferReference} from "./recommendationAnalysis";
@@ -10,6 +11,7 @@ import {buildPublicReviewCandidates,historicalReviewCandidate,savedRecipeReviewC
 import {reviewRecipeCandidates,type Component,type SearchConditions} from "./recipeSimilarity";
 import {fetchHistoricalRecords,type HistoryRecord} from "../brewlog/BrewLogPage";
 import type {RecipeView} from "../slice1/slice1Types";
+function CleverReferenceDetail({id}:{id:string}){const item=cleverReference(id);if(!item)return null;const {recipe,version}=item;const p=version.parameters;return <details className="form-guidance"><summary>클레버 원본 레시피 보기</summary><p>{recipe.device_id.endsWith("-S")?"소형 300mL / #2":"대형 500mL / #4"} · {p.dose.effective.value}g / {p.water_total.effective.value}g · 수온 {p.water_temperature.source.raw_text??"미명시"} · 분쇄 {p.grind.effective.value??"미명시"}</p><p>투입 순서: {version.data_provenance.water_coffee_order==="water_first"?"물 먼저":version.data_provenance.water_coffee_order==="coffee_first"?"원두 먼저":"미명시"}</p><ol>{version.data_provenance.source_phases.map((phase,i)=><li key={i}>{phase.at_s===null?"":phase.at_s+"초 · "}{phase.note}</li>)}</ol><p><a href={version.data_provenance.source_url} target="_blank" rel="noreferrer">원본 출처</a></p><p>원본 참고용 · 실제 장비 용량 및 침지/밸브 실행 검증 전에는 BrewIQ 전달/추출 실행을 하지 않습니다.</p></details>}
 const beans=Object.entries(LEGACY_BEAN_PROFILES);
 const catalog=buildPublicReviewCandidates();
 const reasonLabels:Record<string,string>={BEAN_SCOPE_UNCONFIRMED:"원두 적용 범위 미확인",BEAN_SCOPE_COMPOSITION_MISMATCH:"싱글/블렌드 적용 범위 불일치",BEAN_COMPOSITION_NO_OVERLAP:"원두 구성 불일치",DEVICE_COMPATIBILITY_UNCONFIRMED_OR_MISMATCH:"장비 호환 미확인/불일치",DOSE_UNCONFIRMED:"원두량 미확인",RATIO_UNCONFIRMED:"접촉수 비율 미확인",BELOW_SIMILARITY_THRESHOLD:"유사도 기준 미달"};
@@ -63,20 +65,20 @@ export default function RecipeRecommendationReview({user,savedRecipes,savedAvail
    <label>원두<select value={bean} onChange={e=>setBean(e.target.value)}>{choices.map(c=><option key={c.key} value={optionValue(c.key)}>{c.label}</option>)}</select></label>
    <label>두 번째 원두 (선택)<select value={second} onChange={e=>setSecond(e.target.value)}><option value="">단일 원두</option>{choices.filter(c=>c.key!==keyFor(bean)).map(c=><option key={c.key} value={optionValue(c.key)}>{c.label}</option>)}</select></label>
    {second&&<label>두 번째 원두 비율 (%)<input inputMode="decimal" value={secondPct} onChange={e=>setSecondPct(e.target.value)}/></label>}
-   <label>드리퍼 계열<select value={device} onChange={e=>setDevice(e.target.value)}><option value="hario">Hario V60</option><option value="bluebottle">Blue Bottle</option><option value="kalita">Kalita Wave</option></select></label>
+   <label>드리퍼 계열<select value={device} onChange={e=>setDevice(e.target.value)}><option value="hario">Hario V60</option><option value="bluebottle">Blue Bottle</option><option value="kalita">Kalita Wave</option>{CLEVER_DEVICE_OPTIONS.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
    <label>원두량 (g)<input inputMode="decimal" value={dose} onChange={e=>setDose(e.target.value)}/></label>
    <label>접촉수 비율 (선택, 1:n)<input inputMode="decimal" value={ratio} onChange={e=>setRatio(e.target.value)}/></label>
   </div>
   <p>공개 후보 {catalog.length}건 · {savedAvailable?"저장 레시피 "+savedRecipes.length+"건":"저장 레시피 조회 미확인"} · {active?.status==="ready"?"개인 이력 "+active.rows.length+"건":active?.status==="loading"?"개인 이력 확인 중":active?.status==="error"?"개인 이력 조회 실패":"개인 이력 연결 미확인 (0건으로 간주하지 않음)"}</p>
   {active?.status==="ready"&&<div className="form-guidance"><label>개인 기록 연결 검토 파일 (로컬에서만 읽기)<input type="file" accept=".json,application/json" onChange={e=>void loadReview(e.target.files?.[0])}/></label><p>원본·내용 해시가 일치하는 개인 기록만 연결합니다. 원두명은 검색용 후보이며 실제 LOT 또는 공식 원두 ID를 확정하지 않습니다.</p>{bound&&<p>연결 파일 대조 {bound.matched}건 · 원두/장비 계열 검토 가능 {bound.ready}건</p>}{linkError&&<p role="alert">{linkError}</p>}</div>}
   {!result?<p role="alert">원두 구성, 원두량 및 비율을 확인해 주세요.</p>:<>
-   <h3>조건을 통과한 참고 추천</h3><p className="form-guidance">{result.rankingPolicy} · {result.similarityPolicy} · 출처 검토 3개 원본에만 S1/S2 적용, 나머지는 S5 검토 기준</p>
-   {result.ranked.length===0?<p>현재 확인된 추천 후보가 없습니다.</p>:<div className="record-list">{result.ranked.map(r=><div className="recipe-detail" key={r.candidate.id}><strong>{r.candidate.title}</strong><p>BRI {r.score.index.toFixed(1)} · 유사도 {r.match.similarity.toFixed(1)}%</p><small>{r.score.basis==="source_prior"?"출처 기준치 "+r.score.appliedSourceGrade:r.score.basis==="legacy_personal_overall"?"기존 개인 평가 "+r.score.legacyOverall?.toFixed(1)+"/5":"개인 평가 또는 미평가 기준치"} · 참고용, 실제 장비 모델 확인 필요</small>{r.candidate.id.startsWith("original:")&&REVIEWED_ORIGINAL_SOURCES[r.candidate.id.slice(9)]&&<p className="form-guidance">{REVIEWED_ORIGINAL_SOURCES[r.candidate.id.slice(9)].basis}</p>}{user&&onAnalyze&&<button type="button" className="secondary-action" onClick={()=>selectCandidate(r)}>이 후보로 조건 선택</button>}</div>)}</div>}
+   <h3>조건을 통과한 참고 추천</h3><p className="form-guidance">{result.rankingPolicy} · {result.similarityPolicy} · 검증된 출처 등급 또는 S5 검토 기준</p>
+   {result.ranked.length===0?<p>현재 확인된 추천 후보가 없습니다.</p>:<div className="record-list">{result.ranked.map(r=><div className="recipe-detail" key={r.candidate.id}><strong>{r.candidate.title}</strong><p>BRI {r.score.index.toFixed(1)} · 유사도 {r.match.similarity.toFixed(1)}%</p><small>{r.score.basis==="source_prior"?"출처 기준치 "+r.score.appliedSourceGrade:r.score.basis==="legacy_personal_overall"?"기존 개인 평가 "+r.score.legacyOverall?.toFixed(1)+"/5":"개인 평가 또는 미평가 기준치"} · 참고용, 실제 장비 모델 확인 필요</small>{r.candidate.id.startsWith("original:")&&REVIEWED_ORIGINAL_SOURCES[r.candidate.id.slice(9)]&&<p className="form-guidance">{REVIEWED_ORIGINAL_SOURCES[r.candidate.id.slice(9)].basis}</p>}{r.candidate.id.startsWith("clever:")?<CleverReferenceDetail id={r.candidate.id}/>:user&&onAnalyze&&<button type="button" className="secondary-action" onClick={()=>selectCandidate(r)}>이 후보로 조건 선택</button>}</div>)}</div>}
    {transferError&&<p role="alert" className="form-error">{transferError}</p>}
    {currentSelection&&onAnalyze&&<RecommendationTransfer key={currentSelection.candidateId} reference={currentSelection} onAnalyze={onAnalyze} onCancel={()=>setSelection(null)}/>}
 
    <h3>추가 확인이 필요한 후보</h3><p className="form-guidance">공식 원본의 원두 적용 범위, 저장·개인 기록의 원두/장비 연결을 확인하기 전에는 순위를 확정하지 않습니다.</p>
-   <div className="record-list">{result.review.filter(r=>r.candidate.kind!=="public_reference"||r.candidate.id.startsWith("original:")&&r.candidate.deviceFamily===device).map(r=><div className="recipe-detail" key={r.candidate.id}><strong>{r.candidate.title}</strong><p>{r.candidate.legacyOverall!=null?"기존 개인 평가 "+r.candidate.legacyOverall.toFixed(1)+"/5 · ":""}{r.match.reasons.map(x=>reasonLabels[x]??x).join(" · ")}</p></div>)}</div>
+   <div className="record-list">{result.review.filter(r=>r.candidate.kind!=="public_reference"||(r.candidate.id.startsWith("original:")||r.candidate.id.startsWith("clever:"))&&r.candidate.deviceFamily===device).map(r=><div className="recipe-detail" key={r.candidate.id}><strong>{r.candidate.title}</strong><p>{r.candidate.legacyOverall!=null?"기존 개인 평가 "+r.candidate.legacyOverall.toFixed(1)+"/5 · ":""}{r.match.reasons.map(x=>reasonLabels[x]??x).join(" · ")}</p></div>)}</div>
   </>}
  </section>;
 }
