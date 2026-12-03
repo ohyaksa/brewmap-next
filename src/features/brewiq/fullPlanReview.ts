@@ -40,7 +40,7 @@ export function reviewGrind(choice:GrinderChoice,setting:string,method:BrewMetho
  let d:number|null=null,basis:GrindReview["basis"]="user_convention",profile:string|null="BM-D-20261203-review";
  if(choice==="standard_d"){if(Number.isInteger(n)&&n>=1&&n<=40)d=n;basis="direct_standard";profile=null;}
  if(choice==="encore_original")d=convertBaratzaEncoreToStandardD(n)?.rawD??null;
- if(choice==="feima_600n")d=convertFeima600NToStandardD(method==="POUR_OVER"?"hand-drip":"moka-aeropress",n)?.rawD??null;
+ if(choice==="feima_600n")d=convertFeima600NToStandardD(method==="CLEVER"?"chemex-clever":method==="POUR_OVER"?"hand-drip":"moka-aeropress",n)?.rawD??null;
  if(choice==="c40_mk4_standard"){d=interpolate(n,C40);basis="public_starting_point";}
  if(choice==="c3_classic"){d=interpolate(n,C3);basis="public_starting_point";}
  if(d===null||d<1||d>40)throw Error("선택한 모델·추출 방식의 지원 눈금 범위를 확인해 주세요. 범위 밖은 환산하지 않습니다.");
