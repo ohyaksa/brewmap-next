@@ -1,19 +1,22 @@
 import data from "./cleverDerivedCatalog.json";
-import {LEGACY_BEAN_PROFILES} from "./originalRecipeCatalog";
+import g2data from "./cleverG2DerivedCatalog.json";
+import {ACTIVE_BEAN_OPTIONS} from "./activeBeanOptions";
 import {preferredBeanLabel} from "./preferredVendorBeans";
 import type {CleverSize,RoastScenario,CleverScenario} from "../brewiq/cleverScenarioModel";
 import {buildAnalysisDraft,type AnalysisDraft} from "../brewiq/analysisDraft";
-export const CLEVER_DERIVED_COUNT=data.recipes.length;
-export const CLEVER_BEAN_OPTIONS=Object.freeze(Object.entries(LEGACY_BEAN_PROFILES).map(([key,b])=>({key,label:preferredBeanLabel(key,b.name),roastScope:b.roastLevel})));
+const recipes=[...data.recipes,...g2data.recipes];
+const versions=[...data.recipe_versions,...g2data.recipe_versions];
+export const CLEVER_DERIVED_COUNT=recipes.length;
+export const CLEVER_BEAN_OPTIONS=Object.freeze(ACTIVE_BEAN_OPTIONS.map(b=>({key:b.key,label:preferredBeanLabel(b.key,b.name),roastScope:b.roastScope})));
 export const CLEVER_DERIVED_POLICY=data.contract_version;
 export function findCleverDerived(bean:string,size:CleverSize,roast:RoastScenario){
- const recipe=data.recipes.find(r=>r.applicability_scope.legacy_bean_profile_id===bean&&r.applicability_scope.device_size===size&&r.applicability_scope.roast_scenario===roast);
- const version=recipe&&data.recipe_versions.find(v=>v.recipe_version_id===recipe.current_version_id);
+ const recipe=recipes.find(r=>("active_bean_profile_id" in r.applicability_scope?r.applicability_scope.active_bean_profile_id:r.applicability_scope.legacy_bean_profile_id)===bean&&r.applicability_scope.device_size===size&&r.applicability_scope.roast_scenario===roast);
+ const version=recipe&&versions.find(v=>v.recipe_version_id===recipe.current_version_id);
  return recipe&&version?{recipe,version}:null;
 }
 export function cleverDerivedById(id:string){
- const r=data.recipes.find(r=>"clever-derived:"+r.recipe_id===id);
- return r?findCleverDerived(r.applicability_scope.legacy_bean_profile_id,r.applicability_scope.device_size as CleverSize,r.applicability_scope.roast_scenario as RoastScenario):null;
+ const r=recipes.find(r=>"clever-derived:"+r.recipe_id===id);
+ return r?findCleverDerived("active_bean_profile_id" in r.applicability_scope?r.applicability_scope.active_bean_profile_id:r.applicability_scope.legacy_bean_profile_id,r.applicability_scope.device_size as CleverSize,r.applicability_scope.roast_scenario as RoastScenario):null;
 }
 type Item=NonNullable<ReturnType<typeof findCleverDerived>>;
 export function cleverDerivedScenario(item:Item):CleverScenario{
