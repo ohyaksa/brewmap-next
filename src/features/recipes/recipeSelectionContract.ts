@@ -17,6 +17,24 @@ export type BrewSessionRecipeReference = {
   };
 };
 
+function cloneJsonValue<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((item) => cloneJsonValue(item)) as T;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .map(([key, item]) => [key, cloneJsonValue(item)] as const);
+    return Object.fromEntries(entries) as T;
+  }
+  return value;
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.values(value as Record<string, unknown>).forEach((item) => deepFreeze(item));
+    Object.freeze(value);
+  }
+  return value;
+}
+
 function requiredId(value: string, label: string): string {
   if (typeof value !== "string" || !value.trim() || value !== value.trim()) {
     throw new Error("RECIPE_SELECTION_INVALID:" + label);
@@ -49,14 +67,14 @@ export function buildBrewSessionRecipeReference(input: {
   // the immutable RecipeVersion directly.
   void recipeId;
 
-  return Object.freeze({
+  return deepFreeze({
     recipe_version_id: recipeVersionId,
     device_id: deviceId,
-    plan_snapshot: Object.freeze({
+    plan_snapshot: {
       recipe_version_ref: recipeVersionId,
-      parameters: recipe.parameters,
-      pour_events: recipe.pour_events
-    })
+      parameters: cloneJsonValue(recipe.parameters),
+      pour_events: cloneJsonValue(recipe.pour_events)
+    }
   });
 }
 
