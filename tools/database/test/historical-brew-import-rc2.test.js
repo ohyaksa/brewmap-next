@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
+import {createHistoricalFirestoreProductionCandidate} from "../src/historical-brew-firestore-production-candidate.mjs";
 import {createHistoricalImportService,historicalRecordId,historicalContentHash,validateHistoricalPackage} from "../src/historical-brew-import-rc2.mjs";
 const load=name=>JSON.parse(readFileSync(new URL("../schema/"+name,import.meta.url),"utf8"));
 const rc1=load("BrewMap_Standard_DB_Schema_v1.2.0-RC1.json"),rc2=load("BrewMap_Standard_DB_Schema_v1.2.0-RC2.json");
@@ -34,3 +35,58 @@ test("historical predictions stay unverified; direct D5 cannot be estimated",()=
 test("prior Session schema not weakened and historical import not a live Session",()=>{const r=entry(1).content;assert.equal(validateDefinition("BrewSession",r),false);});
 
 test("history query isolates owners and fails closed on a leaking adapter",async()=>{const h=harness();await h.svc.importPackage({verifiedAuth:"valid-A",pkg:pkg(2)});await h.svc.importPackage({verifiedAuth:"valid-B",pkg:pkg(1)});const a=await h.svc.listRecords({verifiedAuth:"valid-A"});const b=await h.svc.listRecords({verifiedAuth:"valid-B"});assert.equal(a.length,2);assert.equal(b.length,1);assert.ok(a.every(r=>r.owner_actor_id==="actor_A"));assert.ok(b.every(r=>r.owner_actor_id==="actor_B"));assert.deepEqual(h.stats(),{commits:2,staged:3});const l=harness({leak:true});await l.svc.importPackage({verifiedAuth:"valid-B",pkg:pkg(1)});await assert.rejects(l.svc.listRecords({verifiedAuth:"valid-A"}),/OWNER_SCOPE_OR_INTEGRITY_VIOLATION/);});
+
+test("preview uses the same owner and conflict checks without staging or committing",async()=>{
+ const h=harness(),p=pkg();
+ assert.deepEqual(await h.svc.previewPackage({verifiedAuth:"valid-A",pkg:p}),{mode:"READ_ONLY_PREFLIGHT",wouldCreateCount:2,skippedCount:0,writeCount:0});
+ assert.deepEqual(h.stats(),{commits:0,staged:0});
+ await h.svc.importPackage({verifiedAuth:"valid-A",pkg:p});
+ assert.deepEqual(await h.svc.previewPackage({verifiedAuth:"valid-A",pkg:p}),{mode:"READ_ONLY_PREFLIGHT",wouldCreateCount:0,skippedCount:2,writeCount:0});
+ p.entries[0].content.memo_raw="conflict";rehash(p.entries[0]);
+ await assert.rejects(h.svc.previewPackage({verifiedAuth:"valid-A",pkg:p}),/HISTORICAL_IMPORT_CONFLICT/);
+ assert.deepEqual(h.stats(),{commits:1,staged:2});
+});
+function productionMock(){
+ const uid="synthetic-production-test-uid",owner="usr1_"+"A".repeat(43),actor="synthetic-actor";
+ const prefix="projects/brewmap-next/databases/(default)/documents/";
+ const S=stringValue=>({stringValue});
+ const account={name:prefix+"user_accounts/"+owner,fields:{owner_user_id:S(owner),auth_uid:S(uid),canonical_user_id:S("user123"),account_lifecycle_status:S("ACTIVE"),actor_id:S(actor)}};
+ const docs=new Map([[account.name,account],[prefix+"identity_crosswalks/"+uid,{name:prefix+"identity_crosswalks/"+uid,fields:{auth_uid:S(uid),owner_user_id:S(owner),provisioning_request_id:S("prv_12345678-1234-4234-8234-123456789abc"),created_at:{timestampValue:"2026-12-03T00:00:00Z"}}}],[prefix+"actors/"+actor,{name:prefix+"actors/"+actor,fields:{actor_id:S(actor),actor_type:S("person"),status:S("active")}}]]);
+ const requests=[],authCalls=[];
+ const serverApproval={projectId:"brewmap-next",trustedServerVerified:true,iamReviewed:true,rulesReviewed:true,importAndRecoveryReviewed:true};
+ const common={enabled:true,projectId:"brewmap-next",serverApproval,validateDefinition,now:()=>new Date("2026-12-03T00:00:00Z"),adminAuth:{async verifyIdToken(token,checkRevoked){authCalls.push({token,checkRevoked});if(token!=="valid-synthetic")throw Error("TOKEN_INVALID");return {uid,sub:uid,aud:"brewmap-next",iss:"https://securetoken.google.com/brewmap-next"};}},getAccessToken:async()=>"synthetic-oauth-token",
+ fetchImpl:async(url,init)=>{
+  const u=new URL(url);assert.equal(u.origin,"https://firestore.googleapis.com");assert.equal(init.redirect,"error");assert.equal(init.headers.authorization,"Bearer synthetic-oauth-token");
+  const op=u.pathname.split(":").at(-1),body=JSON.parse(init.body??"{}");requests.push({op,body});
+  const json=x=>new Response(JSON.stringify(x),{status:200});
+  if(op==="beginTransaction")return json({transaction:"synthetic-transaction"});
+  if(op==="batchGet")return json(body.documents.map(name=>docs.has(name)?{found:docs.get(name)}:{missing:name}));
+  if(op==="runQuery"){const col=body.structuredQuery.from[0].collectionId;const f=body.structuredQuery.where.fieldFilter;return json([...docs.values()].filter(d=>d.name.startsWith(prefix+col+"/")&&d.fields[f.field.fieldPath]?.stringValue===f.value.stringValue).map(document=>({document})));}
+  if(op==="rollback")return json({});
+  if(op==="commit"){for(const w of body.writes){assert.deepEqual(w.currentDocument,{exists:false});assert.ok(w.update.name.startsWith(prefix+"historical_brew_records/"));assert.ok(!docs.has(w.update.name));docs.set(w.update.name,w.update);}return json({writeResults:body.writes.map(()=>({}))});}
+  throw Error("unexpected mock operation");
+ }};
+ return {common,requests,authCalls,docs};
+}
+test("production candidate default disabled, project/approval boundaries, and read-only guard",async()=>{
+ const h=productionMock();
+ assert.throws(()=>createHistoricalFirestoreProductionCandidate(),/PRODUCTION_DISABLED/);
+ assert.throws(()=>createHistoricalFirestoreProductionCandidate({...h.common,projectId:"demo-brewmap-next"}),/PROJECT_MISMATCH/);
+ assert.throws(()=>createHistoricalFirestoreProductionCandidate({...h.common,serverApproval:{}}),/BOUNDARY_NOT_APPROVED/);
+ assert.throws(()=>createHistoricalFirestoreProductionCandidate({...h.common,createEnabled:true,serverApproval:{...h.common.serverApproval,importAndRecoveryReviewed:false}}),/CREATE_NOT_APPROVED/);
+ const adapter=createHistoricalFirestoreProductionCandidate(h.common);
+ assert.throws(()=>adapter.importPackage({idToken:"valid-synthetic",pkg:pkg()}),/CREATE_DISABLED/);
+ assert.equal(h.requests.length,0);
+ assert.deepEqual(await adapter.previewPackage({idToken:"valid-synthetic",pkg:pkg()}),{mode:"READ_ONLY_PREFLIGHT",wouldCreateCount:2,skippedCount:0,writeCount:0});
+ assert.equal(h.authCalls[0].checkRevoked,true);assert.equal(h.requests.filter(r=>r.op==="commit").length,0);
+ assert.equal(h.requests.at(-1).op,"rollback");
+});
+test("production candidate uses revocation-aware Auth and create-only transport with mock Firestore; no network",async()=>{
+ const h=productionMock(),adapter=createHistoricalFirestoreProductionCandidate({...h.common,createEnabled:true}),p=pkg();
+ await assert.rejects(adapter.importPackage({idToken:"bad-token",pkg:p}),/TOKEN_INVALID/);assert.equal(h.requests.length,0);
+ const r=await adapter.importPackage({idToken:"valid-synthetic",pkg:p});assert.equal(r.createdCount,2);
+ assert.equal(h.requests.filter(r=>r.op==="commit").length,1);
+ const replay=await adapter.importPackage({idToken:"valid-synthetic",pkg:p});assert.equal(replay.skippedCount,2);
+ assert.equal(h.requests.filter(r=>r.op==="commit").length,1);
+ const rows=await adapter.listRecords({idToken:"valid-synthetic"});assert.deepEqual(rows.map(r=>r.content),p.entries.map(e=>e.content));assert.ok(h.authCalls.every(c=>c.checkRevoked===true));
+});
