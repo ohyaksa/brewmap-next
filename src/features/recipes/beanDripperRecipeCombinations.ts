@@ -1,0 +1,199 @@
+import {
+  DRIPPER_ORIGINAL_PRESETS,
+  LEGACY_BEAN_PROFILES
+} from "./originalRecipeCatalog";
+
+type BeanProfile = typeof LEGACY_BEAN_PROFILES[keyof typeof LEGACY_BEAN_PROFILES];
+type SourcePreset = typeof DRIPPER_ORIGINAL_PRESETS[number];
+type DripperKey = "hario" | "bluebottle" | "kalita";
+
+export type BeanDripperRecipeStep = {
+  sequence: number;
+  timeSec: number | null;
+  sourceCumulativeWaterG: number | null;
+  effectiveCumulativeWaterG: number | null;
+  effectiveAddedWaterG: number | null;
+  sourceInstruction: string;
+};
+
+export type BeanDripperRecipeCandidate = {
+  id: string;
+  title: string;
+  beanProfileId: string;
+  beanName: string;
+  originCountry: string;
+  originRegion: string | null;
+  variety: string | null;
+  process: string | null;
+  roastLevelScope: string;
+  roastLevelMeaning: "legacy_profile_recommendation_not_batch_fact";
+  dripperId: DripperKey;
+  dripperName: string;
+  sourcePresetId: string;
+  sourcePresetName: string;
+  doseG: number;
+  sourceWaterG: number;
+  effectiveWaterG: number;
+  targetRatio: number;
+  sourceTemperatureC: number | null;
+  effectiveTemperatureC: number | null;
+  temperatureRangeC: number[] | null;
+  grindGuidance: string;
+  targetTimeRangeSec: number[] | null;
+  adjustmentNote: string;
+  isRecommendedDripper: boolean;
+  verificationStatus: string;
+  confidence: "starting_point_only";
+  sourceUrls: string[];
+  pourSteps: BeanDripperRecipeStep[];
+  canonicalBeanId: null;
+  canonicalDeviceId: null;
+  registrationStatus: "catalog_candidate_not_official_db";
+  warnings: string[];
+};
+
+const DRIPPER_LABELS: Record<DripperKey, string> = {
+  hario: "HARIO V60",
+  bluebottle: "Blue Bottle Dripper",
+  kalita: "Kalita Wave"
+};
+
+const PRESETS_BY_ID = new Map<string, SourcePreset>(
+  DRIPPER_ORIGINAL_PRESETS.map((preset) => [preset.id, preset])
+);
+
+function roundTenth(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function getSchedule(preset: SourcePreset, scale: number): BeanDripperRecipeStep[] {
+  let previous = 0;
+  return (preset.pourSchedule ?? []).map((rawStep, index) => {
+    const sourceCumulative = typeof rawStep.cumulativeWaterG === "number"
+      ? rawStep.cumulativeWaterG
+      : null;
+    const effectiveCumulative = sourceCumulative === null
+      ? null
+      : roundTenth(sourceCumulative * scale);
+    const added = effectiveCumulative === null
+      ? null
+      : roundTenth(effectiveCumulative - previous);
+    if (effectiveCumulative !== null) previous = effectiveCumulative;
+    return {
+      sequence: index + 1,
+      timeSec: typeof rawStep.timeSec === "number" ? rawStep.timeSec : null,
+      sourceCumulativeWaterG: sourceCumulative,
+      effectiveCumulativeWaterG: effectiveCumulative,
+      effectiveAddedWaterG: added,
+      sourceInstruction: typeof rawStep.action === "string" ? rawStep.action : ""
+    };
+  });
+}
+
+function asText(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function createCandidate(beanProfileId: string, bean: BeanProfile, dripperId: DripperKey): BeanDripperRecipeCandidate | null {
+  const link = bean.dripperRecipes[dripperId];
+  if (!link || typeof link.presetId !== "string") return null;
+  const preset = PRESETS_BY_ID.get(link.presetId);
+  if (!preset) return null;
+
+  const doseG = preset.coffeeDoseG;
+  const sourceWaterG = preset.waterAmountG;
+  const ratio = typeof bean.defaultRatio === "number" ? bean.defaultRatio : preset.ratio;
+  const effectiveWaterG = roundTenth(doseG * ratio);
+  const scale = effectiveWaterG / sourceWaterG;
+  const sourceTemperatureC = preset.temperatureC;
+  const recommendedTemperature = bean.recommendedTemperature;
+  const effectiveTemperatureC = typeof recommendedTemperature?.startC === "number"
+    ? recommendedTemperature.startC
+    : sourceTemperatureC;
+  const temperatureRangeC = typeof recommendedTemperature?.minC === "number" &&
+    typeof recommendedTemperature?.maxC === "number"
+      ? [recommendedTemperature.minC, recommendedTemperature.maxC]
+      : Array.isArray(preset.temperatureRangeC)
+        ? [...preset.temperatureRangeC]
+        : null;
+  const sourceUrls = [...new Set([
+    ...(Array.isArray(bean.sourceUrls) ? bean.sourceUrls.filter((x): x is string => typeof x === "string" && x.length > 0) : []),
+    ...(typeof preset.sourceUrl === "string" ? [preset.sourceUrl] : []),
+    ...(typeof preset.secondarySourceUrl === "string" ? [preset.secondarySourceUrl] : [])
+  ])];
+
+  const recommendedDrippers = Array.isArray(bean.dripperRecipes.recommendedDrippers)
+    ? bean.dripperRecipes.recommendedDrippers as readonly string[]
+    : [];
+  const roastLevelScope = asText(bean.roastLevel) ?? asText(bean.roast) ?? "배전도 미기록";
+  const originCountry = asText(bean.country) ?? "국가 미기록";
+  const originRegion = asText(bean.region);
+  const variety = asText(bean.variety);
+  const process = asText(bean.process);
+  const adjustmentNote = asText(link.adjustmentNote) ?? "원두별 별도 조정 안내 없음";
+  const name = asText(bean.name) ?? beanProfileId;
+
+  return {
+    id: beanProfileId + "__" + dripperId,
+    title: name + " × " + DRIPPER_LABELS[dripperId],
+    beanProfileId,
+    beanName: name,
+    originCountry,
+    originRegion,
+    variety,
+    process,
+    roastLevelScope,
+    roastLevelMeaning: "legacy_profile_recommendation_not_batch_fact",
+    dripperId,
+    dripperName: DRIPPER_LABELS[dripperId],
+    sourcePresetId: preset.id,
+    sourcePresetName: preset.name,
+    doseG,
+    sourceWaterG,
+    effectiveWaterG,
+    targetRatio: ratio,
+    sourceTemperatureC,
+    effectiveTemperatureC,
+    temperatureRangeC,
+    grindGuidance: preset.grindGuidance,
+    targetTimeRangeSec: Array.isArray(preset.targetTimeRangeSec) ? [...preset.targetTimeRangeSec] : null,
+    adjustmentNote,
+    isRecommendedDripper: recommendedDrippers.includes(dripperId),
+    verificationStatus: String(bean.verificationStatus ?? "unknown"),
+    confidence: "starting_point_only",
+    sourceUrls,
+    pourSteps: getSchedule(preset, scale),
+    canonicalBeanId: null,
+    canonicalDeviceId: null,
+    registrationStatus: "catalog_candidate_not_official_db",
+    warnings: [
+      "이 레시피는 v1.655의 일반 시작값을 조합한 후보이며 해당 BeanMaster·LOT로 실측 검증된 레시피가 아닙니다.",
+      "산지·품종·배전도는 레거시 원두 프로필의 권장 범위입니다. 실제 구매 RoastBatch의 배전도와 일치하는지 확인해야 합니다.",
+      "단계별 물량은 제조사 원본 푸어 일정의 누적 비율을 보존해 목표 비율에 맞춘 계산값입니다. 원본 일정의 수치와 구분합니다.",
+      "정식 DB 등록은 BeanMaster ID, canonical Device ID, Source/SourceEvidence ID 및 Source Grade 사전 연결 후 진행합니다."
+    ]
+  };
+}
+
+export const BEAN_DRIPPER_RECIPE_CANDIDATES: readonly BeanDripperRecipeCandidate[] =
+  Object.entries(LEGACY_BEAN_PROFILES).flatMap(([beanProfileId, bean]) =>
+    (["hario", "bluebottle", "kalita"] as const)
+      .map((dripperId) => createCandidate(beanProfileId, bean, dripperId))
+      .filter((item): item is BeanDripperRecipeCandidate => item !== null)
+  );
+
+export function findBeanDripperRecipeCandidates(filters: {
+  originCountry?: string;
+  variety?: string;
+  roastLevel?: string;
+  dripperId?: DripperKey;
+} = {}): BeanDripperRecipeCandidate[] {
+  const normalize = (value: string) => value.trim().toLocaleLowerCase();
+  return BEAN_DRIPPER_RECIPE_CANDIDATES.filter((item) => {
+    if (filters.originCountry && normalize(item.originCountry) !== normalize(filters.originCountry)) return false;
+    if (filters.variety && !(item.variety ?? "").toLocaleLowerCase().includes(normalize(filters.variety))) return false;
+    if (filters.roastLevel && !item.roastLevelScope.toLocaleLowerCase().includes(normalize(filters.roastLevel))) return false;
+    if (filters.dripperId && item.dripperId !== filters.dripperId) return false;
+    return true;
+  });
+}
