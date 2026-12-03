@@ -21,10 +21,14 @@ export function resolveTransferReference({query,ranked,history,historyLinks,save
  if(c.kind==="public_reference"){const original=buildPublicReviewCandidates().find(x=>x.id===c.id);if(!original)return reject();current=original;}
  if(c.id.startsWith("original:")&&c.kind==="public_reference"){
   const r=[...DRIPPER_ORIGINAL_PRESETS,...BARISTA_PRESETS].find(x=>x.id===c.id.slice(9));
-  if(!r||r.dripper!==c.deviceFamily||r.coffeeDoseG!==c.doseG||!positive(r.waterAmountG)||("requiresSpecialEquipment" in r&&r.requiresSpecialEquipment===true))return reject();
-  water={value:r.waterAmountG,unit:"g",basis:"legacy_reference_water_not_verified_contact"};
+  if(!r||r.dripper!==c.deviceFamily||("requiresSpecialEquipment" in r&&r.requiresSpecialEquipment===true))return reject();
+  const raw=r as unknown as Record<string,unknown>;
+  const rawDose=raw.coffeeDoseG??raw.coffeeDose,rawWater=raw.waterAmountG??raw.waterAmount;
+  if(rawDose!==c.doseG||!positive(rawWater))return reject();
+  water={value:rawWater,unit:"g",basis:"legacy_reference_water_not_verified_contact"};
   revision=LEGACY_RECIPE_CATALOG_SOURCE.sourceBlobSha;
-  note="원본 안내: 수온 "+String(r.temperatureC??"미기록")+"°C / "+clean(r.grindGuidance)+" / 단계·장비 호환 미검증";
+  const temp=raw.temperatureC??(raw.temperature as {recommendedC?:unknown}|null|undefined)?.recommendedC;
+  note="원본 안내: 수온 "+(typeof temp==="number"&&Number.isFinite(temp)?temp+"°C":"미기록")+" / "+clean(r.grindGuidance)+" / 단계·장비 호환 미검증";
  }else if(c.id.startsWith("derived:")&&c.kind==="public_reference"){
   const r=BEAN_DRIPPER_RECIPE_CANDIDATES.find(x=>x.id===c.id.slice(8));
   if(!r||r.dripperId!==c.deviceFamily||r.doseG!==c.doseG||!positive(r.effectiveWaterG))return reject();
