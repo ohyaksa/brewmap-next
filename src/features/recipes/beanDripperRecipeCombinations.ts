@@ -190,13 +190,13 @@ export type RoastLevelCompatibility = "match" | "mismatch" | "unknown";
 function roastTokens(value: string): RoastLevelToken[] {
   const normalized = value.toLocaleLowerCase();
   const tokens: RoastLevelToken[] = [];
-  const hasLightMedium = /중약배전|light[- ]medium/.test(normalized);
-  const hasMediumDark = /중강배전|medium[- ]dark/.test(normalized);
+  const hasLightMedium = /중약배전|light[- _]medium/.test(normalized);
+  const hasMediumDark = /중강배전|medium[- _]dark/.test(normalized);
   if (hasLightMedium) tokens.push("light_medium");
   if (hasMediumDark) tokens.push("medium_dark");
 
   const withoutCompound = normalized
-    .replace(/중약배전|중강배전|light[- ]medium|medium[- ]dark/g, "");
+    .replace(/중약배전|중강배전|light[- _]medium|medium[- _]dark/g, "");
   if (/약배전|light/.test(withoutCompound)) tokens.push("light");
   if (/중배전|medium/.test(withoutCompound)) tokens.push("medium");
   if (/강배전|dark/.test(withoutCompound)) tokens.push("dark");
