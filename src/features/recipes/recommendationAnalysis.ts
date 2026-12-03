@@ -1,7 +1,7 @@
 // Transfer a ranked review reference to a new plan. Original source amounts
 // remain provenance, not actual observations or execution-ready instructions.
 import {DRIPPER_ORIGINAL_PRESETS,BARISTA_PRESETS,LEGACY_RECIPE_CATALOG_SOURCE} from "./originalRecipeCatalog";
-import {BEAN_DRIPPER_RECIPE_CANDIDATES} from "./beanDripperRecipeCombinations";
+import {ACTIVE_DRIPPER_RECIPE_CANDIDATES} from "./beanDripperRecipeCombinations";
 import {buildPublicReviewCandidates,historicalReviewCandidate,type ReviewedConditionLink} from "./recommendationCandidates";
 import {reviewRecipeCandidates,type SearchCandidate,type SearchConditions} from "./recipeSimilarity";
 import type {HistoryRecord} from "../brewlog/BrewLogPage";
@@ -30,7 +30,7 @@ export function resolveTransferReference({query,ranked,history,historyLinks,save
   const temp=raw.temperatureC??(raw.temperature as {recommendedC?:unknown}|null|undefined)?.recommendedC;
   note="원본 안내: 수온 "+(typeof temp==="number"&&Number.isFinite(temp)?temp+"°C":"미기록")+" / "+clean(r.grindGuidance)+" / 단계·장비 호환 미검증";
  }else if(c.id.startsWith("derived:")&&c.kind==="public_reference"){
-  const r=BEAN_DRIPPER_RECIPE_CANDIDATES.find(x=>x.id===c.id.slice(8));
+  const r=ACTIVE_DRIPPER_RECIPE_CANDIDATES.find(x=>x.id===c.id.slice(8));
   if(!r||r.dripperId!==c.deviceFamily||r.doseG!==c.doseG||!positive(r.effectiveWaterG))return reject();
   water={value:r.effectiveWaterG,unit:"g",basis:"derived_reference_calculated"};
   revision=LEGACY_RECIPE_CATALOG_SOURCE.sourceBlobSha+":"+r.sourcePresetId;
