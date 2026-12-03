@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   BEAN_DRIPPER_RECIPE_CANDIDATES,
+  classifyRoastLevelCompatibility,
   type BeanDripperRecipeCandidate
 } from "./beanDripperRecipeCombinations";
 
@@ -18,6 +19,7 @@ export default function BeanDripperRecipeCatalog() {
   const [origin, setOrigin] = useState("all");
   const [variety, setVariety] = useState("all");
   const [roast, setRoast] = useState("all");
+  const [actualRoast, setActualRoast] = useState("all");
   const [dripper, setDripper] = useState("all");
   const [selectedId, setSelectedId] = useState(BEAN_DRIPPER_RECIPE_CANDIDATES[0]?.id ?? "");
 
@@ -31,6 +33,7 @@ export default function BeanDripperRecipeCatalog() {
       if (origin !== "all" && item.originCountry !== origin) return false;
       if (variety !== "all" && item.variety !== variety) return false;
       if (roast !== "all" && item.roastLevelScope !== roast) return false;
+      if (actualRoast !== "all" && classifyRoastLevelCompatibility(item.roastLevelScope, actualRoast) !== "match") return false;
       if (dripper !== "all" && item.dripperId !== dripper) return false;
       if (!needle) return true;
       return [
@@ -39,7 +42,7 @@ export default function BeanDripperRecipeCatalog() {
         item.dripperName, item.adjustmentNote
       ].some((value) => value.toLocaleLowerCase().includes(needle));
     });
-  }, [query, origin, variety, roast, dripper]);
+  }, [query, origin, variety, roast, actualRoast, dripper]);
 
   const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
 
@@ -118,13 +121,13 @@ export default function BeanDripperRecipeCatalog() {
             ))}
         </div>
 
-        {selected && <RecipeCandidateDetail item={selected} />}
+        {selected && <RecipeCandidateDetail item={selected} actualRoastLevel={actualRoast === "all" ? null : actualRoast} />}
       </div>
     </section>
   );
 }
 
-function RecipeCandidateDetail({ item }: { item: BeanDripperRecipeCandidate }) {
+function RecipeCandidateDetail({ item, actualRoastLevel }: { item: BeanDripperRecipeCandidate; actualRoastLevel: string | null }) {
   const lastStep = item.pourSteps[item.pourSteps.length - 1];
   return (
     <section className="bean-dripper-detail" aria-label="조합 레시피 상세">
@@ -141,7 +144,7 @@ function RecipeCandidateDetail({ item }: { item: BeanDripperRecipeCandidate }) {
       </div>
 
       <dl className="source-recipe-facts">
-        <div><dt>배전도 적용 범위</dt><dd>{item.roastLevelScope}</dd></div>
+        <div><dt>배전도 적용 범위</dt><dd>{item.roastLevelScope}</dd></div>\n        <div><dt>선택한 실제 배전도</dt><dd>{actualRoastLevel ?? "미선택"}</dd></div>\n        <div><dt>배전도 적합성</dt><dd>{actualRoastLevel ? (classifyRoastLevelCompatibility(item.roastLevelScope, actualRoastLevel) === "match" ? "프로필 범위와 일치" : "범위 불일치") : "실제 RoastBatch 확인 필요"}</dd></div>
         <div><dt>적용 수온 시작값</dt><dd>{item.effectiveTemperatureC ?? "미기록"}°C</dd></div>
         <div><dt>기준 프리셋 수온</dt><dd>{item.sourceTemperatureC ?? "미기록"}°C</dd></div>
         <div><dt>분쇄 가이드</dt><dd>{item.grindGuidance}</dd></div>
