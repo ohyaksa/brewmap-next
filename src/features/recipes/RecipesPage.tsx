@@ -35,7 +35,7 @@ function GrinderDialReference() {
   <div style={{overflowX:"auto"}}>
    <table>
     <thead><tr><th scope="col">추출 방식</th><th scope="col">FEIMA 600N</th><th scope="col">Baratza Encore</th></tr></thead>
-    <tbody>{grinderDialReferenceRows.map((row,index)=><tr key={row.method+"-"+row.feima}><th scope="row">{row.method}</th><td>{row.feima}</td><td>{row.encore}</td></tr>)}</tbody>
+    <tbody>{grinderDialReferenceRows.map((row)=><tr key={row.method+"-"+row.feima}><th scope="row">{row.method}</th><td>{row.feima}</td><td>{row.encore}</td></tr>)}</tbody>
    </table>
   </div>
   <p>Baratza의 다이얼은 정수 D1~D40으로 표시합니다. 계산 결과가 D13.5처럼 소수이면 사사오입(0.5는 올림)하여 D14로 표시합니다. FEIMA 물리 눈금은 0.5 단위이며, 표 밖의 값은 외삽하지 않습니다.</p>
