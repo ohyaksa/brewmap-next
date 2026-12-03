@@ -23,8 +23,12 @@ describe("Recipe selection reference contract", () => {
     expect(result.recipe_version_id).toBe(recipeVersion.recipe_version_id);
     expect(result.plan_snapshot.recipe_version_ref).toBe(recipeVersion.recipe_version_id);
     expect(result.device_id).toBe("hario_v60");
-    expect(result.plan_snapshot.parameters).toBe(recipeVersion.parameters);
-    expect(result.plan_snapshot.pour_events).toBe(recipeVersion.pour_events);
+    expect(result.plan_snapshot.parameters).toEqual(recipeVersion.parameters);
+    expect(result.plan_snapshot.pour_events).toEqual(recipeVersion.pour_events);
+    expect(result.plan_snapshot.parameters).not.toBe(recipeVersion.parameters);
+    expect(result.plan_snapshot.pour_events).not.toBe(recipeVersion.pour_events);
+    expect(Object.isFrozen(result.plan_snapshot)).toBe(true);
+    expect(Object.isFrozen(result.plan_snapshot.parameters)).toBe(true);
     expect(() => assertBrewSessionRecipeReferenceConsistency(result)).not.toThrow();
   });
 
