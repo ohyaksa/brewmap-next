@@ -29,3 +29,28 @@ describe("private review link and source scope",()=>{
  it("rejects mismatched content hash, changed composition, device or owner and absent history",()=>{for(const e of [{...link,record_content_sha256:"c".repeat(64)},{...link,device_family:"hario"},{...link,components:[{beanKey:"legacy:colombia",ratioBp:10000}]}])expect(()=>bindPrivateReviewLinks({...pkg,links:[e]},[record])).toThrow();expect(()=>bindPrivateReviewLinks({...pkg,owner_actor_id:"fake"},[record])).toThrow();expect(()=>bindPrivateReviewLinks(pkg,[])).toThrow();});
  it("does not apply single-origin guide to blends or blend guide to single-origin; leaves special equipment excluded",()=>{const r=buildPublicReviewCandidates(),single=r.find(c=>c.id==="original:bluebottle_official_single_origin")!,blend=r.find(c=>c.id==="original:bluebottle_official_blend")!;const q={components:link.components,deviceFamily:"bluebottle",doseG:30,ratio:350/30};expect(compareRecipeConditions(q,single).reasons).toContain("BEAN_SCOPE_COMPOSITION_MISMATCH");expect(compareRecipeConditions({...q,components:[{beanKey:"legacy:ethiopia_koke_honey",ratioBp:10000}]},blend).reasons).toContain("BEAN_SCOPE_COMPOSITION_MISMATCH");expect(blend.sourceGradeVerified).toBe(true);expect(blend.sourceGrade).toBe("S2");});
 });
+
+describe("user-confirmed Koke alias review v0.2",()=>{
+ const hash="a".repeat(64),contentHash="b".repeat(64);
+ const record={historical_brew_id:"synthetic-alias",source_document_sha256:hash,record_content_sha256:contentHash,content:{source_record_key:"synthetic-alias-key",bean_label_raw:"코케/코체레",device_label_raw:"Blue Bottle",dose:v(30,"g","recorded"),water:v(420,"g","recorded_unverified"),components_recorded:{koke_g:null,colombia_g:null},sensory:{overall_rating:v(4.5,"score","reported_subjective")}}} as unknown as HistoryRecord;
+ const entry={source_record_key:"synthetic-alias-key",record_content_sha256:contentHash,status:"LABEL_REFERENCE_REVIEW_READY",bean_label_raw:"코케/코체레",device_label_raw:"Blue Bottle",device_family:"bluebottle",composition_basis:"user_confirmed_alias_single_label_total_dose",components:[{beanKey:"legacy:ethiopia_koke_honey",ratioBp:10000}]};
+ const confirmation={decision_id:"BM-NEXT-ROOM200-KOKE-ALIAS-20261203",source:"user_confirmation",seller:"커피그대로",product_name:"에티오피아 코케 허니",scope:"this_private_history_only",purchase_or_lot_verified:false};
+ const pkg={version:"BM-HISTORY-LABEL-LINK-0.2.0-review",status:"PRIVATE_REVIEW_ONLY",owner_actor_id:null,source_document_sha256:hash,identity_confirmation:confirmation,links:[entry]};
+ it("connects the confirmed alias, preserves missing component measurements, score and unverified contact mass",()=>{
+  const before=JSON.stringify(record);
+  const bound=bindPrivateReviewLinks(pkg,[record]);expect(bound.ready).toBe(1);
+  const c=historicalReviewCandidate(record,bound.links.get(record.historical_brew_id));
+  expect(c.beanScope).toEqual({kind:"exact",components:entry.components});
+  expect(c.ratio).toBeNull();expect(c.legacyOverall).toBe(4.5);
+  const q={components:entry.components,deviceFamily:"bluebottle",doseG:30,ratio:null};
+  expect(reviewRecipeCandidates(q,[c]).ranked[0].score.index).toBe(90);
+  expect(compareRecipeConditions({...q,ratio:14},c).eligible).toBe(false);
+  expect(JSON.stringify(record)).toBe(before);
+ });
+ it("does not infer alias without scoped confirmation or overwrite conflicting component amounts",()=>{
+  expect(()=>bindPrivateReviewLinks({...pkg,version:"BM-HISTORY-LABEL-LINK-0.1.0-review"},[record])).toThrow();
+  expect(()=>bindPrivateReviewLinks({...pkg,identity_confirmation:null},[record])).toThrow();
+  expect(()=>bindPrivateReviewLinks({...pkg,identity_confirmation:{...confirmation,purchase_or_lot_verified:true}},[record])).toThrow();
+  expect(()=>bindPrivateReviewLinks(pkg,[{...record,content:{...record.content,components_recorded:{koke_g:20,colombia_g:10}}}])).toThrow();
+ });
+});
