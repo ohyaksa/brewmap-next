@@ -92,7 +92,10 @@ export function createHistoricalImportService({port,validateDefinition,enabled=f
     return safeCopy(rows).sort((a,b)=>a.recorded_date.localeCompare(b.recorded_date)||a.content.original_experiment_no-b.content.original_experiment_no||a.historical_brew_id.localeCompare(b.historical_brew_id));
    });
   },
-  async importPackage({verifiedAuth,pkg}={}){
+  previewPackage:args=>importOrPreview(args,false),
+  importPackage:args=>importOrPreview(args,true)
+ });
+ async function importOrPreview({verifiedAuth,pkg}={},writeEnabled){
    if(!verifiedAuth)fail("VERIFIED_AUTH_REQUIRED");
    const p=validateHistoricalPackage(pkg,validateDefinition);
    return port.runTransaction(async tx=>{
@@ -115,9 +118,9 @@ export function createHistoricalImportService({port,validateDefinition,enabled=f
      }else create.push(record);
     }
     // Entire batch preflight completes before staging creates; conflict => zero writes.
+    if(writeEnabled!==true)return {mode:"READ_ONLY_PREFLIGHT",wouldCreateCount:create.length,skippedCount:skipped.length,writeCount:0};
     for(const record of create)await tx.createHistorical(record.historical_brew_id,safeCopy(record));
     return {mode:"TRANSACTIONAL_IMPORT_CANDIDATE",createdCount:create.length,skippedCount:skipped.length,recordIds:[...create.map(r=>r.historical_brew_id),...skipped]};
    });
-  }
- });
+ }
 }
