@@ -1,0 +1,1853 @@
+{
+  "document": "BM-NEXT-DB-FREEZE-20261203-003",
+  "status": "RC1_CANDIDATE",
+  "source": {
+    "filename": "BrewMap_Standard_DB_Schema_v1.1.0.json",
+    "lines": 16163,
+    "source_bytes_metadata": 529903,
+    "raw_byte_hash_verified": false
+  },
+  "summary": {
+    "baseline_collections": 30,
+    "rc_collections": 33,
+    "required_collections": 25,
+    "defs": 45,
+    "local_refs_checked": 68,
+    "collection_diff_entries": 66
+  },
+  "changes": [
+    {
+      "path": "BrewSession,TastingEvaluation",
+      "change": "Merge inline and $defs property unions; single canonical definitions. Inline constraints retained on overlaps."
+    },
+    {
+      "path": "TastingEvaluation.fields",
+      "change": "All 16 known optional evaluation objects retained; value/status preserved; 11 numeric metrics 0.1 step; business validator rejects empty evaluation."
+    },
+    {
+      "path": "BeanMaster",
+      "change": "Origin/variety/process optional; no synthetic values."
+    },
+    {
+      "path": "PurchaseRecord",
+      "change": "Unknown date/weight/price/currency allowed; currency conditional for recorded price; profile revision reference."
+    },
+    {
+      "path": "access_scope / owner_actor_id",
+      "change": "Optional read-compatible fields; explicit private owner or trusted catalog writer required for new mixed-scope writes."
+    },
+    {
+      "path": "RecipeVersion",
+      "change": "Readiness state; incomplete reference-only/needs_input versions may omit required parameter keys; ready and legacy retain six keys; optional grinder context."
+    },
+    {
+      "path": "BrewSession",
+      "change": "Plan snapshot remains sole BrewInputSnapshot; optional grind, calculation reference, blend context and actual EY; strict new blend contract separate from legacy read shape."
+    },
+    {
+      "path": "ExtractionMeasurement",
+      "change": "Existing typed measurements map kept; instrument/quality/formula/lineage and correction refs added."
+    },
+    {
+      "path": "collections.vendor_product_profile_versions",
+      "change": "New optional collection, typed immutable version candidate"
+    },
+    {
+      "path": "collections.vendor_grade_scheme_versions",
+      "change": "New optional collection, typed immutable version candidate"
+    },
+    {
+      "path": "collections.grinder_conversion_profiles",
+      "change": "New optional collection, typed immutable version candidate"
+    },
+    {
+      "path": "$defs.BrewIQ*/RestoreRun",
+      "change": "Versioned physical support contract candidates; not counted in 33 base export collections; production registry/locator and operational state transitions require separate validation."
+    }
+  ],
+  "collections": [
+    {
+      "collection": "actors",
+      "change_count": 0,
+      "required_before": [
+        "actor_id",
+        "actor_type",
+        "display_name",
+        "status",
+        "created_at"
+      ],
+      "required_after": [
+        "actor_id",
+        "actor_type",
+        "display_name",
+        "status",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "bean_masters",
+      "change_count": 3,
+      "required_before": [
+        "bean_id",
+        "canonical_name",
+        "origin",
+        "variety",
+        "process",
+        "verification_status",
+        "source_evidence_refs",
+        "created_at"
+      ],
+      "required_after": [
+        "bean_id",
+        "canonical_name",
+        "verification_status",
+        "source_evidence_refs",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "coffee_lots",
+      "change_count": 2,
+      "required_before": [
+        "coffee_lot_id",
+        "bean_id",
+        "lot_status",
+        "source_evidence_refs",
+        "created_at"
+      ],
+      "required_after": [
+        "coffee_lot_id",
+        "bean_id",
+        "lot_status",
+        "source_evidence_refs",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "vendors",
+      "change_count": 2,
+      "required_before": [
+        "vendor_id",
+        "vendor_name",
+        "status",
+        "created_at"
+      ],
+      "required_after": [
+        "vendor_id",
+        "vendor_name",
+        "status",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "vendor_products",
+      "change_count": 2,
+      "required_before": [
+        "vendor_product_id",
+        "vendor_id",
+        "product_name",
+        "product_status",
+        "created_at"
+      ],
+      "required_after": [
+        "vendor_product_id",
+        "vendor_id",
+        "product_name",
+        "product_status",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "purchase_records",
+      "change_count": 3,
+      "required_before": [
+        "purchase_record_id",
+        "vendor_id",
+        "purchase_date",
+        "purchased_weight_g",
+        "purchase_price",
+        "currency",
+        "purchase_status",
+        "created_at"
+      ],
+      "required_after": [
+        "purchase_record_id",
+        "vendor_id",
+        "purchase_status",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "roast_batches",
+      "change_count": 0,
+      "required_before": [
+        "roast_batch_id",
+        "roaster_name",
+        "roast_date",
+        "roast_level",
+        "batch_status",
+        "created_at"
+      ],
+      "required_after": [
+        "roast_batch_id",
+        "roaster_name",
+        "roast_date",
+        "roast_level",
+        "batch_status",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "brewing_devices",
+      "change_count": 0,
+      "required_before": [
+        "device_id",
+        "device_family",
+        "device_name",
+        "device_category",
+        "manufacturer",
+        "model",
+        "size",
+        "material",
+        "filter_family",
+        "brew_method",
+        "status"
+      ],
+      "required_after": [
+        "device_id",
+        "device_family",
+        "device_name",
+        "device_category",
+        "manufacturer",
+        "model",
+        "size",
+        "material",
+        "filter_family",
+        "brew_method",
+        "status"
+      ]
+    },
+    {
+      "collection": "grinders",
+      "change_count": 0,
+      "required_before": [
+        "grinder_id",
+        "manufacturer",
+        "model",
+        "adjustment_scale",
+        "status"
+      ],
+      "required_after": [
+        "grinder_id",
+        "manufacturer",
+        "model",
+        "adjustment_scale",
+        "status"
+      ]
+    },
+    {
+      "collection": "sources",
+      "change_count": 2,
+      "required_before": [
+        "source_id",
+        "publisher",
+        "title",
+        "url",
+        "source_type",
+        "source_directness",
+        "source_grade"
+      ],
+      "required_after": [
+        "source_id",
+        "publisher",
+        "title",
+        "url",
+        "source_type",
+        "source_directness",
+        "source_grade"
+      ]
+    },
+    {
+      "collection": "source_evidence",
+      "change_count": 2,
+      "required_before": [
+        "evidence_id",
+        "source_id",
+        "evidence_scope",
+        "captured_text",
+        "verification_status",
+        "source_grade",
+        "url"
+      ],
+      "required_after": [
+        "evidence_id",
+        "source_id",
+        "evidence_scope",
+        "captured_text",
+        "verification_status",
+        "source_grade",
+        "url"
+      ]
+    },
+    {
+      "collection": "brew_guides",
+      "change_count": 0,
+      "required_before": [
+        "brew_guide_id",
+        "guide_name",
+        "guide_type",
+        "publisher",
+        "source_id",
+        "recipe_refs",
+        "evidence_refs",
+        "source_grade",
+        "status",
+        "version"
+      ],
+      "required_after": [
+        "brew_guide_id",
+        "guide_name",
+        "guide_type",
+        "publisher",
+        "source_id",
+        "recipe_refs",
+        "evidence_refs",
+        "source_grade",
+        "status",
+        "version"
+      ]
+    },
+    {
+      "collection": "recipes",
+      "change_count": 2,
+      "required_before": [
+        "recipe_id",
+        "recipe_name",
+        "recipe_family",
+        "recipe_kind",
+        "device_id",
+        "applicability_scope",
+        "catalog_status",
+        "source_grade",
+        "source_refs",
+        "current_version_id"
+      ],
+      "required_after": [
+        "recipe_id",
+        "recipe_name",
+        "recipe_family",
+        "recipe_kind",
+        "device_id",
+        "applicability_scope",
+        "catalog_status",
+        "source_grade",
+        "source_refs",
+        "current_version_id"
+      ]
+    },
+    {
+      "collection": "recipe_versions",
+      "change_count": 4,
+      "required_before": [
+        "recipe_version_id",
+        "recipe_id",
+        "version",
+        "version_status",
+        "is_immutable",
+        "applicability_scope",
+        "parameters",
+        "pour_events",
+        "data_provenance",
+        "testing_status"
+      ],
+      "required_after": [
+        "recipe_version_id",
+        "recipe_id",
+        "version",
+        "version_status",
+        "is_immutable",
+        "applicability_scope",
+        "parameters",
+        "pour_events",
+        "data_provenance",
+        "testing_status"
+      ]
+    },
+    {
+      "collection": "blend_profile_families",
+      "change_count": 0,
+      "required_before": [
+        "blend_profile_family_id",
+        "profile_name",
+        "owner_actor_id",
+        "blend_stage",
+        "status",
+        "created_at"
+      ],
+      "required_after": [
+        "blend_profile_family_id",
+        "profile_name",
+        "owner_actor_id",
+        "blend_stage",
+        "status",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "blend_profile_versions",
+      "change_count": 0,
+      "required_before": [
+        "blend_profile_version_id",
+        "blend_profile_family_id",
+        "version",
+        "components",
+        "ratio_total_bp",
+        "blend_stage",
+        "is_immutable",
+        "created_at"
+      ],
+      "required_after": [
+        "blend_profile_version_id",
+        "blend_profile_family_id",
+        "version",
+        "components",
+        "ratio_total_bp",
+        "blend_stage",
+        "is_immutable",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "brew_sessions",
+      "change_count": 13,
+      "required_before": [
+        "brew_session_id",
+        "owner_actor_id",
+        "brew_type",
+        "device_id",
+        "plan_snapshot",
+        "execution_events",
+        "session_status",
+        "created_at"
+      ],
+      "required_after": [
+        "brew_session_id",
+        "owner_actor_id",
+        "brew_type",
+        "device_id",
+        "plan_snapshot",
+        "execution_events",
+        "session_status",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "coffee_notes",
+      "change_count": 0,
+      "required_before": [
+        "coffee_note_id",
+        "owner_actor_id",
+        "note_type",
+        "note_scope",
+        "note_text",
+        "note_status",
+        "created_at"
+      ],
+      "required_after": [
+        "coffee_note_id",
+        "owner_actor_id",
+        "note_type",
+        "note_scope",
+        "note_text",
+        "note_status",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "coffee_note_session_links",
+      "change_count": 0,
+      "required_before": [
+        "coffee_note_session_link_id",
+        "coffee_note_id",
+        "brew_session_id",
+        "relation_type",
+        "created_at"
+      ],
+      "required_after": [
+        "coffee_note_session_link_id",
+        "coffee_note_id",
+        "brew_session_id",
+        "relation_type",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "tasting_evaluations",
+      "change_count": 12,
+      "required_before": [
+        "evaluation_id",
+        "brew_session_id",
+        "evaluator_id",
+        "evaluation_status",
+        "fields",
+        "created_at"
+      ],
+      "required_after": [
+        "evaluation_id",
+        "brew_session_id",
+        "evaluator_id",
+        "evaluation_status",
+        "fields",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "default_value_policies",
+      "change_count": 0,
+      "required_before": [
+        "policy_id",
+        "version",
+        "scope",
+        "rule"
+      ],
+      "required_after": [
+        "policy_id",
+        "version",
+        "scope",
+        "rule"
+      ]
+    },
+    {
+      "collection": "recommendation_snapshots",
+      "change_count": 6,
+      "required_before": [
+        "recommendation_snapshot_id",
+        "created_at",
+        "target_context",
+        "recommendations",
+        "engine_version"
+      ],
+      "required_after": [
+        "recommendation_snapshot_id",
+        "created_at",
+        "target_context",
+        "recommendations",
+        "engine_version"
+      ]
+    },
+    {
+      "collection": "prediction_snapshots",
+      "change_count": 8,
+      "required_before": [
+        "prediction_snapshot_id",
+        "created_at",
+        "input_context",
+        "predicted_outputs",
+        "engine_version",
+        "prediction_status"
+      ],
+      "required_after": [
+        "prediction_snapshot_id",
+        "created_at",
+        "input_context",
+        "predicted_outputs",
+        "engine_version",
+        "prediction_status"
+      ]
+    },
+    {
+      "collection": "audit_events",
+      "change_count": 0,
+      "required_before": [
+        "audit_event_id",
+        "entity_type",
+        "entity_id",
+        "action",
+        "occurred_at"
+      ],
+      "required_after": [
+        "audit_event_id",
+        "entity_type",
+        "entity_id",
+        "action",
+        "occurred_at"
+      ]
+    },
+    {
+      "collection": "backup_manifests",
+      "change_count": 0,
+      "required_before": [
+        "backup_manifest_id",
+        "created_at",
+        "backup_format",
+        "checksum_algorithm",
+        "file_checksum",
+        "record_counts",
+        "backup_status"
+      ],
+      "required_after": [
+        "backup_manifest_id",
+        "created_at",
+        "backup_format",
+        "checksum_algorithm",
+        "file_checksum",
+        "record_counts",
+        "backup_status"
+      ]
+    },
+    {
+      "collection": "parameter_definitions",
+      "change_count": 0,
+      "required_before": [
+        "parameter_id",
+        "label",
+        "category",
+        "data_type",
+        "canonical_unit",
+        "description",
+        "default_edit_mode",
+        "is_extensible"
+      ],
+      "required_after": [
+        "parameter_id",
+        "label",
+        "category",
+        "data_type",
+        "canonical_unit",
+        "description",
+        "default_edit_mode",
+        "is_extensible"
+      ]
+    },
+    {
+      "collection": "extraction_measurements",
+      "change_count": 2,
+      "required_before": [
+        "measurement_id",
+        "brew_session_id",
+        "measurements",
+        "created_at"
+      ],
+      "required_after": [
+        "measurement_id",
+        "brew_session_id",
+        "measurements",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "brew_environment_snapshots",
+      "change_count": 0,
+      "required_before": [
+        "environment_snapshot_id",
+        "brew_session_id",
+        "environment",
+        "created_at"
+      ],
+      "required_after": [
+        "environment_snapshot_id",
+        "brew_session_id",
+        "environment",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "recipe_import_batches",
+      "change_count": 0,
+      "required_before": [
+        "import_batch_id",
+        "template_version",
+        "source_filename",
+        "imported_at",
+        "review_status",
+        "record_refs"
+      ],
+      "required_after": [
+        "import_batch_id",
+        "template_version",
+        "source_filename",
+        "imported_at",
+        "review_status",
+        "record_refs"
+      ]
+    },
+    {
+      "collection": "recipe_search_snapshots",
+      "change_count": 0,
+      "required_before": [
+        "search_snapshot_id",
+        "search_context",
+        "results",
+        "created_at"
+      ],
+      "required_after": [
+        "search_snapshot_id",
+        "search_context",
+        "results",
+        "created_at"
+      ]
+    },
+    {
+      "collection": "vendor_product_profile_versions",
+      "change_count": 1,
+      "required_before": [],
+      "required_after": [
+        "vendor_product_profile_version_id",
+        "vendor_product_id",
+        "version",
+        "created_at",
+        "profile_status",
+        "source_evidence_refs",
+        "access_scope"
+      ]
+    },
+    {
+      "collection": "vendor_grade_scheme_versions",
+      "change_count": 1,
+      "required_before": [],
+      "required_after": [
+        "vendor_grade_scheme_version_id",
+        "vendor_id",
+        "version",
+        "created_at",
+        "country_label",
+        "grading_basis_raw",
+        "grade_definitions_raw",
+        "source_evidence_refs",
+        "access_scope"
+      ]
+    },
+    {
+      "collection": "grinder_conversion_profiles",
+      "change_count": 1,
+      "required_before": [],
+      "required_after": [
+        "conversion_profile_id",
+        "grinder_id",
+        "version",
+        "created_at",
+        "native_grinder_scale",
+        "conversion_method",
+        "source_confidence",
+        "rows",
+        "source_evidence_refs"
+      ]
+    }
+  ],
+  "field_constraint_diff": [
+    {
+      "op": "replace",
+      "path": "/collections/bean_masters/items/required",
+      "old": [
+        "bean_id",
+        "canonical_name",
+        "origin",
+        "variety",
+        "process",
+        "verification_status",
+        "source_evidence_refs",
+        "created_at"
+      ],
+      "value": [
+        "bean_id",
+        "canonical_name",
+        "verification_status",
+        "source_evidence_refs",
+        "created_at"
+      ]
+    },
+    {
+      "op": "add",
+      "path": "/collections/bean_masters/items/properties/access_scope",
+      "value": {
+        "enum": [
+          "catalog",
+          "private"
+        ]
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/bean_masters/items/properties/owner_actor_id",
+      "value": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/coffee_lots/items/properties/access_scope",
+      "value": {
+        "enum": [
+          "catalog",
+          "private"
+        ]
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/coffee_lots/items/properties/owner_actor_id",
+      "value": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/vendors/items/properties/access_scope",
+      "value": {
+        "enum": [
+          "catalog",
+          "private"
+        ]
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/vendors/items/properties/owner_actor_id",
+      "value": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/vendor_products/items/properties/access_scope",
+      "value": {
+        "enum": [
+          "catalog",
+          "private"
+        ]
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/vendor_products/items/properties/owner_actor_id",
+      "value": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1
+      }
+    },
+    {
+      "op": "replace",
+      "path": "/collections/purchase_records/items/required",
+      "old": [
+        "purchase_record_id",
+        "vendor_id",
+        "purchase_date",
+        "purchased_weight_g",
+        "purchase_price",
+        "currency",
+        "purchase_status",
+        "created_at"
+      ],
+      "value": [
+        "purchase_record_id",
+        "vendor_id",
+        "purchase_status",
+        "created_at"
+      ]
+    },
+    {
+      "op": "replace",
+      "path": "/collections/purchase_records/items/properties/purchase_date/type",
+      "old": "string",
+      "value": [
+        "string",
+        "null"
+      ]
+    },
+    {
+      "op": "add",
+      "path": "/collections/purchase_records/items/properties/vendor_product_profile_version_id",
+      "value": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/sources/items/properties/access_scope",
+      "value": {
+        "enum": [
+          "catalog",
+          "private"
+        ]
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/sources/items/properties/owner_actor_id",
+      "value": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/source_evidence/items/properties/access_scope",
+      "value": {
+        "enum": [
+          "catalog",
+          "private"
+        ]
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/source_evidence/items/properties/owner_actor_id",
+      "value": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/recipes/items/properties/access_scope",
+      "value": {
+        "enum": [
+          "catalog",
+          "private"
+        ]
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/recipes/items/properties/owner_actor_id",
+      "value": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1
+      }
+    },
+    {
+      "op": "remove",
+      "path": "/collections/recipe_versions/items/properties/parameters/required",
+      "old": [
+        "dose",
+        "water_total",
+        "water_temperature",
+        "grind",
+        "target_total_time",
+        "brew_ratio"
+      ]
+    },
+    {
+      "op": "add",
+      "path": "/collections/recipe_versions/items/properties/readiness_status",
+      "value": {
+        "enum": [
+          "ready",
+          "ready_with_defaults",
+          "needs_input",
+          "reference_only"
+        ]
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/recipe_versions/items/properties/grind_context",
+      "value": {
+        "$ref": "#/$defs/GrindContext"
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/recipe_versions/items/allOf",
+      "value": [
+        {
+          "if": {
+            "properties": {
+              "readiness_status": {
+                "enum": [
+                  "needs_input",
+                  "reference_only"
+                ]
+              }
+            },
+            "required": [
+              "readiness_status"
+            ]
+          },
+          "then": {},
+          "else": {
+            "properties": {
+              "parameters": {
+                "required": [
+                  "dose",
+                  "water_total",
+                  "water_temperature",
+                  "grind",
+                  "target_total_time",
+                  "brew_ratio"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "op": "add",
+      "path": "/collections/brew_sessions/items/properties/plan_snapshot/properties/blend_snapshot/properties",
+      "value": {
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "total_dose_g": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/brew_sessions/items/properties/plan_snapshot/properties/blend_snapshot/additionalProperties",
+      "value": true
+    },
+    {
+      "op": "add",
+      "path": "/collections/brew_sessions/items/properties/plan_snapshot/properties/selected_bean_id",
+      "value": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/brew_sessions/items/properties/plan_snapshot/properties/parameter_overrides",
+      "value": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "field_path",
+            "original_value",
+            "applied_value",
+            "change_type"
+          ],
+          "properties": {
+            "field_path": {
+              "type": "string"
+            },
+            "original_value": {},
+            "applied_value": {},
+            "change_type": {
+              "type": "string",
+              "enum": [
+                "user_override",
+                "auto_scaled",
+                "engine_recommendation",
+                "device_mapping"
+              ]
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmed_at": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": true
+        }
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/brew_sessions/items/properties/plan_snapshot/properties/scaling_operations",
+      "value": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/brew_sessions/items/properties/plan_snapshot/properties/applicability_assessment",
+      "value": {
+        "type": "object"
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/brew_sessions/items/properties/plan_snapshot/properties/device_compatibility_check",
+      "value": {
+        "type": "object"
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/brew_sessions/items/properties/plan_snapshot/properties/grind_context",
+      "value": {
+        "$ref": "#/$defs/GrindContext"
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/brew_sessions/items/properties/plan_snapshot/properties/calculation_result_ref",
+      "value": {
+        "$ref": "#/$defs/CalculationResultRef"
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/brew_sessions/items/properties/actual_parameters/properties",
+      "value": {
+        "grind_context": {
+          "$ref": "#/$defs/GrindContext"
+        },
+        "blend_component_observations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "component_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "actual_dose_g": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "component_id",
+              "actual_dose_g"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/brew_sessions/items/properties/actual_results/properties",
+      "value": {
+        "actual_ey": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "number",
+              "minimum": 0
+            },
+            "unit": {
+              "const": "%"
+            },
+            "value_origin": {
+              "const": "calculated_from_measured_inputs"
+            },
+            "formula_version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "input_measurement_refs": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "calculated_at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "value",
+            "unit",
+            "value_origin",
+            "formula_version",
+            "input_measurement_refs",
+            "calculated_at"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/brew_sessions/items/properties/extraction_measurement_ids",
+      "value": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "uniqueItems": true
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/brew_sessions/items/properties/environment_snapshot_ids",
+      "value": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "uniqueItems": true
+      }
+    },
+    {
+      "op": "replace",
+      "path": "/collections/tasting_evaluations/items/properties/fields/required",
+      "old": [
+        "aroma",
+        "flavor_descriptors",
+        "acidity",
+        "sweetness",
+        "bitterness",
+        "body",
+        "balance",
+        "aftertaste",
+        "overall_rating",
+        "memo"
+      ],
+      "value": []
+    },
+    {
+      "op": "replace",
+      "path": "/collections/tasting_evaluations/items/properties/fields/properties/acidity/properties/value/multipleOf",
+      "old": 0.5,
+      "value": 0.1
+    },
+    {
+      "op": "replace",
+      "path": "/collections/tasting_evaluations/items/properties/fields/properties/sweetness/properties/value/multipleOf",
+      "old": 0.5,
+      "value": 0.1
+    },
+    {
+      "op": "replace",
+      "path": "/collections/tasting_evaluations/items/properties/fields/properties/bitterness/properties/value/multipleOf",
+      "old": 0.5,
+      "value": 0.1
+    },
+    {
+      "op": "replace",
+      "path": "/collections/tasting_evaluations/items/properties/fields/properties/body/properties/value/multipleOf",
+      "old": 0.5,
+      "value": 0.1
+    },
+    {
+      "op": "replace",
+      "path": "/collections/tasting_evaluations/items/properties/fields/properties/balance/properties/value/multipleOf",
+      "old": 0.5,
+      "value": 0.1
+    },
+    {
+      "op": "replace",
+      "path": "/collections/tasting_evaluations/items/properties/fields/properties/overall_rating/properties/value/multipleOf",
+      "old": 0.5,
+      "value": 0.1
+    },
+    {
+      "op": "replace",
+      "path": "/collections/tasting_evaluations/items/properties/fields/properties/clean_cup/properties/value/multipleOf",
+      "old": 0.5,
+      "value": 0.1
+    },
+    {
+      "op": "replace",
+      "path": "/collections/tasting_evaluations/items/properties/fields/properties/clarity/properties/value/multipleOf",
+      "old": 0.5,
+      "value": 0.1
+    },
+    {
+      "op": "replace",
+      "path": "/collections/tasting_evaluations/items/properties/fields/properties/perceived_strength/properties/value/multipleOf",
+      "old": 0.5,
+      "value": 0.1
+    },
+    {
+      "op": "replace",
+      "path": "/collections/tasting_evaluations/items/properties/fields/properties/texture/properties/value/multipleOf",
+      "old": 0.5,
+      "value": 0.1
+    },
+    {
+      "op": "replace",
+      "path": "/collections/tasting_evaluations/items/properties/fields/properties/uniformity/properties/value/multipleOf",
+      "old": 0.5,
+      "value": 0.1
+    },
+    {
+      "op": "add",
+      "path": "/collections/recommendation_snapshots/items/properties/request_id",
+      "value": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/recommendation_snapshots/items/properties/calculation_input_snapshot_id",
+      "value": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/recommendation_snapshots/items/properties/input_revision_no",
+      "value": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/recommendation_snapshots/items/properties/input_hash",
+      "value": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/recommendation_snapshots/items/properties/calculation_run_id",
+      "value": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/recommendation_snapshots/items/properties/owner_actor_id",
+      "value": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/prediction_snapshots/items/properties/predicted_outputs/properties",
+      "value": {
+        "metrics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BrewIQMetricResult"
+          }
+        }
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/prediction_snapshots/items/properties/request_id",
+      "value": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/prediction_snapshots/items/properties/calculation_input_snapshot_id",
+      "value": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/prediction_snapshots/items/properties/input_revision_no",
+      "value": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/prediction_snapshots/items/properties/input_hash",
+      "value": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/prediction_snapshots/items/properties/calculation_run_id",
+      "value": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/prediction_snapshots/items/properties/owner_actor_id",
+      "value": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/prediction_snapshots/items/properties/recommendation_snapshot_id",
+      "value": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/extraction_measurements/items/properties/supersedes_measurement_id",
+      "value": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1
+      }
+    },
+    {
+      "op": "add",
+      "path": "/collections/extraction_measurements/items/properties/correction_reason",
+      "value": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    {
+      "op": "replace",
+      "path": "/collections/vendor_product_profile_versions/items",
+      "value": {
+        "type": "object",
+        "properties": {
+          "vendor_product_profile_version_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "vendor_product_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source_evidence_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "access_scope": {
+            "enum": [
+              "catalog",
+              "private"
+            ]
+          },
+          "owner_actor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "profile_status": {
+            "enum": [
+              "pending_review",
+              "published",
+              "withdrawn"
+            ]
+          },
+          "source_catalog_no": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "source_catalog_code_raw": {
+            "type": "string"
+          },
+          "product_name_en": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "seller_roast_group": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "seller_quality_grade": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "origin_grade_label": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "origin_grade_criteria_summary": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "seller_origin_label": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "seller_altitude_m": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "seller_variety_label": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "seller_process_label": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "growing_season_label": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "seller_roast_point": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "seller_roast_strategy": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "vendor_cupping_score": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "flavor_tags_raw": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "tagline": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "cupping_notes": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "origin_processing_description": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "vendor_sensory_scores": {
+            "type": "object",
+            "properties": {
+              "sweetness": {
+                "$ref": "#/$defs/FieldValue"
+              },
+              "body": {
+                "$ref": "#/$defs/FieldValue"
+              },
+              "bitterness": {
+                "$ref": "#/$defs/FieldValue"
+              },
+              "aroma": {
+                "$ref": "#/$defs/FieldValue"
+              },
+              "balance": {
+                "$ref": "#/$defs/FieldValue"
+              },
+              "acidity": {
+                "$ref": "#/$defs/FieldValue"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "source_document_snapshot": {
+            "type": "object",
+            "properties": {
+              "file_name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "sheet_name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "source_row_number": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "file_name",
+              "sha256",
+              "sheet_name",
+              "source_row_number"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "vendor_product_profile_version_id",
+          "vendor_product_id",
+          "version",
+          "created_at",
+          "profile_status",
+          "source_evidence_refs",
+          "access_scope"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "replace",
+      "path": "/collections/vendor_grade_scheme_versions/items",
+      "value": {
+        "type": "object",
+        "properties": {
+          "vendor_grade_scheme_version_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "vendor_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source_evidence_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "access_scope": {
+            "enum": [
+              "catalog",
+              "private"
+            ]
+          },
+          "owner_actor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "country_label": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "grading_basis_raw": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "grade_definitions_raw": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "notes_raw": {
+            "$ref": "#/$defs/FieldValue"
+          },
+          "source_document_snapshot": {
+            "type": "object",
+            "properties": {
+              "file_name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "sheet_name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "source_row_number": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "file_name",
+              "sha256",
+              "sheet_name",
+              "source_row_number"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "vendor_grade_scheme_version_id",
+          "vendor_id",
+          "version",
+          "created_at",
+          "country_label",
+          "grading_basis_raw",
+          "grade_definitions_raw",
+          "source_evidence_refs",
+          "access_scope"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "op": "replace",
+      "path": "/collections/grinder_conversion_profiles/items",
+      "value": {
+        "type": "object",
+        "properties": {
+          "conversion_profile_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "grinder_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source_evidence_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "native_grinder_scale": {
+            "type": "string",
+            "minLength": 1
+          },
+          "conversion_method": {
+            "enum": [
+              "identity_mapping",
+              "piecewise_linear"
+            ]
+          },
+          "source_confidence": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rows": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "native_grinder_setting": {
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                "raw_d": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 40
+                },
+                "brewmap_standard_d": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 40
+                },
+                "brew_method": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "native_grinder_setting",
+                "raw_d",
+                "brewmap_standard_d"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "anchors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "native_grinder_setting": {
+                  "type": [
+                    "number",
+                    "string"
+                  ]
+                },
+                "raw_d": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 40
+                },
+                "brewmap_standard_d": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 40
+                },
+                "brew_method": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "native_grinder_setting",
+                "raw_d",
+                "brewmap_standard_d"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "calibration_context": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "conversion_profile_id",
+          "grinder_id",
+          "version",
+          "created_at",
+          "native_grinder_scale",
+          "conversion_method",
+          "source_confidence",
+          "rows",
+          "source_evidence_refs"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "limitations": [
+    "Extracted JSON text parsed; source byte hash not verified.",
+    "Diff resolves direct item $refs; shared $defs changes are represented separately in the full schema, not fully expanded in this diff.",
+    "Read-compatible schema, new writer validation required; physical Firestore registry paths, real migration and emulator acceptance pending.",
+    "RC1 candidate, not production approval."
+  ]
+}
