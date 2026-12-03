@@ -34,8 +34,7 @@ function GrinderDialReference() {
    {source==="feima"&&<label>추출 방식
     <select value={method} onChange={(event)=>{const next=event.target.value as GrinderBrewMethod;setMethod(next);const nextAnchor=FEIMA_600N_TO_BREWMAP_D_ANCHORS.find((item)=>item.method===next);if(nextAnchor)setPhysicalSetting(nextAnchor.feimaMin.toFixed(1));}}>
      {FEIMA_600N_TO_BREWMAP_D_ANCHORS.map((item)=><option key={item.method} value={item.method}>{item.label}</option>)}
-    </select>}
-   </label>
+    </select></label>}
    <label>{source==="feima"?"FEIMA 600N 실제 눈금":"Baratza Encore 실제 눈금"}
     <input type="number" inputMode="decimal" min={source==="feima"?anchor?.feimaMin:1} max={source==="feima"?anchor?.feimaMax:40} step={source==="feima"?"0.5":"1"} value={physicalSetting} onChange={(event)=>setPhysicalSetting(event.target.value)} />
    </label>
