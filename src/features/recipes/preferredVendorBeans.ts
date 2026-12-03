@@ -7,3 +7,5 @@ export function preferredBeanLabel(id:string,legacyLabel:string){const p=preferr
 export function preferredRecipeLabel(id:string,legacyLabel:string,originalTitle:string){
  const p=preferredVendorBean(id);return p&&originalTitle.startsWith(legacyLabel)?p.productName+" · "+p.vendor+originalTitle.slice(legacyLabel.length):originalTitle;
 }
+
+export function preferredComponentLabel(key:string){return key.startsWith("legacy:")?preferredBeanLabel(key.slice(7),key):key;}
