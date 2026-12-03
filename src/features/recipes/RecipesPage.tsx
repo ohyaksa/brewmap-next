@@ -10,6 +10,29 @@ type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1Pendin
 const emptyInput:RecipeInput={name:"",brewMethod:"",doseG:"15",contactWaterG:"225",bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""};
 const emptyManualInput:ManualRecipeInput={brewMethod:"",doseG:"15",contactWaterG:"225",bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""};
 const numberLabel=(value:string,unit:string)=>value?value+" "+unit:"—";
+const grinderDialReferenceRows = [
+ { method:"에스프레소", feima:"1.0~1.5", encore:"D6~D10" },
+ { method:"모카포트 / 에어로프레스", feima:"2.0~3.0", encore:"D10~D14" },
+ { method:"핸드드립 (V60 / Blue Bottle 등)", feima:"4.0~5.0", encore:"D14~D18" },
+ { method:"케멕스 / 클레버", feima:"5.0~6.0", encore:"D18~D22" },
+ { method:"프렌치프레스", feima:"6.5~7.5", encore:"D28~D32" },
+ { method:"콜드브루", feima:"7.5~8.0", encore:"D32~D36" }
+] as const;
+
+function GrinderDialReference() {
+ return <details className="form-guidance">
+  <summary>FEIMA 600N ↔ Baratza Encore 분쇄도 환산 참고표</summary>
+  <p>추출 방식별 초기 탐색 범위입니다. D는 Baratza Encore 다이얼 눈금(D1~D40)을 뜻하며, 한 점으로 자동 환산하지 않습니다.</p>
+  <div style={{overflowX:"auto"}}>
+   <table>
+    <thead><tr><th scope="col">추출 방식</th><th scope="col">FEIMA 600N</th><th scope="col">Baratza Encore</th></tr></thead>
+    <tbody>{grinderDialReferenceRows.map((row)=><tr key={row.method}><th scope="row">{row.method}</th><td>{row.feima}</td><td>{row.encore}</td></tr>)}</tbody>
+   </table>
+  </div>
+  <p>사용자 제공 비교표 기준입니다. 원두·배전도·레시피·장비 상태에 따라 실제 적정 눈금은 달라질 수 있으므로 추출 결과로 조정하세요.</p>
+ </details>;
+}
+
 function RecipeScalingPreview({values}:{values:RecipeInput}) {
  const [targetDoseG,setTargetDoseG]=useState("30");
  const [result,setResult]=useState<ReturnType<typeof previewRecipeScaling>|null>(null);
@@ -252,9 +275,10 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
    </div>
    <div className="form-grid three">
     <label>추출 시간 (초)<input inputMode="numeric" value={values.brewTimeSeconds} onChange={(event)=>change("brewTimeSeconds",event.target.value)} placeholder="선택"/></label>
-    <label>그라인더 설정<input value={values.grinderSetting} onChange={(event)=>change("grinderSetting",event.target.value)} placeholder="예: 18"/></label>
-    <label>그라인더 눈금 체계<input value={values.grinderScale} onChange={(event)=>change("grinderScale",event.target.value)} placeholder="모델/눈금 기준"/></label>
+    <label>그라인더 설정<input value={values.grinderSetting} onChange={(event)=>change("grinderSetting",event.target.value)} placeholder="예: D18"/></label>
+    <label>그라인더 눈금 체계<input value={values.grinderScale} onChange={(event)=>change("grinderScale",event.target.value)} placeholder="예: Baratza Encore D1~D40 / FEIMA 600N"/></label>
    </div>
+   <GrinderDialReference />
    <label>장비 및 기타 메모<textarea rows={2} value={values.equipmentNote} onChange={(event)=>change("equipmentNote",event.target.value)} placeholder="드리퍼, 필터, 주전자 등"/></label>
   </>
  );
