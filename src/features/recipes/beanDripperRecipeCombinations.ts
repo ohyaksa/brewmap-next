@@ -2,6 +2,7 @@ import {
   DRIPPER_ORIGINAL_PRESETS,
   LEGACY_BEAN_PROFILES
 } from "./originalRecipeCatalog";
+import { LEGACY_DRIPPER_TO_CANONICAL_DEVICE_ID, type CanonicalDripperDeviceId } from "./dripperDeviceSeedCandidates";
 
 type BeanProfile = typeof LEGACY_BEAN_PROFILES[keyof typeof LEGACY_BEAN_PROFILES];
 type SourcePreset = typeof DRIPPER_ORIGINAL_PRESETS[number];
@@ -47,7 +48,7 @@ export type BeanDripperRecipeCandidate = {
   sourceUrls: string[];
   pourSteps: BeanDripperRecipeStep[];
   canonicalBeanId: null;
-  canonicalDeviceId: null;
+  canonicalDeviceId: CanonicalDripperDeviceId;
   registrationStatus: "catalog_candidate_not_official_db";
   warnings: string[];
 };
@@ -165,7 +166,7 @@ function createCandidate(beanProfileId: string, bean: BeanProfile, dripperId: Dr
     sourceUrls,
     pourSteps: getSchedule(preset, scale),
     canonicalBeanId: null,
-    canonicalDeviceId: null,
+    canonicalDeviceId: LEGACY_DRIPPER_TO_CANONICAL_DEVICE_ID[dripperId],
     registrationStatus: "catalog_candidate_not_official_db",
     warnings: [
       "이 레시피는 v1.655의 일반 시작값을 조합한 후보이며 해당 BeanMaster·LOT로 실측 검증된 레시피가 아닙니다.",
