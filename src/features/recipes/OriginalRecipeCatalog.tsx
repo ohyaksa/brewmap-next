@@ -133,7 +133,7 @@ function normalizeRecipe(value: unknown, group: RecipeSourceGroup): CatalogRecip
     doseG,
     waterG,
     ratio: numberValue(item.ratio) ?? 0,
-    temperature: temperatureC === null ? "미기록" : temperatureC + "°C" + stageTemps,
+    temperature: temperatureC === null ? (temperatureNote || "미기록") : temperatureC + "°C" + (temperatureNote ? " · " + temperatureNote : "") + stageTemps,
     timeRange: Array.isArray(item.targetTimeRangeSec)
       ? rangeLabel(item.targetTimeRangeSec)
       : time.targetSec !== undefined
