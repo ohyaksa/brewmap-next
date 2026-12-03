@@ -116,10 +116,11 @@ function createCandidate(beanProfileId: string, bean: BeanProfile, dripperId: Dr
       : Array.isArray(preset.temperatureRangeC)
         ? [...preset.temperatureRangeC]
         : null;
+  const presetMeta = preset as SourcePreset & { secondarySourceUrl?: string };
   const sourceUrls = [...new Set([
     ...(Array.isArray(bean.sourceUrls) ? bean.sourceUrls.filter((x): x is string => typeof x === "string" && x.length > 0) : []),
     ...(typeof preset.sourceUrl === "string" ? [preset.sourceUrl] : []),
-    ...(typeof preset.secondarySourceUrl === "string" ? [preset.secondarySourceUrl] : [])
+    ...(typeof presetMeta.secondarySourceUrl === "string" ? [presetMeta.secondarySourceUrl] : [])
   ])];
 
   const recommendedDrippers = Array.isArray(bean.dripperRecipes.recommendedDrippers)
