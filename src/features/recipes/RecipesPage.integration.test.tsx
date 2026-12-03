@@ -107,7 +107,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "＋ 새 레시피 등록" }));
     fireEvent.change(screen.getByLabelText(/레시피 이름/), { target: { value: recipeInput.name } });
-    fireEvent.change(screen.getByLabelText(/추출 방식/), { target: { value: recipeInput.brewMethod } });
+    fireEvent.change(screen.getByLabelText(/추출 방식 · 직접 입력/), { target: { value: recipeInput.brewMethod } });
     fireEvent.click(screen.getByRole("button", { name: "레시피 저장 및 v1 발행" }));
 
     await waitFor(() => expect(repository.createRecipe).toHaveBeenCalledWith(
@@ -155,7 +155,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "＋ 새 레시피 등록" })).toHaveProperty("disabled", false));
     fireEvent.click(screen.getByRole("button", { name: "＋ 새 레시피 등록" }));
     fireEvent.change(screen.getByLabelText(/레시피 이름/), { target: { value: recipeInput.name } });
-    fireEvent.change(screen.getByLabelText(/추출 방식/), { target: { value: recipeInput.brewMethod } });
+    fireEvent.change(screen.getByLabelText(/추출 방식 · 직접 입력/), { target: { value: recipeInput.brewMethod } });
     fireEvent.click(screen.getByRole("button", { name: "레시피 저장 및 v1 발행" }));
     expect(await screen.findByText("network response unavailable")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "레시피 저장 및 v1 발행" }));
@@ -177,7 +177,7 @@ describe("RecipesPage Slice 1 UI persistence contract", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "＋ 새 레시피 등록" })).toHaveProperty("disabled", false));
     fireEvent.click(screen.getByRole("button", { name: "＋ 새 레시피 등록" }));
     fireEvent.change(screen.getByLabelText(/레시피 이름/), { target: { value: recipeInput.name } });
-    fireEvent.change(screen.getByLabelText(/추출 방식/), { target: { value: recipeInput.brewMethod } });
+    fireEvent.change(screen.getByLabelText(/추출 방식 · 직접 입력/), { target: { value: recipeInput.brewMethod } });
     fireEvent.click(screen.getByRole("button", { name: "레시피 저장 및 v1 발행" }));
     expect(await screen.findByText("network response unavailable")).not.toBeNull();
     fireEvent.change(screen.getByLabelText(/원두량/), { target: { value: "22" } });
