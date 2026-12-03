@@ -62,6 +62,10 @@ test("historical Firestore: Auth Emulator identity, 27-document atomic import, r
   await assert.rejects(adapter.importPackage({idToken:inactive.idToken,pkg:pkg(1)}),/ACTOR_STATUS_UNVERIFIED/);
   const beginBefore=begins;await assert.rejects(adapter.importPackage({idToken:"invalid-token",pkg:pkg(1)}));assert.equal(begins,beginBefore);assert.equal(commits,before);
   const ownUrl=base+"/historical_brew_records/"+first.recordIds[0];
+  const deniedCreate=await fetch(base+"/historical_brew_records/hbr1_"+ "d".repeat(64),{method:"PATCH",headers:{authorization:"Bearer "+a.idToken,"content-type":"application/json"},body:JSON.stringify({fields:{owner_actor_id:S(a.actor)}}),redirect:"error"});
+  assert.ok([401,403].includes(deniedCreate.status),"direct create must be denied");
+  const deniedQuery=await fetch(base+":runQuery",{method:"POST",headers:{authorization:"Bearer "+a.idToken,"content-type":"application/json"},body:JSON.stringify({structuredQuery:{from:[{collectionId:"historical_brew_records"}],where:{fieldFilter:{field:{fieldPath:"owner_actor_id"},op:"EQUAL",value:S(a.actor)}}}}),redirect:"error"});
+  assert.ok([401,403].includes(deniedQuery.status),"direct query must be denied");
   for(const [url,init] of [[ownUrl,{headers:{authorization:"Bearer "+a.idToken}}],[ownUrl,{headers:{authorization:"Bearer "+b.idToken}}],[ownUrl,{}],[ownUrl,{method:"PATCH",headers:{authorization:"Bearer "+a.idToken,"content-type":"application/json"},body:JSON.stringify({fields:{record_status:S("modified")}})}],[ownUrl,{method:"DELETE",headers:{authorization:"Bearer "+a.idToken}}]]){
    const r=await fetch(url,{...init,redirect:"error"});assert.ok([401,403].includes(r.status),"direct access must be denied: "+r.status);
   }
