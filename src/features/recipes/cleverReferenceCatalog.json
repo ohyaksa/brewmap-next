@@ -144,17 +144,6 @@
       "source_grade": "S4",
       "access_scope": "catalog",
       "owner_actor_id": null
-    },
-    {
-      "source_id": "BM-SRC-CLEVER-SIZE",
-      "publisher": "Ozone Coffee UK",
-      "title": "Clever Dripper sizes and filters",
-      "url": "https://ozonecoffee.co.uk/pages/brew-guide-clever-dripper",
-      "source_type": "distributor_guide",
-      "source_directness": "primary_distributor",
-      "source_grade": "S2",
-      "access_scope": "catalog",
-      "owner_actor_id": null
     }
   ],
   "source_evidence": [
@@ -215,7 +204,7 @@
     },
     {
       "evidence_id": "BM-EVD-CLEVER-SIZES",
-      "source_id": "BM-SRC-CLEVER-SIZE",
+      "source_id": "BM-SRC-CLEVER-OZONE",
       "evidence_scope": "device_size_filter",
       "captured_text": "300mL / size 2 filter; 500mL / size 4 filter. Plastic device family requested. Capacity is not a mass limit.",
       "verification_status": "verified_primary_page",
