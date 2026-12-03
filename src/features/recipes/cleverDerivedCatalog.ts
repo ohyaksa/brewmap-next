@@ -1,9 +1,10 @@
 import data from "./cleverDerivedCatalog.json";
 import {LEGACY_BEAN_PROFILES} from "./originalRecipeCatalog";
+import {preferredBeanLabel} from "./preferredVendorBeans";
 import type {CleverSize,RoastScenario,CleverScenario} from "../brewiq/cleverScenarioModel";
 import {buildAnalysisDraft,type AnalysisDraft} from "../brewiq/analysisDraft";
 export const CLEVER_DERIVED_COUNT=data.recipes.length;
-export const CLEVER_BEAN_OPTIONS=Object.freeze(Object.entries(LEGACY_BEAN_PROFILES).map(([key,b])=>({key,label:b.name,roastScope:b.roastLevel})));
+export const CLEVER_BEAN_OPTIONS=Object.freeze(Object.entries(LEGACY_BEAN_PROFILES).map(([key,b])=>({key,label:preferredBeanLabel(key,b.name),roastScope:b.roastLevel})));
 export const CLEVER_DERIVED_POLICY=data.contract_version;
 export function findCleverDerived(bean:string,size:CleverSize,roast:RoastScenario){
  const recipe=data.recipes.find(r=>r.applicability_scope.legacy_bean_profile_id===bean&&r.applicability_scope.device_size===size&&r.applicability_scope.roast_scenario===roast);
