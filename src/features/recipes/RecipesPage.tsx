@@ -4,12 +4,14 @@ import type { RecipeView, RecipeVersionView, Slice1ScreenRepository } from "../s
 import type { Slice1PendingOperationRecord, Slice1PendingOperationStore } from "../slice1/slice1-pending-operation-store";
 import { buildAnalysisDraft, type AnalysisDraft, type AnalysisSource } from "../brewiq/analysisDraft";
 import { previewRecipeScaling } from "../brewiq/brewiqRuntime";
+import type {User} from "firebase/auth";
+import RecipeRecommendationReview from "./RecipeRecommendationReview";
 import OriginalRecipeCatalog from "./OriginalRecipeCatalog";
 import BeanDripperRecipeCatalog from "./BeanDripperRecipeCatalog";
 import { FEIMA_600N_TO_BREWMAP_D_ANCHORS, convertBaratzaEncoreToStandardD, convertFeima600NToStandardD, getFeima600NStandardDReferenceRows, type GrinderBrewMethod } from "./grinderDialReference";
 type ManualRecipeInput = Omit<RecipeInput,"name">;
 type RecipePendingRecord = Slice1PendingOperationRecord & { request:Extract<Slice1PendingOperationRecord["request"],{kind:"recipe.create"|"recipe.version.append"}> };
-type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1PendingOperationStore|null; repositoryLoading:boolean; repositoryError:string; onAnalyze?:(draft:AnalysisDraft)=>void };
+type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1PendingOperationStore|null; repositoryLoading:boolean; repositoryError:string; onAnalyze?:(draft:AnalysisDraft)=>void; user?:User|null };
 const emptyInput:RecipeInput={name:"",brewMethod:"",doseG:"15",contactWaterG:"225",bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""};
 const emptyManualInput:ManualRecipeInput={brewMethod:"",doseG:"15",contactWaterG:"225",bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""};
 const numberLabel=(value:string,unit:string)=>value?value+" "+unit:"—";
@@ -93,10 +95,10 @@ function RecipeScalingPreview({values}:{values:RecipeInput}) {
 }
 
 
-export default function RecipesPage({repository,pendingStore,repositoryLoading,repositoryError,onAnalyze}:Props) {
+export default function RecipesPage({repository,pendingStore,repositoryLoading,repositoryError,onAnalyze,user}:Props) {
  const [recipes,setRecipes]=useState<RecipeView[]>([]);
  const [selectedId,setSelectedId]=useState("");
- const [mode,setMode]=useState<"saved"|"manual"|"catalog"|"beanMatrix">("saved");
+ const [mode,setMode]=useState<"saved"|"manual"|"catalog"|"beanMatrix"|"recommend">("saved");
  const [editing,setEditing]=useState(false);
  const [form,setForm]=useState<RecipeInput>(emptyInput);
  const [error,setError]=useState("");
@@ -329,6 +331,7 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
    })}
   </div>}
   <div className="recipe-tabs" aria-label="레시피 유형 선택">
+   <button type="button" disabled={pendingOperation} className={mode==="recommend"?"active":""} aria-pressed={mode==="recommend"} onClick={()=>{operationIntent.current=null;setMode("recommend");setEditing(false);}}>유사 레시피 추천 (검토)</button>
    <button type="button" disabled={pendingOperation} className={mode==="saved"?"active":""} aria-pressed={mode==="saved"} onClick={()=>{operationIntent.current=null;setMode("saved");setEditing(false);}}>내 저장 레시피</button>
    <button type="button" disabled={pendingOperation} className={mode==="catalog"?"active":""} aria-pressed={mode==="catalog"} onClick={()=>{operationIntent.current=null;setMode("catalog");setEditing(false);}}>공식·바리스타 원본</button>
    <button type="button" disabled={pendingOperation} className={mode==="beanMatrix"?"active":""} aria-pressed={mode==="beanMatrix"} onClick={()=>{operationIntent.current=null;setMode("beanMatrix");setEditing(false);}}>원두×드리퍼 조합</button>
@@ -379,6 +382,6 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
     <div className="manual-summary"><strong>이번 추출 입력 요약</strong><span>{manual.brewMethod||"추출 방식 미입력"} · 원두 {manual.doseG||"—"}g · 접촉수량 {manual.contactWaterG||"—"}g</span><small>Recipe / RecipeVersion은 생성되지 않습니다.</small></div>
     <div className="form-actions"><button type="submit" className="primary-action">입력값 검증</button>{onAnalyze&&<button type="button" className="secondary-action" disabled={!manualValidated} onClick={()=>sendAnalysis(manual,{kind:"manual"})}>검증된 입력으로 BrewIQ 분석</button>}</div>
    </form>
-  </section>:mode==="catalog"?<OriginalRecipeCatalog/>:<BeanDripperRecipeCatalog/>}
+  </section>:mode==="catalog"?<OriginalRecipeCatalog/>:mode==="recommend"?<RecipeRecommendationReview user={user} savedRecipes={recipesReady?recipes:[]}/>:<BeanDripperRecipeCatalog/>}
  </div>;
 }
