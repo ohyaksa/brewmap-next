@@ -1,7 +1,8 @@
 import {buildCleverReviewCandidates} from "./cleverReferenceCatalog";
 import {DRIPPER_ORIGINAL_PRESETS,BARISTA_PRESETS} from "./originalRecipeCatalog";
 import {REVIEWED_ORIGINAL_SOURCES} from "./reviewedOriginalSources";
-import {BEAN_DRIPPER_RECIPE_CANDIDATES} from "./beanDripperRecipeCombinations";
+import {beanSearchKey} from "./preferredVendorBeans";
+import {ACTIVE_DRIPPER_RECIPE_CANDIDATES} from "./beanDripperRecipeCombinations";
 import type {HistoryRecord,RecordedValue} from "../brewlog/BrewLogPage";
 import type {RecipeView} from "../slice1/slice1Types";
 import type {SearchCandidate,BeanScope} from "./recipeSimilarity";
@@ -17,7 +18,7 @@ export function buildPublicReviewCandidates():SearchCandidate[]{
   const reviewed=ordinary?REVIEWED_ORIGINAL_SOURCES[String(r.id)]:undefined;
   return {id:"original:"+String(r.id),title:String(r.name??r.recipeName??r.id),kind:"public_reference" as const,beanScope:reviewed?.scope??{kind:"unknown" as const},deviceFamily:dripper,doseG:dose,ratio:dose!==null&&water!==null?water/dose:null,compatibility:ordinary?"family_reference" as const:"incompatible" as const,sourceGrade:reviewed?.grade??"S5" as const,sourceGradeVerified:!!reviewed,sourceReviewNote:reviewed?.basis};
  });
- const derived=BEAN_DRIPPER_RECIPE_CANDIDATES.map(r=>({id:"derived:"+r.id,title:r.title,kind:"public_reference" as const,beanScope:{kind:"exact" as const,components:[{beanKey:"legacy:"+r.beanProfileId,ratioBp:10000}]},deviceFamily:r.dripperId,doseG:r.doseG,ratio:r.effectiveWaterG/r.doseG,compatibility:"family_reference" as const,sourceGrade:"S5" as const,sourceGradeVerified:false}));
+ const derived=ACTIVE_DRIPPER_RECIPE_CANDIDATES.map(r=>({id:"derived:"+r.id,title:r.title,kind:"public_reference" as const,beanScope:{kind:"exact" as const,components:[{beanKey:beanSearchKey(r.beanProfileId),ratioBp:10000}]},deviceFamily:r.dripperId,doseG:r.doseG,ratio:r.effectiveWaterG/r.doseG,compatibility:"family_reference" as const,sourceGrade:"S5" as const,sourceGradeVerified:false}));
  return [...originals,...derived,...buildCleverReviewCandidates()];
 }
 // Callers must obtain records from a verified owner-scoped repository.
