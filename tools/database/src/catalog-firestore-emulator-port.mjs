@@ -1,0 +1,82 @@
+// Catalog RC3 review-only REST adapter for isolated local Emulator namespaces.
+// No production endpoint, credential, publication or execution support.
+import {createFirestoreRestTransactionClient} from "./firestore-rest-transaction-client.mjs";
+import {CATALOG_REVIEW_ID_FIELDS as IDS} from "./vendor-catalog-rc3.mjs";
+const FIELDS=Object.freeze({...IDS,brewing_devices:"device_id"});
+const fail=c=>{throw Error(c);};
+function segment(s){if(typeof s!=="string"||!/^[-A-Za-z0-9_]{1,200}$/.test(s))fail("CATALOG_EMULATOR_SEGMENT_INVALID");return s;}
+function collection(c){if(!Object.hasOwn(FIELDS,c))fail("CATALOG_EMULATOR_COLLECTION_FORBIDDEN");return c;}
+function encode(v,insideArray=false){
+ if(v===null)return {nullValue:null};
+ if(typeof v==="string")return {stringValue:v};
+ if(typeof v==="boolean")return {booleanValue:v};
+ if(typeof v==="number"&&Number.isFinite(v))return Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v};
+ if(Array.isArray(v)){if(insideArray)fail("CATALOG_FIRESTORE_NESTED_ARRAY");return {arrayValue:{values:v.map(x=>encode(x,true))}};}
+ if(v&&typeof v==="object"&&[Object.prototype,null].includes(Object.getPrototypeOf(v)))return {mapValue:{fields:encodeFields(v)}};
+ fail("CATALOG_FIRESTORE_VALUE_INVALID");
+}
+function encodeFields(r){return Object.fromEntries(Object.entries(r).map(([k,v])=>[k,encode(v)]));}
+function decode(v){
+ if(!v||Object.keys(v).length!==1)fail("CATALOG_FIRESTORE_VALUE_INVALID");
+ if(Object.hasOwn(v,"nullValue")&&(v.nullValue===null||v.nullValue==="NULL_VALUE"))return null;
+ if(typeof v.stringValue==="string")return v.stringValue;
+ if(typeof v.booleanValue==="boolean")return v.booleanValue;
+ if(Object.hasOwn(v,"integerValue")){const n=Number(v.integerValue);if(!Number.isSafeInteger(n))fail("CATALOG_FIRESTORE_INTEGER_INVALID");return n;}
+ if(typeof v.doubleValue==="number"&&Number.isFinite(v.doubleValue))return v.doubleValue;
+ if(Object.hasOwn(v,"arrayValue"))return (v.arrayValue.values??[]).map(decode);
+ if(Object.hasOwn(v,"mapValue"))return decodeFields(v.mapValue.fields??{});
+ fail("CATALOG_FIRESTORE_VALUE_INVALID");
+}
+function decodeFields(f){if(!f||typeof f!=="object"||Array.isArray(f))fail("CATALOG_FIRESTORE_FIELDS_INVALID");return Object.fromEntries(Object.entries(f).map(([k,v])=>[k,decode(v)]));}
+export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,runId,enabled=false,fetchImpl=globalThis.fetch}={}){
+ if(enabled!==true)fail("CATALOG_EMULATOR_DISABLED");
+ if(projectId!=="demo-brewmap-next")fail("CATALOG_EMULATOR_NON_DEMO_FORBIDDEN");
+ const origin=new URL(emulatorOrigin);
+ if(origin.protocol!=="http:"||!["127.0.0.1","localhost","[::1]"].includes(origin.hostname)||!origin.port||origin.username||origin.password||origin.pathname!=="/"||origin.search||origin.hash)fail("CATALOG_EMULATOR_NON_LOOPBACK_FORBIDDEN");
+ if(typeof fetchImpl!=="function")fail("CATALOG_EMULATOR_FETCH_REQUIRED");
+ const parent="catalog_emulator_runs/"+segment(runId);
+ const prefix="projects/"+projectId+"/databases/(default)/documents/";
+ const base=origin.origin+"/v1/"+prefix.slice(0,-1);
+ const path=(col,id)=>parent+"/"+collection(col)+"/"+segment(id);
+ const client=createFirestoreRestTransactionClient({projectId,apiRoot:origin.origin+"/v1",getAccessToken:async()=>"owner",fetchImpl:async(url,init)=>{
+  const u=new URL(url);
+  if(u.origin!==origin.origin||!u.pathname.startsWith("/v1/projects/"+projectId+"/databases/"))fail("CATALOG_EMULATOR_TARGET_MISMATCH");
+  return fetchImpl(url,{...init,redirect:"error"});
+ }});
+ function check(col,id,r){if(!r||r[FIELDS[collection(col)]]!==id)fail("CATALOG_EMULATOR_ID_MISMATCH");return r;}
+ function read(col,id,d){if(d===null)return null;if(d.name!==prefix+path(col,id))fail("CATALOG_EMULATOR_DOCUMENT_MISMATCH");return check(col,id,decodeFields(d.fields));}
+ async function runTransaction(work){
+  const result=await client.runTransaction(async restTx=>{
+   const cache=new Map(),staged=new Set();let bytes=0;
+   return work(Object.freeze({
+    async get(col,id){const p=path(col,id);if(staged.size)fail("CATALOG_EMULATOR_READ_AFTER_WRITE");if(!cache.has(p))cache.set(p,read(col,id,await restTx.getDocument({documentPath:p})));return cache.get(p);},
+    async create(col,id,r){
+     if(!Object.hasOwn(IDS,col))fail("CATALOG_EMULATOR_REFERENCE_WRITE_FORBIDDEN");
+     const p=path(col,id);if(!cache.has(p)||cache.get(p)!==null||staged.has(p))fail("CATALOG_EMULATOR_CREATE_PRECONDITION");
+     const write={update:{name:prefix+p,fields:encodeFields(check(col,id,r))},currentDocument:{exists:false}};
+     const size=Buffer.byteLength(JSON.stringify(write),"utf8");bytes+=size;
+     if(size>256*1024||bytes>6*1024*1024||staged.size>=400)fail("CATALOG_EMULATOR_BATCH_LIMIT");
+     restTx.stageWrite(write);staged.add(p);
+    }
+   }));
+  });return result.result;
+ }
+ async function listCollections(){
+  const out=await client.runTransaction(async tx=>{
+   const rows={};
+   for(const col of Object.keys(FIELDS)){
+    const docs=await tx.runQuery({parentDocumentPath:parent,collectionId:col});
+    rows[col]=docs.map(d=>{const id=d.name?.split("/").at(-1);return read(col,id,d);}).sort((a,b)=>a[FIELDS[col]].localeCompare(b[FIELDS[col]]));
+   }
+   return rows;
+  });return out.result;
+ }
+ // Fixture seeding and cleanup are deliberately separate from the candidate writer.
+ // Only test-owned namespace and loopback URLs are reachable.
+ async function fixtureRequest(col,id,method,r){
+  const p=path(col,id),url=base+"/"+p;
+  const res=await fetchImpl(url,{method,redirect:"error",headers:{authorization:"Bearer owner","content-type":"application/json"},...(r===undefined?{}:{body:JSON.stringify({fields:encodeFields(check(col,id,r))})})});
+  if(!res.ok&&!(method==="DELETE"&&res.status===404))fail("CATALOG_EMULATOR_FIXTURE_HTTP_"+res.status);
+ }
+ return Object.freeze({runTransaction,listCollections,seedFixture:(col,id,r)=>fixtureRequest(col,id,"PATCH",r),removeFixture:(col,id)=>fixtureRequest(col,id,"DELETE")});
+}
