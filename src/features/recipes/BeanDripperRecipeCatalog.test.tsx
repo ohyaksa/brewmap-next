@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import BeanDripperRecipeCatalog from "./BeanDripperRecipeCatalog";
-import { BEAN_DRIPPER_RECIPE_CANDIDATES } from "./beanDripperRecipeCombinations";
+import { BEAN_DRIPPER_RECIPE_CANDIDATES, classifyRoastLevelCompatibility } from "./beanDripperRecipeCombinations";
 import { DRIPPER_DEVICE_SEED_CANDIDATES } from "./dripperDeviceSeedCandidates";
 
 afterEach(cleanup);
@@ -35,7 +35,13 @@ describe("bean and dripper recipe combinations", () => {
     }
   });
 
-  it("links each recipe candidate to one of the three canonical dripper seed IDs", () => {\n    expect(DRIPPER_DEVICE_SEED_CANDIDATES).toHaveLength(3);\n    const ids = new Set(DRIPPER_DEVICE_SEED_CANDIDATES.map((item) => item.device_id));\n    for (const item of BEAN_DRIPPER_RECIPE_CANDIDATES) expect(ids.has(item.canonicalDeviceId)).toBe(true);\n  });\n\n  it("matches actual roast levels only when they fall inside the legacy profile range", () => {
+  it("links each recipe candidate to one of the three canonical dripper seed IDs", () => {
+    expect(DRIPPER_DEVICE_SEED_CANDIDATES).toHaveLength(3);
+    const ids = new Set(DRIPPER_DEVICE_SEED_CANDIDATES.map((item) => item.device_id));
+    for (const item of BEAN_DRIPPER_RECIPE_CANDIDATES) expect(ids.has(item.canonicalDeviceId)).toBe(true);
+  });
+
+  it("matches actual roast levels only when they fall inside the legacy profile range", () => {
     expect(classifyRoastLevelCompatibility("약배전~중약배전 (Light to Light-Medium)", "light")).toBe("match");
     expect(classifyRoastLevelCompatibility("약배전~중약배전 (Light to Light-Medium)", "light_medium")).toBe("match");
     expect(classifyRoastLevelCompatibility("약배전~중약배전 (Light to Light-Medium)", "dark")).toBe("mismatch");
