@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { previewExtractionMassBalance } from "./brewiqRuntime";
+import {buildAnalysisDraft,editAnalysisDraft,type AnalysisDraft} from "./analysisDraft";
 
 const methods=[
  {value:"POUR_OVER",label:"Pour-over"},
@@ -7,29 +8,30 @@ const methods=[
  {value:"MOKA_POT",label:"Moka Pot"}
 ];
 
-export default function BrewIQPage(){
- const [brewMethod,setBrewMethod]=useState("POUR_OVER");
- const [doseG,setDoseG]=useState("15");
- const [waterInputG,setWaterInputG]=useState("225");
+export default function BrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
+ const [brewMethod,setBrewMethod]=useState(draft?.brewMethod??"POUR_OVER");
+ const [doseG,setDoseG]=useState(draft?String(draft.doseG):"15");
+ const [waterInputG,setWaterInputG]=useState(draft?String(draft.contactWaterG):"225");
  const [beverageMassG,setBeverageMassG]=useState("");
  const [tdsPercent,setTdsPercent]=useState("");
- const [result,setResult]=useState<any>(null);
+ const [result,setResult]=useState<ReturnType<typeof previewExtractionMassBalance>|null>(null);
+ const [calculatedDraft,setCalculatedDraft]=useState<AnalysisDraft|null>(null);
  const [error,setError]=useState("");
 
+ function invalidate(){setResult(null);setCalculatedDraft(null);setError("");}
  function calculate(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
   try{
-   if(!doseG.trim()||!waterInputG.trim())throw new Error("원두량과 투입수량을 입력해 주세요.");
+   const snapshot=draft?editAnalysisDraft(draft,{brewMethod,doseG,contactWaterG:waterInputG}):buildAnalysisDraft({brewMethod,doseG,contactWaterG:waterInputG,bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""},{kind:"manual"});
+   const optionalMeasurement=(v:string)=>{if(!v.trim())return null;if(!/^\d+(?:\.\d+)?$/.test(v.trim())||!Number.isFinite(Number(v)))throw Error("실측값은 일반 십진수로 입력해 주세요.");return Number(v);};
    const next=previewExtractionMassBalance({
-    brewMethod,
-    doseG:Number(doseG),
-    waterInputG:Number(waterInputG),
-    measuredBeverageMassG:beverageMassG.trim()?Number(beverageMassG):null,
-    measuredTdsPercent:tdsPercent.trim()?Number(tdsPercent):null
+    brewMethod:snapshot.brewMethod,doseG:snapshot.doseG,waterInputG:snapshot.contactWaterG,
+    measuredBeverageMassG:optionalMeasurement(beverageMassG),
+    measuredTdsPercent:optionalMeasurement(tdsPercent)
    });
-   setResult(next);setError("");
+   setCalculatedDraft(snapshot);setResult(next);setError("");
   }catch(reason){
-   setResult(null);
+   setResult(null);setCalculatedDraft(null);
    setError(reason instanceof Error?reason.message:"분석을 계산하지 못했습니다.");
   }
  }
@@ -40,24 +42,26 @@ export default function BrewIQPage(){
    <strong>BrewIQ v0.1 · 모델 검증 전 분석</strong>
    <span>질량수지·실측값·모델 예측값을 구분합니다. 검증된 예측 모델이 연결되기 전에는 EY/TDS 예측 수치를 만들지 않습니다.</span>
   </div>
+  {draft&&<section className="data-panel"><h3>전달된 레시피 조건</h3><p>{draft.source.kind==="saved_recipe"?draft.source.name+" · v"+draft.source.versionNo:draft.source.kind==="catalog_reference"?draft.source.name+" · 참고용":"일회성 Manual Recipe"}</p><p>바이패스 {draft.bypassWaterG===null?"미입력":draft.bypassWaterG+"g"} · 온도 {draft.waterTempC===null?"미입력":draft.waterTempC+"°C"} · 시간 {draft.brewTimeSeconds===null?"미입력":draft.brewTimeSeconds+"초"}</p><p>그라인더 {draft.grinderSetting??"미입력"} {draft.grinderScale??""}</p><p className="form-guidance">접촉수량만 질량수지 입력으로 사용합니다. 바이패스와 기타 조건은 별도 보존하며 저장 또는 실행 승인하지 않습니다. 아래 입력을 변경하면 새 분석이 필요합니다.</p></section>}
   <section className="data-panel">
    <div className="panel-heading"><div><p className="eyebrow">EXTRACTION INPUT</p><h2>추출 질량수지 분석</h2></div><span className="count-pill">비저장 분석</span></div>
    <form className="entry-form" onSubmit={calculate}>
     <div className="form-grid two">
-     <label>추출 방식<select value={brewMethod} onChange={(event)=>setBrewMethod(event.target.value)}>{methods.map(method=><option key={method.value} value={method.value}>{method.label}</option>)}</select></label>
-     <label>원두량 (g)<input inputMode="decimal" value={doseG} onChange={(event)=>setDoseG(event.target.value)} /></label>
+     <label>추출 방식<select value={brewMethod} onChange={(event)=>{setBrewMethod(event.target.value as typeof brewMethod);invalidate();}}>{methods.map(method=><option key={method.value} value={method.value}>{method.label}</option>)}</select></label>
+     <label>원두량 (g)<input inputMode="decimal" value={doseG} onChange={(event)=>{setDoseG(event.target.value);invalidate();}} /></label>
     </div>
-    <label>물 투입량 (g)<input inputMode="decimal" value={waterInputG} onChange={(event)=>setWaterInputG(event.target.value)} /></label>
+    <label>접촉수량 (g)<input inputMode="decimal" value={waterInputG} onChange={(event)=>{setWaterInputG(event.target.value);invalidate();}} /></label>
     <div className="form-grid two">
-     <label>추출액 중량 (g) · 실측 선택<input inputMode="decimal" value={beverageMassG} onChange={(event)=>setBeverageMassG(event.target.value)} placeholder="측정하지 않았다면 비워 둠" /></label>
-     <label>TDS (%) · 굴절계 실측 선택<input inputMode="decimal" value={tdsPercent} onChange={(event)=>setTdsPercent(event.target.value)} placeholder="측정하지 않았다면 비워 둠" /></label>
+     <label>추출액 중량 (g) · 실측 선택<input inputMode="decimal" value={beverageMassG} onChange={(event)=>{setBeverageMassG(event.target.value);invalidate();}} placeholder="측정하지 않았다면 비워 둠" /></label>
+     <label>TDS (%) · 굴절계 실측 선택<input inputMode="decimal" value={tdsPercent} onChange={(event)=>{setTdsPercent(event.target.value);invalidate();}} placeholder="측정하지 않았다면 비워 둠" /></label>
     </div>
     {error&&<p className="form-error" role="alert">{error}</p>}
     <div className="form-actions"><button className="primary-action" type="submit">질량수지 분석</button></div>
    </form>
   </section>
-  {result&&<section className="data-panel">
+  {result&&calculatedDraft&&<section className="data-panel">
    <div className="panel-heading"><div><p className="eyebrow">CALCULATION RESULT</p><h2>분석 결과</h2></div><span className="count-pill">계산 완료</span></div>
+   <p className="form-guidance">분석 입력: {calculatedDraft.doseG}g / 접촉수 {calculatedDraft.contactWaterG}g · 원본 레시피 변경 없음</p>
    <div className="recipe-metrics">
     <div><small>물/원두 비율</small><strong>{result.massBalance.waterRatioGPerG.toFixed(3)} : 1</strong></div>
     <div><small>물 투입량</small><strong>{result.massBalance.waterInputG} g</strong></div>
@@ -66,7 +70,7 @@ export default function BrewIQPage(){
    {result.massBalance.waterMinusBeverageMassG!==null&&<p className="form-guidance">물 투입량 − 추출액 중량: {result.massBalance.waterMinusBeverageMassG} g. 이는 원두 보수량만을 뜻하지 않는 복합 질량 차이입니다.</p>}
    <div className="placeholder-panel">
     <div><p className="eyebrow">MEASURED RESULT</p><h3>실측값</h3>
-     {measured?.status==="MEASURED"?<p>실측 TDS {measured.tdsPercent}% · 실측 EY {measured.eyPercent.toFixed(2)}%</p>:
+     {measured?.status==="MEASURED"?<p>실측 TDS {measured.tdsPercent}% · 계산 EY {measured.eyPercent.toFixed(2)}%</p>:
       measured?.status==="MEASURED_TDS_ONLY"?<p>실측 TDS {measured.tdsPercent}% · 추출액 중량이 없어 EY 계산 불가</p>:
       <p>실측 TDS/EY 자료가 입력되지 않았습니다.</p>}
     </div>
