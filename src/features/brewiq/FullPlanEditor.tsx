@@ -1,0 +1,39 @@
+import {useState} from "react";
+import type {BrewMethod} from "./analysisDraft";
+import {GRINDER_CHOICES,reviewGrind,reviewStages,decimal,type GrinderChoice,type StageInput} from "./fullPlanReview";
+export type PlanDetails=Readonly<{bypassWaterG:string;waterTempC:string;brewTimeSeconds:string;grinderChoice:GrinderChoice;grinderSetting:string;grinderScale:string;equipmentNote:string;stages:readonly StageInput[]}>;
+export default function FullPlanEditor({details:d,method,contactWater,onChange}:{details:PlanDetails;method:BrewMethod;contactWater:string;onChange:(d:PlanDetails)=>void}){
+ const [showStages,setShowStages]=useState(false);
+ let grindText="미확정",stageText="단계 미입력",stageError="";
+ try{const g=reviewGrind(d.grinderChoice,d.grinderSetting,method,d.grinderScale||null);if(g.standardD!==null)grindText="D"+g.standardD+" (raw D "+Number(g.rawD?.toFixed(3))+") · "+(g.basis==="public_starting_point"?"공개자료 참고 시작점":g.basis==="direct_standard"?"직접 입력":"사용자 환산 기준");}catch(e){grindText=e instanceof Error?e.message:"환산 불가";}
+ if(d.stages.length){try{const w=decimal(contactWater),t=decimal(d.brewTimeSeconds);if(w===null||w<=0)throw Error("접촉수량을 확인해 주세요.");const v=reviewStages(d.stages,w,t,method);stageText="총 "+v.stages.at(-1)?.cumulativeG+"g / "+v.stageTimeS+"초"+(v.unallocatedTimeS!==null?" · 미배정 시간 "+v.unallocatedTimeS+"초":"");}catch(e){stageError=e instanceof Error?e.message:"단계 확인 필요";}}
+ const update=(patch:Partial<PlanDetails>)=>onChange({...d,...patch});
+ const step=(index:number,field:keyof StageInput,value:string)=>update({stages:d.stages.map((s,i)=>i===index?{...s,[field]:value}:s)});
+ return <section className="recipe-detail">
+  <h3>세부 추출 계획</h3><p className="form-guidance">빈 칸은 미확정입니다. 원본 레시피와 별도로 수정하며, 질량수지 이외의 예측 모델에는 아직 연결하지 않습니다.</p>
+  <div className="form-grid two">
+   <label>바이패스 물량 (g)<input inputMode="decimal" value={d.bypassWaterG} onChange={e=>update({bypassWaterG:e.target.value})} placeholder="없으면 0, 미확정은 빈 칸"/></label>
+   <label>수온 (°C)<input inputMode="decimal" value={d.waterTempC} onChange={e=>update({waterTempC:e.target.value})}/></label>
+   <label>전체 추출시간 (초)<input inputMode="decimal" value={d.brewTimeSeconds} onChange={e=>update({brewTimeSeconds:e.target.value})}/></label>
+   <label>그라인더<select value={d.grinderChoice} onChange={e=>update({grinderChoice:e.target.value as GrinderChoice,grinderSetting:"",grinderScale:""})}>{GRINDER_CHOICES.map(g=><option key={g.id} value={g.id}>{g.label}</option>)}</select></label>
+   <label>{d.grinderChoice==="standard_d"?"BrewMap 표준 D (1~40)":"그라인더 원래 눈금"}<input inputMode="decimal" value={d.grinderSetting} onChange={e=>update({grinderSetting:e.target.value})} placeholder="미확정"/></label>
+   {d.grinderChoice==="unselected"&&<label>기존 눈금 체계<input value={d.grinderScale} onChange={e=>update({grinderScale:e.target.value})}/></label>}
+   <label>장비 참고 메모<input value={d.equipmentNote} onChange={e=>update({equipmentNote:e.target.value})}/></label>
+  </div>
+  <p>표준입자도: {grindText}</p>
+  {method==="POUR_OVER"&&<p className="form-guidance">핸드드립 권장 D10~D20, 기본 참고 D14. 물리 입자 지름과 동일한 단위가 아닙니다.</p>}
+  {method==="POUR_OVER"&&<button type="button" className="secondary-action" onClick={()=>update({grinderChoice:"standard_d",grinderSetting:"14",grinderScale:""})}>표준 D14 직접 적용</button>}
+  <h3>분할 주입 계획</h3>
+  <p>{stageText}</p>{stageError&&<p className="form-guidance">{stageError}</p>}
+  <button type="button" className="secondary-action" onClick={()=>setShowStages(v=>!v)}>{showStages?"단계 편집 접기":"단계 편집 열기"}</button>
+  {showStages&&<>
+   <p className="form-guidance">붓기와 대기 시간은 각 단계의 지속 시간입니다. 첫 주입은 0초부터 계산합니다. 바이패스는 이 합계에 포함하지 않습니다. 단계가 없으면 자동으로 만들지 않습니다.</p>
+   {d.stages.map((s,i)=><div key={i} className="recipe-detail"><strong>{i+1}단계</strong><div className="form-grid two">
+    <label>{i+1}단계 주입량 (g)<input inputMode="decimal" value={s.amountG} onChange={e=>step(i,"amountG",e.target.value)}/></label>
+    <label>{i+1}단계 붓기 (초)<input inputMode="decimal" value={s.pourS} onChange={e=>step(i,"pourS",e.target.value)}/></label>
+    <label>{i+1}단계 대기 (초)<input inputMode="decimal" value={s.waitS} onChange={e=>step(i,"waitS",e.target.value)}/></label>
+   </div><button type="button" className="secondary-action" onClick={()=>update({stages:d.stages.filter((_,j)=>i!==j)})}>{i+1}단계 삭제</button></div>)}
+   <button type="button" className="secondary-action" disabled={method!=="POUR_OVER"||d.stages.length>=30} onClick={()=>update({stages:[...d.stages,{amountG:"",pourS:"",waitS:""}]})}>주입 단계 추가</button>
+  </>}
+ </section>;
+}
