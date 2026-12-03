@@ -1,10 +1,13 @@
 import {useEffect,useMemo,useState} from "react";
 import type {User} from "firebase/auth";
+import type {AnalysisDraft} from "../brewiq/analysisDraft";
+import RecommendationTransfer from "./RecommendationTransfer";
+import {resolveTransferReference,type TransferReference} from "./recommendationAnalysis";
 import {bindPrivateReviewLinks,COLOMBIA_RECORDED_KEY} from "./privateRecommendationLinks";
 import {REVIEWED_ORIGINAL_SOURCES} from "./reviewedOriginalSources";
 import {LEGACY_BEAN_PROFILES} from "./originalRecipeCatalog";
 import {buildPublicReviewCandidates,historicalReviewCandidate,savedRecipeReviewCandidate} from "./recommendationCandidates";
-import {reviewRecipeCandidates,type Component} from "./recipeSimilarity";
+import {reviewRecipeCandidates,type Component,type SearchConditions} from "./recipeSimilarity";
 import {fetchHistoricalRecords,type HistoryRecord} from "../brewlog/BrewLogPage";
 import type {RecipeView} from "../slice1/slice1Types";
 const beans=Object.entries(LEGACY_BEAN_PROFILES);
@@ -12,7 +15,7 @@ const catalog=buildPublicReviewCandidates();
 const reasonLabels:Record<string,string>={BEAN_SCOPE_UNCONFIRMED:"원두 적용 범위 미확인",BEAN_SCOPE_COMPOSITION_MISMATCH:"싱글/블렌드 적용 범위 불일치",BEAN_COMPOSITION_NO_OVERLAP:"원두 구성 불일치",DEVICE_COMPATIBILITY_UNCONFIRMED_OR_MISMATCH:"장비 호환 미확인/불일치",DOSE_UNCONFIRMED:"원두량 미확인",RATIO_UNCONFIRMED:"접촉수 비율 미확인",BELOW_SIMILARITY_THRESHOLD:"유사도 기준 미달"};
 type HistoryState={uid:string;status:"loading"|"ready"|"error";rows:HistoryRecord[]};
 const positiveDecimal=(v:string)=>/^\d+(?:\.\d+)?$/.test(v.trim())&&Number.isFinite(Number(v))&&Number(v)>0;
-export default function RecipeRecommendationReview({user,savedRecipes,savedAvailable=false,historyApi=import.meta.env.VITE_BREWMAP_HISTORY_API_URL??""}:{user?:User|null;savedRecipes:readonly RecipeView[];savedAvailable?:boolean;historyApi?:string}){
+export default function RecipeRecommendationReview({user,savedRecipes,savedAvailable=false,onAnalyze,historyApi=import.meta.env.VITE_BREWMAP_HISTORY_API_URL??""}:{user?:User|null;savedRecipes:readonly RecipeView[];savedAvailable?:boolean;onAnalyze?:(draft:AnalysisDraft)=>void;historyApi?:string}){
  const [bean,setBean]=useState(beans[0]?.[0]??"");
  const [second,setSecond]=useState("");
  const [secondPct,setSecondPct]=useState("25");
@@ -40,11 +43,19 @@ export default function RecipeRecommendationReview({user,savedRecipes,savedAvail
  const result=useMemo(()=>{
   if(!choices.some(c=>c.key===keyFor(bean))||!positiveDecimal(dose)||(ratio.trim()!==""&&!positiveDecimal(ratio)))return null;
   const components:Component[]=[{beanKey:keyFor(bean),ratioBp:10000}];
-  if(second){const pct=Number(secondPct);if(second===bean||!choices.some(c=>c.key===keyFor(second))||!positiveDecimal(secondPct)||pct>=100||Math.abs(pct*100-Math.round(pct*100))>1e-8)return null;const bp=Math.round(pct*100);components[0]={beanKey:"legacy:"+bean,ratioBp:10000-bp};components.push({beanKey:keyFor(second),ratioBp:bp});}
+  if(second){const pct=Number(secondPct);if(second===bean||!choices.some(c=>c.key===keyFor(second))||!positiveDecimal(secondPct)||pct>=100||Math.abs(pct*100-Math.round(pct*100))>1e-8)return null;const bp=Math.round(pct*100);components[0]={beanKey:keyFor(bean),ratioBp:10000-bp};components.push({beanKey:keyFor(second),ratioBp:bp});}
   const personal=(active?.status==="ready"?active.rows:[]).map(r=>historicalReviewCandidate(r,bound?.links.get(r.historical_brew_id)));
   const saved=savedRecipes.map(r=>savedRecipeReviewCandidate(r)).filter((r):r is NonNullable<typeof r>=>r!==null);
-  try{return reviewRecipeCandidates({components,deviceFamily:device,doseG:Number(dose),ratio:ratio.trim()?Number(ratio):null},[...catalog,...personal,...saved]);}catch{return null;}
+  const query:SearchConditions={components,deviceFamily:device,doseG:Number(dose),ratio:ratio.trim()?Number(ratio):null};
+  try{return {...reviewRecipeCandidates(query,[...catalog,...personal,...saved]),query};}catch{return null;}
  },[bean,second,secondPct,device,dose,ratio,active,savedRecipes,bound,choices]);
+ const [selection,setSelection]=useState<{result:NonNullable<typeof result>;uid:string;reference:TransferReference}|null>(null);
+ const [transferError,setTransferError]=useState("");
+ const currentSelection=selection&&selection.result===result&&selection.uid===uid?selection.reference:null;
+ function selectCandidate(r:NonNullable<typeof result>["ranked"][number]){
+  setSelection(null);setTransferError("");if(!result||!uid||!onAnalyze)return;
+  try{const reference=resolveTransferReference({query:result.query,ranked:r,history:active?.status==="ready"?active.rows:[],historyLinks:bound?.links,saved:savedRecipes});setSelection({result,uid,reference});}catch(reason){setTransferError(reason instanceof Error?reason.message:"원본 조건을 확인할 수 없습니다.");}
+ }
  return <section className="data-panel">
   <div className="panel-heading"><div><p className="eyebrow">BRI / SIMILARITY REVIEW</p><h2>유사 레시피 추천 검토</h2></div><span className="count-pill">정책 초안</span></div>
   <p className="form-guidance">유사도와 평가·출처 기반 추천지수를 분리합니다. 수치 기준은 검토용이며 실제 추출 실행 또는 원본 레시피 변경을 허용하지 않습니다. 레거시 원두 선택은 공식 DB 등록을 의미하지 않습니다.</p>
@@ -60,7 +71,10 @@ export default function RecipeRecommendationReview({user,savedRecipes,savedAvail
   {active?.status==="ready"&&<div className="form-guidance"><label>개인 기록 연결 검토 파일 (로컬에서만 읽기)<input type="file" accept=".json,application/json" onChange={e=>void loadReview(e.target.files?.[0])}/></label><p>원본·내용 해시가 일치하는 개인 기록만 연결합니다. 원두명은 검색용 후보이며 실제 LOT 또는 공식 원두 ID를 확정하지 않습니다.</p>{bound&&<p>연결 파일 대조 {bound.matched}건 · 원두/장비 계열 검토 가능 {bound.ready}건</p>}{linkError&&<p role="alert">{linkError}</p>}</div>}
   {!result?<p role="alert">원두 구성, 원두량 및 비율을 확인해 주세요.</p>:<>
    <h3>조건을 통과한 참고 추천</h3><p className="form-guidance">{result.rankingPolicy} · {result.similarityPolicy} · 출처 검토 3개 원본에만 S1/S2 적용, 나머지는 S5 검토 기준</p>
-   {result.ranked.length===0?<p>현재 확인된 추천 후보가 없습니다.</p>:<div className="record-list">{result.ranked.map(r=><div className="recipe-detail" key={r.candidate.id}><strong>{r.candidate.title}</strong><p>BRI {r.score.index.toFixed(1)} · 유사도 {r.match.similarity.toFixed(1)}%</p><small>{r.score.basis==="source_prior"?"출처 기준치 "+r.score.appliedSourceGrade:r.score.basis==="legacy_personal_overall"?"기존 개인 평가 "+r.score.legacyOverall?.toFixed(1)+"/5":"개인 평가 또는 미평가 기준치"} · 참고용, 실제 장비 모델 확인 필요</small>{r.candidate.id.startsWith("original:")&&REVIEWED_ORIGINAL_SOURCES[r.candidate.id.slice(9)]&&<p className="form-guidance">{REVIEWED_ORIGINAL_SOURCES[r.candidate.id.slice(9)].basis}</p>}</div>)}</div>}
+   {result.ranked.length===0?<p>현재 확인된 추천 후보가 없습니다.</p>:<div className="record-list">{result.ranked.map(r=><div className="recipe-detail" key={r.candidate.id}><strong>{r.candidate.title}</strong><p>BRI {r.score.index.toFixed(1)} · 유사도 {r.match.similarity.toFixed(1)}%</p><small>{r.score.basis==="source_prior"?"출처 기준치 "+r.score.appliedSourceGrade:r.score.basis==="legacy_personal_overall"?"기존 개인 평가 "+r.score.legacyOverall?.toFixed(1)+"/5":"개인 평가 또는 미평가 기준치"} · 참고용, 실제 장비 모델 확인 필요</small>{r.candidate.id.startsWith("original:")&&REVIEWED_ORIGINAL_SOURCES[r.candidate.id.slice(9)]&&<p className="form-guidance">{REVIEWED_ORIGINAL_SOURCES[r.candidate.id.slice(9)].basis}</p>}{user&&onAnalyze&&<button type="button" className="secondary-action" onClick={()=>selectCandidate(r)}>이 후보로 조건 선택</button>}</div>)}</div>}
+   {transferError&&<p role="alert" className="form-error">{transferError}</p>}
+   {currentSelection&&onAnalyze&&<RecommendationTransfer key={currentSelection.candidateId} reference={currentSelection} onAnalyze={onAnalyze} onCancel={()=>setSelection(null)}/>}
+
    <h3>추가 확인이 필요한 후보</h3><p className="form-guidance">공식 원본의 원두 적용 범위, 저장·개인 기록의 원두/장비 연결을 확인하기 전에는 순위를 확정하지 않습니다.</p>
    <div className="record-list">{result.review.filter(r=>r.candidate.kind!=="public_reference"||r.candidate.id.startsWith("original:")&&r.candidate.deviceFamily===device).map(r=><div className="recipe-detail" key={r.candidate.id}><strong>{r.candidate.title}</strong><p>{r.candidate.legacyOverall!=null?"기존 개인 평가 "+r.candidate.legacyOverall.toFixed(1)+"/5 · ":""}{r.match.reasons.map(x=>reasonLabels[x]??x).join(" · ")}</p></div>)}</div>
   </>}
