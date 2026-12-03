@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe,expect,it,vi,afterEach } from "vitest";
 import { cleanup,fireEvent,render,screen,within } from "@testing-library/react";
 import BrewLogPage,{HistoryView,fetchHistoricalRecords,type HistoryRecord,type RecordedValue} from "./BrewLogPage";
