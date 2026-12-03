@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { previewExtractionMassBalance } from "./brewiqRuntime";
 import type {AnalysisDraft} from "./analysisDraft";
+import CleverPredictionReview from "./CleverPredictionReview";
 import FullPlanEditor,{type PlanDetails} from "./FullPlanEditor";
 import {buildFullPlanReview,currentRatio,ratioWater,RATIO_PRESETS,decimal,type PlanReview} from "./fullPlanReview";
 
@@ -11,6 +12,10 @@ const methods=[
 ];
 
 export default function BrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
+ const [clever,setClever]=useState(draft?.brewMethod==="CLEVER");
+ return <>{!draft&&<div className="form-actions"><button type="button" className="secondary-action" aria-pressed={!clever} onClick={()=>setClever(false)}>기존 추출 분석</button><button type="button" className="secondary-action" aria-pressed={clever} onClick={()=>setClever(true)}>클레버 연구 예측</button></div>}{clever?<CleverPredictionReview draft={draft}/>:<StandardBrewIQPage draft={draft}/>}</>;
+}
+function StandardBrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
  const [brewMethod,setBrewMethod]=useState(draft?.brewMethod??"POUR_OVER");
  const [doseG,setDoseG]=useState(draft?String(draft.doseG):"15");
  const [waterInputG,setWaterInputG]=useState(draft?String(draft.contactWaterG):"225");
