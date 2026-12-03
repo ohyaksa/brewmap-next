@@ -19,11 +19,13 @@ export default function BrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
  const [error,setError]=useState("");
 
  function invalidate(){setResult(null);setCalculatedDraft(null);setError("");}
+ function changePlan(){setBeverageMassG("");setTdsPercent("");invalidate();}
  function calculate(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
   try{
    const snapshot=draft?editAnalysisDraft(draft,{brewMethod,doseG,contactWaterG:waterInputG}):buildAnalysisDraft({brewMethod,doseG,contactWaterG:waterInputG,bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""},{kind:"manual"});
    const optionalMeasurement=(v:string)=>{if(!v.trim())return null;if(!/^\d+(?:\.\d+)?$/.test(v.trim())||!Number.isFinite(Number(v)))throw Error("실측값은 일반 십진수로 입력해 주세요.");return Number(v);};
+   if(snapshot.bypassWaterG!==null&&snapshot.bypassWaterG>0&&(beverageMassG.trim()||tdsPercent.trim()))throw Error("바이패스가 있는 레시피는 접촉수 기준 질량수지와 희석 후 실측 분석을 구분해야 합니다. 현재는 실측값 없이 조건만 분석할 수 있습니다.");
    const next=previewExtractionMassBalance({
     brewMethod:snapshot.brewMethod,doseG:snapshot.doseG,waterInputG:snapshot.contactWaterG,
     measuredBeverageMassG:optionalMeasurement(beverageMassG),
@@ -47,10 +49,10 @@ export default function BrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
    <div className="panel-heading"><div><p className="eyebrow">EXTRACTION INPUT</p><h2>추출 질량수지 분석</h2></div><span className="count-pill">비저장 분석</span></div>
    <form className="entry-form" onSubmit={calculate}>
     <div className="form-grid two">
-     <label>추출 방식<select value={brewMethod} onChange={(event)=>{setBrewMethod(event.target.value as typeof brewMethod);invalidate();}}>{methods.map(method=><option key={method.value} value={method.value}>{method.label}</option>)}</select></label>
-     <label>원두량 (g)<input inputMode="decimal" value={doseG} onChange={(event)=>{setDoseG(event.target.value);invalidate();}} /></label>
+     <label>추출 방식<select value={brewMethod} onChange={(event)=>{setBrewMethod(event.target.value as typeof brewMethod);changePlan();}}>{methods.map(method=><option key={method.value} value={method.value}>{method.label}</option>)}</select></label>
+     <label>원두량 (g)<input inputMode="decimal" value={doseG} onChange={(event)=>{setDoseG(event.target.value);changePlan();}} /></label>
     </div>
-    <label>접촉수량 (g)<input inputMode="decimal" value={waterInputG} onChange={(event)=>{setWaterInputG(event.target.value);invalidate();}} /></label>
+    <label>접촉수량 (g)<input inputMode="decimal" value={waterInputG} onChange={(event)=>{setWaterInputG(event.target.value);changePlan();}} /></label>
     <div className="form-grid two">
      <label>추출액 중량 (g) · 실측 선택<input inputMode="decimal" value={beverageMassG} onChange={(event)=>{setBeverageMassG(event.target.value);invalidate();}} placeholder="측정하지 않았다면 비워 둠" /></label>
      <label>TDS (%) · 굴절계 실측 선택<input inputMode="decimal" value={tdsPercent} onChange={(event)=>{setTdsPercent(event.target.value);invalidate();}} placeholder="측정하지 않았다면 비워 둠" /></label>
