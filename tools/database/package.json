@@ -4,10 +4,12 @@
   "private": true,
   "type": "module",
   "description": "Owner-safe DB adapters, schema validation, migration preflight, backup and emulator safeguards for BrewMap Next",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "test:emulator": "firebase emulators:exec --only auth,firestore --project demo-brewmap-next --config firebase.emulator.json \"node --test test/emulator-deny-by-default.js test/emulator-auth-adapter.js\"",
+    "test:emulator": "firebase emulators:exec --only auth,firestore --project demo-brewmap-next --config firebase.emulator.json \"node --test test/emulator-deny-by-default.js test/emulator-auth-adapter.js test/emulator-historical-import.mjs\"",
     "validate:schema": "node ./src/schema-validator.js"
   },
   "dependencies": {
