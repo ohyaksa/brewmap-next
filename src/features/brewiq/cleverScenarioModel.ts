@@ -15,7 +15,7 @@ function check(x:CleverScenario){
  if(!lim||!r||!valid(x.doseG,lim.doseMin,lim.doseMax)||!valid(x.waterG,100,lim.waterMax)||!valid(x.waterG/x.doseG,10,20)||!valid(x.temperatureC,80,99)||!valid(x.standardD,10,30)||!Number.isInteger(x.standardD)||!valid(x.immersionS,30,300)||!valid(x.drawdownS,15,180)||!valid(x.bypassG,0,200))throw Error("클레버 검토 모델의 입력 범위를 확인해 주세요. 용량 한계·실제 안전 여부와는 별개입니다.");
  return r;
 }
-function compute(x:CleverScenario,rateFactor=1,retain=CLEVER_MODEL.retainedSolutionGPerG){
+function compute(x:CleverScenario,rateFactor:number=1,retain:number=CLEVER_MODEL.retainedSolutionGPerG){
  const roast=check(x);
  const k=CLEVER_MODEL.baseRatePerS*rateFactor*roast.rate*Math.pow(CLEVER_MODEL.temperatureQ10,(x.temperatureC-92)/10)*Math.exp(-CLEVER_MODEL.dStepRate*(x.standardD-20));
  const time=x.immersionS+CLEVER_MODEL.drawdownWeight*x.drawdownS;
