@@ -1,0 +1,192 @@
+{
+  "policy": "BM-D-20261203-review",
+  "source": "Notion Appendix B 2026-12-03 and current runtime code; no new calibration",
+  "profiles": [
+    {
+      "id": "encore_original",
+      "manufacturer": "Baratza",
+      "model": "Encore Original",
+      "min": 1,
+      "max": 40,
+      "step": 1,
+      "row_count": 40,
+      "basis": "user_convention",
+      "scope": "Encore Original only; not Encore ESP; D convenience convention",
+      "reference_urls": []
+    },
+    {
+      "id": "feima_600n",
+      "manufacturer": "FEIMA",
+      "model": "600N",
+      "min": 1,
+      "max": 8,
+      "step": 0.5,
+      "row_count": 16,
+      "basis": "user_convention",
+      "scope": "Method-specific anchors; half-step stored rows; runtime continuous interpolation within each range",
+      "reference_urls": [],
+      "anchors": [
+        [
+          "espresso",
+          1,
+          1.5,
+          6,
+          10
+        ],
+        [
+          "moka-aeropress",
+          2,
+          3,
+          10,
+          14
+        ],
+        [
+          "hand-drip",
+          4,
+          5,
+          14,
+          18
+        ],
+        [
+          "chemex-clever",
+          5,
+          6,
+          18,
+          22
+        ],
+        [
+          "french-press",
+          6.5,
+          7.5,
+          28,
+          32
+        ],
+        [
+          "cold-brew",
+          7.5,
+          8,
+          32,
+          36
+        ]
+      ]
+    },
+    {
+      "id": "c40_mk4_standard",
+      "manufacturer": "Comandante",
+      "model": "C40 MK4 Standard Clix",
+      "min": 9,
+      "max": 40,
+      "step": 1,
+      "row_count": 32,
+      "basis": "public_starting_point",
+      "scope": "Standard Clix only, not Red Clix; public reference, not PSD",
+      "reference_urls": [
+        "https://cuppadata.com/grinder/comandante-c40-mk4",
+        "https://www.comandantegrinder.com/downloads/C40-Manual-E-Q3-21-web.pdf"
+      ],
+      "anchors": [
+        [
+          9,
+          1
+        ],
+        [
+          13,
+          5
+        ],
+        [
+          17,
+          9
+        ],
+        [
+          21,
+          13
+        ],
+        [
+          22,
+          15
+        ],
+        [
+          24,
+          17
+        ],
+        [
+          26,
+          19
+        ],
+        [
+          33,
+          27
+        ],
+        [
+          40,
+          34
+        ]
+      ]
+    },
+    {
+      "id": "c3_classic",
+      "manufacturer": "TIMEMORE",
+      "model": "Chestnut C3 / C3 Pro Classic dial",
+      "min": 7,
+      "max": 28,
+      "step": 1,
+      "row_count": 22,
+      "basis": "public_starting_point",
+      "scope": "Classic only, not ESP/ESP Pro",
+      "reference_urls": [
+        "https://cuppadata.com/grinder/timemore-chestnut-c3",
+        "https://www.timemore.com/collections/coffee-grinder-manual/products/c3-series",
+        "https://honestcoffeeguide.com/timemore-c3-grind-settings/"
+      ],
+      "anchors": [
+        [
+          7,
+          1
+        ],
+        [
+          10,
+          5
+        ],
+        [
+          12,
+          9
+        ],
+        [
+          15,
+          13
+        ],
+        [
+          16,
+          15
+        ],
+        [
+          17,
+          17
+        ],
+        [
+          18,
+          19
+        ],
+        [
+          23,
+          27
+        ],
+        [
+          28,
+          34
+        ]
+      ]
+    }
+  ],
+  "excludedModels": [
+    "Timemore C2",
+    "1Zpresso K-Ultra",
+    "KINGrinder K6",
+    "Fellow Ode Gen 2",
+    "1Zpresso ZP6 Special",
+    "Baratza Encore ESP",
+    "Fellow Opus",
+    "OXO Brew Conical Burr",
+    "Breville/Sage Smart Grinder Pro"
+  ]
+}
