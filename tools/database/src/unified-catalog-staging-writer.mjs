@@ -1,6 +1,7 @@
 // RC3 staged catalog writer for isolated test only. Receipts are test-control
 // documents, not BM-SDB entities. No publication or production path.
 import {createHash} from "node:crypto";
+import {createCatalogBackupEnvelope,verifyCatalogBackupEnvelope} from "./unified-catalog-backup-rc3.mjs";
 import {mapUnifiedCatalogRc3} from "./unified-catalog-rc3.mjs";
 import {CATALOG_REVIEW_ID_FIELDS as IDS} from "./vendor-catalog-rc3.mjs";
 const RECEIPTS="staging_receipts";
@@ -10,9 +11,11 @@ const same=(a,b)=>hash(a)===hash(b);
 const fail=c=>{throw Error(c);};
 const must=(ok,c)=>{if(!ok)fail(c);};
 const key=(col,id)=>col+"/"+id;
-export function createUnifiedCatalogStagingWriter({mode,port,input,validateItem}={}){
+export function createUnifiedCatalogStagingWriter({mode,port,input,validateItem,restoreBackup=null}={}){
  must(mode==="isolated_test"&&typeof port?.runTransaction==="function"&&typeof validateItem==="function","UNIFIED_WRITER_DISABLED");
  const pkg=mapUnifiedCatalogRc3(structuredClone(input),validateItem);
+ // Restore uses the actual backup rows, after exact contract and integrity validation.
+ if(restoreBackup!==null)pkg.collections=verifyCatalogBackupEnvelope(restoreBackup,pkg,validateItem);
  const index=new Map(Object.entries(pkg.collections).flatMap(([col,rows])=>rows.map(r=>[key(col,r[IDS[col]]),{col,id:r[IDS[col]],r}])));
  const external=new Map();
  for(const [col,rows] of [["brewing_devices",[...input.referenceIndex.brewing_devices,...input.cleverReference.brewing_devices]],["sources",[...input.referenceIndex.sources,...input.cleverReference.sources]],["source_evidence",[...input.referenceIndex.source_evidence,...input.cleverReference.source_evidence]]]){
@@ -105,6 +108,20 @@ export function createUnifiedCatalogStagingWriter({mode,port,input,validateItem}
   });
   return {...await inspect(),createdCount:created,receiptsCreated:receiptsCreated+finalized};
  }
+ // Capture actual persisted values in one consistent transaction, not regenerated data.
+ async function backup(){
+  return port.runTransaction(async tx=>{
+   const state=await readReceipts(tx);
+   must(state.complete,"UNIFIED_BACKUP_INCOMPLETE");
+   must(await checkAll(tx,state)===pkg.recordCount,"UNIFIED_BACKUP_COUNT_MISMATCH");
+   const collections={};
+   for(const [col,rs] of Object.entries(pkg.collections)){
+    collections[col]=[];
+    for(const r of rs)collections[col].push(await exactRead(tx,index.get(key(col,r[IDS[col]])),true));
+   }
+   return createCatalogBackupEnvelope(pkg,collections);
+  });
+ }
  // Receipt cannot authorize publication; even complete means only reviewed storage.
- return Object.freeze({inspect,stage,plan:Object.freeze(batches.map((r,i)=>Object.freeze({batch:i+1,recordCount:r.length,sha256:marker(i).content_sha256}))),packageSha256:pkg.sha256});
+ return Object.freeze({inspect,stage,backup,plan:Object.freeze(batches.map((r,i)=>Object.freeze({batch:i+1,recordCount:r.length,sha256:marker(i).content_sha256}))),packageSha256:pkg.sha256});
 }
