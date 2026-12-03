@@ -184,6 +184,10 @@ export const BEAN_DRIPPER_RECIPE_CANDIDATES: readonly BeanDripperRecipeCandidate
       .filter((item): item is BeanDripperRecipeCandidate => item !== null)
   );
 
+// G2 is an independent product reference; borrow only G1 starting recipe conditions.
+export const G2_DRIPPER_RECIPE_CANDIDATES: readonly BeanDripperRecipeCandidate[] = BEAN_DRIPPER_RECIPE_CANDIDATES.filter(r=>r.beanProfileId==="yirgacheffe").map(r=>({...r,id:r.id.replace("yirgacheffe__","yirgacheffe_g2__"),beanProfileId:"yirgacheffe_g2",beanName:"에티오피아 예가체프 G2 하이커머셜",title:"에티오피아 예가체프 G2 하이커머셜 × "+r.dripperName,originRegion:"Ethiopia Yirgacheffe",variety:"Heirloom",roastLevelScope:"판매사 배전도 미확인",adjustmentNote:"G1 레시피의 수치 시작점만 참고; G2 실측 및 배전도 미확인",verificationStatus:"separate_catalog_reference",warnings:[...r.warnings,"G2는 별도 상품 후보이며 G1의 향미·평가·LOT는 승계하지 않습니다."]}));
+export const ACTIVE_DRIPPER_RECIPE_CANDIDATES=[...BEAN_DRIPPER_RECIPE_CANDIDATES,...G2_DRIPPER_RECIPE_CANDIDATES];
+
 export type RoastLevelToken = "light" | "light_medium" | "medium" | "medium_dark" | "dark";
 export type RoastLevelCompatibility = "match" | "mismatch" | "unknown";
 
