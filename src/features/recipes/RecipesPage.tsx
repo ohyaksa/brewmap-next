@@ -382,6 +382,6 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
     <div className="manual-summary"><strong>이번 추출 입력 요약</strong><span>{manual.brewMethod||"추출 방식 미입력"} · 원두 {manual.doseG||"—"}g · 접촉수량 {manual.contactWaterG||"—"}g</span><small>Recipe / RecipeVersion은 생성되지 않습니다.</small></div>
     <div className="form-actions"><button type="submit" className="primary-action">입력값 검증</button>{onAnalyze&&<button type="button" className="secondary-action" disabled={!manualValidated} onClick={()=>sendAnalysis(manual,{kind:"manual"})}>검증된 입력으로 BrewIQ 분석</button>}</div>
    </form>
-  </section>:mode==="catalog"?<OriginalRecipeCatalog/>:mode==="recommend"?<RecipeRecommendationReview user={user} savedRecipes={recipesReady?recipes:[]} savedAvailable={recipesReady}/>:<BeanDripperRecipeCatalog/>}
+  </section>:mode==="catalog"?<OriginalRecipeCatalog/>:mode==="recommend"?<RecipeRecommendationReview user={user} savedRecipes={recipesReady?recipes:[]} savedAvailable={recipesReady} onAnalyze={onAnalyze}/>:<BeanDripperRecipeCatalog/>}
  </div>;
 }
