@@ -1,6 +1,7 @@
 // RC3 staged catalog writer for isolated test only. Receipts are test-control
 // documents, not BM-SDB entities. No publication or production path.
 import {createHash} from "node:crypto";
+import {mapEquipmentRc3,EQUIPMENT_ID_FIELDS} from "./equipment-catalog-rc3.mjs";
 import {createCatalogBackupEnvelope,verifyCatalogBackupEnvelope} from "./unified-catalog-backup-rc3.mjs";
 import {mapUnifiedCatalogRc3} from "./unified-catalog-rc3.mjs";
 import {CATALOG_REVIEW_ID_FIELDS as IDS} from "./vendor-catalog-rc3.mjs";
@@ -11,16 +12,19 @@ const same=(a,b)=>hash(a)===hash(b);
 const fail=c=>{throw Error(c);};
 const must=(ok,c)=>{if(!ok)fail(c);};
 const key=(col,id)=>col+"/"+id;
-export function createUnifiedCatalogStagingWriter({mode,port,input,validateItem,restoreBackup=null}={}){
+export function createUnifiedCatalogStagingWriter({mode,port,input,validateItem,restoreBackup=null,equipmentReview=false}={}){
  must(mode==="isolated_test"&&typeof port?.runTransaction==="function"&&typeof validateItem==="function","UNIFIED_WRITER_DISABLED");
  const pkg=mapUnifiedCatalogRc3(structuredClone(input),validateItem);
  // Restore uses the actual backup rows, after exact contract and integrity validation.
  if(restoreBackup!==null)pkg.collections=verifyCatalogBackupEnvelope(restoreBackup,pkg,validateItem);
  const index=new Map(Object.entries(pkg.collections).flatMap(([col,rows])=>rows.map(r=>[key(col,r[IDS[col]]),{col,id:r[IDS[col]],r}])));
+ const equipment=equipmentReview===true?mapEquipmentRc3(structuredClone(input),validateItem):null;
+ const equipmentEntries=equipment?Object.entries(equipment.collections).flatMap(([col,rs])=>rs.map(r=>[key(col,r[EQUIPMENT_ID_FIELDS[col]]),{col,id:r[EQUIPMENT_ID_FIELDS[col]],r}])):[];
  const external=new Map();
- for(const [col,rows] of [["brewing_devices",[...input.referenceIndex.brewing_devices,...input.cleverReference.brewing_devices]],["sources",[...input.referenceIndex.sources,...input.cleverReference.sources]],["source_evidence",[...input.referenceIndex.source_evidence,...input.cleverReference.source_evidence]]]){
+ for(const [col,rows] of [["brewing_devices",equipment?[]:[...input.referenceIndex.brewing_devices,...input.cleverReference.brewing_devices]],["sources",[...input.referenceIndex.sources,...input.cleverReference.sources]],["source_evidence",[...input.referenceIndex.source_evidence,...input.cleverReference.source_evidence]]]){
   for(const r of rows){const id=r[IDS[col]??"device_id"],k=key(col,id);must(!external.has(k)&&!index.has(k),"UNIFIED_EXTERNAL_ID_COLLISION");external.set(k,{col,id,r});}
  }
+ for(const [k,x] of equipmentEntries){must(!external.has(k)&&!index.has(k),"UNIFIED_EQUIPMENT_ID_COLLISION");external.set(k,x);}
  function refs({col,r}){
   const out=[];
   const add=(c,id)=>{if(id!=null)out.push(key(c,id));};
@@ -46,12 +50,13 @@ export function createUnifiedCatalogStagingWriter({mode,port,input,validateItem,
  }
  for(const r of pkg.collections.recipes)visit(r);
  const batches=[[...index.values()].filter(x=>!["recipes","recipe_versions"].includes(x.col)),...Array.from({length:Math.ceil(pairs.length/150)},(_,i)=>pairs.slice(i*150,(i+1)*150).flat())];
- const planHash=hash(batches.map(rows=>rows.map(x=>key(x.col,x.id))));
+ const planIds=batches.map(rows=>rows.map(x=>key(x.col,x.id)));
+ const planHash=hash(equipment?{planIds,equipmentHash:hash(equipment.collections)}:planIds);
  const marker=(i)=>({receipt_id:"batch_"+(i+1),contract:pkg.contract,package_sha256:pkg.sha256,plan_sha256:planHash,batch:i+1,record_count:batches[i].length,content_sha256:hash(batches[i].map(x=>x.r)),status:"STAGED_REVIEW_ONLY"});
  const finalMarker={receipt_id:"complete",contract:pkg.contract,package_sha256:pkg.sha256,plan_sha256:planHash,record_count:pkg.recordCount,batch_count:batches.length,status:"COMPLETE_REVIEW_ONLY",publication_allowed:false,execution_allowed:false};
  const rowBatch=new Map(batches.flatMap((rs,i)=>rs.map(x=>[key(x.col,x.id),i])));
  for(const [k,x] of index)for(const dep of refs(x)){must(index.has(dep)||external.has(dep),"UNIFIED_REFERENCE_UNKNOWN:"+dep);if(index.has(dep))must(rowBatch.get(dep)<=rowBatch.get(k),"UNIFIED_DEPENDENCY_ORDER:"+dep);}
- const neededExternal=[...new Set([...index.values()].flatMap(refs).filter(k=>external.has(k)))];
+ const neededExternal=[...new Set([...equipmentEntries.map(([k])=>k),...[...index.values()].flatMap(refs).filter(k=>external.has(k))])];
  // Verify referenced evidence's source as well, without inventing source facts.
  for(const k of [...neededExternal]){const e=external.get(k);if(e.col==="source_evidence"){const s=key("sources",e.r.source_id);must(external.has(s),"UNIFIED_EXTERNAL_SOURCE_MISSING");if(!neededExternal.includes(s))neededExternal.push(s);}}
  async function exactRead(tx,x,required){
