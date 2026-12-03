@@ -1,11 +1,12 @@
 import data from "./cleverDerivedCatalog.json";
+import extra from "./cleverAdditionalDerivedCatalog.json";
 import g2data from "./cleverG2DerivedCatalog.json";
 import {ACTIVE_BEAN_OPTIONS} from "./activeBeanOptions";
 import {preferredBeanLabel} from "./preferredVendorBeans";
 import type {CleverSize,RoastScenario,CleverScenario} from "../brewiq/cleverScenarioModel";
 import {buildAnalysisDraft,type AnalysisDraft} from "../brewiq/analysisDraft";
-const recipes=[...data.recipes,...g2data.recipes];
-const versions=[...data.recipe_versions,...g2data.recipe_versions];
+const recipes=[...data.recipes,...g2data.recipes,...extra.recipes];
+const versions=[...data.recipe_versions,...g2data.recipe_versions,...extra.recipe_versions];
 export const CLEVER_DERIVED_COUNT=recipes.length;
 export const CLEVER_BEAN_OPTIONS=Object.freeze(ACTIVE_BEAN_OPTIONS.map(b=>({key:b.key,label:preferredBeanLabel(b.key,b.name),roastScope:b.roastScope})));
 export const CLEVER_DERIVED_POLICY=data.contract_version;

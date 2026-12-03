@@ -12,13 +12,13 @@ afterEach(cleanup);
 describe("approved preferred Coffeegdero products",()=>{
  it("uses eight unique preferred product references and preserves all 24 original profiles",()=>{
   expect(PREFERRED_VENDOR_PRODUCTS).toHaveLength(8);expect(new Set(PREFERRED_VENDOR_PRODUCTS.map(p=>p.legacyProfileId)).size).toBe(8);
-  expect(Object.keys(LEGACY_BEAN_PROFILES)).toHaveLength(24);expect(CLEVER_BEAN_OPTIONS).toHaveLength(25);
+  expect(Object.keys(LEGACY_BEAN_PROFILES)).toHaveLength(24);expect(CLEVER_BEAN_OPTIONS).toHaveLength(30);
   for(const p of PREFERRED_VENDOR_PRODUCTS){expect([...Object.keys(LEGACY_BEAN_PROFILES),G2_PROFILE_ID]).toContain(p.legacyProfileId);expect(p.sameBeanMasterConfirmed).toBe(false);expect(p.lotVerified).toBe(false);expect(p.sellerRoastLevel).toBeNull();}
   expect(preferredVendorBean("costa_rica_honey")).toBeNull();expect(preferredBeanLabel("costa_rica_honey","기존 허니")).toBe("기존 허니");
   expect(preferredComponentLabel("recorded:colombia_supremo")).toBe("recorded:colombia_supremo");
   expect(preferredVendorBean("yirgacheffe")).toBeNull();expect(preferredComponentLabel(G2_SEARCH_KEY)).toContain("G2");expect(preferredComponentLabel("legacy:yirgacheffe")).not.toContain("G2");
   expect(LEGACY_BEAN_PROFILES.yirgacheffe.name).toContain("G1");
-  expect(BEAN_DRIPPER_RECIPE_CANDIDATES).toHaveLength(72);expect(CLEVER_DERIVED_COUNT).toBe(250);
+  expect(BEAN_DRIPPER_RECIPE_CANDIDATES).toHaveLength(72);expect(CLEVER_DERIVED_COUNT).toBe(300);
   expect(findCleverDerived("ethiopia_koke_honey","S","light_medium")?.version.data_provenance.legacy_bean_profile_id).toBe("ethiopia_koke_honey");
  });
  it("keeps G1 and G2 recipe identities separate and borrows starting values only",()=>{
@@ -31,7 +31,7 @@ describe("approved preferred Coffeegdero products",()=>{
  it("shows the approved product in selection and keeps previous recipe source identities",()=>{
   render(<RecipeRecommendationReview savedRecipes={[]} historyApi=""/>);
   const select=screen.getByLabelText("원두");
-  expect(within(select).getAllByRole("option")).toHaveLength(25);
+  expect(within(select).getAllByRole("option")).toHaveLength(30);
   expect(within(select).getByRole("option",{name:/케냐 AA PLUS 아이히더 프리미엄/})).toBeTruthy();
   expect(within(select).getByRole("option",{name:/예가체프 G1 \(워시드\)/})).toBeTruthy();
   expect(within(select).getByRole("option",{name:/예가체프 G2 하이커머셜/})).toBeTruthy();
