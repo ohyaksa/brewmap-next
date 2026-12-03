@@ -4,32 +4,42 @@ import type { RecipeView, RecipeVersionView, Slice1ScreenRepository } from "../s
 import type { Slice1PendingOperationRecord, Slice1PendingOperationStore } from "../slice1/slice1-pending-operation-store";
 import { previewRecipeScaling } from "../brewiq/brewiqRuntime";
 import OriginalRecipeCatalog from "./OriginalRecipeCatalog";
+import { FEIMA_600N_ENCORE_ANCHORS, convertFeima600NToEncoreDial, getFeima600NEncoreReferenceRows, type GrinderBrewMethod } from "./grinderDialReference";
 type ManualRecipeInput = Omit<RecipeInput,"name">;
 type RecipePendingRecord = Slice1PendingOperationRecord & { request:Extract<Slice1PendingOperationRecord["request"],{kind:"recipe.create"|"recipe.version.append"}> };
 type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1PendingOperationStore|null; repositoryLoading:boolean; repositoryError:string };
 const emptyInput:RecipeInput={name:"",brewMethod:"",doseG:"15",contactWaterG:"225",bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""};
 const emptyManualInput:ManualRecipeInput={brewMethod:"",doseG:"15",contactWaterG:"225",bypassWaterG:"",waterTempC:"",brewTimeSeconds:"",grinderSetting:"",grinderScale:"",equipmentNote:""};
 const numberLabel=(value:string,unit:string)=>value?value+" "+unit:"—";
-const grinderDialReferenceRows = [
- { method:"에스프레소", feima:"1.0~1.5", encore:"D6~D10" },
- { method:"모카포트 / 에어로프레스", feima:"2.0~3.0", encore:"D10~D14" },
- { method:"핸드드립 (V60 / Blue Bottle 등)", feima:"4.0~5.0", encore:"D14~D18" },
- { method:"케멕스 / 클레버", feima:"5.0~6.0", encore:"D18~D22" },
- { method:"프렌치프레스", feima:"6.5~7.5", encore:"D28~D32" },
- { method:"콜드브루", feima:"7.5~8.0", encore:"D32~D36" }
-] as const;
+const grinderDialReferenceRows = getFeima600NEncoreReferenceRows();
 
 function GrinderDialReference() {
+ const [method,setMethod]=useState<GrinderBrewMethod>("hand-drip");
+ const [feimaSetting,setFeimaSetting]=useState("4.0");
+ const anchor=FEIMA_600N_ENCORE_ANCHORS.find((item)=>item.method===method);
+ const converted=convertFeima600NToEncoreDial(method,Number(feimaSetting));
  return <details className="form-guidance">
-  <summary>FEIMA 600N ↔ Baratza Encore 분쇄도 환산 참고표</summary>
-  <p>추출 방식별 초기 탐색 범위입니다. D는 Baratza Encore 다이얼 눈금(D1~D40)을 뜻하며, 한 점으로 자동 환산하지 않습니다.</p>
+  <summary>FEIMA 600N ↔ Baratza Encore D1~D40 환산표 및 계산기</summary>
+  <p>사용자가 제공한 추출 방식별 양 끝값 사이를 선형 보간합니다. FEIMA 600N의 0.5 눈금 단위별 대응값을 아래 표에 표시합니다.</p>
+  <div className="form-grid two">
+   <label>추출 방식
+    <select value={method} onChange={(event)=>{const next=event.target.value as GrinderBrewMethod;setMethod(next);const nextAnchor=FEIMA_600N_ENCORE_ANCHORS.find((item)=>item.method===next);if(nextAnchor)setFeimaSetting(nextAnchor.feimaMin.toFixed(1));}}>
+     {FEIMA_600N_ENCORE_ANCHORS.map((item)=><option key={item.method} value={item.method}>{item.label}</option>)}
+    </select>
+   </label>
+   <label>FEIMA 600N 눈금
+    <input type="number" inputMode="decimal" min={anchor?.feimaMin} max={anchor?.feimaMax} step="0.5" value={feimaSetting} onChange={(event)=>setFeimaSetting(event.target.value)} />
+   </label>
+  </div>
+  <p><strong>환산 결과: {converted?converted.display:"해당 추출 방식의 범위를 벗어났습니다."}</strong></p>
   <div style={{overflowX:"auto"}}>
    <table>
     <thead><tr><th scope="col">추출 방식</th><th scope="col">FEIMA 600N</th><th scope="col">Baratza Encore</th></tr></thead>
-    <tbody>{grinderDialReferenceRows.map((row)=><tr key={row.method}><th scope="row">{row.method}</th><td>{row.feima}</td><td>{row.encore}</td></tr>)}</tbody>
+    <tbody>{grinderDialReferenceRows.map((row,index)=><tr key={row.method+"-"+row.feima}><th scope="row">{row.method}</th><td>{row.feima}</td><td>{row.encore}</td></tr>)}</tbody>
    </table>
   </div>
-  <p>사용자 제공 비교표 기준입니다. 원두·배전도·레시피·장비 상태에 따라 실제 적정 눈금은 달라질 수 있으므로 추출 결과로 조정하세요.</p>
+  <p>Baratza의 다이얼은 정수 D1~D40으로 표시합니다. 계산 결과가 D13.5처럼 소수이면 사사오입(0.5는 올림)하여 D14로 표시합니다. FEIMA 물리 눈금은 0.5 단위이며, 표 밖의 값은 외삽하지 않습니다.</p>
+  <p>이 표는 사용자 제공 자료의 방법별 양 끝값을 기준으로 한 환산입니다. 원두·배전도·레시피·장비 상태에 따라 실제 적정 눈금은 추출 결과로 조정하세요.</p>
  </details>;
 }
 
