@@ -12,7 +12,8 @@
       "recipes": 37
     },
     "legacy_blob_sha": "d9d68136ee45dbd315985ee56de6b30585cde075",
-    "legacy_next_base": "ec53e97b4a65cd8bcf391703e2567188775fedc3"
+    "legacy_next_base": "ec53e97b4a65cd8bcf391703e2567188775fedc3",
+    "prior_recipe_source_refs_semantics": "source_evidence IDs, not source IDs"
   },
   "rules": [
     "Identity match does not verify bean facts or authorize publication.",
@@ -548,7 +549,9 @@
           "status": "exact_url_match_review_required"
         }
       ],
-      "prior_recipe_ids_sharing_source": [],
+      "prior_recipe_ids_sharing_source": [
+        "RCP-BEAN-DARKBLEND"
+      ],
       "recipe_equivalence": "not_established",
       "execution_ready": false
     },
@@ -571,7 +574,9 @@
           "status": "exact_url_match_review_required"
         }
       ],
-      "prior_recipe_ids_sharing_source": [],
+      "prior_recipe_ids_sharing_source": [
+        "RCP-BEAN-DARKBLEND"
+      ],
       "recipe_equivalence": "not_established",
       "execution_ready": false
     },
@@ -600,7 +605,9 @@
           "status": "unmatched"
         }
       ],
-      "prior_recipe_ids_sharing_source": [],
+      "prior_recipe_ids_sharing_source": [
+        "BRR-HV-002"
+      ],
       "recipe_equivalence": "not_established",
       "execution_ready": false
     },
@@ -623,7 +630,9 @@
           "status": "exact_url_match_review_required"
         }
       ],
-      "prior_recipe_ids_sharing_source": [],
+      "prior_recipe_ids_sharing_source": [
+        "BRR-HV-001"
+      ],
       "recipe_equivalence": "not_established",
       "execution_ready": false
     },
@@ -647,7 +656,9 @@
           "status": "exact_url_match_review_required"
         }
       ],
-      "prior_recipe_ids_sharing_source": [],
+      "prior_recipe_ids_sharing_source": [
+        "RCP-KW-WAVE185-OFFICIAL-001"
+      ],
       "recipe_equivalence": "not_established",
       "execution_ready": false
     },
@@ -749,7 +760,10 @@
           "status": "exact_url_match_review_required"
         }
       ],
-      "prior_recipe_ids_sharing_source": [],
+      "prior_recipe_ids_sharing_source": [
+        "RCP-KW-BEANBROTHERS-WAVE-001",
+        "RCP-BEAN-COLOMBIA"
+      ],
       "recipe_equivalence": "not_established",
       "execution_ready": false
     },
@@ -784,7 +798,9 @@
           "status": "unmatched"
         }
       ],
-      "prior_recipe_ids_sharing_source": [],
+      "prior_recipe_ids_sharing_source": [
+        "BRR-HV-024"
+      ],
       "recipe_equivalence": "not_established",
       "execution_ready": false
     },
@@ -1676,6 +1692,7 @@
     "exact_url_link_count": 9,
     "ambiguous_device_recipes": 4,
     "special_recipes": 2,
-    "derived_count": 72
+    "derived_count": 72,
+    "original_with_prior_recipe_source_overlap": 7
   }
 }
