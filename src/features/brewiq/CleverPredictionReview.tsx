@@ -29,7 +29,7 @@ function Selection({item,draft}:{item:NonNullable<ReturnType<typeof findCleverDe
  return <section className="data-panel">
   <h3>{item.recipe.recipe_name}</h3>
   <p className="form-guidance">출처: {item.version.data_provenance.parent_recipe_version_id} · 가정 배전도(구매 배전도 아님) · {item.version.data_provenance.water_coffee_order==="water_first"?"물 먼저":"원두 먼저"} · 원본 타이머와 실제 접촉시간은 다를 수 있습니다.</p>
-  {draft&&<p>전달된 참고 레시피: {item.recipe.recipe_id}</p>}
+  {draft?.source.kind==="catalog_reference"&&<p>처음 전달된 참고 레시피: {draft.source.name} · 현재 선택 조건과 구분</p>}
   <div className="form-grid two">{(Object.keys(labels) as (keyof Fields)[]).map(k=><label key={k}>{labels[k]}<input inputMode="decimal" value={input[k]} onChange={e=>change(k,e.target.value)}/></label>)}</div>
   <p>물/원두 비율: {ratio===null?"미확정":"1:"+ratio.toFixed(2)}</p>
   <div className="form-actions">{RATIO_PRESETS.map(n=><button key={n} type="button" className="secondary-action" onClick={()=>applyRatio(n)}>1:{n}</button>)}</div>
@@ -58,5 +58,6 @@ export default function CleverPredictionReview({draft}:{draft?:AnalysisDraft|nul
  const [size,setSize]=useState<CleverSize>((incoming?.recipe.applicability_scope.device_size as CleverSize)??"S");
  const [roast,setRoast]=useState<RoastScenario>((incoming?.recipe.applicability_scope.roast_scenario as RoastScenario)??"light_medium");
  const item=useMemo(()=>findCleverDerived(bean,size,roast),[bean,size,roast]);
+ if(draft&&!incoming)return <p role="alert">전달된 클레버 레시피를 검증할 수 없습니다. 레시피 목록에서 다시 선택해 주세요.</p>;
  return <div className="brewiq-workspace"><div className="preview-notice"><strong>BrewIQ · Clever 침지·여과 연구 모델</strong><span>가설 기반 시나리오 · 실제 클레버 실측 보정 전 · 실행 불가</span></div><section className="data-panel"><h2>클레버 파생 레시피 {CLEVER_DERIVED_COUNT}개</h2><div className="form-grid two"><label>원두<select value={bean} onChange={e=>setBean(e.target.value)}>{CLEVER_BEAN_OPTIONS.map(b=><option key={b.key} value={b.key}>{b.label}</option>)}</select></label><label>클레버 규격<select value={size} onChange={e=>setSize(e.target.value as CleverSize)}><option value="S">S · 300mL</option><option value="L">L · 500mL</option></select></label><label>실험 배전도<select value={roast} onChange={e=>setRoast(e.target.value as RoastScenario)}>{ROAST_OPTIONS.map(r=><option key={r.id} value={r.id}>{r.label}</option>)}</select></label></div><p>원래 원두 프로필의 배전도 범위: {CLEVER_BEAN_OPTIONS.find(b=>b.key===bean)?.roastScope}. 선택은 가설이며 원본 정보를 변경하지 않습니다.</p></section>{item?<Selection key={item.recipe.recipe_id} item={item} draft={draft}/>:<p role="alert">파생 조건을 확인해 주세요.</p>}</div>;
 }
