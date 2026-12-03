@@ -1,0 +1,45 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import BeanDripperRecipeCatalog from "./BeanDripperRecipeCatalog";
+import { BEAN_DRIPPER_RECIPE_CANDIDATES } from "./beanDripperRecipeCombinations";
+
+afterEach(cleanup);
+
+describe("bean and dripper recipe combinations", () => {
+  it("creates one candidate for each of 24 legacy bean profiles and 3 drippers", () => {
+    expect(BEAN_DRIPPER_RECIPE_CANDIDATES).toHaveLength(72);
+    expect(new Set(BEAN_DRIPPER_RECIPE_CANDIDATES.map((item) => item.beanProfileId)).size).toBe(24);
+    expect(new Set(BEAN_DRIPPER_RECIPE_CANDIDATES.map((item) => item.dripperId))).toEqual(
+      new Set(["hario", "bluebottle", "kalita"])
+    );
+  });
+
+  it("keeps roast-level scope distinct from actual RoastBatch facts and marks candidates unverified", () => {
+    for (const item of BEAN_DRIPPER_RECIPE_CANDIDATES) {
+      expect(item.roastLevelMeaning).toBe("legacy_profile_recommendation_not_batch_fact");
+      expect(item.confidence).toBe("starting_point_only");
+      expect(item.registrationStatus).toBe("catalog_candidate_not_official_db");
+      expect(item.canonicalBeanId).toBeNull();
+      expect(item.canonicalDeviceId).toBeNull();
+    }
+  });
+
+  it("preserves source pour values while calculating ratio-preserving effective water steps", () => {
+    for (const item of BEAN_DRIPPER_RECIPE_CANDIDATES) {
+      expect(item.effectiveWaterG).toBeCloseTo(item.doseG * item.targetRatio, 1);
+      const last = item.pourSteps[item.pourSteps.length - 1];
+      expect(last.effectiveCumulativeWaterG).toBeCloseTo(item.effectiveWaterG, 1);
+      expect(last.sourceCumulativeWaterG).toBe(item.sourceWaterG);
+    }
+  });
+
+  it("filters by origin and dripper without altering the source catalog", () => {
+    render(<BeanDripperRecipeCatalog />);
+    expect(screen.getByText("72개 조합 표시")).not.toBeNull();
+    fireEvent.change(screen.getByLabelText("드리퍼"), { target: { value: "hario" } });
+    expect(screen.getByText("24개 조합 표시")).not.toBeNull();
+    fireEvent.change(screen.getByLabelText("산지"), { target: { value: "에티오피아" } });
+    expect(screen.getByText("6개 조합 표시")).not.toBeNull();
+  });
+});
