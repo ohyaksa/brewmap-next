@@ -3,6 +3,7 @@ import { validateManualRecipeInput, validateRecipeInput, type RecipeInput } from
 import type { RecipeView, RecipeVersionView, Slice1ScreenRepository } from "../slice1/slice1Types";
 import type { Slice1PendingOperationRecord, Slice1PendingOperationStore } from "../slice1/slice1-pending-operation-store";
 import { previewRecipeScaling } from "../brewiq/brewiqRuntime";
+import OriginalRecipeCatalog from "./OriginalRecipeCatalog";
 type ManualRecipeInput = Omit<RecipeInput,"name">;
 type RecipePendingRecord = Slice1PendingOperationRecord & { request:Extract<Slice1PendingOperationRecord["request"],{kind:"recipe.create"|"recipe.version.append"}> };
 type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1PendingOperationStore|null; repositoryLoading:boolean; repositoryError:string };
@@ -52,7 +53,7 @@ function RecipeScalingPreview({values}:{values:RecipeInput}) {
 export default function RecipesPage({repository,pendingStore,repositoryLoading,repositoryError}:Props) {
  const [recipes,setRecipes]=useState<RecipeView[]>([]);
  const [selectedId,setSelectedId]=useState("");
- const [mode,setMode]=useState<"saved"|"manual">("saved");
+ const [mode,setMode]=useState<"saved"|"manual"|"catalog">("saved");
  const [editing,setEditing]=useState(false);
  const [form,setForm]=useState<RecipeInput>(emptyInput);
  const [error,setError]=useState("");
@@ -280,7 +281,8 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
    })}
   </div>}
   <div className="recipe-tabs" aria-label="레시피 유형 선택">
-   <button type="button" disabled={pendingOperation} className={mode==="saved"?"active":""} aria-pressed={mode==="saved"} onClick={()=>{operationIntent.current=null;setMode("saved");setEditing(false);}}>저장 레시피</button>
+   <button type="button" disabled={pendingOperation} className={mode==="saved"?"active":""} aria-pressed={mode==="saved"} onClick={()=>{operationIntent.current=null;setMode("saved");setEditing(false);}}>내 저장 레시피</button>
+   <button type="button" disabled={pendingOperation} className={mode==="catalog"?"active":""} aria-pressed={mode==="catalog"} onClick={()=>{operationIntent.current=null;setMode("catalog");setEditing(false);}}>공식·바리스타 원본</button>
    <button type="button" disabled={pendingOperation} className={mode==="manual"?"active":""} aria-pressed={mode==="manual"} onClick={()=>{operationIntent.current=null;setMode("manual");setEditing(false);}}>일회성 Manual Recipe</button>
   </div>
   {mode==="saved"?<div className="recipe-layout">
@@ -317,7 +319,7 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
      <button type="button" className="secondary-action" disabled={pendingOperation} onClick={()=>{operationIntent.current=null;setEditing(false);}}>취소</button><button className="primary-action" disabled={!repository||!pendingStore||!pendingStoreReady||saving||repositoryLoading||!recipesReady||pendingRecords.length>0&&!pendingOperation}>{saving?"저장 중…":selectedId?"새 RecipeVersion 발행":"레시피 저장 및 v1 발행"}</button></div>
     </form>
    </section>}
-  </div>:<section className="data-panel manual-panel">
+  </div>:mode==="manual"?<section className="data-panel manual-panel">
    <div className="panel-heading"><div><p className="eyebrow">ONE-OFF BREW</p><h2>일회성 Manual Recipe</h2></div><span className="count-pill">저장 레시피와 독립</span></div>
    <p className="form-guidance">저장된 Recipe를 만들지 않고 이번 추출에 사용할 조건만 입력합니다. BrewSession 및 BrewInputSnapshot 저장은 아직 연결하지 않았습니다.</p>
    <form className="entry-form" onSubmit={validateManual}>
@@ -327,6 +329,6 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
     <div className="manual-summary"><strong>이번 추출 입력 요약</strong><span>{manual.brewMethod||"추출 방식 미입력"} · 원두 {manual.doseG||"—"}g · 접촉수량 {manual.contactWaterG||"—"}g</span><small>Recipe / RecipeVersion은 생성되지 않습니다.</small></div>
     <div className="form-actions"><button type="submit" className="primary-action">입력값 검증</button></div>
    </form>
-  </section>}
+  </section>:<OriginalRecipeCatalog/>}
  </div>;
 }
