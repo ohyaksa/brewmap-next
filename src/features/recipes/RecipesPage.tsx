@@ -22,7 +22,7 @@ function GrinderDialReference() {
   <summary>FEIMA 600N ↔ Baratza Encore D1~D40 환산표 및 계산기</summary>
   <p>사용자가 제공한 추출 방식별 양 끝값 사이를 선형 보간합니다. FEIMA 600N의 0.5 눈금 단위별 대응값을 아래 표에 표시합니다.</p>
   <div className="form-grid two">
-   <label>추출 방식
+   <label>환산 방식
     <select value={method} onChange={(event)=>{const next=event.target.value as GrinderBrewMethod;setMethod(next);const nextAnchor=FEIMA_600N_ENCORE_ANCHORS.find((item)=>item.method===next);if(nextAnchor)setFeimaSetting(nextAnchor.feimaMin.toFixed(1));}}>
      {FEIMA_600N_ENCORE_ANCHORS.map((item)=><option key={item.method} value={item.method}>{item.label}</option>)}
     </select>
