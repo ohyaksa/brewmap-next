@@ -3,9 +3,15 @@ import {ADDITIONAL_VENDOR_BEANS} from "./additionalVendorBeans";
 import {ACTIVE_BEAN_OPTIONS} from "./activeBeanOptions";
 import {beanSearchKey} from "./preferredVendorBeans";
 import {ADDITIONAL_DRIPPER_RECIPE_CANDIDATES,ACTIVE_DRIPPER_RECIPE_CANDIDATES} from "./beanDripperRecipeCombinations";
-import {CLEVER_DERIVED_COUNT,findCleverDerived,cleverDerivedScenario,cleverDerivedAnalysis} from "./cleverDerivedCatalog";
+import {CLEVER_DERIVED_COUNT,cleverBeanProfileId,cleverDerivedById,findCleverDerived,cleverDerivedScenario,cleverDerivedAnalysis} from "./cleverDerivedCatalog";
 import {buildPublicReviewCandidates} from "./recommendationCandidates";
 describe("approved five separate product references",()=>{
+ it("validates explicit active identity without falling back to the analog",()=>{
+  expect(cleverBeanProfileId({legacy_bean_profile_id:"legacy"})).toBe("legacy");
+  expect(cleverBeanProfileId({legacy_bean_profile_id:"legacy",active_bean_profile_id:"new"})).toBe("new");
+  expect(()=>cleverBeanProfileId({legacy_bean_profile_id:"legacy",active_bean_profile_id:42})).toThrow("CLEVER_BEAN_PROFILE_ID_INVALID");
+  for(const p of ADDITIONAL_VENDOR_BEANS){const item=findCleverDerived(p.id,"S","medium")!;expect(cleverDerivedById("clever-derived:"+item.recipe.recipe_id)?.recipe.recipe_id).toBe(item.recipe.recipe_id);}
+ });
  it("preserves 24+G2 and adds 5 unique catalog keys with 15 pour-over and 50 Clever candidates",()=>{
   expect(ACTIVE_BEAN_OPTIONS).toHaveLength(30);expect(new Set(ACTIVE_BEAN_OPTIONS.map(x=>x.key)).size).toBe(30);
   expect(ADDITIONAL_VENDOR_BEANS).toHaveLength(5);expect(ADDITIONAL_DRIPPER_RECIPE_CANDIDATES).toHaveLength(15);expect(ACTIVE_DRIPPER_RECIPE_CANDIDATES).toHaveLength(90);expect(CLEVER_DERIVED_COUNT).toBe(300);

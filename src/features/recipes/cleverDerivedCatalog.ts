@@ -10,14 +10,21 @@ const versions=[...data.recipe_versions,...g2data.recipe_versions,...extra.recip
 export const CLEVER_DERIVED_COUNT=recipes.length;
 export const CLEVER_BEAN_OPTIONS=Object.freeze(ACTIVE_BEAN_OPTIONS.map(b=>({key:b.key,label:preferredBeanLabel(b.key,b.name),roastScope:b.roastScope})));
 export const CLEVER_DERIVED_POLICY=data.contract_version;
+// All three JSON catalogs have distinct inferred object types. Validate the
+// optional active key explicitly rather than asserting an unknown value is a string.
+export function cleverBeanProfileId(scope:{legacy_bean_profile_id:string;active_bean_profile_id?:unknown}):string{
+ const key="active_bean_profile_id" in scope?scope.active_bean_profile_id:scope.legacy_bean_profile_id;
+ if(typeof key!=="string"||!key.trim())throw Error("CLEVER_BEAN_PROFILE_ID_INVALID");
+ return key;
+}
 export function findCleverDerived(bean:string,size:CleverSize,roast:RoastScenario){
- const recipe=recipes.find(r=>("active_bean_profile_id" in r.applicability_scope?r.applicability_scope.active_bean_profile_id:r.applicability_scope.legacy_bean_profile_id)===bean&&r.applicability_scope.device_size===size&&r.applicability_scope.roast_scenario===roast);
+ const recipe=recipes.find(r=>cleverBeanProfileId(r.applicability_scope)===bean&&r.applicability_scope.device_size===size&&r.applicability_scope.roast_scenario===roast);
  const version=recipe&&versions.find(v=>v.recipe_version_id===recipe.current_version_id);
  return recipe&&version?{recipe,version}:null;
 }
 export function cleverDerivedById(id:string){
  const r=recipes.find(r=>"clever-derived:"+r.recipe_id===id);
- return r?findCleverDerived("active_bean_profile_id" in r.applicability_scope?r.applicability_scope.active_bean_profile_id:r.applicability_scope.legacy_bean_profile_id,r.applicability_scope.device_size as CleverSize,r.applicability_scope.roast_scenario as RoastScenario):null;
+ return r?findCleverDerived(cleverBeanProfileId(r.applicability_scope),r.applicability_scope.device_size as CleverSize,r.applicability_scope.roast_scenario as RoastScenario):null;
 }
 type Item=NonNullable<ReturnType<typeof findCleverDerived>>;
 export function cleverDerivedScenario(item:Item):CleverScenario{
