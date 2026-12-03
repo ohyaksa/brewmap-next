@@ -483,3 +483,694 @@ export const BARISTA_PRESETS = [
     verificationStatus: "source_linked_secondary"
   }
 ] as const;
+
+
+/**
+ * Original 24 bean profiles and their legacy dripper preset links.
+ * Migrated without normalization from BrewMap v1.655 coffee_recipes.js.
+ * Values are historical general starting points, not verified batch facts.
+ */
+export const LEGACY_BEAN_PROFILES = {
+  // 1. 파나마 에스메랄다 게이샤 워시드 (기존 키 호환: geisha)
+  geisha: {
+    id: "geisha",
+    name: "파나마 에스메랄다 게이샤 (워시드)",
+    country: "파나마",
+    region: "보케테 (Boquete)",
+    variety: "Geisha (Gesha)",
+    process: "워시드 (Washed)",
+    roastLevel: "약배전 (Light)",
+    roast: "약배전",
+    tastingNotes: ["자스민", "베르가못", "시트러스", "차(Tea) 같은 질감"],
+    tastingNotesDisclaimer: "로스터 표기 경향 참고치이며 실제 향미는 로스팅·생두 로트에 따라 달라집니다.",
+    recommendedTemperature: { startC: 95.0, minC: 94.0, maxC: 96.0 },
+    temp: 95.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["hario", "bluebottle"],
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "고밀도 라이트 로스트면 94~96°C 고온부터 시작; 향이 얇으면 분쇄를 한 단계 곱게 조정" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "과한 교반을 피하고 4회 분할 푸어링" },
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "1:16 비율 기준 94~96°C에서 테스트" }
+    },
+    times:  [150, 170, 190, 210, 225, 240, 265],
+    sourceUrls: ["https://brewster.co.kr/beans"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 94~96°C · 기본 1:16 | 자스민·베르가못 경향 참고 (V60 / Blue Bottle 추천)"
+  },
+
+  // 2. 에티오피아 게샤 빌리지 내추럴
+  ethiopia_gesha_natural: {
+    id: "ethiopia_gesha_natural",
+    name: "에티오피아 게샤 빌리지 (내추럴)",
+    country: "에티오피아",
+    region: "벤치 마지 (Bench Maji)",
+    variety: "Gesha",
+    process: "내추럴 (Natural)",
+    roastLevel: "약배전 (Light)",
+    roast: "약배전",
+    tastingNotes: ["베리", "열대과일", "플로럴", "달콤한 여운"],
+    tastingNotesDisclaimer: "로스터 및 세부 라벨(블록)에 따라 향미 편차가 큽니다.",
+    recommendedTemperature: { startC: 94.0, minC: 92.0, maxC: 95.0 },
+    temp: 94.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["hario"],
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "발효·베리 향이 과도하면 수온을 92~93°C로 낮춰 비교; 너무 얇으면 곱게 조정" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "92~95°C 범위에서 1:16 추출" },
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "단맛 강조 시 Kalita 1:16 비교" }
+    },
+    times:  [150, 170, 190, 210, 225, 240, 265],
+    sourceUrls: ["https://brewster.co.kr/guide/origin/ethiopia"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 92~95°C · 기본 1:16 | 발효·베리 향이 과하면 온도를 낮춰 비교 (V60 추천)"
+  },
+
+  // 3. 에티오피아 예가체프 G1 워시드 (기존 키 호환: yirgacheffe)
+  yirgacheffe: {
+    id: "yirgacheffe",
+    name: "에티오피아 예가체프 G1 (워시드)",
+    country: "에티오피아",
+    region: "예가체프 / 게뎁 (Yirgacheffe / Gedeb)",
+    variety: "Ethiopian Heirloom (토착 품종군)",
+    process: "워시드 (Washed)",
+    roastLevel: "약배전 (Light)",
+    roast: "약배전",
+    tastingNotes: ["자스민", "레몬", "복숭아", "홍차"],
+    tastingNotesDisclaimer: "로스터 표기 예시이며 원두 라벨 정보를 우선합니다.",
+    recommendedTemperature: { startC: 95.0, minC: 94.0, maxC: 96.0 },
+    temp: 95.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["hario"],
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "꽃향·시트러스 투명도 비교에 적합; 산미가 날카로우면 1~2°C 낮추거나 분쇄 조정" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "미분으로 배수가 지연되면 분쇄도를 소폭 굵게 조정" },
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "차분한 단맛 비교 시 선택" }
+    },
+    times:  [155, 175, 195, 215, 230, 245, 270],
+    sourceUrls: ["https://brewster.co.kr/guide/origin/ethiopia"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 94~96°C · 기본 1:16 | 꽃향·시트러스 선명도 비교 (V60 추천)"
+  },
+
+  // 4. 에티오피아 코케/코체레 허니
+  ethiopia_koke_honey: {
+    id: "ethiopia_koke_honey",
+    name: "에티오피아 코케 / 코체레 (허니)",
+    country: "에티오피아",
+    region: "예가체프 코케 / 코체레 (Koke / Kochere)",
+    variety: "Ethiopian Heirloom",
+    process: "허니 (Honey)",
+    roastLevel: "약배전~중약배전 (Light to Light-Medium)",
+    roast: "약배전",
+    tastingNotes: ["살구", "복숭아", "꿀", "꽃향"],
+    tastingNotesDisclaimer: "가공 세부 공정에 따라 향미 편차가 있습니다.",
+    recommendedTemperature: { startC: 93.0, minC: 92.0, maxC: 95.0 },
+    temp: 93.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["hario", "kalita"],
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "발효 단맛·과일향이 무거우면 온도·교반을 낮춰 시험" },
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "꿀 단맛과 부드러운 질감 강조에 적합" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "92~95°C 범위에서 추출" }
+    },
+    times:  [150, 170, 190, 210, 225, 240, 265],
+    sourceUrls: ["https://brewster.co.kr/guide/origin/ethiopia"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 92~95°C · 기본 1:16 | 발효감이 과하면 온도·교반을 낮춰 시험 (V60 / Kalita 추천)"
+  },
+
+  // 5. 에티오피아 시다마/구지 워시드
+  ethiopia_sidama_washed: {
+    id: "ethiopia_sidama_washed",
+    name: "에티오피아 시다마 / 구지 (워시드)",
+    country: "에티오피아",
+    region: "시다마 / 구지 (Sidama / Guji)",
+    variety: "Ethiopian Heirloom",
+    process: "워시드 (Washed)",
+    roastLevel: "약배전 (Light)",
+    roast: "약배전",
+    tastingNotes: ["플로럴", "복숭아", "홍차", "시트러스"],
+    tastingNotesDisclaimer: "로스터 표기 예시입니다.",
+    recommendedTemperature: { startC: 94.0, minC: 93.0, maxC: 96.0 },
+    temp: 94.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["hario"],
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "플로럴·티라이크를 목표로 과한 교반을 피함" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "93~96°C에서 깔끔하게 추출" },
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "1:16 비율 적용" }
+    },
+    times:  [150, 170, 190, 210, 225, 240, 265],
+    sourceUrls: ["https://brewster.co.kr/guide/origin/ethiopia"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 93~96°C · 기본 1:16 | 티라이크한 향을 목표로 과한 교반 피하기 (V60 추천)"
+  },
+
+  // 6. 에티오피아 구지 내추럴
+  ethiopia_guji_natural: {
+    id: "ethiopia_guji_natural",
+    name: "에티오피아 구지 G1 (내추럴)",
+    country: "에티오피아",
+    region: "구지 (Guji)",
+    variety: "Ethiopian Heirloom",
+    process: "내추럴 (Natural)",
+    roastLevel: "약배전 (Light)",
+    roast: "약배전",
+    tastingNotes: ["블루베리", "딸기", "복숭아", "꿀"],
+    tastingNotesDisclaimer: "로스터 표기 예시입니다.",
+    recommendedTemperature: { startC: 94.0, minC: 92.0, maxC: 96.0 },
+    temp: 94.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["hario", "kalita"],
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "발효향/무거운 과실감이 과하면 수온을 조금 낮춤" },
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "과일 단맛 강조 시 92~94°C 테스트" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "1:16 기본 비율 적용" }
+    },
+    times:  [150, 170, 190, 210, 225, 240, 265],
+    sourceUrls: ["https://brewster.co.kr/guide/origin/ethiopia"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 92~96°C · 기본 1:16 | 무거운 과실감이 과하면 수온을 조금 낮춤"
+  },
+
+  // 7. 케냐 AA 워시드 (기존 키 호환: kenya)
+  kenya: {
+    id: "kenya",
+    name: "케냐 AA (워시드)",
+    country: "케냐",
+    region: null, // 원두 포장의 세부 산지(니에리, 키리냐가 등) 확인 권장
+    variety: "SL28, SL34 등 (라벨 확인 권장)",
+    process: "워시드 (Washed)",
+    roastLevel: "약배전~중약배전 (Light to Light-Medium)",
+    roast: "약배전",
+    tastingNotes: ["자몽", "블랙커런트", "체리", "홍차"],
+    tastingNotesDisclaimer: "로스터 표기 예시입니다.",
+    recommendedTemperature: { startC: 94.5, minC: 93.0, maxC: 96.0 },
+    temp: 94.5,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["hario"],
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "산미가 날카롭고 얇으면 곱게/온도 높게; 건조하고 떫으면 반대로 조정" },
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "산미를 둥글게 다듬고 싶을 때 선택" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "93~96°C 범위 적용" }
+    },
+    times:  [155, 175, 195, 215, 230, 245, 270],
+    sourceUrls: ["https://brewster.co.kr/guide/origin/kenya"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 93~96°C · 기본 1:16 | 날카로운 산미와 건조한 떫은맛을 구분해 조정 (V60 추천)"
+  },
+
+  // 8. 르완다 버번 워시드 (부룬디와 분리)
+  rwanda_bourbon_washed: {
+    id: "rwanda_bourbon_washed",
+    name: "르완다 버번 (워시드)",
+    country: "르완다",
+    region: null,
+    variety: "Bourbon",
+    process: "워시드 (Washed)",
+    roastLevel: "약배전~중배전 (Light to Medium)",
+    roast: "약배전",
+    tastingNotes: ["시트러스", "홍차", "캐러멜", "붉은 과일"],
+    tastingNotesDisclaimer: "로스터 표기 예시입니다.",
+    recommendedTemperature: { startC: 93.5, minC: 92.0, maxC: 95.0 },
+    temp: 93.5,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["kalita", "hario"],
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "단맛·산미 균형 비교에 적합" },
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "화사한 홍차 뉘앙스 강조 시 선택" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "92~95°C 시작" }
+    },
+    times:  [150, 170, 190, 210, 225, 240, 265],
+    sourceUrls: ["https://brewster.co.kr/guide/taste/floral"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 92~95°C · 기본 1:16 | 단맛·산미 균형부터 시작 (Kalita / V60 추천)"
+  },
+
+  // 9. 부룬디 워시드 (르완다와 분리)
+  burundi_washed: {
+    id: "burundi_washed",
+    name: "부룬디 (워시드)",
+    country: "부룬디",
+    region: null,
+    variety: "Bourbon (라벨 확인 권장)",
+    process: "워시드 (Washed)",
+    roastLevel: "약배전~중배전 (Light to Medium)",
+    roast: "약배전",
+    tastingNotes: ["시트러스", "베리", "홍차", "깔끔한 단맛"],
+    tastingNotesDisclaimer: "로스터 표기 예시입니다.",
+    recommendedTemperature: { startC: 93.5, minC: 92.0, maxC: 95.0 },
+    temp: 93.5,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["kalita", "hario"],
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "질감과 바디가 얇으면 표준보다 조금 곱게 시험" },
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "92~95°C 범위에서 추출" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "1:16 비율 적용" }
+    },
+    times:  [150, 170, 190, 210, 225, 240, 265],
+    sourceUrls: ["https://brewster.co.kr/"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 92~95°C · 기본 1:16 | 바디가 얇으면 분쇄도를 조금 곱게 시험 (Kalita / V60 추천)"
+  },
+
+  // 10. 탄자니아 킬리만자로 AA 워시드
+  tanzania_kilimanjaro_washed: {
+    id: "tanzania_kilimanjaro_washed",
+    name: "탄자니아 킬리만자로 AA (워시드)",
+    country: "탄자니아",
+    region: "킬리만자로 (Kilimanjaro)",
+    variety: null, // Bourbon, Kent, Geisha 등 상품 라벨 확인 필수
+    process: "워시드 (Washed)",
+    roastLevel: "약배전~중배전 (Light to Medium)",
+    roast: "중배전",
+    tastingNotes: ["시트러스", "차(Tea)", "단맛", "산미·단맛 균형"],
+    tastingNotesDisclaimer: "지역/품종에 따라 편차가 크므로 라벨값을 우선합니다.",
+    recommendedTemperature: { startC: 93.5, minC: 92.0, maxC: 95.0 },
+    temp: 93.5,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["hario", "kalita"],
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "산미·단맛 균형형부터 시작" },
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "92~95°C에서 1:16 비교" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "중간 분쇄 적용" }
+    },
+    times:  [150, 170, 190, 210, 225, 240, 265],
+    sourceUrls: ["https://brewster.co.kr/guide/taste/floral"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 92~95°C · 기본 1:16 | 산미·단맛 균형형부터 시작 (V60 / Kalita 추천)"
+  },
+
+  // 11. 콜롬비아 후일라 워시드 (기존 키 호환: colombia)
+  colombia: {
+    id: "colombia",
+    name: "콜롬비아 후일라 / 수프리모 (워시드)",
+    country: "콜롬비아",
+    region: "후일라 (Huila)",
+    variety: "Caturra, Castillo, Colombia (라벨 확인)",
+    process: "워시드 (Washed)",
+    roastLevel: "중약배전~중배전 (Light-Medium to Medium)",
+    roast: "중배전",
+    tastingNotes: ["캐러멜", "사과", "초콜릿", "견과"],
+    tastingNotesDisclaimer: "로스터 표기 예시입니다.",
+    recommendedTemperature: { startC: 93.0, minC: 92.0, maxC: 95.0 },
+    temp: 93.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["kalita", "bluebottle"],
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "단맛과 균형에 초점을 맞춘 기본 비교" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "풍부한 단맛과 마일드한 바디감" },
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "사과 산미를 더 선명하게 표현할 때 선택" }
+    },
+    times:  [150, 170, 190, 210, 225, 240, 265],
+    sourceUrls: [
+      "https://brewster.co.kr/guide/origin/colombia",
+      "https://beanbrothers.co.kr/info/coffeewiki_detail?cateCd=006009004&cateNm=&goodsNo=1000000576"
+    ],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 92~95°C · 기본 1:16 | 단맛과 균형을 기준으로 비교 (Kalita Wave 추천)"
+  },
+
+  // 12. 콜롬비아 핑크 버번 (워시드/실험 가공 분리)
+  colombia_pink_bourbon: {
+    id: "colombia_pink_bourbon",
+    name: "콜롬비아 핑크 버번 (워시드 / 허니 / 내추럴)",
+    country: "콜롬비아",
+    region: "후일라 등 (Huila)",
+    variety: "Pink Bourbon",
+    process: "원두 라벨의 실제 가공 방식(워시드/허니/무산소 등) 확인 필수",
+    roastLevel: "약배전~중약배전 (Light to Light-Medium)",
+    roast: "약배전",
+    tastingNotes: ["붉은 과일", "체리", "꽃향", "과즙감"],
+    tastingNotesDisclaimer: "가공 방식에 따라 향미가 크게 달라집니다.",
+    recommendedTemperature: { startC: 94.0, minC: 93.0, maxC: 96.0 },
+    temp: 94.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["hario"],
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "가공 방식과 배전도를 확인하여 발효도가 높으면 수온을 92~93°C로 낮춤" },
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "단맛 중심 추출 시 비교" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "1:16 기본 비율 적용" }
+    },
+    times:  [150, 170, 190, 210, 225, 240, 265],
+    sourceUrls: ["https://brewster.co.kr/guide/origin/colombia"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 93~96°C · 기본 1:16 | 가공 방식과 배전도를 별도로 확인 (V60 추천)"
+  },
+
+  // 13. 태국 치앙마이 티피카 (기존 키 호환: thailand)
+  thailand: {
+    id: "thailand",
+    name: "태국 치앙마이 티피카 (워시드 / 허니)",
+    country: "태국",
+    region: "치앙마이 (Chiang Mai)",
+    variety: "Typica",
+    process: "워시드 또는 허니 (라벨 확인)",
+    roastLevel: "중배전 (Medium)",
+    roast: "중배전",
+    tastingNotes: ["꿀 단맛", "허브", "차(Tea)", "클린컵"],
+    tastingNotesDisclaimer: "농장 및 로스터 프로파일에 따라 달라집니다.",
+    recommendedTemperature: { startC: 92.0, minC: 90.0, maxC: 94.0 },
+    temp: 92.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["kalita", "bluebottle"],
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "배전도·밀도 정보가 부족하면 92°C부터 시작" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "은은한 단맛과 밸런스 추출" },
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "깔끔한 티 라이크 표현" }
+    },
+    times:  [150, 170, 185, 205, 220, 235, 260],
+    sourceUrls: [],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 90~94°C (92°C 시작) · 기본 1:16 | 배전도 정보 확인 권장 (Kalita 추천)"
+  },
+
+  // 14. 과테말라 안티구아 SHB (기존 키 호환: guatemala)
+  guatemala: {
+    id: "guatemala",
+    name: "과테말라 안티구아 SHB (워시드)",
+    country: "과테말라",
+    region: "안티구아 / 우에우에테낭고 (Antigua / Huehuetenango)",
+    variety: "Bourbon, Caturra, Catuai",
+    process: "워시드 (Washed)",
+    roastLevel: "중배전 (Medium)",
+    roast: "중배전",
+    tastingNotes: ["초콜릿", "오렌지", "견과", "캐러멜"],
+    tastingNotesDisclaimer: "로스터 표기 예시입니다.",
+    recommendedTemperature: { startC: 92.0, minC: 91.0, maxC: 94.0 },
+    temp: 92.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["kalita"],
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "중배전이면 92°C 전후부터 시작하여 산미와 바디 균형 확인" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "초콜릿 단맛 강조" },
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "오렌지 산미 강조 시 선택" }
+    },
+    times:  [150, 170, 185, 205, 220, 235, 260],
+    sourceUrls: ["https://brewster.co.kr/guide/origin/guatemala"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 91~94°C (92°C 전후 시작) · 기본 1:16 | 초콜릿·견과 밸런스 (Kalita Wave 추천)"
+  },
+
+  // 15. 코스타리카 따라주 허니
+  costa_rica_honey: {
+    id: "costa_rica_honey",
+    name: "코스타리카 따라주 (허니 / 화이트 허니)",
+    country: "코스타리카",
+    region: "따라주 (Tarrazú)",
+    variety: "Caturra, Catuai",
+    process: "허니 (Honey / White Honey)",
+    roastLevel: "중약배전~중배전 (Light-Medium to Medium)",
+    roast: "중배전",
+    tastingNotes: ["꿀", "사과", "포도", "시럽 같은 질감"],
+    tastingNotesDisclaimer: "허니 공정은 워시드와 별도 데이터로 관리합니다.",
+    recommendedTemperature: { startC: 92.0, minC: 91.0, maxC: 94.0 },
+    temp: 92.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["kalita", "hario"],
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "허니/발효 특성이 강하면 낮은 쪽(91°C)부터 시험" },
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "청사과 산미와 깔끔한 단맛 강조" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "1:16 비율 적용" }
+    },
+    times:  [150, 170, 185, 205, 220, 235, 260],
+    sourceUrls: ["https://brewster.co.kr/guide/origin/costa-rica"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 91~94°C · 기본 1:16 | 허니 가공의 단맛·발효감에 따라 온도 조정 (Kalita / V60 추천)"
+  },
+
+  // 16. 엘살바도르 파카마라
+  el_salvador_pacamara: {
+    id: "el_salvador_pacamara",
+    name: "엘살바도르 파카마라 (워시드 / 허니)",
+    country: "엘살바도르",
+    region: null,
+    variety: "Pacamara",
+    process: "워시드 또는 허니 (라벨 확인)",
+    roastLevel: "중약배전~중배전 (Light-Medium to Medium)",
+    roast: "중배전",
+    tastingNotes: ["오렌지", "자몽", "허브", "바닐라", "풍부한 질감"],
+    tastingNotesDisclaimer: "큰 종자/품종만으로 분쇄·수온을 단정하지 않습니다.",
+    recommendedTemperature: { startC: 93.0, minC: 92.0, maxC: 95.0 },
+    temp: 93.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["hario", "kalita"],
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "배전도에 따라 추출 속도와 수온을 조정" },
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "바닐라 단맛과 큰 질감 강조" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "92~95°C 적용" }
+    },
+    times:  [150, 170, 190, 210, 225, 240, 265],
+    sourceUrls: ["https://brewster.co.kr/"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 92~95°C · 기본 1:16 | 품종과 배전도에 따라 추출 속도 확인 (V60 / Kalita 추천)"
+  },
+
+  // 17. 브라질 세하도/산토스 내추럴
+  brazil_cerrado: {
+    id: "brazil_cerrado",
+    name: "브라질 세하도 / 모지아나 (내추럴 · 펄프드 내추럴)",
+    country: "브라질",
+    region: "세하도 / 모지아나 (Cerrado / Mogiana)",
+    variety: null, // Catuai, Mundo Novo, Bourbon 등 상품 라벨 확인
+    process: "내추럴 또는 펄프드 내추럴 (Natural / Pulped Natural)",
+    roastLevel: "중배전 (Medium)",
+    roast: "중배전",
+    tastingNotes: ["땅콩", "아몬드", "초콜릿", "캐러멜"],
+    tastingNotesDisclaimer: "로스터 표기 예시입니다.",
+    recommendedTemperature: { startC: 91.0, minC: 89.0, maxC: 93.0 },
+    temp: 91.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["kalita", "bluebottle"],
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "초콜릿·견과류 목표, 지나친 쓴맛이 나면 89~90°C 낮은 수온 시험" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "고소함과 묵직한 바디감 강조" },
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "깔끔한 여운을 원할 때 선택" }
+    },
+    times:  [145, 165, 180, 200, 215, 230, 255],
+    sourceUrls: ["https://brewster.co.kr/guide/process/natural"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 89~93°C · 기본 1:16 | 초콜릿·견과류 중배전 시작값 (Kalita / Blue Bottle 추천)"
+  },
+
+  // 18. 온두라스 마르칼라 워시드/허니
+  honduras_marcala: {
+    id: "honduras_marcala",
+    name: "온두라스 마르칼라 (워시드 / 허니)",
+    country: "온두라스",
+    region: "마르칼라 (Marcala)",
+    variety: null,
+    process: "워시드 또는 허니 (라벨 확인)",
+    roastLevel: "중배전 (Medium)",
+    roast: "중배전",
+    tastingNotes: ["캐러멜", "견과", "사과", "초콜릿"],
+    tastingNotesDisclaimer: "판매 원두의 로스터 프로파일을 우선합니다.",
+    recommendedTemperature: { startC: 92.0, minC: 91.0, maxC: 94.0 },
+    temp: 92.0,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["kalita"],
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "배전도에 맞춰 중간 온도(92°C)부터 테스트" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "1:16 비율 적용" },
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "사과 산미 강조 시 선택" }
+    },
+    times:  [150, 170, 185, 205, 220, 235, 260],
+    sourceUrls: ["https://brewster.co.kr/"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 91~94°C · 기본 1:16 | 배전도에 맞춰 중간 온도부터 테스트 (Kalita Wave 추천)"
+  },
+
+  // 19. 페루 카하마르카 워시드
+  peru_cajamarca_washed: {
+    id: "peru_cajamarca_washed",
+    name: "페루 카하마르카 (워시드)",
+    country: "페루",
+    region: "카하마르카 (Cajamarca)",
+    variety: null,
+    process: "워시드 (Washed)",
+    roastLevel: "중약배전~중배전 (Light-Medium to Medium)",
+    roast: "중배전",
+    tastingNotes: ["꽃향", "시트러스", "사과", "단맛"],
+    tastingNotesDisclaimer: "로스터 표기 예시입니다.",
+    recommendedTemperature: { startC: 92.5, minC: 91.0, maxC: 94.0 },
+    temp: 92.5,
+    defaultRatio: 16.0,
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["hario", "kalita"],
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "가벼운 로스팅이면 93~94°C 사용" },
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "단맛과 클린컵 균형형 비교" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "1:16 기본 비율" }
+    },
+    times:  [150, 170, 185, 205, 220, 235, 260],
+    sourceUrls: ["https://brewster.co.kr/"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 91~94°C · 기본 1:16 | 단맛과 클린컵 균형형 시작값 (V60 / Kalita 추천)"
+  },
+
+  // 20. 인도네시아 수마트라 만델링 G1 웻헐드 (기존 키 호환: mandheling)
+  mandheling: {
+    id: "mandheling",
+    name: "인도네시아 수마트라 만델링 G1 (웻헐드)",
+    country: "인도네시아",
+    region: "수마트라 (Sumatra)",
+    variety: null,
+    process: "웻헐드 (Wet-Hulled / Giling Basah)",
+    roastLevel: "중강배전~강배전 (Medium-Dark to Dark)",
+    roast: "강배전",
+    tastingNotes: ["허브", "흙내음", "다크초콜릿", "묵직한 바디"],
+    tastingNotesDisclaimer: "로스터 표기 예시입니다.",
+    recommendedTemperature: { startC: 89.0, minC: 88.0, maxC: 92.0 },
+    temp: 89.0,
+    defaultRatio: 16.0,
+    originReferenceRatioRange: [15.0, 16.0],
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["kalita", "bluebottle"],
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "무거운 바디·허브/흙내가 과하면 낮은 온도(88°C)와 굵은 분쇄 시험" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "너무 낮은 수온은 밋밋할 수 있으므로 맛 확인 후 조정" },
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "깔끔한 여과를 원할 때 선택" }
+    },
+    times:  [140, 160, 175, 190, 205, 220, 245],
+    sourceUrls: ["https://brewster.co.kr/"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 88~92°C (89°C 시작) · 기본 1:16 | 무거운 건조감이 있으면 수온 낮추고 조금 굵게 (Kalita / Blue Bottle 추천)"
+  },
+
+  // 21. 인도네시아 토라자 (만델링과 분리)
+  indonesia_toraja: {
+    id: "indonesia_toraja",
+    name: "인도네시아 술라웨시 토라자 (공정 라벨 확인)",
+    country: "인도네시아",
+    region: "술라웨시 토라자 (Sulawesi Toraja)",
+    variety: null,
+    process: "웻헐드 또는 워시드 (실제 원두 라벨 공정 확인 필수)",
+    roastLevel: "중배전~중강배전 (Medium to Medium-Dark)",
+    roast: "강배전",
+    tastingNotes: ["스파이스", "카카오", "허브", "묵직한 단맛"],
+    tastingNotesDisclaimer: "토라자 전체를 한 가지 공정으로 단정하지 않습니다.",
+    recommendedTemperature: { startC: 90.0, minC: 89.0, maxC: 93.0 },
+    temp: 90.0,
+    defaultRatio: 16.0,
+    originReferenceRatioRange: [15.0, 16.0],
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["kalita"],
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "가공 방식이 표시된 원두 라벨을 우선하여 89~93°C에서 시작" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "중후한 단맛 표현" },
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "워시드 토라자의 경우 91~93°C 테스트" }
+    },
+    times:  [145, 165, 180, 195, 210, 225, 250],
+    sourceUrls: ["https://brewster.co.kr/"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 89~93°C (90°C 시작) · 기본 1:16 | 실제 가공 방식 라벨 우선 (Kalita 추천)"
+  },
+
+  // 22. 인도 몬순 말라바르
+  india_monsooned_malabar: {
+    id: "india_monsooned_malabar",
+    name: "인도 몬순 말라바르 (몬순 가공)",
+    country: "인도",
+    region: "말라바르 해안 (Malabar Coast)",
+    variety: null,
+    process: "몬순 가공 (Monsooned Process)",
+    roastLevel: "중강배전~강배전 (Medium-Dark to Dark)",
+    roast: "강배전",
+    tastingNotes: ["낮은 산미", "스파이스", "나무/곡물 계열", "묵직한 바디"],
+    tastingNotesDisclaimer: "일반 스페셜티 라이트 로스트 기준과 다릅니다.",
+    recommendedTemperature: { startC: 89.0, minC: 87.0, maxC: 91.0 },
+    temp: 89.0,
+    defaultRatio: 16.0,
+    originReferenceRatioRange: [15.0, 16.0],
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["kalita", "bluebottle"],
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "낮은 산미·묵직한 바디; 수온을 너무 높이지 않고 87~91°C에서 시작" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "진하게(1:14) 모드와도 잘 어울림" },
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "무거운 바디를 가볍게 내릴 때 선택" }
+    },
+    times:  [140, 160, 175, 190, 205, 220, 245],
+    sourceUrls: [],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 87~91°C (89°C 시작) · 기본 1:16 | 저산미·묵직한 바디 (Kalita / Blue Bottle 추천)"
+  },
+
+  // 23. 다크 로스트 하우스 블렌드 (기존 키 호환: darkblend)
+  darkblend: {
+    id: "darkblend",
+    name: "다크 초콜릿 계열 하우스 블렌드 (강배전)",
+    country: null, // 블렌드 구성은 상품별로 다르므로 개별 상품명 보관 권장
+    region: null,
+    variety: null,
+    process: "블렌드 (상품별 라벨 확인)",
+    roastLevel: "강배전 (Dark)",
+    roast: "강배전",
+    tastingNotes: ["다크초콜릿", "로스티", "흑설탕", "견과"],
+    tastingNotesDisclaimer: "블렌드 구성비에 따라 달라집니다.",
+    recommendedTemperature: { startC: 88.0, minC: 86.0, maxC: 91.0 },
+    temp: 88.0,
+    defaultRatio: 16.0,
+    originReferenceRatioRange: [14.0, 15.0],
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["bluebottle", "kalita"],
+      bluebottle: { presetId: "bluebottle_official_blend", adjustmentNote: "쓴맛·건조감이 크면 낮은 수온(86~88°C)과 굵은 분쇄 시험" },
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "안정적인 바디감과 단맛 추출" },
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "빠른 배수로 쓴맛을 줄일 때 선택" }
+    },
+    times:  [135, 155, 170, 185, 200, 215, 240],
+    sourceUrls: [
+      "https://blog.bluebottlecoffee.com/posts/brew-theory-extraction-strength-and-finding-the-sweet-spot-for-pour-over-coffee"
+    ],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 86~91°C (88°C 시작) · 기본 1:16 | 쓴맛·건조감이 크면 낮은 수온과 굵은 분쇄 시험 (Blue Bottle / Kalita 추천)"
+  },
+
+  // 24. 콜롬비아 슈가케인(EA) 디카페인
+  colombia_decaf_ea: {
+    id: "colombia_decaf_ea",
+    name: "콜롬비아 슈가케인(EA) 디카페인 (배전도 확인)",
+    country: "콜롬비아",
+    region: null,
+    variety: null,
+    process: "슈가케인 EA 디카페인 (Sugarcane Ethyl Acetate Decaf)",
+    decafMethod: "Sugarcane EA (Ethyl Acetate)",
+    roastLevel: "로스터 배전도 우선 (통상 중배전~중강배전)",
+    roast: "중배전",
+    tastingNotes: ["카카오", "견과", "캐러멜", "과일 계열(상품별)"],
+    tastingNotesDisclaimer: "디카페인은 배전도가 아니므로 실제 로스트 레벨과 공정을 별도 확인해야 합니다.",
+    recommendedTemperature: { startC: 91.0, minC: 88.0, maxC: 93.0 },
+    temp: 91.0,
+    defaultRatio: 16.0,
+    originReferenceRatioRange: [15.0, 16.0],
+    ratio: 16.0,
+    dripperRecipes: {
+      recommendedDrippers: ["kalita", "hario"],
+      kalita: { presetId: "kalita_wave_official_manual", adjustmentNote: "디카페인 공정 특성상 물 빠짐이 너무 빠르면 조금 곱게, 미분으로 느리면 조금 굵게 조정" },
+      hario: { presetId: "hario_uk_official_v60_basic", adjustmentNote: "88~93°C 범위에서 배전도에 맞춰 선택" },
+      bluebottle: { presetId: "bluebottle_official_single_origin", adjustmentNote: "1:16 기본 비율 적용" }
+    },
+    times:  [145, 165, 180, 200, 215, 230, 255],
+    sourceUrls: ["https://brewster.co.kr/guide/origin/colombia"],
+    verificationStatus: "general_starting_point",
+    note: "[추천 시작값] 권장 88~93°C (91°C 시작) · 기본 1:16 | 실제 배전도 우선 확인, 유속에 따라 분쇄도 조정 (Kalita / V60 추천)"
+  }
+} as const;
