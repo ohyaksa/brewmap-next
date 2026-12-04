@@ -59,7 +59,7 @@ jobs:
       - name: Build standalone RC4 Runtime validators
         run: |
           node scripts/build-runtime-validators.mjs
-          node -e 'const v=require("./generated/runtime-validators.cjs"); for(const name of ["BrewSession","BrewIQCalculationRequest","BrewIQCalculationInputSnapshot","BrewIQCalculationRun","RecommendationSnapshot","PredictionSnapshot"])if(typeof v[name]!=="function"||v[name]({})!==false)process.exit(1)'
+          node -e 'const v=require("./generated/runtime-validators.cjs"); for(const name of ["BrewSession","BrewIQCalculationRequest","BrewIQCalculationInputSnapshot","BrewIQCalculationRun","RecommendationSnapshot","PredictionSnapshot","ExtractionMeasurement","TastingEvaluation"])if(typeof v[name]!=="function"||v[name]({})!==false)process.exit(1)'
       - name: Bundle unified Runtime Worker (dry-run only, no deployment)
         run: npx --yes wrangler@4 deploy --dry-run --config wrangler.runtime.jsonc --outdir "${RUNNER_TEMP}/brewmap-runtime-worker"
       - name: Firestore and Auth Emulator tests
