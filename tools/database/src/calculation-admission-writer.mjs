@@ -1,6 +1,7 @@
 // DEC-07 request-first admission, isolated Auth/Firestore Emulator only.
 // Request + immutable input created in one transaction. No result/Host writes.
 import {createHash} from "node:crypto";
+import {isCalculationServerCandidate} from "./calculation-server-candidate.mjs";
 import {canonicalJson,cloneJsonValue,deepFreeze} from "../../brewiq/recipe-value.js";
 import {reviewPlanLineageInTransaction} from "./authenticated-plan-lineage-review.mjs";
 import {buildInput,hashNormalizedInput,INPUT_CANONICALIZATION_VERSION} from "./calculation-input-review.mjs";
@@ -13,7 +14,7 @@ function verifyPair(r,i,owner){
  require(r&&i&&r.owner_actor_id===owner&&i.owner_actor_id===owner&&r.admission_status==="committed"&&r.request_id===i.request_id&&r.calculation_input_snapshot_id===i.calculation_input_snapshot_id&&i.canonicalization_version===INPUT_CANONICALIZATION_VERSION&&Number.isSafeInteger(i.input_revision_no)&&i.input_revision_no>=1&&hashNormalizedInput(i.normalized_input)===i.input_hash,"CALC_ADMISSION_PAIR_INVALID");
 }
 export function createCalculationAdmissionWriter({mode,port,authenticatedIdentity,validateItem,now=()=>new Date()}={}){
- require(mode==="isolated_test"&&typeof port?.runTransaction==="function"&&typeof authenticatedIdentity?.verifiedUid==="function"&&typeof authenticatedIdentity?.resolveInTransaction==="function"&&typeof validateItem==="function"&&typeof now==="function","CALC_ADMISSION_DISABLED");
+ require((mode==="isolated_test"||(mode==="server_candidate"&&isCalculationServerCandidate(port,authenticatedIdentity,validateItem)))&&typeof port?.runTransaction==="function"&&typeof authenticatedIdentity?.verifiedUid==="function"&&typeof authenticatedIdentity?.resolveInTransaction==="function"&&typeof validateItem==="function"&&typeof now==="function","CALC_ADMISSION_DISABLED");
  return Object.freeze({async admit(request,{operationId,previousRequestId=null}={}){
   require(id(operationId)&&(previousRequestId===null||id(previousRequestId)),"CALC_ADMISSION_ID_INVALID");
   const safe=copy(request),uid=await authenticatedIdentity.verifiedUid(),createdAt=new Date(now()).toISOString();
@@ -42,11 +43,11 @@ export function createCalculationAdmissionWriter({mode,port,authenticatedIdentit
    if(existingR||existingI){
     verifyPair(existingR,existingI,owner);
     require(existingR.request_id===requestId&&existingI.calculation_input_snapshot_id===inputId&&existingI.input_hash===inputRecord.input_hash&&existingI.input_revision_no===revision&&canonicalJson(existingI.source_input)===canonicalJson(inputRecord.source_input)&&canonicalJson(existingR.requested_outputs)===canonicalJson(requestRecord.requested_outputs),"CALC_ADMISSION_REPLAY_CONFLICT");
-    return deepFreeze({status:"COMMITTED_ISOLATED",executionEligible:false,replay:true,request:copy(existingR),input:copy(existingI)});
+    return deepFreeze({status:mode==="server_candidate"?"COMMITTED_SERVER_CANDIDATE":"COMMITTED_ISOLATED",executionEligible:false,replay:true,request:copy(existingR),input:copy(existingI)});
    }
    require(validateItem(R,requestRecord)===true&&validateItem(I,inputRecord)===true,"CALC_ADMISSION_SCHEMA_INVALID");
    await tx.create(R,requestId,requestRecord);await tx.create(I,inputId,inputRecord);
-   return deepFreeze({status:"COMMITTED_ISOLATED",executionEligible:false,replay:false,request:copy(requestRecord),input:copy(inputRecord)});
+   return deepFreeze({status:mode==="server_candidate"?"COMMITTED_SERVER_CANDIDATE":"COMMITTED_ISOLATED",executionEligible:false,replay:false,request:copy(requestRecord),input:copy(inputRecord)});
   });
  }});
 }
