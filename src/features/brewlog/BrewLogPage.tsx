@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { User } from "firebase/auth";
 import "./brewLog.css";
 import WeightedEvaluationReview from "./WeightedEvaluationReview";
+import DeviceResultHistory from "./DeviceResultHistory";
 
 export type RecordedValue = { value: number | null; unit: string | null; value_origin: string; source?: string | null; quality?: string | null; raw_status?: string | null };
 type Stage = { source_row: number; sequence_original: number; label: string; amount: RecordedValue; cumulative: RecordedValue; pour_s: RecordedValue; wait_s: RecordedValue; stage_s: RecordedValue; original_status: string };
@@ -68,6 +69,6 @@ export default function BrewLogPage({user,baseUrl=import.meta.env.VITE_BREWMAP_H
  },[user,uid,baseUrl,attempt]);
  const active=state?.uid===uid?state:null;
  if(!user)return <section className="data-panel">로그인 후 개인 기록을 확인할 수 있습니다.</section>;
- if(!baseUrl)return <><section className="data-panel"><h2>개인 기록 연결 준비 중</h2><p>운영 서버가 아직 연결되지 않았습니다. 기록이 0건이라는 뜻은 아닙니다.</p></section><WeightedEvaluationReview key={uid}/></>;
- return <><section className="data-panel"><div className="panel-heading"><div><p className="eyebrow">PRIVATE BREW HISTORY</p><h2>나의 추출 기록</h2></div><button type="button" className="secondary-action" onClick={()=>{setState(null);setAttempt(v=>v+1);}}>새로고침</button></div>{!active||active.status==="loading"?<p role="status">개인 기록 확인 중...</p>:active.status==="error"?<p role="alert">기록을 확인하지 못했습니다. 연결 상태를 확인하고 다시 시도하세요.</p>:<HistoryView records={active.records}/>}</section><WeightedEvaluationReview key={uid}/></>;
+ if(!baseUrl)return <><section className="data-panel"><h2>개인 기록 연결 준비 중</h2><p>운영 서버가 아직 연결되지 않았습니다. 기록이 0건이라는 뜻은 아닙니다.</p></section><DeviceResultHistory key={"device-"+uid} uid={user.uid}/><WeightedEvaluationReview key={uid}/></>;
+ return <><section className="data-panel"><div className="panel-heading"><div><p className="eyebrow">PRIVATE BREW HISTORY</p><h2>나의 추출 기록</h2></div><button type="button" className="secondary-action" onClick={()=>{setState(null);setAttempt(v=>v+1);}}>새로고침</button></div>{!active||active.status==="loading"?<p role="status">개인 기록 확인 중...</p>:active.status==="error"?<p role="alert">기록을 확인하지 못했습니다. 연결 상태를 확인하고 다시 시도하세요.</p>:<HistoryView records={active.records}/>}</section><DeviceResultHistory key={"device-"+uid} uid={user.uid}/><WeightedEvaluationReview key={uid}/></>;
 }
