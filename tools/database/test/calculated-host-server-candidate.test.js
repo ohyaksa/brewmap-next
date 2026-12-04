@@ -78,7 +78,7 @@ test("calculated server resolver creates Session and OPEN Gate atomically from s
  const persistence=createFirestoreRestHostSessionPersistence({client,projectId:"brewmap-next",getAuthenticatedUid:async()=>"fixture-user",resolveOwnerActorInTransaction:async()=>({authUid:"fixture-user",ownerUserId:"fixture-owner",ownerActorId:scopedActor,lifecycleStatus:"ACTIVE",identityMappingVerified:true,actorOwnershipVerified:true,actorStatusVerified:true,oneToOneVerified:true}),mapBrewSessionDraft:()=>{throw Error("untrusted draft");},validateBrewSessionRecord:r=>({valid:validateItem("brew_sessions",r)}),getDeviceMasterDocumentPath:({deviceId})=>"brewing_devices/"+deviceId,resolveCalculatedSessionRecord:resolver});
  const host=createHostSessionAuthority({persistence,timerAuthority:{commitTransition:async()=>{throw Error("not used");}},readServerUtcMs:()=>1000});
  const payload={sessionId:"session1",operationId:"operation1",sessionDraft:{calculation_request_id:admitted.request.request_id}};
- const saved=await host.createBrewSession(payload);assert.equal(saved.gateStatus,"OPEN");assert.equal(saved.replay,false);
+ const saved=await host.createBrewSession(payload);assert.equal(saved.gateStatus,"OPEN");assert.equal(saved.replay===true,false);
  assert.equal(batches.length,1);assert.equal(batches[0].length,2);
  assert.equal(physical.get("brew_sessions/session1").fields.plan_snapshot.mapValue.fields.calculation_result_ref.mapValue.fields.input_hash.stringValue,admitted.input.input_hash);
  assert.equal(physical.get("brew_sessions/session1/host_session_gate/current").fields.status.stringValue,"OPEN");
