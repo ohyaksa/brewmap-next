@@ -1,0 +1,86 @@
+// Shared input adapter for the existing deployed research and recommendation
+// engines. Isolated review only. No browser persistence or Host authority.
+import {buildFullPlanReview,type StageInput} from "./fullPlanReview";
+import {estimatePourReview,POUR_ESTIMATE_MODEL_ID,type EstimateDripper} from "./pourResearchEstimate";
+import {pourTemporalReview,projectTasteTrend} from "./temporalResearchReview";
+import {reviewRecipeCandidates,type Component} from "../recipes/recipeSimilarity";
+import {buildPublicReviewCandidates} from "../recipes/recommendationCandidates";
+import {LEGACY_BEAN_PROFILES} from "../recipes/originalRecipeCatalog";
+import {ADDITIONAL_VENDOR_BEANS} from "../recipes/additionalVendorBeans";
+import {beanSearchKey} from "../recipes/preferredVendorBeans";
+type ValueEnvelope=Readonly<{effective:Readonly<{value:number|null;unit:string|null}>}>;
+type Event=Readonly<{sequence:number;event_type:string;timing:{start_s:{value:number};end_s:{value:number};duration_s:{value:number}};water:{added_g:{value:number};cumulative_g:{value:number}}}>;
+type Part=Readonly<{bean_id:string;applied_ratio_bp:number;planned_dose_g:number}>;
+type Lineage=Readonly<{brew_type:"single"|"blend";bean_id:string|null;blend_snapshot:null|{total_dose_g:number;components:readonly Part[]}}>;
+export type CommonInputReview=Readonly<{status:"INPUT_REVIEW_ONLY";executionEligible:false;owner_actor_id:string;input_revision_no:number;input_hash:string;canonicalization_version:string;normalized_input:Readonly<{mapping_id:string;brew_method:string;brew_type:"single"|"blend";device_id:string;parameters:Readonly<Record<string,ValueEnvelope>>;pour_events:readonly Event[];verified_lineage:Lineage;unallocated_time_s:number|null}>}>;
+const DEVICE_MAP:Readonly<Record<string,EstimateDripper>>=Object.freeze({"DEV-BLUE-BOTTLE-DRIPPER":"bluebottle","DEV-HARIO-V60-CLASSIC":"hario","DEV-KALITA-WAVE-155":"kalita","DEV-KALITA-WAVE-185":"kalita"});
+// Only exact IDs from the existing isolated catalog mappers. These are review
+// candidates, not a proof of seller/lot identity or authorization to publish.
+const keyMap=new Map<string,string>([
+ ...Object.keys(LEGACY_BEAN_PROFILES).map(k=>["legacy_bean_"+k,beanSearchKey(k)] as const),
+ ...["yirgacheffe_g2",...ADDITIONAL_VENDOR_BEANS.map(p=>p.id)].map(k=>["BM-CAND-BEAN-"+k,beanSearchKey(k)] as const)
+]);
+function fail(code:string):never{throw Error(code);}
+function read(input:CommonInputReview){
+ if(input.status!=="INPUT_REVIEW_ONLY"||input.executionEligible!==false||!/^[a-f0-9]{64}$/.test(input.input_hash)||!Number.isSafeInteger(input.input_revision_no)||input.input_revision_no<1||!input.owner_actor_id||input.canonicalization_version!=="BM-CALC-INPUT-CANONICAL-REVIEW-0.1.0")fail("ENGINE_REVIEW_INPUT_INVALID");
+ const n=input.normalized_input,device=DEVICE_MAP[n.device_id];
+ if(n.mapping_id!=="BM-PLAN-SNAPSHOT-MAPPING-REVIEW-0.1.0"||n.brew_method!=="POUR_OVER"||!device||n.brew_type!==n.verified_lineage.brew_type)fail("ENGINE_REVIEW_SCOPE_UNSUPPORTED");
+ const p=n.parameters;
+ function value(k:string,unit:string|null,required=false){
+  const f=p[k]?.effective;
+  if(!f||f.unit!==unit||(f.value===null?required:typeof f.value!=="number"||!Number.isFinite(f.value)))fail("ENGINE_REVIEW_PARAMETER_INVALID:"+k);
+  return f.value;
+ }
+ const dose=value("dose","g",true)!,water=value("water_total","g",true)!,ratio=value("brew_ratio",null,true)!;
+ const temp=value("water_temperature","°C"),time=value("target_total_time","s"),bypass=value("bypass_water","g"),d=value("grind","D",true)!;
+ if(dose<=0||water<=dose||ratio!==water/dose||!Number.isInteger(d)||d<1||d>40)fail("ENGINE_REVIEW_PARAMETER_INVALID");
+ const stages:StageInput[]=[];
+ let cursor=0,cumulative=0;
+ const events=n.pour_events;
+ for(let i=0;i<events.length;i++){
+  const e=events[i],p=e.timing;
+  if(e.sequence!==i+1||e.event_type!=="POUR"||p.start_s.value!==cursor||!(p.end_s.value>cursor)||Math.abs(p.end_s.value-cursor-p.duration_s.value)>1e-7||!(e.water.added_g.value>0))fail("ENGINE_REVIEW_EVENT_INVALID");
+  cumulative=Math.round((cumulative+e.water.added_g.value)*10)/10;
+  if(e.water.cumulative_g.value!==cumulative)fail("ENGINE_REVIEW_EVENT_INVALID");
+  cursor=p.end_s.value;let wait=0;
+  const next=events[i+1];
+  if(next?.event_type==="WAIT"){
+   const q=next.timing;
+   if(next.sequence!==i+2||q.start_s.value!==cursor||!(q.end_s.value>cursor)||Math.abs(q.end_s.value-cursor-q.duration_s.value)>1e-7||next.water.added_g.value!==0||next.water.cumulative_g.value!==cumulative)fail("ENGINE_REVIEW_EVENT_INVALID");
+   wait=q.duration_s.value;cursor=q.end_s.value;i++;
+  }
+  stages.push({amountG:String(e.water.added_g.value),pourS:String(p.duration_s.value),waitS:String(wait)});
+ }
+ const str=(v:number|null)=>v===null?"":String(v);
+ const plan=buildFullPlanReview({values:{brewMethod:"POUR_OVER",doseG:str(dose),contactWaterG:str(water),bypassWaterG:str(bypass),waterTempC:str(temp),brewTimeSeconds:str(time),grinderSetting:str(d),grinderScale:"",equipmentNote:""},source:{kind:"manual"},grinderChoice:"standard_d",stages});
+ if(plan.unallocatedTimeS!==n.unallocated_time_s)fail("ENGINE_REVIEW_TIME_MISMATCH");
+ const l=n.verified_lineage;
+ const parts=l.brew_type==="single"&&l.bean_id&&l.blend_snapshot===null?[{bean_id:l.bean_id,applied_ratio_bp:10000,planned_dose_g:dose}]:l.brew_type==="blend"&&l.bean_id===null&&l.blend_snapshot?.total_dose_g===dose?l.blend_snapshot.components:fail("ENGINE_REVIEW_LINEAGE_INVALID");
+ // Multiple purchases of the same bean are distinct lineage but one recipe
+ // composition key. Unknown physical IDs remain opaque, never name-matched.
+ const grouped=new Map<string,number>();
+ for(const part of parts){
+  if(!part.bean_id||!Number.isSafeInteger(part.applied_ratio_bp)||part.applied_ratio_bp<=0||!Number.isFinite(part.planned_dose_g)||part.planned_dose_g<=0)fail("ENGINE_REVIEW_LINEAGE_INVALID");
+  const key=keyMap.get(part.bean_id)??("unmapped:"+part.bean_id);
+  grouped.set(key,(grouped.get(key)??0)+part.applied_ratio_bp);
+ }
+ if(parts.length<1||parts.length>3||parts.reduce((s,p)=>s+p.applied_ratio_bp,0)!==10000||Math.abs(parts.reduce((s,p)=>s+p.planned_dose_g,0)-dose)>1e-7)fail("ENGINE_REVIEW_LINEAGE_INVALID");
+ const components:Component[]=[...grouped].map(([beanKey,ratioBp])=>({beanKey,ratioBp}));
+ return {plan,device,dose,ratio,components};
+}
+function wrap(input:CommonInputReview,kind:"recommendation"|"prediction",engine_version:string,result:unknown){
+ return Object.freeze({status:"REVIEW_ONLY" as const,executionEligible:false as const,kind,engine_version,owner_actor_id:input.owner_actor_id,input_revision_no:input.input_revision_no,input_hash:input.input_hash,result});
+}
+export function recommendCommonInput(input:CommonInputReview){
+ const {device,dose,ratio,components}=read(input);
+ const result=reviewRecipeCandidates({deviceFamily:device,doseG:dose,ratio,components},buildPublicReviewCandidates());
+ // Limit payload to review shortlist. Preserve source identity and policy;
+ // no personal history or private recipes queried by this adapter.
+ return wrap(input,"recommendation",result.rankingPolicy,{...result,ranked:result.ranked.slice(0,10),review:result.review.map(r=>({candidateId:r.candidate.id,reasons:r.match.reasons})),scope:"PUBLIC_REFERENCE_ONLY",unmappedBeanKeys:components.filter(c=>c.beanKey.startsWith("unmapped:")).map(c=>c.beanKey)});
+}
+export function predictCommonInput(input:CommonInputReview){
+ const {plan,device}=read(input);
+ const estimate=estimatePourReview(plan,device);
+ const temporal=estimate?pourTemporalReview(plan,estimate):null;
+ return wrap(input,"prediction",POUR_ESTIMATE_MODEL_ID,{estimate,temporal,trend:temporal?temporal.points.map(p=>({seconds:p.seconds,trend:projectTasteTrend(temporal,p.seconds)})):null,scope:"MANUAL_DIRECT_D_RESEARCH",blendSpecificCorrectionApplied:false});
+}
