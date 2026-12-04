@@ -7,6 +7,8 @@ import FullPlanEditor,{type PlanDetails} from "./FullPlanEditor";
 import {buildFullPlanReview,currentRatio,ratioWater,RATIO_PRESETS,decimal,type PlanReview} from "./fullPlanReview";
 import PourPlanPreview from "./PourPlanPreview";
 import {estimatePourReview,type EstimateDripper} from "./pourResearchEstimate";
+import {pourTemporalReview} from "./temporalResearchReview";
+import TemporalResearchGraphs from "./TemporalResearchGraphs";
 
 const methods=[
  {value:"POUR_OVER",label:"Pour-over"},
@@ -30,6 +32,7 @@ function StandardBrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
  const [calculatedPlan,setCalculatedPlan]=useState<PlanReview|null>(null);
  const calculatedDraft=calculatedPlan?.analysis??null;
  const research=calculatedPlan?estimatePourReview(calculatedPlan,estimateDripper):null;
+ const temporal=calculatedPlan&&research?pourTemporalReview(calculatedPlan,research):null;
  const ratio=currentRatio(doseG,waterInputG);
  const sliderWater=decimal(waterInputG);
  const sliderUsable=sliderWater!==null&&sliderWater>=1&&sliderWater<=1000;
@@ -115,6 +118,7 @@ function StandardBrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
       research?<><p><strong>미보정 추정값 · {research.eyBasis==="EMPIRICAL_CANDIDATE"?"경험식":"19.6% 기준 가정"}</strong></p><div className="recipe-metrics"><div><small>예상 EY</small><strong>{research.eyPercent.toFixed(2)}%</strong></div><div><small>예상 희석 전 TDS</small><strong>{research.tdsBeforeBypassPercent.toFixed(2)}%</strong></div><div><small>예상 희석 전 음료량</small><strong>{research.beverageBeforeBypassG.toFixed(1)} g</strong></div><div><small>예상 최종 TDS</small><strong>{research.tdsFinalPercent===null?"미확정":research.tdsFinalPercent.toFixed(2)+"%"}</strong></div><div><small>예상 최종 음료량</small><strong>{research.beverageFinalG===null?"미확정":research.beverageFinalG.toFixed(1)+" g"}</strong></div><div><small>전통 Golden Cup 참고 범위</small><strong>{research.goldenCupReference===null?"미확정":research.goldenCupReference?"범위 내":"범위 밖"}</strong></div></div><p>{research.modelId} · BGC {research.bgcK} g/g · {research.bgcBasis}</p><p>Golden Cup은 EY 18~22%, TDS 1.15~1.35%의 참고 영역이며 맛 또는 품질 판정이 아닙니다.</p>{research.notes.map(n=><p className="form-guidance" key={n}>{n}</p>)}</>:<p>예측 불가: {brewMethod==="POUR_OVER"?"예측용 드리퍼 및 유효한 조건을 확인해 주세요.":"현재 이 추출 방식의 연구 모델이 연결되지 않았습니다."}</p>}
     </div>
    </div>
+   {temporal?<TemporalResearchGraphs review={temporal}/>:research?<p className="form-guidance">시간별 예상 배출량과 맛 그래프는 주입 단계 및 전체 추출시간을 입력한 후 계산할 수 있습니다. 단계는 자동 생성하지 않습니다.</p>:null}
    <p className="form-guidance">현재 결과는 화면에만 표시되며 BrewSession, PredictionSnapshot 또는 CoffeeNote에 저장되지 않습니다.</p>
   </section>}
   <p className="form-guidance">지원 방식: Pour-over, AeroPress, Moka Pot. 푸어오버에는 미보정 연구 추정값을 표시하며, 검증 모델과 구분합니다. AeroPress 및 Moka Pot은 별도 모델이 필요합니다. 물의 미네랄 구성은 이 분석 범위에 포함하지 않습니다.</p>
