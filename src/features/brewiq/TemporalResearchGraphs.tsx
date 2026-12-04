@@ -1,5 +1,5 @@
 import {useState} from "react";
-import type {TemporalReview,TemporalPoint} from "./temporalResearchReview";
+import type {TemporalReview} from "./temporalResearchReview";
 const colors={acidity:"#b87019",sweetness:"#25845b",bitterness:"#7653b0"};
 export default function TemporalResearchGraphs({review}:{review:TemporalReview}){
  const [selected,setSelected]=useState(review.points.length-1);
