@@ -18,8 +18,9 @@ export function readDeviceResults(uid:string,storage:Pick<Storage,"length"|"key"
    let inputHash:string|null=null,receipt:ResultReceipt|null=null;
    if(data.submission!==undefined){
     if(typeof data.submission?.inputHash!=="string"||!hash.test(data.submission.inputHash))throw Error("INVALID_SUBMISSION");
-    inputHash=data.submission.inputHash;
-    if(JSON.stringify(data.submission)!==JSON.stringify(resultPayload(input,inputHash)))throw Error("SUBMISSION_MISMATCH");
+    const submissionHash:string=data.submission.inputHash;
+    inputHash=submissionHash;
+    if(JSON.stringify(data.submission)!==JSON.stringify(resultPayload(input,submissionHash)))throw Error("SUBMISSION_MISMATCH");
    }
    if(data.receipt!==undefined){
     if(!inputHash)throw Error("INVALID_RECEIPT");
