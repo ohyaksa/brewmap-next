@@ -42,6 +42,9 @@ function pick(actual,expected){return Object.fromEntries(Object.entries(expected
 import {createPurchaseReviewWriter} from "../src/purchase-review-writer.mjs";
 import {createPurchaseAuthenticatedIdentity} from "../src/purchase-authenticated-identity.mjs";
 import {createAuthenticatedPurchaseBrewReview} from "../src/purchase-brew-lineage.mjs";
+import {createAuthenticatedPlanLineageReview} from "../src/authenticated-plan-lineage-review.mjs";
+import {fixture as planFixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
+import {createBrewSessionDraftMapper} from "../../timer-authority/src/brew-session-mapper.mjs";
 test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 catalog, purchases and single/blend lineage",{timeout:300000},async()=>{
  const p=make(),authOrigin="http://"+process.env.FIREBASE_AUTH_EMULATOR_HOST,accounts=[];
  async function authUser(i){
@@ -70,6 +73,23 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
   const s=await brew(a.idToken).review(single);assert.equal(s.purchase_record_id,first.purchaseRecordId);assert.equal(s.coffee_lot_id,pr.coffee_lot_id);assert.equal(s.executionEligible,false);
   const blend={brewType:"blend",totalDoseG:24,components:[{...single.components[0],ratioBp:7500,doseG:18},{componentId:"c2",beanId:two.bean_id,purchaseRecordId:second.purchaseRecordId,ratioBp:2500,doseG:6}]};
   const bl=await brew(a.idToken).review(blend);assert.equal(bl.blend_snapshot.components.length,2);assert.equal(bl.blend_snapshot.components[1].coffee_lot_id,null);
+  const planReview=token=>createAuthenticatedPlanLineageReview({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token)});
+  const {confirmation,stageOrigin,plan,deviceId}=planFixture();
+  const request={confirmation,stageOrigin,plan,deviceId,selection:single};
+  const sr=await planReview(a.idToken).review(request);
+  assert.equal(sr.verifiedLineage.purchase_record_id,first.purchaseRecordId);
+  assert.equal(sr.candidateSessionDraft.plan_snapshot.selected_bean_id,one.bean_id);
+  assert.ok(sr.missing.includes("single_purchase_lot_physical_mapping"));
+  const twentyBlend={...blend,totalDoseG:20,components:blend.components.map((c,i)=>({...c,doseG:i===0?15:5}))};
+  const br=await planReview(a.idToken).review({...request,selection:twentyBlend});
+  assert.equal(br.candidateSessionDraft.plan_snapshot.blend_snapshot.components[0].purchase_record_id,first.purchaseRecordId);
+  assert.equal(br.candidateSessionDraft.plan_snapshot.blend_snapshot.components[1].purchase_record_id,second.purchaseRecordId);
+  assert.equal(br.executionEligible,false);
+  for(const review of [sr,br])validate("brew_sessions",createBrewSessionDraftMapper({now:()=>1800000000000})({sessionId:"synthetic-plan-review",ownerActorId:a.actor,sessionDraft:review.candidateSessionDraft}));
+  await assert.rejects(planReview(b.idToken).review(request),/BREW_PURCHASE_OWNER_OR_BEAN_MISMATCH/);
+  await assert.rejects(planReview(a.idToken).review({...request,selection:blend}),/PLAN_LINEAGE_DOSE_MISMATCH/);
+  assert.equal(p.probe.attempts,beforeRejected);
+  console.log("PLAN_LINEAGE_REVIEW single=PASS blend=PASS actual_auth=PASS schema=PASS cross_owner=BLOCKED dose_mismatch=BLOCKED writes=0");
   await assert.rejects(brew(b.idToken).review(single),/BREW_PURCHASE_OWNER_OR_BEAN_MISMATCH/);
   await assert.rejects(brew(a.idToken).review({...single,components:[{...single.components[0],beanId:two.bean_id}]}),/BREW_PURCHASE_OWNER_OR_BEAN_MISMATCH/);
   await assert.rejects(purchase("invalid-token").save({requestId:"invalid",vendorProductId:one.vendor_product_id}),/PURCHASE_AUTH_TOKEN_REJECTED/);
