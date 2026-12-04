@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/brewmap-next-pages.yml"
       - "scripts/verify-pages-production-config.mjs"
+      - "scripts/verify-pages-production-config.test.mjs"
   push:
     branches:
       - main
@@ -19,6 +20,7 @@ on:
       - "public/brewmotion/**"
       - "tests/brewmotion/**"
       - "scripts/verify-pages-production-config.mjs"
+      - "scripts/verify-pages-production-config.test.mjs"
   workflow_dispatch:
     inputs:
       confirm_deploy:
@@ -32,8 +34,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # Legacy BrewMotion workflows share this group and are guarded by explicit inputs.
 concurrency:
@@ -44,6 +44,8 @@ jobs:
   build-and-deploy:
     # A merge to main is the approved deployment trigger; manual runs still require explicit yes. 
     if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.confirm_deploy == 'yes'
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     steps:
       - name: Check out selected BrewMap Next ref
@@ -56,6 +58,8 @@ jobs:
         run: npm install --global npm@11
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Test fail-closed production config verifier
+        run: node --test scripts/verify-pages-production-config.test.mjs
       - name: Run React unit tests
         run: npm test
       - name: Run BrewMotion unit tests
@@ -108,9 +112,6 @@ jobs:
           test -s dist/static-scene-renderer.mjs
           test -s dist/renderer-host.mjs
           test -s dist/renderer-runtime.mjs
-      - name: Configure GitHub Pages
-        if: github.event_name != 'pull_request'
-        uses: actions/configure-pages@v5
       - name: Upload verified production bundle only
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
@@ -119,11 +120,17 @@ jobs:
   deploy:
     needs: build-and-deploy
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.confirm_deploy == 'yes')
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-24.04
     steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
       - name: Deploy verified BrewMap Next production site
         id: deployment
         uses: actions/deploy-pages@v4
