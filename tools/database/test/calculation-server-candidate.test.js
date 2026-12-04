@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createCalculationServerCandidate,isCalculationServerCandidate} from "../src/calculation-server-candidate.mjs";
+import {createCalculationServerWorker} from "../src/calculation-server-worker.mjs";
+import {createSchemaDefinitionValidator} from "../src/schema-validator.js";
+import {readFileSync} from "node:fs";
 import {createCalculationAdmissionWriter} from "../src/calculation-admission-writer.mjs";
 import {createCalculationResultWriter} from "../src/calculation-result-writer.mjs";
 import {fixture as planFixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
@@ -62,7 +65,11 @@ test("foreign read, unauthorized create, UID change and read before verification
 });
 
 test("request-first writers use the guarded port; commit batches are atomic and replay does not write",async()=>{
- const f=fixture(),p=createCalculationServerCandidate(f.config);
+ const f=fixture();
+ const rc4=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
+ const defs={brewiq_calculation_requests:"BrewIQCalculationRequest",brewiq_calculation_input_snapshots:"BrewIQCalculationInputSnapshot",brewiq_calculation_runs:"BrewIQCalculationRun",recommendation_snapshots:"RecommendationSnapshot",prediction_snapshots:"PredictionSnapshot"};
+ const validators=new Map();const validateItem=(c,r)=>{if(!validators.has(c))validators.set(c,createSchemaDefinitionValidator(rc4,defs[c]));return validators.get(c)(r).valid===true;};
+ const p=createCalculationServerCandidate({...f.config,validateItem});
  const {confirmation,stageOrigin,plan,deviceId,selectedBeanId}=planFixture();
  f.db.set("bean_masters/"+selectedBeanId,doc("bean_masters/"+selectedBeanId,{bean_id:str(selectedBeanId),access_scope:str("catalog"),owner_actor_id:{nullValue:null}}));
  f.db.set("brewing_devices/"+deviceId,doc("brewing_devices/"+deviceId,{device_id:str(deviceId),status:str("active")}));
@@ -78,4 +85,20 @@ test("request-first writers use the guarded port; commit batches are atomic and 
  assert.equal((await writer.execute(a.request.request_id)).replay,true);
  assert.equal(calls,2);
  assert.deepEqual(f.requests.filter(x=>x.url.endsWith(":commit")).map(x=>x.body.writes.length),[2,3]);
+});
+
+test("calculation worker rejects disabled, revoked, malformed and oversized requests before creating a service",async()=>{
+ let serviceCalls=0,authCalls=0,validSince="101";
+ const handler=createCalculationServerWorker({validateDefinition:()=>true,recommendationReview:()=>{},predictionReview:()=>{},createAuth:()=>{authCalls++;return {verifyFirebaseIdToken:async()=>({uid,claims:{auth_time:100}}),getFirestoreAccessToken:async()=>"fake"};},fetchImpl:async()=>new Response(JSON.stringify({users:[{localId:uid,validSince}]})),createService:()=>{serviceCalls++;return {calculate:async(request,operation)=>{assert.equal(operation.operationId,"one");assert.equal(operation.previousRequestId,null);return {status:"COMMITTED_SERVER_CANDIDATE",executionEligible:false,admission:{request:{request_id:"r1"}},result:{calculationResultRef:{request_id:"r1"},prediction:{},recommendation:{}}};}};}});
+ const origin="https://ohyaksa.github.io",env={BREWMAP_ALLOWED_ORIGIN:origin,FIREBASE_PROJECT_ID:PROJECT,BM_CALC_ENABLED:"true",BM_CALC_ROOT_MAPPING_REVIEWED:"true",BM_CALC_IAM_REVIEWED:"true",BM_CALC_RULES_REVIEWED:"true",BM_CALC_RECOVERY_REVIEWED:"true",FIRESTORE_SERVICE_ACCOUNT_EMAIL:"fake",FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY:"fake",FIREBASE_WEB_API_KEY:"fake"};
+ const req=(body,otherOrigin=origin)=>new Request("https://worker.example/v1/brewiq/calculations",{method:"POST",headers:{origin:otherOrigin,authorization:"Bearer token","content-type":"application/json"},body:JSON.stringify(body)});
+ const payload={request:{},operationId:"one",previousRequestId:null};
+ assert.equal((await handler(req(payload),{...env,BM_CALC_ENABLED:"false"})).status,503);assert.equal(authCalls,0);
+ assert.equal((await handler(req(payload,"https://foreign.example"),env)).status,403);
+ assert.equal((await handler(req(payload),env)).status,401);
+ validSince="100";
+ assert.equal((await handler(req({...payload,owner_actor_id:"forged"}),env)).status,400);
+ assert.equal((await handler(req({...payload,request:{large:"x".repeat(40000)}}),env)).status,413);
+ assert.equal(serviceCalls,0);
+ const ok=await handler(req(payload),env);assert.equal(ok.status,200);assert.equal((await ok.json()).executionEligible,false);assert.equal(serviceCalls,1);
 });
