@@ -5,6 +5,7 @@ import {
   onAuthStateChanged,
   setPersistence,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signInWithRedirect,
   signOut,
   type User
@@ -19,6 +20,7 @@ import {
 } from "react";
 import { firebaseAuth } from "../firebase";
 import { createAuthBootstrapGate } from "./authBootstrap";
+import { selectGoogleSignInMode, runGoogleSignIn } from "./googleSignInMode";
 
 const GOOGLE_REDIRECT_PENDING_KEY = "brewmap.googleRedirectPending";
 const GOOGLE_REDIRECT_PENDING_TTL_MS = 5 * 60 * 1000;
@@ -113,6 +115,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     );
 
+    // External hosts use popup auth; don't wait for a cross-site redirect result.
+    // Discard only our obsolete redirect marker, never Firebase user/session data.
+    if (selectGoogleSignInMode(window.location.origin, auth.app.options.authDomain) === "popup") {
+      clearGoogleRedirectPending();
+      gate.markRedirectReady();
+      return () => { active = false; unsubscribe(); };
+    }
+
     let redirectUser: User | null = null;
     let redirectError: unknown = null;
 
@@ -156,16 +166,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
 
-    // Make the intended session persistence explicit before leaving the app.
-    await setPersistence(auth, browserLocalPersistence);
-    markGoogleRedirectPending();
-
-    try {
-      await signInWithRedirect(auth, provider);
-    } catch (error) {
-      clearGoogleRedirectPending();
-      throw error;
-    }
+    const mode = selectGoogleSignInMode(window.location.origin, auth.app.options.authDomain);
+    // Call popup directly from the click handler; Firebase's browser default
+    // persists the authenticated session. Do not await unrelated work before opening.
+    await runGoogleSignIn(mode, {
+      popup: async () => {
+        clearGoogleRedirectPending();
+        await signInWithPopup(auth, provider);
+        // onAuthStateChanged remains the authority for workspace access.
+      },
+      redirect: async () => {
+        await setPersistence(auth, browserLocalPersistence);
+        markGoogleRedirectPending();
+        try {
+          await signInWithRedirect(auth, provider);
+        } catch (error) {
+          clearGoogleRedirectPending();
+          throw error;
+        }
+      }
+    });
   }
 
   async function logout() {
