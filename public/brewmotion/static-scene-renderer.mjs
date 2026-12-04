@@ -5,6 +5,7 @@
  */
 import { RendererHost } from "./renderer-host.mjs";
 import { createBrewMotionProgram } from "./renderer-program.mjs";
+import {buildCleverStaticAssets} from "./clever-scene.mjs";
 import { buildStaticSceneAssets } from "./static-scene.mjs";
 import { uploadMeshData, MeshOwner } from "./mesh-uploader.mjs";
 import { OrbitCameraController } from "./camera-controller.mjs";
@@ -62,6 +63,7 @@ export function dynamicSceneCacheKey(frameState,dripperType,visualFrame=0) {
     bedShape:frameState.bedShape,slurryGrams:frameState.slurryGrams,currentWaterG:frameState.currentWaterG,
     totalWaterG:frameState.totalWaterG,brewTemperatureC:frameState.brewTemperatureC,grindSize:frameState.grindSize,
     impactStrength:frameState.impactStrength,showGuides:frameState.showGuides,manualTrailPoints:frameState.manualTrailPoints,
+    cleverFillFraction:frameState.cleverFillFraction,cleverValveOpen:frameState.cleverValveOpen,
     dripperType
   });
 }
@@ -84,7 +86,7 @@ export class StaticSceneRenderer {
     if(!canvas) throw new TypeError("canvas is required");
     if(typeof getFrameState!=="function"||typeof getTimerRuntimeProjection!=="function") throw new TypeError("Frame-state providers must be functions");
     if(typeof onPourObservationResult!=="function") throw new TypeError("onPourObservationResult must be a function");
-    if(!["v60","blueBottle","kalita"].includes(dripper)) throw new RangeError("Unsupported dripper");
+    if(!["v60","blueBottle","kalita","clever"].includes(dripper)) throw new RangeError("Unsupported dripper");
     this.#canvas=canvas; this.#dripper=dripper; this.#onStatus=onStatus;
     this.#requestFrame=requestFrame; this.#cancelFrame=cancelFrame; this.#ResizeObserverClass=ResizeObserverClass; this.#pixelRatioCap=pixelRatioCap; this.#getFrameState=getFrameState; this.#getTimerRuntimeProjection=getTimerRuntimeProjection;
     this.#audioEngine=new BrewMotionAudioEngine({AudioContextClass});
@@ -136,6 +138,7 @@ export class StaticSceneRenderer {
         blueBottlePaper:this.#resources.own(uploadMeshData(this.#host.gl,assets.papers.blueBottle)),
         kalitaPaper:this.#resources.own(uploadMeshData(this.#host.gl,assets.papers.kalita))
       };
+      if(this.#dripper==="clever"){const clever=buildCleverStaticAssets();this.#meshes.clever=this.#resources.own(uploadMeshData(this.#host.gl,clever.body));this.#meshes.cleverPaper=this.#resources.own(uploadMeshData(this.#host.gl,clever.paper));}
       this.#cameraController=new OrbitCameraController({
         element:this.#canvas,yaw:this.#yaw,pitch:this.#pitch,distance:this.#distance,
         onChange:state=>{this.#yaw=state.yaw;this.#pitch=state.pitch;this.#distance=state.distance;this.#host?.requestRender();}
@@ -274,7 +277,7 @@ export class StaticSceneRenderer {
   }
 
   setDripper(type) {
-    if(!["v60","blueBottle","kalita"].includes(type)) throw new RangeError("Unsupported dripper");
+    if(!["v60","blueBottle","kalita"].includes(type)&&!(type==="clever"&&this.#meshes?.clever)) throw new RangeError("Unsupported dripper");
     if(this.#disposed) return false;
     this.#dripper=type;
     this.#host?.requestRender();
