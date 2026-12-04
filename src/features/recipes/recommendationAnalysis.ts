@@ -52,7 +52,7 @@ export function resolveTransferReference({query,ranked,history,historyLinks,save
   if(Number(v.doseG)!==c.doseG||c.ratio===null||!positive(Number(v.contactWaterG))||Number(v.contactWaterG)/Number(v.doseG)!==c.ratio)return reject();
   water={value:Number(v.contactWaterG),unit:"g",basis:"saved_plan_reference"};
   revision=recipe.id+":"+v.id+":"+v.versionNo;
-  note="저장 버전 v"+v.versionNo+" / "+v.brewMethod+" / 원본 추출 계획, 실측 아님";
+  note="저장 버전 v"+v.versionNo+" / "+v.brewMethod+" / 사용자가 이번 화면에서 확인한 원두·장비 적용 범위이며 원래 원두·LOT의 증거가 아닙니다. 원본 추출 계획, 실측 아님";
  }else return reject();
  const latest=reviewRecipeCandidates(query,[current]).ranked[0];
  if(!latest||latest.candidate.id!==c.id||latest.match.similarity!==ranked.match.similarity||latest.score.index!==ranked.score.index||latest.score.basis!==ranked.score.basis||latest.score.policyVersion!==ranked.score.policyVersion||latest.match.policyVersion!==ranked.match.policyVersion||current.doseG!==c.doseG||current.ratio!==c.ratio||current.deviceFamily!==c.deviceFamily||current.title!==c.title||JSON.stringify(current.beanScope)!==JSON.stringify(c.beanScope))return reject();
