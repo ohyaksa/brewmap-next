@@ -131,12 +131,12 @@ export class StaticSceneRenderer {
       this.#meshes={
         opaque:this.#resources.own(uploadMeshData(this.#host.gl,assets.opaqueStatic)),
         server:this.#resources.own(uploadMeshData(this.#host.gl,assets.serverGlass)),
-        v60:this.#resources.own(uploadMeshData(this.#host.gl,assets.drippers.v60)),
+        ...(this.#dripper==="clever"?{}:{v60:this.#resources.own(uploadMeshData(this.#host.gl,assets.drippers.v60)),
         blueBottle:this.#resources.own(uploadMeshData(this.#host.gl,assets.drippers.blueBottle)),
         kalita:this.#resources.own(uploadMeshData(this.#host.gl,assets.drippers.kalita)),
         v60Paper:this.#resources.own(uploadMeshData(this.#host.gl,assets.papers.v60)),
         blueBottlePaper:this.#resources.own(uploadMeshData(this.#host.gl,assets.papers.blueBottle)),
-        kalitaPaper:this.#resources.own(uploadMeshData(this.#host.gl,assets.papers.kalita))
+        kalitaPaper:this.#resources.own(uploadMeshData(this.#host.gl,assets.papers.kalita))})
       };
       if(this.#dripper==="clever"){const clever=buildCleverStaticAssets();this.#meshes.clever=this.#resources.own(uploadMeshData(this.#host.gl,clever.body));this.#meshes.cleverPaper=this.#resources.own(uploadMeshData(this.#host.gl,clever.paper));}
       this.#cameraController=new OrbitCameraController({
@@ -279,6 +279,7 @@ export class StaticSceneRenderer {
   setDripper(type) {
     if(!["v60","blueBottle","kalita"].includes(type)&&!(type==="clever"&&this.#meshes?.clever)) throw new RangeError("Unsupported dripper");
     if(this.#disposed) return false;
+    if(this.#meshes&&!this.#meshes[type])throw new RangeError("Dripper is not mounted in this scene");
     this.#dripper=type;
     this.#host?.requestRender();
     return true;
@@ -360,6 +361,12 @@ export class StaticSceneRenderer {
     draw(dynamic.liquid,3,true,false,-1);
     draw(dynamic.drips,3,true,false,-1);
     draw(dynamic.steam,0,true,false,-1);
+    if(this.#dripper==="clever"&&renderState?.enabled===true){
+      const error=gl.getError();
+      if(error!==0)throw new Error("Clever WebGL error "+error);
+      const key=dynamicSceneCacheKey(renderState,this.#dripper,Math.floor(renderState.timeSec*1000/33));
+      if(this.#dynamicStateKey===key&&this.#canvas.dataset)this.#canvas.dataset.renderedTime=String(renderState.timeSec);
+    }
     this.#audioEngine.update({
       isPouring:renderState?.isPouring===true,
       isRunning:renderState?.isRunning===true,
