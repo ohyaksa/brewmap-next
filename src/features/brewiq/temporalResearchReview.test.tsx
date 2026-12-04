@@ -5,7 +5,7 @@ import {buildFullPlanReview} from "./fullPlanReview";
 import {createPersonalPourReference} from "./pourPlanPreview";
 import {estimatePourReview} from "./pourResearchEstimate";
 import {predictCleverScenario,type CleverScenario} from "./cleverScenarioModel";
-import {pourTemporalReview,cleverTemporalReview,projectResearchAtTime} from "./temporalResearchReview";
+import {pourTemporalReview,cleverTemporalReview,projectResearchAtTime,projectTasteTrend} from "./temporalResearchReview";
 import TemporalResearchGraphs from "./TemporalResearchGraphs";
 afterEach(cleanup);
 const values={brewMethod:"POUR_OVER",doseG:"20",contactWaterG:"300",bypassWaterG:"60",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"12",grinderScale:"",equipmentNote:""};
@@ -35,6 +35,22 @@ describe("temporal research graphs",()=>{
   const end=projectResearchAtTime(r,150)!;expect(end.targetWaterG).toBe(300);expect(end.expectedCupG).toBe(est.beverageBeforeBypassG);expect(end.endpoint.tdsFinalPercent).toBe(est.tdsFinalPercent);
   expect(projectResearchAtTime(r,-1)).toBeNull();expect(projectResearchAtTime(r,151)).toBeNull();expect(projectResearchAtTime(r,NaN)).toBeNull();
   const c=cleverTemporalReview(predictCleverScenario(clever));expect(projectResearchAtTime(c,90)!.targetWaterG).toBeNull();expect(projectResearchAtTime(c,90)!.expectedCupG).toBe(0);expect(projectResearchAtTime(c,150)!.expectedCupG).toBeCloseTo(c.points.at(-1)!.cupMassG/2);
+ });
+ it("joins missing taste intervals continuously without relabeling the raw interval taste",()=>{
+  const plan=build(),est=estimatePourReview(plan,"bluebottle")!,r=pourTemporalReview(plan,est)!;
+  const raw=r.points.filter(p=>p.taste!==null),first=raw[0],last=raw.at(-1)!;
+  expect(projectTasteTrend(r,0)?.basis).toBe("EDGE_HOLD");
+  expect(projectTasteTrend(r,0)?.taste).toEqual(first.taste);
+  expect(projectTasteTrend(r,150)?.taste).toEqual(last.taste);
+  const gap=r.points.find(p=>p.taste===null&&p.seconds>first.seconds&&p.seconds<last.seconds)!;
+  expect(gap).toBeTruthy();expect(projectResearchAtTime(r,gap.seconds)?.taste).toBeNull();
+  expect(projectTasteTrend(r,gap.seconds)?.basis).toBe("INTERPOLATED");
+  for(const p of r.points){const v=projectTasteTrend(r,p.seconds)!;expect(Object.values(v.taste).every(n=>Number.isFinite(n)&&n>=0&&n<=100)).toBe(true);}
+  expect(projectTasteTrend(r,-1)).toBeNull();expect(projectTasteTrend(r,151)).toBeNull();
+  render(<TemporalResearchGraphs review={r}/>);
+  const chart=screen.getByRole("img",{name:"시간별 산미 단맛 쓴맛 상대 경향 그래프"});
+  expect(chart.querySelectorAll("polyline[data-taste-trend]")).toHaveLength(3);
+  for(const line of chart.querySelectorAll("polyline[data-taste-trend]"))expect(line.getAttribute("points")!.split(" ")).toHaveLength(r.points.length);
  });
  it("renders both charts and updates time selector without claiming actual evaluation",()=>{
   const review=cleverTemporalReview(predictCleverScenario(clever));

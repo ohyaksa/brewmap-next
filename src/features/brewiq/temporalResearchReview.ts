@@ -3,7 +3,7 @@
 import type {PlanReview} from "./fullPlanReview";
 import type {estimatePourReview} from "./pourResearchEstimate";
 import {CLEVER_MODEL,type predictCleverScenario} from "./cleverScenarioModel";
-export const TEMPORAL_MODEL_ID="BM-TEMPORAL-SCENARIO-0.2.0";
+export const TEMPORAL_MODEL_ID="BM-TEMPORAL-SCENARIO-0.3.0";
 type Taste=Readonly<{acidity:number;sweetness:number;bitterness:number}>;
 export type TemporalPoint=Readonly<{seconds:number;targetWaterG:number|null;cupMassG:number;deltaCupG:number;cupFlowGPerS:number;taste:Taste|null}>;
 export type TemporalReview=Readonly<{modelId:string;method:"POUR_OVER"|"CLEVER";durationS:number;contactWaterG:number;endpoint:Readonly<{modelId:string;eyPercent:number;tdsFinalPercent:number|null;tdsBeforeBypassPercent:number;beverageFinalG:number|null}>;points:readonly TemporalPoint[];tasteBasis:string;notes:readonly string[];executionEligible:false}>;
@@ -41,7 +41,7 @@ export function pourTemporalReview(plan:PlanReview,estimate:NonNullable<ReturnTy
   }
   points.push(point(t,mass,prev,taste,Math.min(a.contactWaterG,waterAt(t))));
  }
- return Object.freeze({modelId:TEMPORAL_MODEL_ID,method:"POUR_OVER",durationS:duration,contactWaterG:a.contactWaterG,endpoint:Object.freeze({modelId:estimate.modelId,eyPercent:estimate.eyPercent,tdsFinalPercent:estimate.tdsFinalPercent,tdsBeforeBypassPercent:estimate.tdsBeforeBypassPercent,beverageFinalG:estimate.beverageFinalG}),points:Object.freeze(points),tasteBasis:"구간 배출액의 상대 맛 경향 (0~100, 관능 점수 아님)",notes:Object.freeze(["수량: 계획 누적 주입 − BGC 순 질량 차이, 초기 충전 및 최대 5초 지연을 가정한 단순 시나리오. 실제 배수·막힘·D5/D15는 예측하지 않습니다.","맛: 배출 구간 기준, 초기 산미·쓴맛 강도 감소와 단맛 인상 변화 가설. 0~100 계수는 예시 가정이며 논문의 실측 계수가 아닙니다.","배출 없는 구간은 맛 미표시. 바이패스는 추출액 그래프에서 제외. 시간 미배정 구간은 추가 주입을 가정하지 않습니다."]),executionEligible:false});
+ return Object.freeze({modelId:TEMPORAL_MODEL_ID,method:"POUR_OVER",durationS:duration,contactWaterG:a.contactWaterG,endpoint:Object.freeze({modelId:estimate.modelId,eyPercent:estimate.eyPercent,tdsFinalPercent:estimate.tdsFinalPercent,tdsBeforeBypassPercent:estimate.tdsBeforeBypassPercent,beverageFinalG:estimate.beverageFinalG}),points:Object.freeze(points),tasteBasis:"구간 배출액의 상대 맛 경향 (0~100, 관능 점수 아님)",notes:Object.freeze(["수량: 계획 누적 주입 − BGC 순 질량 차이, 초기 충전 및 최대 5초 지연을 가정한 단순 시나리오. 실제 배수·막힘·D5/D15는 예측하지 않습니다.","맛: 배출 구간 기준, 초기 산미·쓴맛 강도 감소와 단맛 인상 변화 가설. 0~100 계수는 예시 가정이며 논문의 실측 계수가 아닙니다.","배출 없는 구간은 예측 추세를 보간하고 양 끝은 가장 가까운 모델값을 유지합니다. 구간 배출액 자체의 맛은 미산출입니다. 바이패스는 추출액 그래프에서 제외. 시간 미배정 구간은 추가 주입을 가정하지 않습니다."]),executionEligible:false});
 }
 export function cleverTemporalReview(result:ReturnType<typeof predictCleverScenario>):TemporalReview{
  const {input:x,central:c}=result,duration=x.immersionS+x.drawdownS;
@@ -60,7 +60,7 @@ export function cleverTemporalReview(result:ReturnType<typeof predictCleverScena
 
 // Read-only projection at a caller-supplied elapsed time. No local clock, timer,
 // actual scale signal or session authority. Mass curves are piecewise linear;
-// taste is the containing sampled interval (pour) or linear proxy (Clever).
+// taste retains its original interval basis; tasteTrend is a display-only continuation.
 export function projectResearchAtTime(review:TemporalReview,elapsedS:number){
  if(!Number.isFinite(elapsedS)||elapsedS<0||elapsedS>review.durationS||review.points.length<2)return null;
  const j=review.points.findIndex(p=>p.seconds>=elapsedS);
@@ -71,5 +71,22 @@ export function projectResearchAtTime(review:TemporalReview,elapsedS:number){
  const exact=hi.seconds===elapsedS;
  const target=lo.targetWaterG===null||hi.targetWaterG===null?null:lerp(lo.targetWaterG,hi.targetWaterG);
  const taste=exact?hi.taste:review.method==="POUR_OVER"?hi.taste:lo.taste&&hi.taste?Object.freeze({acidity:lerp(lo.taste.acidity,hi.taste.acidity),sweetness:lerp(lo.taste.sweetness,hi.taste.sweetness),bitterness:lerp(lo.taste.bitterness,hi.taste.bitterness)}):null;
- return Object.freeze({status:"RESEARCH_PREVIEW" as const,elapsedS,targetWaterG:target,expectedCupG:lerp(lo.cupMassG,hi.cupMassG),expectedIntervalFlowGPerS:hi.cupFlowGPerS,taste,actualWaterG:null,actualCupG:null,actualStatus:"NOT_CONNECTED" as const,endpoint:review.endpoint,executionEligible:false as const});
+ return Object.freeze({status:"RESEARCH_PREVIEW" as const,elapsedS,targetWaterG:target,expectedCupG:lerp(lo.cupMassG,hi.cupMassG),expectedIntervalFlowGPerS:hi.cupFlowGPerS,taste,tasteTrend:projectTasteTrend(review,elapsedS),actualWaterG:null,actualCupG:null,actualStatus:"NOT_CONNECTED" as const,endpoint:review.endpoint,executionEligible:false as const});
+}
+
+// A continuous DISPLAY trend based on existing non-null model samples. Never
+// overwrite the interval taste value or claim a sample from a zero-flow interval.
+export function projectTasteTrend(review:TemporalReview,elapsedS:number){
+ if(!Number.isFinite(elapsedS)||elapsedS<0||elapsedS>review.durationS)return null;
+ const samples=review.points.filter(p=>p.taste!==null);
+ if(samples.length===0)return null;
+ const first=samples[0],last=samples.at(-1)!;
+ const j=samples.findIndex(p=>p.seconds>=elapsedS);
+ if(elapsedS<first.seconds)return Object.freeze({taste:first.taste!,basis:"EDGE_HOLD" as const});
+ if(elapsedS>last.seconds)return Object.freeze({taste:last.taste!,basis:"EDGE_HOLD" as const});
+ const hi=samples[j];
+ if(hi.seconds===elapsedS)return Object.freeze({taste:hi.taste!,basis:"MODEL_SAMPLE" as const});
+ const lo=samples[j-1],f=(elapsedS-lo.seconds)/(hi.seconds-lo.seconds);
+ const mix=(k:keyof Taste)=>lo.taste![k]+(hi.taste![k]-lo.taste![k])*f;
+ return Object.freeze({taste:Object.freeze({acidity:mix("acidity"),sweetness:mix("sweetness"),bitterness:mix("bitterness")}),basis:"INTERPOLATED" as const});
 }
