@@ -45,3 +45,44 @@ describe("common input real review engine adapters",()=>{
   expect(()=>predictCommonInput(invalid as unknown as CommonInputReview)).toThrow("ENGINE_REVIEW_PARAMETER_INVALID");
  });
 });
+
+// @ts-expect-error Server-side JS isolated persistence adapter.
+import {createCalculationAdmissionWriter} from "../../../tools/database/src/calculation-admission-writer.mjs";
+// @ts-expect-error Server-side JS isolated persistence adapter.
+import {createCalculationResultWriter} from "../../../tools/database/src/calculation-result-writer.mjs";
+// @ts-expect-error Server-side JS schema validator.
+import {createSchemaDefinitionValidator} from "../../../tools/database/src/schema-validator.js";
+import rc4 from "../../../tools/database/schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json";
+function persistentSetup(onPredict?:(input:CommonInputReview)=>Promise<void>){
+ const db=new Map(Object.entries(rows));let commits=0,engineCalls=0;
+ const port={async runTransaction(work:(tx:{get:(c:string,id:string)=>Promise<unknown>;create:(c:string,id:string,r:unknown)=>Promise<void>})=>Promise<unknown>){
+  const staged=new Map<string,unknown>();const result=await work({get:async(c,id)=>db.get(c+"/"+id)??null,create:async(c,id,r)=>{const k=c+"/"+id;expect(db.has(k)).toBe(false);staged.set(k,structuredClone(r));}});
+  if(staged.size){commits++;for(const [k,v] of staged)db.set(k,v);}return result;
+ }};
+ const defs:Record<string,string>={brewiq_calculation_requests:"BrewIQCalculationRequest",brewiq_calculation_input_snapshots:"BrewIQCalculationInputSnapshot",brewiq_calculation_runs:"BrewIQCalculationRun",recommendation_snapshots:"RecommendationSnapshot",prediction_snapshots:"PredictionSnapshot"};
+ const validateItem=(c:string,r:unknown)=>createSchemaDefinitionValidator(rc4,defs[c])(r).valid===true;
+ const auth=(owner:string)=>({verifiedUid:async()=>owner,resolveInTransaction:async()=>({actorId:owner,bindingVerified:true,lifecycleStatus:"ACTIVE"})});
+ const options=(owner:string)=>({mode:"isolated_test",port,authenticatedIdentity:auth(owner),validateItem,now:()=>new Date("2026-12-04T00:00:00Z")});
+ const admission=createCalculationAdmissionWriter(options("actor-a"));
+ const writer=(owner="actor-a")=>createCalculationResultWriter({...options(owner),recommendationReview:(i:CommonInputReview)=>{engineCalls++;return recommendCommonInput(i);},predictionReview:async(i:CommonInputReview)=>{engineCalls++;await onPredict?.(i);return predictCommonInput(i);}});
+ return {admission,writer,db,get commits(){return commits;},get engineCalls(){return engineCalls;}};
+}
+describe("request-first real engine result persistence",()=>{
+ it("admits before computing, commits all results together and replays without recomputation",async()=>{
+  const p=persistentSetup(),a=await p.admission.admit(request(),{operationId:"first"});expect(p.commits).toBe(1);expect(p.engineCalls).toBe(0);
+  const result=await p.writer().execute(a.request.request_id);
+  expect(p.commits).toBe(2);expect(p.engineCalls).toBe(2);expect(result.run.execution_status).toBe("completed");
+  expect(result.prediction.predicted_outputs.metrics.find((x:{metric_id:string})=>x.metric_id==="estimated_tds_final").value).toBeNull();
+  expect(result.prediction.predicted_outputs.metrics.find((x:{metric_id:string})=>x.metric_id==="estimated_ey").value_state).toBe("estimated");
+  expect(result.calculationResultRef.input_hash).toBe(a.input.input_hash);expect(result.executionEligible).toBe(false);
+  expect((await p.writer().execute(a.request.request_id)).replay).toBe(true);expect(p.commits).toBe(2);expect(p.engineCalls).toBe(2);
+  await expect(p.writer("actor-b").execute(a.request.request_id)).rejects.toThrow("CALC_RESULT_REQUEST_FORBIDDEN");
+ });
+ it("blocks a result when a new revision is admitted during computation",async()=>{
+  let advance:()=>Promise<void>=async()=>{};
+  const p=persistentSetup(()=>advance()),a=await p.admission.admit(request(),{operationId:"first"});
+  advance=async()=>{const modified=request();modified.plan.analysis.waterTempC=94;await p.admission.admit(modified,{operationId:"next",previousRequestId:a.request.request_id});};
+  await expect(p.writer().execute(a.request.request_id)).rejects.toThrow("CALC_RESULT_STALE_REVISION");
+  expect(p.commits).toBe(2);expect([...p.db.keys()].some(k=>k.startsWith("prediction_snapshots/"))).toBe(false);
+ });
+});

@@ -26,7 +26,7 @@ import {mapEquipmentRc3,EQUIPMENT_ID_FIELDS} from "../src/equipment-catalog-rc3.
 import {createEquipmentReviewWriter} from "../src/equipment-review-writer.mjs";
 input.conversionSpec=load(dir+"grinderConversionSpec.json");
 const expected=mapUnifiedCatalogRc3(input,validate),eq=mapEquipmentRc3(input,validate);
-const fields={brewiq_calculation_requests:"request_id",brewiq_calculation_input_snapshots:"calculation_input_snapshot_id",brewiq_calculation_runs:"calculation_run_id",...IDS,...EQUIPMENT_ID_FIELDS,staging_receipts:"receipt_id",actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id",identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"};
+const fields={brewiq_calculation_requests:"request_id",brewiq_calculation_input_snapshots:"calculation_input_snapshot_id",brewiq_calculation_runs:"calculation_run_id",recommendation_snapshots:"recommendation_snapshot_id",prediction_snapshots:"prediction_snapshot_id",...IDS,...EQUIPMENT_ID_FIELDS,staging_receipts:"receipt_id",actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id",identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"};
 function make(){
  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
  const probe=createCommitProbe();
@@ -45,6 +45,7 @@ import {createAuthenticatedPurchaseBrewReview} from "../src/purchase-brew-lineag
 import {createAuthenticatedPlanLineageReview} from "../src/authenticated-plan-lineage-review.mjs";
 import {createCalculationInputReview} from "../src/calculation-input-review.mjs";
 import {createCalculationAdmissionWriter} from "../src/calculation-admission-writer.mjs";
+import {createCalculationResultWriter} from "../src/calculation-result-writer.mjs";
 import {createSchemaDefinitionValidator} from "../src/schema-validator.js";
 import {fixture as planFixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
 import {createBrewSessionDraftMapper} from "../../timer-authority/src/brew-session-mapper.mjs";
@@ -136,6 +137,21 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
   assert.equal(p.commits,commitsBefore+2);
   const calcRows=await p.port.listCollections();assert.equal(calcRows[crq].length,2);assert.equal(calcRows[cin].length,2);assert.equal(calcRows.brewiq_calculation_runs.length,0);
   console.log("CALC_ADMISSION request_input_atomic=PASS replay=PASS revision=PASS cross_owner=BLOCKED commits=2");
+  // Storage fixture only: real engine execution tested in the app integration.
+  const defs={...cv,brewiq_calculation_runs:createSchemaDefinitionValidator(rc4,"BrewIQCalculationRun"),recommendation_snapshots:createSchemaDefinitionValidator(rc4,"RecommendationSnapshot"),prediction_snapshots:createSchemaDefinitionValidator(rc4,"PredictionSnapshot")};
+  let calls=0;
+  const adapter=(kind,version,result)=>s=>{calls++;return {status:"REVIEW_ONLY",executionEligible:false,kind,engine_version:version,owner_actor_id:s.owner_actor_id,input_revision_no:s.input_revision_no,input_hash:s.input_hash,result};};
+  const resultWriter=token=>createCalculationResultWriter({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token),validateItem:(c,r)=>defs[c](r).valid,now:()=>new Date("2026-12-04T00:00:00Z"),recommendationReview:adapter("recommendation","BRI-0.1.0-review",{mode:"REVIEW_ONLY",rankingPolicy:"BRI-0.1.0-review",similarityPolicy:"SIM-0.1.0-review",scope:"PUBLIC_REFERENCE_ONLY",ranked:[]}),predictionReview:adapter("prediction","BM-POUR-RESEARCH-0.1.0",{scope:"MANUAL_DIRECT_D_RESEARCH",blendSpecificCorrectionApplied:false,estimate:null,temporal:null,trend:null})});
+  await assert.rejects(resultWriter(a.idToken).execute(admitted.request.request_id),/CALC_RESULT_STALE_REVISION/);
+  await assert.rejects(resultWriter(b.idToken).execute(rev.request.request_id),/CALC_RESULT_REQUEST_FORBIDDEN/);
+  assert.equal(calls,0);
+  const calculated=await resultWriter(a.idToken).execute(rev.request.request_id);
+  assert.equal(calculated.run.execution_status,"completed");assert.equal(calculated.calculationResultRef.input_hash,rev.input.input_hash);assert.equal(calculated.prediction.prediction_status,"unavailable");
+  assert.equal(calculated.prediction.predicted_outputs.metrics.length,5);assert.equal(p.commits,commitsBefore+3);assert.equal(calls,2);
+  assert.equal((await resultWriter(a.idToken).execute(rev.request.request_id)).replay,true);assert.equal(calls,2);assert.equal(p.commits,commitsBefore+3);
+  const persisted=await p.port.listCollections();assert.equal(persisted.brewiq_calculation_runs.length,1);assert.equal(persisted.recommendation_snapshots.length,1);assert.equal(persisted.prediction_snapshots.length,1);
+  console.log("CALC_RESULT run_recommendation_prediction_atomic=PASS replay=PASS stale_revision=BLOCKED cross_owner=BLOCKED fixture_adapters=PASS commits=1");
+
 
  }finally{try{await cleanup(p);}finally{for(const a of accounts)await fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:delete?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken:a.idToken})}).catch(()=>{});}}
 });
