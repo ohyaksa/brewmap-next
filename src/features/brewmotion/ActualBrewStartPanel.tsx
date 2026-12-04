@@ -1,0 +1,25 @@
+import {useEffect,useRef,useState} from "react";
+import {firebaseAuth,firebaseDemoEmulatorEnabled} from "../../firebase";
+import {useAuth} from "../../auth/AuthProvider";
+import type {PlanReview} from "../brewiq/fullPlanReview";
+import {browserStart,manualRuntimeRequest,runtimeBase,runtimeDevices,type StartReceipt} from "./actualBrewRuntime";
+export default function ActualBrewStartPanel({plan,onOpen}:{plan:PlanReview|null;onOpen?:(receipt:StartReceipt)=>void}){
+ const {user}=useAuth(),base=runtimeBase();
+ const uid=user?.uid??null,auth=firebaseAuth;
+ const available=!!(uid&&auth&&base&&onOpen&&!firebaseDemoEmulatorEnabled);
+ const [bean,setBean]=useState(""),[device,setDevice]=useState(""),[pending,setPending]=useState<boolean|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const active=useRef(false),lock=useRef(false);
+ useEffect(()=>{active.current=true;setPending(null);if(available&&auth&&uid&&base){try{void browserStart(auth,uid,base).hasPending().then(p=>{if(active.current)setPending(p);}).catch(()=>{if(active.current)setError("이전 요청 확인 실패. 신규 실행을 차단했습니다.");});}catch{setError("안전한 실행 저장소를 사용할 수 없습니다.");}}return()=>{active.current=false;};},[available,auth,uid,base]);
+ async function run(resume:boolean){
+  if(!available||!auth||!uid||!base||!onOpen||lock.current)return;
+  lock.current=true;setBusy(true);setError("");
+  try{const flow=browserStart(auth,uid,base);const receipt=resume?await flow.resume():await flow.start(manualRuntimeRequest(plan!,device,bean.trim()));if(active.current&&auth.currentUser?.uid===uid)onOpen(receipt);}
+  catch{if(active.current){setError("저장 또는 서버 검증이 확인되지 않았습니다. 이전 요청을 복구하여 확인해 주세요.");try{setPending(await browserStart(auth,uid,base).hasPending());}catch{setPending(null);}}}
+  finally{lock.current=false;if(active.current)setBusy(false);}
+ }
+ if(!onOpen)return null;
+ if(!available)return plan?<section className="recipe-detail"><h3>실제 추출 시작</h3><button type="button" disabled>실제 추출 시작</button><p className="form-guidance">운영 Runtime 검증 및 연결 전에는 실제 추출을 시작할 수 없습니다. 미리보기는 계속 이용할 수 있습니다.</p></section>:null;
+ if(!plan&&pending!==true&&!error)return null;
+ const eligible=plan?.analysis.source.kind==="manual"&&plan.analysis.brewMethod==="POUR_OVER"&&plan.grind.choice==="standard_d"&&plan.stageStatus==="complete";
+ return <section className="data-panel"><h3>실제 추출 시작 · 연결 후보</h3>{pending===true?<><p>이전 실행 요청이 있습니다. 새 Session을 생성하지 않고 복구합니다.</p><button type="button" disabled={busy} onClick={()=>void run(true)}>이전 추출 복구</button></>:plan&&<><p>현재 지원 범위: 단일 원두, 직접 입력한 표준 D, 수동 푸어오버. 실제 DB 원두 ID와 장비를 직접 확인해야 합니다.</p><label>원두 Master ID<input value={bean} onChange={e=>setBean(e.target.value)} disabled={busy}/></label><label>실제 드리퍼<select value={device} onChange={e=>setDevice(e.target.value)} disabled={busy}><option value="">선택</option>{runtimeDevices.map(d=><option value={d.id} key={d.id}>{d.name}</option>)}</select></label><button type="button" className="primary-action" disabled={!eligible||!bean.trim()||!device||busy||pending!==false} onClick={()=>void run(false)}>확정 계획 저장 및 실제 추출 준비</button></>}{error&&<p role="alert">{error}</p>}</section>;
+}
