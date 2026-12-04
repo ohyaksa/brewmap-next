@@ -135,6 +135,34 @@ try {
     assert.equal(await button.getAttribute("aria-pressed"), "true", key + " must become the selected dripper");
   }
 
+  // Exercise dynamic WebGL using an actual calculated, non-persisted plan.
+  await desktop.getByRole("button",{name:"BrewIQ",exact:true}).click();
+  await desktop.getByLabel("원두량 (g)",{exact:true}).fill("20");
+  await desktop.getByLabel("예측용 드리퍼").selectOption("bluebottle");
+  await desktop.getByLabel("접촉수량 (g)",{exact:true}).fill("300");
+  await desktop.getByLabel("수온 (°C)",{exact:true}).fill("93");
+  await desktop.getByRole("button",{name:"표준 D14 직접 적용"}).click();
+  await desktop.getByRole("button",{name:"개인 4단계 참고 계획 적용"}).click();
+  await desktop.getByRole("button",{name:"질량수지 분석"}).click();
+  await desktop.getByRole("button",{name:"3D 계획 미리보기"}).click();
+  const motion=desktop.getByRole("region",{name:"3D 계획 미리보기"});
+  await motion.waitFor({state:"visible"});
+  await desktop.waitForFunction(()=>document.querySelector(".brewmotion-state")?.textContent?.includes("실행 중"));
+  const seek=async value=>{await motion.getByLabel("미리보기 시간 (초)").fill(String(value));};
+  await seek(20);assert.equal(await motion.locator("[data-preview-water]").innerText(),"40.0 g");
+  assert.equal(await motion.locator("[data-motion-phase]").getAttribute("data-motion-phase"),"POUR");
+  await seek(35);assert.equal(await motion.locator("[data-preview-water]").innerText(),"126.7 g");
+  assert.equal(await motion.locator("[data-motion-phase]").getAttribute("data-motion-phase"),"WAIT");
+  await seek(145);assert.equal(await motion.locator("[data-motion-phase]").getAttribute("data-motion-phase"),"UNALLOCATED");
+  assert.equal(await motion.locator("[data-preview-water]").innerText(),"300.0 g");
+  await seek(2);await motion.getByRole("button",{name:"미리보기 재생"}).click();
+  await desktop.waitForFunction(()=>Number(document.querySelector('[aria-label="3D 계획 미리보기"] input[type=range]')?.value)>2.2);
+  await motion.getByRole("button",{name:"미리보기 일시정지"}).click();
+  await seek(100);
+  await desktop.waitForFunction(()=>{const c=document.querySelector(".brewmotion-canvas-wrap canvas"),gl=c?.getContext("webgl");return gl&&gl.getError()===0&&document.querySelector(".brewmotion-state")?.textContent?.includes("실행 중");});
+  assert.equal(await desktop.locator(".brewmotion-error").count(),0);
+  await desktop.screenshot({path:"/tmp/brewmap-react-brewmotion-dynamic.png",fullPage:true});
+  console.log("REACT_DYNAMIC_PLAN_PREVIEW actual_webgl=PASS plan_transfer=PASS seek=PASS play_pause=PASS unallocated=PASS local_only=PASS");
   // Leaving BrewMotion must unmount its canvas; re-entry must create a fresh Renderer canvas.
   const originalCanvas = await canvas.first().elementHandle();
   assert.ok(originalCanvas, "desktop Renderer canvas handle must exist");
