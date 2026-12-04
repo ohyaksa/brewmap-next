@@ -17,7 +17,7 @@ const pageCopy: Record<PageId, { title: string; description: string }> = {
   beans: { title: "원두 관리", description: "Bean Master와 구매 이력을 연결해 관리합니다." },
   recipes: { title: "추출 레시피", description: "드리퍼와 원두에 맞는 나만의 레시피를 관리합니다." },
   brewlog: { title: "추출 기록", description: "실제 추출 과정과 결과, 커피 노트를 축적합니다." },
-  brewiq: { title: "BrewIQ", description: "질량수지 분석과 검증된 추출 예측을 구분합니다." },
+  brewiq: { title: "BrewIQ", description: "질량수지, 미보정 추출 예측 및 실측값을 구분합니다." },
   vault: { title: "BrewVault", description: "커피 데이터를 안전하게 백업하고 복구합니다." },
   brewmotion: { title: "BrewMotion", description: "3D 브루잉 장면을 시각화하고 드리퍼를 선택합니다." }
 };

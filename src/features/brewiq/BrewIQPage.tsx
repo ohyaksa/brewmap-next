@@ -5,6 +5,10 @@ import CleverPredictionReview from "./CleverPredictionReview";
 import {preferredComponentLabel} from "../recipes/preferredVendorBeans";
 import FullPlanEditor,{type PlanDetails} from "./FullPlanEditor";
 import {buildFullPlanReview,currentRatio,ratioWater,RATIO_PRESETS,decimal,type PlanReview} from "./fullPlanReview";
+import PourPlanPreview from "./PourPlanPreview";
+import {estimatePourReview,type EstimateDripper} from "./pourResearchEstimate";
+import {pourTemporalReview} from "./temporalResearchReview";
+import TemporalResearchGraphs from "./TemporalResearchGraphs";
 
 const methods=[
  {value:"POUR_OVER",label:"Pour-over"},
@@ -18,6 +22,7 @@ export default function BrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
 }
 function StandardBrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
  const [brewMethod,setBrewMethod]=useState(draft?.brewMethod??"POUR_OVER");
+ const [estimateDripper,setEstimateDripper]=useState<EstimateDripper|"">(draft?.source.kind==="recommendation_reference"?draft.source.reference.deviceFamily:"");
  const [doseG,setDoseG]=useState(draft?String(draft.doseG):"15");
  const [waterInputG,setWaterInputG]=useState(draft?String(draft.contactWaterG):"225");
  const [details,setDetails]=useState<PlanDetails>(()=>({bypassWaterG:draft?.bypassWaterG==null?"":String(draft.bypassWaterG),waterTempC:draft?.waterTempC==null?"":String(draft.waterTempC),brewTimeSeconds:draft?.brewTimeSeconds==null?"":String(draft.brewTimeSeconds),grinderChoice:"unselected",grinderSetting:draft?.grinderSetting??"",grinderScale:draft?.grinderScale??"",equipmentNote:draft?.equipmentNote??"",stages:[]}));
@@ -26,6 +31,8 @@ function StandardBrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
  const [result,setResult]=useState<ReturnType<typeof previewExtractionMassBalance>|null>(null);
  const [calculatedPlan,setCalculatedPlan]=useState<PlanReview|null>(null);
  const calculatedDraft=calculatedPlan?.analysis??null;
+ const research=calculatedPlan?estimatePourReview(calculatedPlan,estimateDripper):null;
+ const temporal=calculatedPlan&&research?pourTemporalReview(calculatedPlan,research):null;
  const ratio=currentRatio(doseG,waterInputG);
  const sliderWater=decimal(waterInputG);
  const sliderUsable=sliderWater!==null&&sliderWater>=1&&sliderWater<=1000;
@@ -60,8 +67,8 @@ function StandardBrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
  const prediction=result?.prediction??null;
  return <div className="brewiq-workspace">
   <div className="preview-notice">
-   <strong>BrewIQ v0.1 · 모델 검증 전 분석</strong>
-   <span>질량수지·실측값·모델 예측값을 구분합니다. 검증된 예측 모델이 연결되기 전에는 EY/TDS 예측 수치를 만들지 않습니다.</span>
+   <strong>BrewIQ v0.1 · 미보정 연구 예측</strong>
+   <span>TDS 측정기 없이도 추정할 수 있습니다. 기존 연구 경험식 또는 명시된 기준 가정과 실측값, 검증된 모델 결과를 구분합니다.</span>
   </div>
   {draft&&<section className="data-panel"><h3>전달된 레시피 조건</h3><p>{draft.source.kind==="saved_recipe"?draft.source.name+" · v"+draft.source.versionNo:draft.source.kind==="catalog_reference"?draft.source.name+" · 참고용":draft.source.kind==="recommendation_reference"?draft.source.reference.name+" · 추천 참고용":"일회성 Manual Recipe"}</p><p>바이패스 {draft.bypassWaterG===null?"미입력":draft.bypassWaterG+"g"} · 온도 {draft.waterTempC===null?"미입력":draft.waterTempC+"°C"} · 시간 {draft.brewTimeSeconds===null?"미입력":draft.brewTimeSeconds+"초"}</p><p>그라인더 {draft.grinderSetting??"미입력"} {draft.grinderScale??""}</p><p className="form-guidance">접촉수량만 질량수지 입력으로 사용합니다. 바이패스와 기타 조건은 별도 보존하며 저장 또는 실행 승인하지 않습니다. 아래 입력을 변경하면 새 분석이 필요합니다.</p></section>}
   {reference&&<section className="data-panel"><h3>추천 출처 및 새 분석 조건</h3><p>추천 시 BRI {reference.bri.toFixed(1)} · 유사도 {reference.similarity.toFixed(1)}% · {reference.rankingPolicy}</p><p>원본: {reference.originalDoseG}g / {reference.originalWater.value===null?"물량 미기록":reference.originalWater.value+" "+(reference.originalWater.unit??"단위 미확인")} ({reference.originalWater.basis})</p><p>원본 원두 구성: {reference.originalBeanScope==="general_applicable"?"일반 적용 참고":reference.originalComponents.map(c=>c.beanKey+" "+c.ratioBp/100+"%").join(" / ")}</p><p>새 분석 원두 구성: {reference.selectedComponents.map(c=>preferredComponentLabel(c.beanKey)+" "+c.ratioBp/100+"%").join(" / ")}</p><p>장비 계열: {reference.deviceFamily} · 실제 모델 미확정</p><p>{reference.originalConditionsNote}</p><p className="form-guidance">새 조건으로 분석합니다. 원본 추천점수는 당시 검색의 근거이며 수정 후 품질을 보장하지 않습니다. 이전 실측·평가·단계는 복사하지 않습니다.</p></section>}
@@ -72,13 +79,14 @@ function StandardBrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
      <label>추출 방식<select value={brewMethod} disabled={!!reference} onChange={(event)=>{setBrewMethod(event.target.value as typeof brewMethod);changePlan();}}>{methods.map(method=><option key={method.value} value={method.value}>{method.label}</option>)}</select></label>
      <label>원두량 (g)<input inputMode="decimal" value={doseG} onChange={(event)=>{setDoseG(event.target.value);changePlan();}} /></label>
     </div>
+    {brewMethod==="POUR_OVER"&&<label>예측용 드리퍼<select value={estimateDripper} disabled={!!reference} onChange={e=>{setEstimateDripper(e.target.value as EstimateDripper|"");changePlan();}}><option value="">선택해 주세요</option><option value="bluebottle">Blue Bottle</option><option value="hario">Hario V60</option><option value="kalita">Kalita Wave</option></select></label>}
     <label>접촉수량 (g)<input inputMode="decimal" value={waterInputG} onChange={(event)=>{setWaterInputG(event.target.value);changePlan();}} /></label>
     <div className="recipe-detail"><h3>물/원두 비율 {ratio===null?"미확정":"1 : "+ratio.toFixed(2)}</h3>
      <div className="form-actions">{RATIO_PRESETS.map(n=><button key={n} type="button" className="secondary-action" disabled={!canApplyRatio} aria-pressed={ratio!==null&&Math.abs(ratio-n)<0.00001} onClick={()=>applyRatio(n)}>1:{n}</button>)}</div>
      <label>접촉수량 슬라이더 (g)<input type="range" min="1" max="1000" step="0.1" value={sliderUsable?sliderWater:1} disabled={!sliderUsable} onChange={e=>{setWaterInputG(e.target.value);changePlan();}}/></label>
      <p className="form-guidance">비율 버튼을 누르면 원두량에 맞춰 접촉수량을 계산합니다. 원두량이나 접촉수량을 직접 수정하면 접촉수량을 우선 유지하고 비율을 다시 계산합니다. 슬라이더 범위 1~1000g; 범위 밖은 숫자로 직접 입력합니다.</p>
     </div>
-    <FullPlanEditor details={details} method={brewMethod} contactWater={waterInputG} onChange={changeDetails}/>
+    <FullPlanEditor details={details} method={brewMethod} dose={doseG} contactWater={waterInputG} onChange={changeDetails}/>
     <div className="form-grid two">
      <label>추출액 중량 (g) · 실측 선택<input inputMode="decimal" value={beverageMassG} onChange={(event)=>{setBeverageMassG(event.target.value);invalidate();}} placeholder="측정하지 않았다면 비워 둠" /></label>
      <label>TDS (%) · 굴절계 실측 선택<input inputMode="decimal" value={tdsPercent} onChange={(event)=>{setTdsPercent(event.target.value);invalidate();}} placeholder="측정하지 않았다면 비워 둠" /></label>
@@ -95,7 +103,7 @@ function StandardBrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
     <div><small>물 투입량</small><strong>{result.massBalance.waterInputG} g</strong></div>
     <div><small>추출액 중량</small><strong>{result.massBalance.measuredBeverageMassG===null?"미측정":result.massBalance.measuredBeverageMassG+" g"}</strong></div>
    </div>
-   <section className="recipe-detail"><h3>검증한 추출 계획 (비저장)</h3><p>바이패스: {calculatedDraft.bypassWaterG===null?"미확정":calculatedDraft.bypassWaterG+"g"} · 수온: {calculatedDraft.waterTempC===null?"미확정":calculatedDraft.waterTempC+"°C"} · 전체 시간: {calculatedDraft.brewTimeSeconds===null?"미확정":calculatedDraft.brewTimeSeconds+"초"}</p><p>표준입자도: {calculatedPlan.grind.standardD===null?"미확정":"D"+calculatedPlan.grind.standardD} · 단계 {calculatedPlan.stages.length}개</p>{calculatedPlan.stageStatus==="complete"?<><p>단계 시간 합계 {calculatedPlan.stageTimeS}초{calculatedPlan.unallocatedTimeS!==null?" · 미배정 "+calculatedPlan.unallocatedTimeS+"초":""}</p><div className="record-list">{calculatedPlan.stages.map(s=><div key={s.sequence}><strong>{s.sequence}단계</strong><p>{s.startS}~{s.pourEndS}초 붓기 {s.addedG}g · {s.pourEndS}~{s.endS}초 대기 · 누적 {s.cumulativeG}g</p></div>)}</div></>:<p>단계 미입력 (자동 생성하지 않음)</p>}<p className="form-guidance">계획 검토 결과이며 실행용 Snapshot은 아닙니다.</p></section>
+   <section className="recipe-detail"><h3>검증한 추출 계획 (비저장)</h3><p>바이패스: {calculatedDraft.bypassWaterG===null?"미확정":calculatedDraft.bypassWaterG+"g"} · 수온: {calculatedDraft.waterTempC===null?"미확정":calculatedDraft.waterTempC+"°C"} · 전체 시간: {calculatedDraft.brewTimeSeconds===null?"미확정":calculatedDraft.brewTimeSeconds+"초"}</p><p>표준입자도: {calculatedPlan.grind.standardD===null?"미확정":"D"+calculatedPlan.grind.standardD} · 단계 {calculatedPlan.stages.length}개</p>{calculatedPlan.stageStatus==="complete"?<><p>단계 시간 합계 {calculatedPlan.stageTimeS}초{calculatedPlan.unallocatedTimeS!==null?" · 미배정 "+calculatedPlan.unallocatedTimeS+"초":""}</p><div className="record-list">{calculatedPlan.stages.map(s=><div key={s.sequence}><strong>{s.sequence}단계</strong><p>{s.startS}~{s.pourEndS}초 붓기 {s.addedG}g · {s.pourEndS}~{s.endS}초 대기 · 누적 {s.cumulativeG}g</p></div>)}</div></>:<p>단계 미입력 (자동 생성하지 않음)</p>}<PourPlanPreview plan={calculatedPlan}/><p className="form-guidance">계획 검토 결과이며 실행용 Snapshot은 아닙니다.</p></section>
    {result.massBalance.waterMinusBeverageMassG!==null&&<p className="form-guidance">물 투입량 − 추출액 중량: {result.massBalance.waterMinusBeverageMassG} g. 이는 원두 보수량만을 뜻하지 않는 복합 질량 차이입니다.</p>}
    <div className="placeholder-panel">
     <div><p className="eyebrow">MEASURED RESULT</p><h3>실측값</h3>
@@ -107,11 +115,12 @@ function StandardBrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
    <div className="placeholder-panel">
     <div><p className="eyebrow">MODEL PREDICTION</p><h3>모델 예측</h3>
      {prediction?.status==="CALIBRATED_ESTIMATE"?<p>검증 모델 {prediction.modelId} · EY 예측 {prediction.eyPercent.toFixed(2)}%</p>:
-      <p>예측 불가: 현재 검증된 {brewMethod} 모델이 연결되지 않았습니다. 임의의 TDS/EY 수치는 표시하지 않습니다.</p>}
+      research?<><p><strong>미보정 추정값 · {research.eyBasis==="EMPIRICAL_CANDIDATE"?"경험식":"19.6% 기준 가정"}</strong></p><div className="recipe-metrics"><div><small>예상 EY</small><strong>{research.eyPercent.toFixed(2)}%</strong></div><div><small>예상 희석 전 TDS</small><strong>{research.tdsBeforeBypassPercent.toFixed(2)}%</strong></div><div><small>예상 희석 전 음료량</small><strong>{research.beverageBeforeBypassG.toFixed(1)} g</strong></div><div><small>예상 최종 TDS</small><strong>{research.tdsFinalPercent===null?"미확정":research.tdsFinalPercent.toFixed(2)+"%"}</strong></div><div><small>예상 최종 음료량</small><strong>{research.beverageFinalG===null?"미확정":research.beverageFinalG.toFixed(1)+" g"}</strong></div><div><small>전통 Golden Cup 참고 범위</small><strong>{research.goldenCupReference===null?"미확정":research.goldenCupReference?"범위 내":"범위 밖"}</strong></div></div><p>{research.modelId} · BGC {research.bgcK} g/g · {research.bgcBasis}</p><p>Golden Cup은 EY 18~22%, TDS 1.15~1.35%의 참고 영역이며 맛 또는 품질 판정이 아닙니다.</p>{research.notes.map(n=><p className="form-guidance" key={n}>{n}</p>)}</>:<p>예측 불가: {brewMethod==="POUR_OVER"?"예측용 드리퍼 및 유효한 조건을 확인해 주세요.":"현재 이 추출 방식의 연구 모델이 연결되지 않았습니다."}</p>}
     </div>
    </div>
+   {temporal?<TemporalResearchGraphs review={temporal}/>:research?<p className="form-guidance">시간별 예상 배출량과 맛 그래프는 주입 단계 및 전체 추출시간을 입력한 후 계산할 수 있습니다. 단계는 자동 생성하지 않습니다.</p>:null}
    <p className="form-guidance">현재 결과는 화면에만 표시되며 BrewSession, PredictionSnapshot 또는 CoffeeNote에 저장되지 않습니다.</p>
   </section>}
-  <p className="form-guidance">지원 방식: Pour-over, AeroPress, Moka Pot. 정량 EY/TDS 예측은 해당 방식에 대해 데이터와 오차 검증이 완료된 모델만 사용합니다. 물의 미네랄 구성은 이 분석 범위에 포함하지 않습니다.</p>
+  <p className="form-guidance">지원 방식: Pour-over, AeroPress, Moka Pot. 푸어오버에는 미보정 연구 추정값을 표시하며, 검증 모델과 구분합니다. AeroPress 및 Moka Pot은 별도 모델이 필요합니다. 물의 미네랄 구성은 이 분석 범위에 포함하지 않습니다.</p>
  </div>;
 }
