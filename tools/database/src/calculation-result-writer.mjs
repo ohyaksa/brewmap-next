@@ -1,6 +1,7 @@
 // Completed run + recommendation + prediction, isolated emulator only.
 // Adapters are injected trusted server-side code, never client output payloads.
 import {createHash} from "node:crypto";
+import {isCalculationServerCandidate} from "./calculation-server-candidate.mjs";
 import {canonicalJson,cloneJsonValue,deepFreeze} from "../../brewiq/recipe-value.js";
 import {hashNormalizedInput,INPUT_CANONICALIZATION_VERSION} from "./calculation-input-review.mjs";
 import {validateNewRecordRc3} from "./bm-sdb-rc3-business-validator.mjs";
@@ -43,7 +44,7 @@ function makeMetrics(result,input){
  return entries.map(([metric_id,value,unit])=>({metric_id,metric_contract_version:METRIC_VERSION,value,unit,value_state:value===null?"unavailable":"estimated",computation_outcome:value===null?"not_computed":"computed",validation_outcome:"uncalibrated_research",reason:value===null?"missing_input_or_model_unavailable":"research_estimate_not_measured",formula_version:PRED,engine_version:RESULT_ENGINE_VERSION,candidate_id:null}));
 }
 export function createCalculationResultWriter({mode,port,authenticatedIdentity,validateItem,recommendationReview,predictionReview,now=()=>new Date()}={}){
- need(mode==="isolated_test"&&typeof port?.runTransaction==="function"&&typeof authenticatedIdentity?.verifiedUid==="function"&&typeof authenticatedIdentity?.resolveInTransaction==="function"&&typeof validateItem==="function"&&typeof recommendationReview==="function"&&typeof predictionReview==="function"&&typeof now==="function","CALC_RESULT_DISABLED");
+ need((mode==="isolated_test"||(mode==="server_candidate"&&isCalculationServerCandidate(port,authenticatedIdentity,validateItem)))&&typeof port?.runTransaction==="function"&&typeof authenticatedIdentity?.verifiedUid==="function"&&typeof authenticatedIdentity?.resolveInTransaction==="function"&&typeof validateItem==="function"&&typeof recommendationReview==="function"&&typeof predictionReview==="function"&&typeof now==="function","CALC_RESULT_DISABLED");
  function checkRecord(c,r){need(validateItem(c,r)===true,"CALC_RESULT_SCHEMA_INVALID:"+c);}
  async function load(tx,uid,requestId){
   const actor=await authenticatedIdentity.resolveInTransaction(tx,uid);
@@ -70,7 +71,7 @@ export function createCalculationResultWriter({mode,port,authenticatedIdentity,v
  function response(records,replay){
   const {run,recommendation,prediction}=records;
   const ref=Object.fromEntries(keys.filter(k=>k!=="owner_actor_id").map(k=>[k,run[k]]));
-  return deepFreeze(copy({status:"COMMITTED_ISOLATED",executionEligible:false,replay,...records,calculationResultRef:{...ref,recommendation_snapshot_id:recommendation.recommendation_snapshot_id,prediction_snapshot_id:prediction.prediction_snapshot_id,candidate_id:null}}));
+  return deepFreeze(copy({status:mode==="server_candidate"?"COMMITTED_SERVER_CANDIDATE":"COMMITTED_ISOLATED",executionEligible:false,replay,...records,calculationResultRef:{...ref,recommendation_snapshot_id:recommendation.recommendation_snapshot_id,prediction_snapshot_id:prediction.prediction_snapshot_id,candidate_id:null}}));
  }
  return Object.freeze({async execute(requestId){
   need(id(requestId),"CALC_RESULT_REQUEST_ID_INVALID");
