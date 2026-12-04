@@ -108,6 +108,12 @@ function replaySnapshot(snapshot, sessionId) {
   return { state, events, serverNowUtcMs, watermark };
 }
 
+// Verify the same replay contract for the terminal-result writer.
+export function verifyStoppedTimerSnapshot(snapshot,sessionId){
+ const verified=replaySnapshot(snapshot,sessionId);
+ if(verified.state.status!=="STOPPED"||verified.events.at(-1)?.type!=="STOP"||verified.watermark<2)throw fail("RESULT_TIMER_NOT_STOPPED");
+ return Object.freeze({sequence:verified.watermark,elapsedMs:verified.state.elapsedBeforeCurrentRunMs,stoppedAtMs:verified.events.at(-1).serverConfirmedAtMs});
+}
 function makeHead(state) {
   return freezeDeep({
     sessionId: state.sessionId,

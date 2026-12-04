@@ -38,6 +38,7 @@ export function createCalculatedBrewStart({baseUrl,authUid,getCurrentUid,getIdTo
    const journal={uid:authUid,phase:"PREPARED",ids,calculation};await persist(journal);return advance(journal);
   });},
   resume(){return withLock(async()=>{const j=await read();need(j!==null,"BREW_START_NO_RECOVERY");return advance(j);});},
-  async hasPending(){return withLock(async()=>await read()!==null);}
+  async hasPending(){return withLock(async()=>await read()!==null);},
+  releaseAfterResult(result){return withLock(async()=>{const j=await read();need(result?.status==="RESULT_COMMITTED"&&id(result.measurementId)&&id(result.sessionId)&&hash(result.inputHash),"BREW_START_RESULT_UNVERIFIED");if(j===null)return false;need(j.phase==="COMMITTED"&&j.ids.sessionId===result.sessionId&&j.ref.input_hash===result.inputHash,"BREW_START_RESULT_MISMATCH");await persist(null);return true;});}
  });
 }

@@ -18,7 +18,7 @@ export function scopedJournal(auth:Auth,uid:string,name:string){
 }
 export function browserStart(auth:Auth,uid:string,baseUrl:string){
  const journal=scopedJournal(auth,uid,"start");
- return createCalculatedBrewStart({baseUrl,authUid:uid,getCurrentUid:()=>auth.currentUser?.uid??null,getIdToken:()=>{journal.assertScope();return auth.currentUser!.getIdToken();},...journal}) as {start:(request:unknown)=>Promise<StartReceipt>;resume:()=>Promise<StartReceipt>;hasPending:()=>Promise<boolean>};
+ return createCalculatedBrewStart({baseUrl,authUid:uid,getCurrentUid:()=>auth.currentUser?.uid??null,getIdToken:()=>{journal.assertScope();return auth.currentUser!.getIdToken();},...journal}) as {start:(request:unknown)=>Promise<StartReceipt>;resume:()=>Promise<StartReceipt>;hasPending:()=>Promise<boolean>;releaseAfterResult:(result:{status:string;sessionId:string;inputHash:string;measurementId:string})=>Promise<boolean>};
 }
 export const runtimeDevices=[{id:"DEV-BLUE-BOTTLE-DRIPPER",name:"Blue Bottle"},{id:"DEV-HARIO-V60-CLASSIC",name:"Hario V60 Classic"},{id:"DEV-KALITA-WAVE-155",name:"Kalita Wave 155"},{id:"DEV-KALITA-WAVE-185",name:"Kalita Wave 185"}] as const;
 export function manualRuntimeRequest(plan:PlanReview,deviceId:string,beanId:string){
