@@ -5,6 +5,7 @@ import CleverPredictionReview from "./CleverPredictionReview";
 import {preferredComponentLabel} from "../recipes/preferredVendorBeans";
 import FullPlanEditor,{type PlanDetails} from "./FullPlanEditor";
 import {buildFullPlanReview,currentRatio,ratioWater,RATIO_PRESETS,decimal,type PlanReview} from "./fullPlanReview";
+import PourPlanPreview from "./PourPlanPreview";
 
 const methods=[
  {value:"POUR_OVER",label:"Pour-over"},
@@ -78,7 +79,7 @@ function StandardBrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
      <label>접촉수량 슬라이더 (g)<input type="range" min="1" max="1000" step="0.1" value={sliderUsable?sliderWater:1} disabled={!sliderUsable} onChange={e=>{setWaterInputG(e.target.value);changePlan();}}/></label>
      <p className="form-guidance">비율 버튼을 누르면 원두량에 맞춰 접촉수량을 계산합니다. 원두량이나 접촉수량을 직접 수정하면 접촉수량을 우선 유지하고 비율을 다시 계산합니다. 슬라이더 범위 1~1000g; 범위 밖은 숫자로 직접 입력합니다.</p>
     </div>
-    <FullPlanEditor details={details} method={brewMethod} contactWater={waterInputG} onChange={changeDetails}/>
+    <FullPlanEditor details={details} method={brewMethod} dose={doseG} contactWater={waterInputG} onChange={changeDetails}/>
     <div className="form-grid two">
      <label>추출액 중량 (g) · 실측 선택<input inputMode="decimal" value={beverageMassG} onChange={(event)=>{setBeverageMassG(event.target.value);invalidate();}} placeholder="측정하지 않았다면 비워 둠" /></label>
      <label>TDS (%) · 굴절계 실측 선택<input inputMode="decimal" value={tdsPercent} onChange={(event)=>{setTdsPercent(event.target.value);invalidate();}} placeholder="측정하지 않았다면 비워 둠" /></label>
@@ -95,7 +96,7 @@ function StandardBrewIQPage({draft}:{draft?:AnalysisDraft|null}={}){
     <div><small>물 투입량</small><strong>{result.massBalance.waterInputG} g</strong></div>
     <div><small>추출액 중량</small><strong>{result.massBalance.measuredBeverageMassG===null?"미측정":result.massBalance.measuredBeverageMassG+" g"}</strong></div>
    </div>
-   <section className="recipe-detail"><h3>검증한 추출 계획 (비저장)</h3><p>바이패스: {calculatedDraft.bypassWaterG===null?"미확정":calculatedDraft.bypassWaterG+"g"} · 수온: {calculatedDraft.waterTempC===null?"미확정":calculatedDraft.waterTempC+"°C"} · 전체 시간: {calculatedDraft.brewTimeSeconds===null?"미확정":calculatedDraft.brewTimeSeconds+"초"}</p><p>표준입자도: {calculatedPlan.grind.standardD===null?"미확정":"D"+calculatedPlan.grind.standardD} · 단계 {calculatedPlan.stages.length}개</p>{calculatedPlan.stageStatus==="complete"?<><p>단계 시간 합계 {calculatedPlan.stageTimeS}초{calculatedPlan.unallocatedTimeS!==null?" · 미배정 "+calculatedPlan.unallocatedTimeS+"초":""}</p><div className="record-list">{calculatedPlan.stages.map(s=><div key={s.sequence}><strong>{s.sequence}단계</strong><p>{s.startS}~{s.pourEndS}초 붓기 {s.addedG}g · {s.pourEndS}~{s.endS}초 대기 · 누적 {s.cumulativeG}g</p></div>)}</div></>:<p>단계 미입력 (자동 생성하지 않음)</p>}<p className="form-guidance">계획 검토 결과이며 실행용 Snapshot은 아닙니다.</p></section>
+   <section className="recipe-detail"><h3>검증한 추출 계획 (비저장)</h3><p>바이패스: {calculatedDraft.bypassWaterG===null?"미확정":calculatedDraft.bypassWaterG+"g"} · 수온: {calculatedDraft.waterTempC===null?"미확정":calculatedDraft.waterTempC+"°C"} · 전체 시간: {calculatedDraft.brewTimeSeconds===null?"미확정":calculatedDraft.brewTimeSeconds+"초"}</p><p>표준입자도: {calculatedPlan.grind.standardD===null?"미확정":"D"+calculatedPlan.grind.standardD} · 단계 {calculatedPlan.stages.length}개</p>{calculatedPlan.stageStatus==="complete"?<><p>단계 시간 합계 {calculatedPlan.stageTimeS}초{calculatedPlan.unallocatedTimeS!==null?" · 미배정 "+calculatedPlan.unallocatedTimeS+"초":""}</p><div className="record-list">{calculatedPlan.stages.map(s=><div key={s.sequence}><strong>{s.sequence}단계</strong><p>{s.startS}~{s.pourEndS}초 붓기 {s.addedG}g · {s.pourEndS}~{s.endS}초 대기 · 누적 {s.cumulativeG}g</p></div>)}</div></>:<p>단계 미입력 (자동 생성하지 않음)</p>}<PourPlanPreview plan={calculatedPlan}/><p className="form-guidance">계획 검토 결과이며 실행용 Snapshot은 아닙니다.</p></section>
    {result.massBalance.waterMinusBeverageMassG!==null&&<p className="form-guidance">물 투입량 − 추출액 중량: {result.massBalance.waterMinusBeverageMassG} g. 이는 원두 보수량만을 뜻하지 않는 복합 질량 차이입니다.</p>}
    <div className="placeholder-panel">
     <div><p className="eyebrow">MEASURED RESULT</p><h3>실측값</h3>
