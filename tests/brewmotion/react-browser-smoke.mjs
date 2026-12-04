@@ -184,6 +184,25 @@ try {
   assert.equal(reentryState.hasWebGL, true, "re-entered Renderer must create a WebGL context");
   assert.equal(reentryState.glError, 0, "re-entered Renderer WebGL must be healthy");
 
+  // Dedicated Clever WebGL preview uses research timing and valve boundaries only.
+  await desktop.getByRole("button",{name:"BrewIQ",exact:true}).click();
+  await desktop.getByRole("button",{name:"클레버 연구 예측",exact:true}).click();
+  await desktop.getByLabel("침지 시간 (초)",{exact:true}).fill("120");
+  await desktop.getByLabel("배수 시간 (초)",{exact:true}).fill("60");
+  await desktop.getByRole("button",{name:"클레버 연구 예측 계산"}).click();
+  await desktop.getByRole("button",{name:"클레버 3D 미리보기 열기"}).click();
+  const clever=desktop.getByRole("region",{name:"클레버 3D 연구 미리보기"});
+  await clever.getByText(/3D 준비 완료/).waitFor({state:"visible"});
+  const cleverSeek=async value=>{await clever.getByLabel("미리보기 경과 시간 (초)").fill(String(value));};
+  await cleverSeek(119.9);assert.ok(await clever.getByText("침지 · 닫힘",{exact:true}).isVisible());
+  await cleverSeek(120);assert.ok(await clever.getByText("배수 · 열림",{exact:true}).isVisible());
+  await cleverSeek(150);
+  await desktop.waitForFunction(()=>{const c=document.querySelector('canvas[aria-label="클레버 밸브 및 침지 3D 장면"]'),gl=c?.getContext("webgl");return !!gl&&c.width>0&&c.height>0&&gl.getError()===0;});
+  await cleverSeek(180);assert.ok(await clever.getByText("완료 · 열림",{exact:true}).isVisible());
+  await desktop.getByRole("button",{name:"3D 미리보기 닫기"}).click();
+  assert.equal(await desktop.locator('canvas[aria-label="클레버 밸브 및 침지 3D 장면"]').count(),0);
+  console.log("CLEVER_LOCAL_WEBGL actual_webgl=PASS valve_boundary=PASS drain_seek=PASS dispose=PASS local_only=PASS");
+
   const mobile = await browser.newPage({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
