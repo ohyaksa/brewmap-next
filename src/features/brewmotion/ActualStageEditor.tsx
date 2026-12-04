@@ -1,18 +1,19 @@
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import type {Auth} from "firebase/auth";
 import {scopedJournal,type StartReceipt} from "./actualBrewRuntime";
 import {emptyStageActual,reviewActualStages,stagePlansFromEvents,type StageActualInput} from "./actualStageReview";
 type Events=Parameters<typeof stagePlansFromEvents>[0];
 export default function ActualStageEditor({auth,uid,start,events}:{auth:Auth;uid:string;start:StartReceipt;events:Events}){
  const plans=useMemo(()=>{try{return stagePlansFromEvents(events);}catch{return null;}},[events]);
+ const baseline=useRef<string|null>(null);
  const [input,setInput]=useState<StageActualInput[]>([]),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
- useEffect(()=>{let live=true;setLoaded(false);setError("");setMessage("");
+ useEffect(()=>{let live=true;setLoaded(false);setError("");setMessage("");baseline.current=null;
   if(!plans)return;
   async function load(){try{
    const j=scopedJournal(auth,uid,"stage-observation:"+start.receipt.sessionId);
    const old=await j.withLock(()=>j.store.load()) as {inputHash:string;plans:typeof plans;input:StageActualInput[]}|null;
    if(old&&(old.inputHash!==start.inputHash||JSON.stringify(old.plans)!==JSON.stringify(plans)))throw Error("이전 단계 기록과 확정 계획이 일치하지 않습니다.");
-   const rows=old?.input??emptyStageActual(plans!);reviewActualStages(plans!,rows);if(live){setInput(rows);setLoaded(true);if(old)setMessage("이 기기에 보관된 실측 단계 기록을 불러왔습니다.");}
+   const rows=old?.input??emptyStageActual(plans!);reviewActualStages(plans!,rows);if(live){baseline.current=old===null?null:JSON.stringify(old);setInput(rows);setLoaded(true);if(old)setMessage("이 기기에 보관된 실측 단계 기록을 불러왔습니다.");}
   }catch(reason){if(live)setError(reason instanceof Error?reason.message:"기록을 읽지 못했습니다.");}}void load();return()=>{live=false;};
  },[auth,uid,start,plans]);
  if(!plans)return <p role="alert">서버 확정 주입 단계 확인 불가</p>;
@@ -23,7 +24,8 @@ export default function ActualStageEditor({auth,uid,start,events}:{auth:Auth;uid
   try{const value=reviewActualStages(plans,input);if(!value.hasActual)throw Error("실제로 측정한 값을 하나 이상 입력하세요.");
    const j=scopedJournal(auth,uid,"stage-observation:"+start.receipt.sessionId);
    await j.withLock(async()=>{const old=await j.store.load() as {inputHash?:string;plans?:unknown}|null;if(old&&(old.inputHash!==start.inputHash||JSON.stringify(old.plans)!==JSON.stringify(plans)))throw Error("기존 기록과 확정 계획이 일치하지 않습니다.");
-    await j.store.save({sessionId:start.receipt.sessionId,inputHash:start.inputHash,plans,input,recordedAt:new Date().toISOString()});
+    if((old===null?null:JSON.stringify(old))!==baseline.current)throw Error("다른 화면에서 기록이 변경되었습니다. 화면을 다시 열어 확인하세요.");
+    const next={sessionId:start.receipt.sessionId,inputHash:start.inputHash,plans,input,recordedAt:new Date().toISOString()};await j.store.save(next);baseline.current=JSON.stringify(next);
    });j.assertScope();setMessage("기기 단계 기록 저장 완료 · Firestore 저장 아님");
   }catch(reason){setError(reason instanceof Error?reason.message:"기기 저장 실패");}finally{setBusy(false);}
  }
