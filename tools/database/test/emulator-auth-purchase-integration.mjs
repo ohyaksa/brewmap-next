@@ -53,6 +53,7 @@ import {createFirestoreRestTimerPersistence} from "../../timer-authority/src/fir
 import {createTimerAuthorityService} from "../../timer-authority/src/timer-authority-service.mjs";
 import {createTimerCore} from "../../../public/brewmotion/timer-core.mjs";
 import {RendererTimerRuntimeBridge} from "../../../public/brewmotion/timer-runtime-bridge.mjs";
+import {attachCommittedMotionRuntime} from "../../../public/brewmotion/committed-motion-runtime.mjs";
 import {createConfirmedRendererConnection} from "../../../public/brewmotion/confirmed-renderer-connection.mjs";
 import {makeHarness} from "../../../tests/brewmotion/renderer-test-harness.mjs";
 import {pathToFileURL} from "node:url";
@@ -245,6 +246,33 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      const foreign=createTimerCore({sessionId,authority:hostFor(b.idToken).timerAuthority});
      try{assert.equal((await foreign.reconcile()).status,"UNVERIFIED");}finally{foreign.dispose();}
      console.log("ACTUAL_ENGINE_TIMER_RENDERER start_pause_resume_stop=PASS server_elapsed_projection=PASS snapshot_immutable=PASS cross_owner=BLOCKED stale_pair=BLOCKED unverified=BLOCKED");
+     // Exercise the new client seam with real emulator Auth/Firestore/Timer.
+     // This is deliberately NOT a deployed runtime provider.
+     const scoped=identity(a.idToken),verifiedUid=await scoped.verifiedUid();
+     const reattached=await attachCommittedMotionRuntime({
+      receipt:{status:"COMMITTED",sessionId,gateStatus:"START_COMMITTED",replay:true},
+      requestId:active.request.request_id,inputHash:active.input.input_hash,
+      authUid:verifiedUid,getCurrentUid:()=>verifiedUid,authority:timerAuthority,
+      loadCommittedPair:async ({sessionId:requested})=>{
+       const uid=await scoped.verifiedUid();
+       const loaded=await ctx.client.runTransaction(async tx=>{
+        const adapter=ctx.readTransaction(tx);
+        const actor=await scoped.resolveInTransaction(adapter,uid);
+        const doc=await tx.getDocument({documentPath:"brew_sessions/"+requested});
+        assert.ok(doc);const s=Object.fromEntries(Object.entries(doc.fields).map(([k,v])=>[k,decode(v)]));
+        assert.equal(actor.bindingVerified,true);assert.equal(actor.actorId,s.owner_actor_id);
+        const pred=await adapter.get("prediction_snapshots",s.plan_snapshot.calculation_result_ref.prediction_snapshot_id);
+        return {verifiedUid:uid,session:s,prediction:pred};
+       });return loaded.result;
+      }
+     });
+     try{
+      assert.equal(reattached.getProjection().status,"STOPPED");
+      assert.equal(reattached.getProjection().elapsedMs,35000);
+      assert.equal(engines.projectConfirmedRendererFrame(reattached.records.session,reattached.records.prediction,reattached.getProjection()).isRunning,false);
+      console.log("COMMITTED_MOTION_RUNTIME real_auth_firestore_timer=PASS stopped_reattach=PASS");
+     }finally{reattached.dispose();}
+
      bridge.clearSession("test-detach");assert.equal(connection.frame,null);draw(340);assert.equal(harness.renderer.resourceSnapshot.dynamicBufferCount,0);
      assert.ok(harness.calls.filter(x=>Array.isArray(x)&&x[0]==="draw").length>0);
      console.log("ACTUAL_ENGINE_DYNAMIC_RENDERER confirmed_frame=PASS draw_calls=PASS pause_stop=PASS detach=PASS mocked_webgl=PASS");
