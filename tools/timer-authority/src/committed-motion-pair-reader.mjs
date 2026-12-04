@@ -1,0 +1,47 @@
+// Read-only candidate for the server-side committed Motion provider.
+import {assertBrewSessionDocumentId} from "./brew-session-document-locator.mjs";
+import {assertFirebaseAuthUidDocumentId,assertFirestoreDocumentIdSegment} from "../../database/src/user-account-actor-binding.mjs";
+const need=(v,c)=>{if(!v)throw Error(c);};
+const refs=["request_id","calculation_input_snapshot_id","input_revision_no","input_hash","calculation_run_id","recommendation_snapshot_id","prediction_snapshot_id"];
+function decode(v){
+ need(v&&typeof v==="object"&&Object.keys(v).length===1,"MOTION_STORED_VALUE_INVALID");
+ if(typeof v.stringValue==="string")return v.stringValue;
+ if(typeof v.timestampValue==="string"&&Number.isFinite(Date.parse(v.timestampValue)))return v.timestampValue;
+ if(typeof v.booleanValue==="boolean")return v.booleanValue;
+ if(Object.hasOwn(v,"nullValue")&&(v.nullValue===null||v.nullValue==="NULL_VALUE"))return null;
+ if(typeof v.integerValue==="string"&&/^-?\d+$/.test(v.integerValue)&&Number.isSafeInteger(Number(v.integerValue)))return Number(v.integerValue);
+ if(typeof v.doubleValue==="number"&&Number.isFinite(v.doubleValue))return v.doubleValue;
+ if(v.arrayValue&&Array.isArray(v.arrayValue.values??[]))return (v.arrayValue.values??[]).map(decode);
+ if(v.mapValue)return fields(v.mapValue.fields??{});
+ throw Error("MOTION_STORED_VALUE_INVALID");
+}
+function fields(f){need(f&&typeof f==="object"&&!Array.isArray(f),"MOTION_STORED_FIELDS_INVALID");return Object.fromEntries(Object.entries(f).map(([k,v])=>[k,decode(v)]));}
+const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
+const hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
+export function createCommittedMotionPairReader({client,projectId,resolveOwnerActorInTransaction,validateDefinition}={}){
+ need(typeof client?.runTransaction==="function"&&typeof resolveOwnerActorInTransaction==="function"&&typeof validateDefinition==="function"&&["brewmap-next","demo-brewmap-next"].includes(projectId),"MOTION_READ_PROVIDER_REQUIRED");
+ const prefix="projects/"+projectId+"/databases/(default)/documents/";
+ return async function read({verifiedUid,sessionId}={}){
+  const uid=assertFirebaseAuthUidDocumentId(verifiedUid),sid=assertBrewSessionDocumentId(sessionId);
+  const result=await client.runTransaction(async tx=>{
+   const owner=await resolveOwnerActorInTransaction({tx,authUid:uid,requirePersonActor:true});
+   need(owner?.authUid===uid&&owner.lifecycleStatus==="ACTIVE"&&owner.identityMappingVerified===true&&owner.actorOwnershipVerified===true&&owner.actorStatusVerified===true&&owner.oneToOneVerified===true,"MOTION_READ_FORBIDDEN");
+   const actor=assertFirestoreDocumentIdSegment(owner.ownerActorId);
+   async function load(path){
+    const doc=await tx.getDocument({documentPath:path});
+    need(doc?.name===prefix+path,"MOTION_READ_FORBIDDEN");
+    return fields(doc.fields);
+   }
+   const s=await load("brew_sessions/"+sid);
+   need(s.brew_session_id===sid&&s.owner_actor_id===actor&&s.session_status==="committed","MOTION_READ_FORBIDDEN");
+   const ref=s.plan_snapshot?.calculation_result_ref;
+   need(ref&&refs.every(k=>k==="input_revision_no"?Number.isSafeInteger(ref[k])&&ref[k]>0:k==="input_hash"?hash(ref[k]):id(ref[k])),"MOTION_READ_REFERENCE_INVALID");
+   const p=await load("prediction_snapshots/"+ref.prediction_snapshot_id);
+   need(p.owner_actor_id===actor&&p.prediction_status==="uncalibrated_research"&&refs.every(k=>ref[k]===p[k])&&p.predicted_outputs?.temporal_research?.executionEligible===false,"MOTION_READ_REFERENCE_INVALID");
+   need(validateDefinition("BrewSession",s)===true&&validateDefinition("PredictionSnapshot",p)===true,"MOTION_READ_SCHEMA_INVALID");
+   return {verifiedUid:uid,session:s,prediction:p};
+  });
+  need(result.commit===null,"MOTION_READ_UNEXPECTED_WRITE");
+  return result.result;
+ };
+}
