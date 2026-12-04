@@ -11,7 +11,7 @@ import {REVIEWED_ORIGINAL_SOURCES} from "./reviewedOriginalSources";
 import {additionalProfileId} from "./additionalVendorBeans";
 import {ACTIVE_BEAN_OPTIONS} from "./activeBeanOptions";
 import {preferredBeanLabel,preferredVendorBean,preferredRecipeLabel,beanSearchKey,G2_SEARCH_KEY,G2_PROFILE_ID} from "./preferredVendorBeans";
-import {buildPublicReviewCandidates,historicalReviewCandidate,savedRecipeReviewCandidate} from "./recommendationCandidates";
+import {buildPublicReviewCandidates,historicalReviewCandidate,savedRecipeReviewCandidate,userReviewedSavedRecipeLink,type ReviewedConditionLink} from "./recommendationCandidates";
 import {reviewRecipeCandidates,type SearchConditions} from "./recipeSimilarity";
 import {buildReviewComposition,reviewDoseAllocation} from "./reviewComposition";
 import {fetchHistoricalRecords,type HistoryRecord} from "../brewlog/BrewLogPage";
@@ -36,6 +36,9 @@ export default function RecipeRecommendationReview({user,savedRecipes,savedAvail
  const [localReview,setLocalReview]=useState<{uid:string;rows:HistoryRecord[];data:ReturnType<typeof bindPrivateReviewLinks>}|null>(null);
  const [linkError,setLinkError]=useState("");
  const uid=user?.uid;
+ const [savedScope,setSavedScope]=useState<{uid:string;links:Map<string,ReviewedConditionLink>}|null>(null);
+ const savedLinks=savedScope&&savedScope.uid===uid&&savedAvailable?savedScope.links:undefined;
+ const [scopeError,setScopeError]=useState("");
  useEffect(()=>{
   if(!uid||!user||!historyApi){setHistory(null);return;}
   const ctrl=new AbortController();
@@ -57,16 +60,22 @@ export default function RecipeRecommendationReview({user,savedRecipes,savedAvail
   let components;
   try{components=buildReviewComposition(keyFor(bean),[...(second?[{key:keyFor(second),percent:secondPct}]:[]),...(third?[{key:keyFor(third),percent:thirdPct}]:[])],choices.map(c=>c.key));}catch{return null;}
   const personal=(active?.status==="ready"?active.rows:[]).map(r=>historicalReviewCandidate(r,bound?.links.get(r.historical_brew_id)));
-  const saved=savedRecipes.map(r=>savedRecipeReviewCandidate(r)).filter((r):r is NonNullable<typeof r>=>r!==null);
+  const saved=savedRecipes.map(r=>savedRecipeReviewCandidate(r,savedLinks?.get(r.versions.at(-1)?.id??""))).filter((r):r is NonNullable<typeof r>=>r!==null);
   const query:SearchConditions={components,deviceFamily:device,doseG:Number(dose),ratio:ratio.trim()?Number(ratio):null};
   try{return {...reviewRecipeCandidates(query,[...catalog,...personal,...saved]),query};}catch{return null;}
- },[bean,second,secondPct,third,thirdPct,device,dose,ratio,active,savedRecipes,bound,choices]);
+ },[bean,second,secondPct,third,thirdPct,device,dose,ratio,active,savedRecipes,savedLinks,bound,choices]);
  const [selection,setSelection]=useState<{result:NonNullable<typeof result>;uid:string;reference:TransferReference}|null>(null);
  const [transferError,setTransferError]=useState("");
  const currentSelection=selection&&selection.result===result&&selection.uid===uid?selection.reference:null;
  function selectCandidate(r:NonNullable<typeof result>["ranked"][number]){
   setSelection(null);setTransferError("");if(!result||!uid||!onAnalyze)return;
-  try{const reference=resolveTransferReference({query:result.query,ranked:r,history:active?.status==="ready"?active.rows:[],historyLinks:bound?.links,saved:savedRecipes});setSelection({result,uid,reference});}catch(reason){setTransferError(reason instanceof Error?reason.message:"원본 조건을 확인할 수 없습니다.");}
+  try{const reference=resolveTransferReference({query:result.query,ranked:r,history:active?.status==="ready"?active.rows:[],historyLinks:bound?.links,saved:savedRecipes,savedLinks});setSelection({result,uid,reference});}catch(reason){setTransferError(reason instanceof Error?reason.message:"원본 조건을 확인할 수 없습니다.");}
+ }
+ function linkSaved(id:string){
+  setScopeError("");if(!uid||!savedAvailable||!result)return;
+  try{const recipe=savedRecipes.find(x=>x.versions.at(-1)?.id===id);if(!recipe)throw Error("저장 버전 미확인");const link=userReviewedSavedRecipeLink(recipe,result.query,true);
+   setSavedScope({uid,links:new Map([...(savedLinks??new Map()),[id,link]])});
+  }catch(reason){setScopeError(reason instanceof Error?reason.message:"연결 검토 실패");}
  }
  return <section className="data-panel">
   <div className="panel-heading"><div><p className="eyebrow">BRI / SIMILARITY REVIEW</p><h2>유사 레시피 추천 검토</h2></div><span className="count-pill">정책 초안</span></div>
@@ -92,6 +101,7 @@ export default function RecipeRecommendationReview({user,savedRecipes,savedAvail
    {transferError&&<p role="alert" className="form-error">{transferError}</p>}
    {currentSelection&&onAnalyze&&<RecommendationTransfer key={currentSelection.candidateId} reference={currentSelection} onAnalyze={onAnalyze} onCancel={()=>setSelection(null)}/>}
 
+   {uid&&savedAvailable&&savedRecipes.length>0&&<details className="recipe-detail"><summary>저장 레시피 적용 범위 확인</summary><p>저장 버전에 원두·장비의 구조화된 정보가 없습니다. 해당 레시피가 현재 선택한 원두 구성과 드리퍼 계열에 실제 적용 가능한지 직접 확인한 경우에만 연결하세요. 이번 화면의 참고 추천에만 적용하며 DB, 공식 원두 ID, LOT 또는 원본을 수정하지 않습니다.</p>{savedRecipes.map(recipe=>{const v=recipe.versions.at(-1);return v?<div key={v.id} className="recipe-detail"><strong>{recipe.name} · v{v.versionNo}</strong><p>{v.brewMethod} · 원두 {v.doseG}g / 접촉수 {v.contactWaterG}g · 장비 메모 {v.equipmentNote||"미기록"}</p>{savedLinks?.has(v.id)?<><p>사용자 확인 적용 범위: {savedLinks.get(v.id)?.deviceFamily} · {savedLinks.get(v.id)?.beanScope.kind==="exact"?(savedLinks.get(v.id)?.beanScope as Extract<ReviewedConditionLink["beanScope"],{kind:"exact"}>).components.map(p=>(choices.find(c=>c.key===p.beanKey)?.label??p.beanKey)+" "+p.ratioBp/100+"%").join(" / "):"미확인"}</p><button type="button" onClick={()=>{const links=new Map(savedLinks);links.delete(v.id);setSavedScope({uid,links});}}>적용 범위 연결 해제</button></>:<button type="button" disabled={!!cleverSize} onClick={()=>linkSaved(v.id)}>현재 원두 구성·드리퍼 적용 가능 확인</button>}</div>:null;})}{scopeError&&<p role="alert">{scopeError}</p>}</details>}
    <h3>추가 확인이 필요한 후보</h3><p className="form-guidance">공식 원본의 원두 적용 범위, 저장·개인 기록의 원두/장비 연결을 확인하기 전에는 순위를 확정하지 않습니다.</p>
    <div className="record-list">{result.review.filter(r=>r.candidate.kind!=="public_reference"||(r.candidate.id.startsWith("original:")||r.candidate.id.startsWith("clever:"))&&r.candidate.deviceFamily===device).map(r=><div className="recipe-detail" key={r.candidate.id}><strong>{r.candidate.title}</strong><p>{r.candidate.legacyOverall!=null?"기존 개인 평가 "+r.candidate.legacyOverall.toFixed(1)+"/5 · ":""}{r.match.reasons.map(x=>reasonLabels[x]??x).join(" · ")}</p></div>)}</div>
   </>}
