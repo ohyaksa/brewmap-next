@@ -35,3 +35,14 @@ export async function submitActualResult({auth,uid,base,start,input,fetchImpl=gl
   return receipt;
  });
 }
+
+export async function saveActualResultDraft({auth,uid,start,input}:{auth:Auth;uid:string;start:StartReceipt;input:ActualInput}){
+ const reviewed=reviewActualInput(input);
+ const j=scopedJournal(auth,uid,"result:"+start.receipt.sessionId);
+ await j.withLock(async()=>{
+  const old=await j.store.load() as {submission?:unknown;receipt?:unknown}|null;
+  if(old?.submission||old?.receipt)throw Error("이미 서버 저장 요청이 있습니다. 기존 요청을 복구해야 합니다.");
+  await j.store.save({input,reviewed,recordedAt:new Date().toISOString()});
+ });
+ return reviewed;
+}
