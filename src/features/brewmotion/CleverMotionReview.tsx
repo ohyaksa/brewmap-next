@@ -13,8 +13,12 @@ export default function CleverMotionReview({input}:{input:CleverScenario}){
    const url=new URL(import.meta.env.BASE_URL+"static-scene-renderer.mjs",window.location.href);
    const {StaticSceneRenderer}=await import(/* @vite-ignore */ url.href);
    if(!live||!canvas.current)return;
-   const instance:Renderer=new StaticSceneRenderer({canvas:canvas.current,dripper:"clever",getFrameState:()=>frame.current,getTimerRuntimeProjection:()=>null,onStatus:(e:{status?:string;reason?:string})=>{if(!live)return;if(e.status==="error"||e.status==="stopped"){setError("3D 렌더러 중단: "+(e.reason??"확인 필요"));setReady(false);setPlaying(false);}}});
-   renderer=instance;instance.mount();if(live)setReady(true);
+   const instance:Renderer=new StaticSceneRenderer({canvas:canvas.current,dripper:"clever",getFrameState:()=>frame.current,getTimerRuntimeProjection:()=>null,onStatus:(e:{status?:string;reason?:string;error?:unknown})=>{if(!live)return;if(e.status==="error"||e.status==="stopped"){setError("3D 렌더러 중단: "+(e.error instanceof Error?e.error.message:e.reason??"확인 필요"));setReady(false);setPlaying(false);}}});
+   renderer=instance;instance.mount();
+   // Mount alone is not evidence that a healthy frame was drawn.
+   const el=canvas.current;let attempts=0;
+   const check=()=>{if(!live)return;if(el?.dataset.renderedTime!==undefined){setReady(true);return;}if(++attempts<120)requestAnimationFrame(check);};
+   requestAnimationFrame(check);
   }catch{if(live){setError("이 기기에서 3D 렌더러를 실행하지 못했습니다. 아래 시간과 수량은 계속 확인할 수 있습니다.");setReady(false);}}}
   void mount();return()=>{live=false;renderer?.dispose();};
  },[]);
