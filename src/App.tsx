@@ -8,6 +8,8 @@ import { isPageId, navigationItems, type PageId } from "./lib/navigation";
 import BeansPage from "./features/beans/BeansPage";
 import RecipesPage from "./features/recipes/RecipesPage";
 import BrewMotionPage from "./features/brewmotion/BrewMotionPage";
+import ActualBrewMotionPage from "./features/brewmotion/ActualBrewMotionPage";
+import type {StartReceipt} from "./features/brewmotion/actualBrewRuntime";
 import BrewIQPage from "./features/brewiq/BrewIQPage";
 import type {AnalysisDraft} from "./features/brewiq/analysisDraft";
 import type {MotionPreview} from "./features/brewmotion/planMotionPreview";
@@ -37,11 +39,14 @@ export default function App() {
   const analysisDraft=user&&analysisTransfer?.uid===user.uid?analysisTransfer.draft:null;
   const [motionTransfer,setMotionTransfer]=useState<{uid:string;preview:MotionPreview}|null>(null);
   const motionPreview=user&&motionTransfer?.uid===user.uid?motionTransfer.preview:null;
+  const [actualTransfer,setActualTransfer]=useState<{uid:string;start:StartReceipt}|null>(null);
+  const actualStart=user&&actualTransfer?.uid===user.uid?actualTransfer.start:null;
+  function openActualMotion(start:StartReceipt){if(!user||firebaseAuth?.currentUser?.uid!==user.uid||start.receipt.status!=="COMMITTED")return;setActualTransfer({uid:user.uid,start});setMotionTransfer(null);setPage("brewmotion");setMenuOpen(false);}
 
-  useEffect(()=>{setAnalysisTransfer(previous=>previous?.uid===user?.uid?previous:null);setMotionTransfer(previous=>previous?.uid===user?.uid?previous:null);},[user?.uid]);
+  useEffect(()=>{setAnalysisTransfer(previous=>previous?.uid===user?.uid?previous:null);setMotionTransfer(previous=>previous?.uid===user?.uid?previous:null);setActualTransfer(previous=>previous?.uid===user?.uid?previous:null);},[user?.uid]);
 
   function navigate(value: string) {
-    if (isPageId(value)) {setAnalysisTransfer(null);setMotionTransfer(null);setPage(value);}
+    if (isPageId(value)) {setAnalysisTransfer(null);setMotionTransfer(null);setActualTransfer(null);setPage(value);}
     setMenuOpen(false);
   }
   function analyzeRecipe(draft:AnalysisDraft){
@@ -50,7 +55,7 @@ export default function App() {
   }
   function previewMotion(preview:MotionPreview){
     if(!user||preview.kind!=="LOCAL_PLAN_PREVIEW"||preview.executionEligible!==false)return;
-    setMotionTransfer({uid:user.uid,preview});setPage("brewmotion");setMenuOpen(false);
+    setActualTransfer(null);setMotionTransfer({uid:user.uid,preview});setPage("brewmotion");setMenuOpen(false);
   }
   async function authenticate(mode: "signin" | "signup", event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -115,7 +120,7 @@ export default function App() {
           {user && slice1.error && <p className="form-error" role="alert">{slice1.error}</p>}
         </section>}
         <div className="page-heading"><div><p className="eyebrow">BREWMAP NEXT / {page.toUpperCase()}</p><h1>{current.title}</h1><p className="page-description">{current.description}</p></div><div className="today-chip">MY COFFEE JOURNAL</div></div>
-        {page === "beans" ? <BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /> : page === "recipes" ? <RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} onAnalyze={user?analyzeRecipe:undefined} user={user} /> : page === "brewmotion" ? <BrewMotionPage key={user?.uid??"signed-out"} preview={motionPreview} /> : page === "brewiq" ? <BrewIQPage key={(user?.uid??"signed-out")+":"+(analysisDraft?analysisTransfer?.revision??0:0)} draft={analysisDraft} onPreviewMotion={user?previewMotion:undefined} /> : page === "brewlog" ? <BrewLogPage key={user?.uid ?? "signed-out"} user={user} /> : page === "dashboard" ? <>
+        {page === "beans" ? <BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /> : page === "recipes" ? <RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} onAnalyze={user?analyzeRecipe:undefined} user={user} /> : page === "brewmotion" ? (actualStart?<ActualBrewMotionPage key={actualStart.receipt.sessionId} start={actualStart} onReturn={()=>navigate("brewiq")}/>:<BrewMotionPage key={user?.uid??"signed-out"} preview={motionPreview} />) : page === "brewiq" ? <BrewIQPage key={(user?.uid??"signed-out")+":"+(analysisDraft?analysisTransfer?.revision??0:0)} draft={analysisDraft} onPreviewMotion={user?previewMotion:undefined} onActualMotion={user?openActualMotion:undefined} /> : page === "brewlog" ? <BrewLogPage key={user?.uid ?? "signed-out"} user={user} /> : page === "dashboard" ? <>
           <section className="welcome-panel"><div><p className="eyebrow light">YOUR COFFEE, ORGANIZED</p><h2>좋은 커피 경험을<br />차곡차곡 기록하세요.</h2><p>원두부터 구매, 레시피, 추출 노트까지 하나의 흐름으로 관리합니다.</p></div><div className="cup-art" aria-hidden="true"><div className="cup-steam">～</div><div className="cup">B</div><div className="cup-shadow" /></div></section>
           <section className="summary-grid">
             <article className="summary-card"><span>BEAN MASTER</span><strong>원두 관리</strong><p>원두 기본 정보와 구매 로트를 연결합니다.</p><button onClick={() => navigate("beans")} type="button">원두 관리 열기 ↗</button></article>
