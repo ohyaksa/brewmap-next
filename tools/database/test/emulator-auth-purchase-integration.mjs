@@ -43,6 +43,7 @@ import {createPurchaseReviewWriter} from "../src/purchase-review-writer.mjs";
 import {createPurchaseAuthenticatedIdentity} from "../src/purchase-authenticated-identity.mjs";
 import {createAuthenticatedPurchaseBrewReview} from "../src/purchase-brew-lineage.mjs";
 import {createAuthenticatedPlanLineageReview} from "../src/authenticated-plan-lineage-review.mjs";
+import {createCalculationInputReview} from "../src/calculation-input-review.mjs";
 import {fixture as planFixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
 import {createBrewSessionDraftMapper} from "../../timer-authority/src/brew-session-mapper.mjs";
 test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 catalog, purchases and single/blend lineage",{timeout:300000},async()=>{
@@ -90,6 +91,19 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
   await assert.rejects(planReview(a.idToken).review({...request,selection:blend}),/PLAN_LINEAGE_DOSE_MISMATCH/);
   assert.equal(p.probe.attempts,beforeRejected);
   console.log("PLAN_LINEAGE_REVIEW single=PASS blend=PASS actual_auth=PASS schema=PASS cross_owner=BLOCKED dose_mismatch=BLOCKED writes=0");
+  const received=[];
+  const calcAdapter=kind=>snapshot=>{received.push(snapshot);return {status:"REVIEW_ONLY",executionEligible:false,kind,engine_version:"emulator-fixture-only",owner_actor_id:snapshot.owner_actor_id,input_hash:snapshot.input_hash,input_revision_no:snapshot.input_revision_no,result:{fixture:true}};};
+  const calcReview=token=>createCalculationInputReview({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token),recommendationReview:calcAdapter("recommendation"),predictionReview:calcAdapter("prediction")});
+  const cr=await calcReview(a.idToken).review({...request,selection:twentyBlend},{inputRevisionNo:1});
+  assert.equal(received[0],received[1]);assert.equal(cr.recommendation.input_hash,cr.prediction.input_hash);assert.match(cr.input.input_hash,/^[a-f0-9]{64}$/);
+  assert.equal(cr.input.normalized_input.verified_lineage.blend_snapshot.components[1].purchase_record_id,second.purchaseRecordId);
+  const changed=structuredClone(request);changed.plan.analysis.waterTempC=94;
+  const before=await calcReview(a.idToken).review(request,{inputRevisionNo:1});
+  const after=await calcReview(a.idToken).review(changed,{inputRevisionNo:2});assert.notEqual(before.input.input_hash,after.input.input_hash);
+  await assert.rejects(calcReview(b.idToken).review(request,{inputRevisionNo:1}),/BREW_PURCHASE_OWNER_OR_BEAN_MISMATCH/);
+  assert.equal(p.probe.attempts,beforeRejected);
+  console.log("CALC_INPUT_REVIEW common_hash=PASS immutable_input=PASS revision_change=PASS actual_auth=PASS fixture_adapters=PASS writes=0");
+
   await assert.rejects(brew(b.idToken).review(single),/BREW_PURCHASE_OWNER_OR_BEAN_MISMATCH/);
   await assert.rejects(brew(a.idToken).review({...single,components:[{...single.components[0],beanId:two.bean_id}]}),/BREW_PURCHASE_OWNER_OR_BEAN_MISMATCH/);
   await assert.rejects(purchase("invalid-token").save({requestId:"invalid",vendorProductId:one.vendor_product_id}),/PURCHASE_AUTH_TOKEN_REJECTED/);

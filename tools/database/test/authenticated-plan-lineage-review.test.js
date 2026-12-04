@@ -5,6 +5,7 @@ import {createAuthenticatedPlanLineageReview} from "../src/authenticated-plan-li
 import {createSchemaDefinitionValidator} from "../src/schema-validator.js";
 import {createBrewSessionDraftMapper} from "../../timer-authority/src/brew-session-mapper.mjs";
 import {fixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
+import {createCalculationInputReview,hashNormalizedInput} from "../src/calculation-input-review.mjs";
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC3.json",import.meta.url),"utf8"));
 const validateSession=createSchemaDefinitionValidator(schema,"BrewSession");
 const validateBlend=createSchemaDefinitionValidator(schema,"SessionBlendSnapshot");
@@ -37,4 +38,39 @@ test("rejects cross-owner purchase, dose mismatch, missing device, and non-isola
  const a=input(true);a.selection.totalDoseG=24;await assert.rejects(make().review(a),/PLAN_LINEAGE_DOSE_MISMATCH/);
  const db={...rows};delete db["brewing_devices/"+device];await assert.rejects(make(owner,db).review(input()),/PLAN_LINEAGE_DEVICE_NOT_FOUND/);
  assert.throws(()=>createAuthenticatedPlanLineageReview({mode:"production"}),/PLAN_LINEAGE_REVIEW_DISABLED/);
+});
+
+function calc(actor=owner,{wrong=false,observe=()=>{},db=rows}={}){
+ const tx={async get(c,id){return db[c+"/"+id]??null;}};
+ const port={async runTransaction(work){return work(tx);}};
+ const authenticatedIdentity={async verifiedUid(){return "synthetic-uid";},async resolveInTransaction(t,uid){assert.equal(t,tx);assert.equal(uid,"synthetic-uid");return {actorId:actor,bindingVerified:true,lifecycleStatus:"ACTIVE"};}};
+ function output(kind,snapshot){
+  observe(snapshot);
+  return {status:"REVIEW_ONLY",executionEligible:false,kind,engine_version:"fixture-only",owner_actor_id:snapshot.owner_actor_id,input_revision_no:snapshot.input_revision_no,input_hash:wrong&&kind==="prediction"?"0".repeat(64):snapshot.input_hash,result:{fixture:true}};
+ }
+ return createCalculationInputReview({mode:"isolated_test",port,authenticatedIdentity,recommendationReview:s=>output("recommendation",s),predictionReview:s=>output("prediction",s)});
+}
+test("both review adapters receive the identical frozen normalized input and matching SHA-256",async()=>{
+ const seen=[];const r=await calc(owner,{observe:s=>seen.push(s)}).review(input(true),{inputRevisionNo:1});
+ assert.equal(seen.length,2);assert.equal(seen[0],seen[1]);assert.ok(Object.isFrozen(r.input.normalized_input.pour_events[0].water));
+ assert.match(r.input.input_hash,/^[a-f0-9]{64}$/);assert.equal(r.input.input_hash,hashNormalizedInput(r.input.normalized_input));
+ assert.equal(r.recommendation.input_hash,r.prediction.input_hash);assert.equal(r.input.normalized_input.verified_lineage.blend_snapshot.components[0].purchase_record_id,"purchase-a");
+ assert.equal(r.input.normalized_input.parameters.bypass_water.effective.value,null);assert.equal(r.executionEligible,false);
+ assert.ok(!Object.hasOwn(r.input,"request_id"));assert.ok(!Object.hasOwn(r.input,"calculation_input_snapshot_id"));
+});
+test("hash ignores object key order but binds temperature, purchase lineage, unknown versus zero, and phase order",async()=>{
+ const a=await calc().review(input(),{inputRevisionNo:1});
+ const f=input();f.plan.analysis.waterTempC=94;
+ const b=await calc().review(f,{inputRevisionNo:2});assert.notEqual(a.input.input_hash,b.input.input_hash);
+ const c=input();c.plan.analysis.bypassWaterG=0;assert.notEqual(a.input.input_hash,(await calc().review(c,{inputRevisionNo:2})).input.input_hash);
+ const d=input();delete d.selection.components[0].purchaseRecordId;assert.notEqual(a.input.input_hash,(await calc().review(d,{inputRevisionNo:2})).input.input_hash);
+ const reversed=Object.fromEntries(Object.entries(a.input.normalized_input).reverse());assert.equal(hashNormalizedInput(reversed),a.input.input_hash);
+ assert.notEqual(hashNormalizedInput({...reversed,pour_events:[...reversed.pour_events].reverse()}),a.input.input_hash);
+ const same=await calc().review(input(),{inputRevisionNo:2});assert.equal(same.input.input_hash,a.input.input_hash);assert.equal(same.input.input_revision_no,2);
+});
+test("stale adapter result and unauthorized purchase are blocked before result publication",async()=>{
+ await assert.rejects(calc(owner,{wrong:true}).review(input(),{inputRevisionNo:1}),/CALC_OUTPUT_INPUT_MISMATCH/);
+ let calls=0;await assert.rejects(calc("actor-b",{observe:()=>calls++}).review(input(),{inputRevisionNo:1}),/BREW_PURCHASE_OWNER_OR_BEAN_MISMATCH/);assert.equal(calls,0);
+ await assert.rejects(calc().review(input(),{inputRevisionNo:0}),/CALC_INPUT_REVISION_INVALID/);
+ assert.throws(()=>createCalculationInputReview({mode:"production"}),/CALC_REVIEW_DISABLED/);
 });
