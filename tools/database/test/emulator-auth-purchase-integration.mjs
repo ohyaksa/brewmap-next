@@ -26,11 +26,11 @@ import {mapEquipmentRc3,EQUIPMENT_ID_FIELDS} from "../src/equipment-catalog-rc3.
 import {createEquipmentReviewWriter} from "../src/equipment-review-writer.mjs";
 input.conversionSpec=load(dir+"grinderConversionSpec.json");
 const expected=mapUnifiedCatalogRc3(input,validate),eq=mapEquipmentRc3(input,validate);
-const fields={...IDS,...EQUIPMENT_ID_FIELDS,staging_receipts:"receipt_id",actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id",identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"};
+const fields={brewiq_calculation_requests:"request_id",brewiq_calculation_input_snapshots:"calculation_input_snapshot_id",brewiq_calculation_runs:"calculation_run_id",...IDS,...EQUIPMENT_ID_FIELDS,staging_receipts:"receipt_id",actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id",identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"};
 function make(){
  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
  const probe=createCommitProbe();
- const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,runId:"equip_"+randomUUID(),stagedReview:true,equipmentReview:true,purchaseReview:true,identityReview:true,fetchImpl:probe.fetch});
+ const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,runId:"equip_"+randomUUID(),stagedReview:true,equipmentReview:true,purchaseReview:true,identityReview:true,calculationReview:true,fetchImpl:probe.fetch});
  return {port,probe,get commits(){return probe.commits;}};
 }
 const eqWriter=p=>createEquipmentReviewWriter({mode:"isolated_test",port:p.port,input,validateItem:validate});
@@ -44,6 +44,8 @@ import {createPurchaseAuthenticatedIdentity} from "../src/purchase-authenticated
 import {createAuthenticatedPurchaseBrewReview} from "../src/purchase-brew-lineage.mjs";
 import {createAuthenticatedPlanLineageReview} from "../src/authenticated-plan-lineage-review.mjs";
 import {createCalculationInputReview} from "../src/calculation-input-review.mjs";
+import {createCalculationAdmissionWriter} from "../src/calculation-admission-writer.mjs";
+import {createSchemaDefinitionValidator} from "../src/schema-validator.js";
 import {fixture as planFixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
 import {createBrewSessionDraftMapper} from "../../timer-authority/src/brew-session-mapper.mjs";
 test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 catalog, purchases and single/blend lineage",{timeout:300000},async()=>{
@@ -120,5 +122,20 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
   const final=await p.port.listCollections();assert.deepEqual(pick(final,expected.collections),expected.collections);assert.deepEqual(pick(final,eq.collections),eq.collections);
   assert.equal(final.purchase_records.length,3);assert.equal(final.coffee_lots.length,1);assert.equal((await catalog(p).inspect()).status,"COMPLETE_REVIEW_ONLY");
   console.log("AUTH_PURCHASE_INTEGRATION catalog=880 equipment=31 purchase=3 lot=1 single=PASS blend=PASS cross_owner=BLOCKED inactive=BLOCKED invalid_token=BLOCKED rejected_commit=0");
+  const rc4=load("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json"),crq="brewiq_calculation_requests",cin="brewiq_calculation_input_snapshots";
+  const cv={[crq]:createSchemaDefinitionValidator(rc4,"BrewIQCalculationRequest"),[cin]:createSchemaDefinitionValidator(rc4,"BrewIQCalculationInputSnapshot")};
+  const admission=token=>createCalculationAdmissionWriter({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token),validateItem:(c,r)=>cv[c](r).valid,now:()=>new Date("2026-12-04T00:00:00Z")});
+  const commitsBefore=p.commits;
+  const admitted=await admission(a.idToken).admit(request,{operationId:"calculation-first"});
+  assert.equal(admitted.input.input_revision_no,1);assert.equal(p.commits,commitsBefore+1);
+  assert.equal((await admission(a.idToken).admit(request,{operationId:"calculation-first"})).replay,true);assert.equal(p.commits,commitsBefore+1);
+  const revisionRequest=structuredClone(request);revisionRequest.plan.analysis.waterTempC=94;
+  const rev=await admission(a.idToken).admit(revisionRequest,{operationId:"calculation-next",previousRequestId:admitted.request.request_id});
+  assert.equal(rev.input.input_revision_no,2);assert.notEqual(rev.input.input_hash,admitted.input.input_hash);
+  await assert.rejects(admission(b.idToken).admit(revisionRequest,{operationId:"foreign",previousRequestId:admitted.request.request_id}),/CALC_ADMISSION_PREVIOUS_FORBIDDEN/);
+  assert.equal(p.commits,commitsBefore+2);
+  const calcRows=await p.port.listCollections();assert.equal(calcRows[crq].length,2);assert.equal(calcRows[cin].length,2);assert.equal(calcRows.brewiq_calculation_runs.length,0);
+  console.log("CALC_ADMISSION request_input_atomic=PASS replay=PASS revision=PASS cross_owner=BLOCKED commits=2");
+
  }finally{try{await cleanup(p);}finally{for(const a of accounts)await fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:delete?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken:a.idToken})}).catch(()=>{});}}
 });

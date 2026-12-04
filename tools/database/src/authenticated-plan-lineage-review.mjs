@@ -14,6 +14,16 @@ export function createAuthenticatedPlanLineageReview({mode,port,authenticatedIde
   return port.runTransaction(async tx=>{
    const actor=await authenticatedIdentity.resolveInTransaction(tx,uid);
    need(actor.bindingVerified===true&&actor.lifecycleStatus==="ACTIVE","PLAN_LINEAGE_ACTOR_UNVERIFIED");
+   return reviewPlanLineageInTransaction({tx,actor,input});
+  });
+ }});
+}
+
+// Internal trusted read path; caller resolves the actor in this same transaction.
+export async function reviewPlanLineageInTransaction({tx,actor,input}){
+ need(actor?.bindingVerified===true&&actor.lifecycleStatus==="ACTIVE","PLAN_LINEAGE_ACTOR_UNVERIFIED");
+ need(exact(input,["confirmation","stageOrigin","plan","deviceId","selection"]),"PLAN_LINEAGE_REQUEST_INVALID");
+ need(input.plan?.analysis?.doseG===input.selection?.totalDoseG,"PLAN_LINEAGE_DOSE_MISMATCH");
    const lineage=await resolvePurchaseBrewLineageInTransaction({tx,ownerActorId:actor.actorId,selection:input.selection});
    const firstBean=lineage.brew_type==="single"?lineage.bean_id:lineage.blend_snapshot.components[0].bean_id;
    const mapped=reviewManualPourSnapshot({mode:"isolated_review",confirmation:input.confirmation,stageOrigin:input.stageOrigin,plan:input.plan,deviceId:input.deviceId,selectedBeanId:firstBean});
@@ -32,6 +42,4 @@ export function createAuthenticatedPlanLineageReview({mode,port,authenticatedIde
    if(lineage.brew_type==="single"&&(lineage.purchase_record_id!==null||lineage.coffee_lot_id!==null))missing.push("single_purchase_lot_physical_mapping");
    if(device.status!=="active")missing.push("device_activation");
    return freeze({status:"REVIEW_ONLY",executionEligible:false,mappingId:mapped.mappingId,ownerActorId:actor.actorId,deviceStatus:device.status??null,verifiedLineage:lineage,unallocatedTimeS:mapped.unallocatedTimeS,missing,candidateSessionDraft:{brew_type:lineage.brew_type,device_id:input.deviceId,plan_snapshot:snapshot}});
-  });
- }});
 }

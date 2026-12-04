@@ -11,7 +11,7 @@ const copy=x=>cloneJsonValue(x,"calculation input review");
 export function hashNormalizedInput(normalizedInput){
  return hash({canonicalization_version:INPUT_CANONICALIZATION_VERSION,normalized_input:normalizedInput});
 }
-function buildInput(lineage,revision){
+export function buildInput(lineage,revision){
  need(lineage?.status==="REVIEW_ONLY"&&lineage.executionEligible===false&&id(lineage.ownerActorId),"CALC_LINEAGE_UNVERIFIED");
  const d=lineage.candidateSessionDraft,s=d.plan_snapshot;
  // Include all confirmed values, stage timing, verified purchase/lot lineage
