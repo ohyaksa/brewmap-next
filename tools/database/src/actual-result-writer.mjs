@@ -4,7 +4,7 @@ import {createHash} from "node:crypto";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {validateNewRecordRc3} from "./bm-sdb-rc3-business-validator.mjs";
 import {createFirestoreRestTimerPersistence} from "../../timer-authority/src/firestore-rest-timer-persistence.mjs";
-const PROJECT="brewmap-next",prefix="projects/"+PROJECT+"/databases/(default)/documents/";
+const PROJECT="brewmap-next",DEMO="demo-brewmap-next";
 const need=(ok,c)=>{if(!ok)throw Error(c);};
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const hash=x=>createHash("sha256").update(canonicalJson(x),"utf8").digest("hex");
@@ -53,8 +53,8 @@ export function compareActualToPrediction(a,p){
   return {key,unit,actual,predicted,difference:actual!==null&&predicted!==null?actual-predicted:null};
  });
 }
-export function createActualResultWriter({client,projectId,enabled=false,approval,getAuthenticatedUid,resolveOwnerActorInTransaction,validateDefinition,now=()=>Date.now()}={}){
- need(enabled===true&&projectId===PROJECT&&approval?.projectId===PROJECT&&approval.rootMappingReviewed===true&&approval.iamReviewed===true&&approval.rulesReviewed===true&&approval.recoveryReviewed===true,"RESULT_WRITER_DISABLED");
+function buildActualResultWriter({client,projectId,pathFor,getAuthenticatedUid,resolveOwnerActorInTransaction,validateDefinition,now=()=>Date.now()}){
+ const prefix="projects/"+projectId+"/databases/(default)/documents/";
  need(typeof client?.runTransaction==="function"&&typeof getAuthenticatedUid==="function"&&typeof resolveOwnerActorInTransaction==="function"&&typeof validateDefinition==="function"&&typeof now==="function","RESULT_WRITER_DEPENDENCY_REQUIRED");
  const timer=createFirestoreRestTimerPersistence({client,projectId,getAuthenticatedUid,resolveOwnerActorInTransaction,now});
  return Object.freeze({async save({sessionId,inputHash,input}={}){
@@ -71,10 +71,10 @@ export function createActualResultWriter({client,projectId,enabled=false,approva
     const d=await tx.getDocument({documentPath:path});if(d===null)return null;
     need(d.name===prefix+path,"RESULT_DOCUMENT_MISMATCH");return fields(d.fields,decode);
    }
-   const p=await get("prediction_snapshots/"+ref.prediction_snapshot_id);
+   const p=await get(pathFor("prediction_snapshots",ref.prediction_snapshot_id));
    need(p&&p.owner_actor_id===owner&&p.prediction_status==="uncalibrated_research"&&["request_id","calculation_input_snapshot_id","input_revision_no","input_hash","calculation_run_id","recommendation_snapshot_id","prediction_snapshot_id"].every(k=>ref[k]!==undefined&&p[k]===ref[k])&&validateDefinition("PredictionSnapshot",p),"RESULT_PREDICTION_UNVERIFIED");
    const key=hash({owner,sessionId}),measurementId="BM-MEAS-"+key,evaluationId="BM-EVAL-"+key;
-   const mp="extraction_measurements/"+measurementId,ep="tasting_evaluations/"+evaluationId;
+   const mp=pathFor("extraction_measurements",measurementId),ep=pathFor("tasting_evaluations",evaluationId);
    const m0=await get(mp),e0=await get(ep),createdAt=m0?.created_at??new Date(now()).toISOString();
    const hasEvaluation=Object.values(a.scores).some(x=>x!==null)||a.memo!=="";
    const m=(value,unit,method,basis)=>({value,unit,status:value===null?"not_measured":"measured",method:value===null?"unknown":method,basis});
@@ -94,4 +94,25 @@ export function createActualResultWriter({client,projectId,enabled=false,approva
   });
   return run.result;
  }});
+}
+
+export function createActualResultWriter({projectId,enabled=false,approval,...deps}={}){
+ need(enabled===true&&projectId===PROJECT&&approval?.projectId===PROJECT&&approval.rootMappingReviewed===true&&approval.iamReviewed===true&&approval.rulesReviewed===true&&approval.recoveryReviewed===true,"RESULT_WRITER_DISABLED");
+ return buildActualResultWriter({...deps,projectId,pathFor:(collection,key)=>collection+"/"+key});
+}
+// CI-only adapter: the actual isolated context has a loopback-pinned client;
+// result documents remain in its existing disposable catalog namespace.
+export function createIsolatedActualResultWriter({mode,projectId,context,...deps}={}){
+ need(mode==="isolated_test"&&projectId===DEMO&&context?.resultReview===true&&typeof context?.documentPath==="function","RESULT_EMULATOR_DISABLED");
+ const allowed=["prediction_snapshots","extraction_measurements","tasting_evaluations"];
+ let namespace=null;
+ function pathFor(collection,key){
+  need(allowed.includes(collection)&&id(key),"RESULT_EMULATOR_PATH_INVALID");
+  const path=context.documentPath(collection,key),parts=path.split("/");
+  need(parts.length===4&&parts[0]==="catalog_emulator_runs"&&/^[-A-Za-z0-9_]{1,200}$/.test(parts[1])&&parts[2]===collection&&parts[3]===key,"RESULT_EMULATOR_PATH_INVALID");
+  if(namespace===null)namespace=parts[1];
+  need(namespace===parts[1],"RESULT_EMULATOR_SCOPE_CHANGED");
+  return path;
+ }
+ return buildActualResultWriter({...deps,projectId,client:context.client,pathFor});
 }
