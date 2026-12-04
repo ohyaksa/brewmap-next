@@ -5,7 +5,8 @@ import {beanSearchKey} from "./preferredVendorBeans";
 import {ACTIVE_DRIPPER_RECIPE_CANDIDATES} from "./beanDripperRecipeCombinations";
 import type {HistoryRecord,RecordedValue} from "../brewlog/BrewLogPage";
 import type {RecipeView} from "../slice1/slice1Types";
-import type {SearchCandidate,BeanScope} from "./recipeSimilarity";
+import type {SearchCandidate,BeanScope,SearchConditions} from "./recipeSimilarity";
+import {normalizeAnalysisMethod} from "../brewiq/analysisDraft";
 const positive=(x:unknown):x is number=>typeof x==="number"&&Number.isFinite(x)&&x>0;
 const positiveOrNull=(x:unknown)=>positive(x)?x:null;
 const readMass=(x:RecordedValue|undefined)=>x?.unit==="g"&&positive(x.value)&&["recorded","reported_measured","reported_actual","reported_execution"].includes(x.value_origin)?x.value:null;
@@ -37,8 +38,18 @@ export function historicalReviewCandidate(r:HistoryRecord,link?:ReviewedConditio
 }
 export function savedRecipeReviewCandidate(recipe:RecipeView,link?:ReviewedConditionLink):SearchCandidate|null{
  const v=recipe.versions.at(-1);if(!v)return null;
- if(link&&link.recordId!==v.id)throw Error("VERSION_LINK_MISMATCH");
+ if(link&&(link.recordId!==v.id||normalizeAnalysisMethod(v.brewMethod)!=="POUR_OVER"||!["hario","bluebottle","kalita"].includes(link.deviceFamily)))throw Error("VERSION_LINK_MISMATCH");
  const parse=(s:string)=>/^\d+(?:\.\d+)?$/.test(s.trim())?positiveOrNull(Number(s)):null;
  const dose=parse(v.doseG),water=parse(v.contactWaterG);
  return {id:"saved:"+v.id,title:recipe.name+" · v"+v.versionNo,kind:"saved_recipe",beanScope:link?.beanScope??{kind:"unknown"},deviceFamily:link?.deviceFamily??null,doseG:dose,ratio:dose!==null&&water!==null?water/dose:null,compatibility:link?.compatibility??"unknown",legacyOverall:null};
+}
+
+// Explicit user applicability review, not a canonical BeanMaster or LOT mapping.
+// Never infer a saved recipe's original bean or equipment from free text.
+export function userReviewedSavedRecipeLink(recipe:RecipeView,query:SearchConditions,confirmed:boolean):ReviewedConditionLink{
+ const v=recipe.versions.at(-1);
+ if(!confirmed||!v||normalizeAnalysisMethod(v.brewMethod)!=="POUR_OVER"||!["hario","bluebottle","kalita"].includes(query.deviceFamily))throw Error("저장 레시피의 적용 범위를 확인해 주세요.");
+ const parts=query.components;
+ if(parts.length<1||parts.length>3||new Set(parts.map(x=>x.beanKey)).size!==parts.length||parts.some(x=>!x.beanKey.trim()||!Number.isInteger(x.ratioBp)||x.ratioBp<=0)||parts.reduce((s,x)=>s+x.ratioBp,0)!==10000)throw Error("원두 구성이 올바르지 않습니다.");
+ return Object.freeze({recordId:v.id,beanScope:Object.freeze({kind:"exact" as const,components:Object.freeze(parts.map(x=>Object.freeze({...x})))}),deviceFamily:query.deviceFamily,compatibility:"family_reference" as const});
 }
