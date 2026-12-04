@@ -1,3 +1,4 @@
+import {createCommitProbe} from "./commit-probe.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync,writeFileSync,mkdtempSync,rmSync} from "node:fs";
@@ -27,8 +28,8 @@ const pkg=mapVendorCatalogRc3(input);
 const fields={...IDS,brewing_devices:"device_id",actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id"};
 test("purchase Emulator: repurchase, optional facts, private lot/roast, replay, owner and reference isolation",{timeout:180000},async()=>{
  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
- let commits=0;
- const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,runId:"purchase_"+randomUUID(),purchaseReview:true,fetchImpl:async(url,init)=>{if(String(url).endsWith(":commit"))commits++;return fetch(url,init);}});
+ const probe=createCommitProbe();
+ const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,runId:"purchase_"+randomUUID(),purchaseReview:true,fetchImpl:probe.fetch});
  const w=(actorId="test_actor_a",status="ACTIVE")=>createPurchaseReviewWriter({mode:"isolated_test",port,validateItem:validate,resolveTrustedActor:async()=>({actorId,lifecycleStatus:status,bindingVerified:true}),now:()=>new Date("2026-12-04T00:00:00Z")});
  try{
   for(const a of ["test_actor_a","test_actor_b"])await port.seedFixture("actors",a,{actor_id:a,actor_type:"person",display_name:"Synthetic test",status:"active",created_at:"2026-12-04T00:00:00Z"});
@@ -37,10 +38,11 @@ test("purchase Emulator: repurchase, optional facts, private lot/roast, replay, 
   assert.equal((await cw.writeIsolatedTest()).createCount,190);const before=await port.listCollections();
   const product=pkg.collections.vendor_products.find(r=>r.bean_id!==null),unknown=pkg.collections.vendor_products.find(r=>r.bean_id===null);
   const a=w(),b=w("test_actor_b"),request={requestId:"first",vendorProductId:product.vendor_product_id,beanId:product.bean_id,purchaseDate:"2026-12-04",weightG:200,price:12000,currency:"KRW",newLot:{lotCode:"SYNTHETIC-LOT-A"},newRoast:{roasterName:"Synthetic roaster",roastDate:"2026-12-01",roastLevel:"medium"}};
-  const first=await a.save(request);assert.equal(first.createdCount,3);assert.equal(commits,2);
+  const first=await a.save(request);assert.equal(first.createdCount,3);assert.equal(probe.commits,2);
   const r=await a.get(first.purchaseRecordId);assert.equal(r.bean_id,product.bean_id);assert.ok(r.coffee_lot_id&&r.roast_batch_id);
   assert.deepEqual(await b.get(first.purchaseRecordId),null);
-  assert.equal((await a.save(request)).createdCount,0);assert.equal(commits,2);
+  const beforeReplay=probe.attempts;
+  assert.equal((await a.save(request)).createdCount,0);assert.equal(probe.commits,2);assert.equal(probe.attempts,beforeReplay);
   await assert.rejects(a.save({...request,price:15000}),/PURCHASE_REQUEST_CONFLICT/);
   await assert.rejects(b.save({requestId:"foreign",vendorProductId:product.vendor_product_id,lotId:r.coffee_lot_id}),/PURCHASE_LOT_FORBIDDEN/);
   await assert.rejects(b.save({requestId:"foreign-roast",vendorProductId:product.vendor_product_id,roastBatchId:r.roast_batch_id}),/PURCHASE_ROAST_FORBIDDEN/);
@@ -48,7 +50,7 @@ test("purchase Emulator: repurchase, optional facts, private lot/roast, replay, 
   await assert.rejects(a.save({requestId:"currency",vendorProductId:product.vendor_product_id,price:100}),/PURCHASE_CURRENCY_REQUIRED/);
   await assert.rejects(w("test_actor_a","SUSPENDED").save(request),/PURCHASE_ACTOR_UNVERIFIED/);
   await assert.rejects(a.save({...request,requestId:"invalid-roast",newRoast:{...request.newRoast,roastDate:"2026-12-05"}}),/PURCHASE_ROAST_AFTER_PURCHASE/);
-  assert.equal(commits,2);
+  assert.equal(probe.commits,2);assert.equal(probe.attempts,beforeReplay);
   const second=await a.save({requestId:"second",vendorProductId:product.vendor_product_id,lotId:r.coffee_lot_id,roastBatchId:r.roast_batch_id});assert.equal(second.createdCount,1);assert.notEqual(second.purchaseRecordId,first.purchaseRecordId);
   const third=await a.save({requestId:"unknown",vendorProductId:unknown.vendor_product_id});assert.equal(third.createdCount,1);
   const u=await a.get(third.purchaseRecordId);assert.equal(u.bean_id,null);assert.equal(u.coffee_lot_id,null);assert.equal(u.roast_batch_id,null);assert.equal(u.purchase_date,null);assert.equal(u.purchased_weight_g.effective.value,null);

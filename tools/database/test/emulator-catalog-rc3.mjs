@@ -1,3 +1,4 @@
+import {createCommitProbe} from "./commit-probe.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,createHash} from "node:crypto";
@@ -26,9 +27,9 @@ const allFields={...IDS,brewing_devices:"device_id"};
 const projectId="demo-brewmap-next";
 const origin=()=>{assert.ok(process.env.FIRESTORE_EMULATOR_HOST,"Emulator required");return "http://"+process.env.FIRESTORE_EMULATOR_HOST;};
 function make(){
- const runId="catalog_"+randomUUID(),emulatorOrigin=origin();let commits=0;
- const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId,emulatorOrigin,runId,fetchImpl:async(url,init)=>{if(String(url).endsWith(":commit"))commits++;return fetch(url,init);}});
- return {port,runId,get commits(){return commits;}};
+ const runId="catalog_"+randomUUID(),emulatorOrigin=origin();const probe=createCommitProbe();
+ const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId,emulatorOrigin,runId,fetchImpl:probe.fetch});
+ return {port,runId,probe,get commits(){return probe.commits;}};
 }
 const writer=(p,build=buildPackage)=>createCatalogReviewWriter({mode:"isolated_test",port:p.port,validateItem,buildPackage:build});
 async function seed(p){
@@ -43,10 +44,11 @@ test("catalog Emulator: preview, atomic 190-document create, actual query, idemp
  const a=make(),b=make();
  try{
   await seed(a);await seed(b);
-  const pre=await writer(a).preview();assert.equal(pre.wouldCreateCount,190);assert.equal(a.commits,0);assert.equal(counts(candidateRows(await a.port.listCollections())),0);
+  const pre=await writer(a).preview();assert.equal(pre.wouldCreateCount,190);assert.equal(a.commits,0);assert.equal(a.probe.attempts,0);assert.equal(counts(candidateRows(await a.port.listCollections())),0);
   const first=await writer(a).writeIsolatedTest();assert.equal(first.createCount,190);assert.equal(a.commits,1);
   const actual=candidateRows(await a.port.listCollections());assert.equal(counts(actual),190);assert.deepEqual(actual,expectRows);
-  const replay=await writer(a).writeIsolatedTest();assert.equal(replay.createCount,0);assert.equal(replay.reusedCount,190);assert.equal(a.commits,1);
+  const beforeReplay=a.probe.attempts;
+  const replay=await writer(a).writeIsolatedTest();assert.equal(replay.createCount,0);assert.equal(replay.reusedCount,190);assert.equal(a.commits,1);assert.equal(a.probe.attempts,beforeReplay);
   const backup=JSON.parse(JSON.stringify({contract:expected.contract,collections:actual,sha256:hash(actual)}));
   assert.equal(hash(backup.collections),backup.sha256);
   // This is a catalog-only restore into a fresh namespace, from actual queried rows,
@@ -58,10 +60,11 @@ test("catalog Emulator: preview, atomic 190-document create, actual query, idemp
    return {...expected,collections:snapshot.collections};
   }
   const altered=structuredClone(backup);altered.collections.vendors[0].vendor_name="modified";
-  assert.throws(()=>restorePackage(altered),/BACKUP_HASH_MISMATCH/);assert.equal(b.commits,0);
+  assert.throws(()=>restorePackage(altered),/BACKUP_HASH_MISMATCH/);assert.equal(b.commits,0);assert.equal(b.probe.attempts,0);
   const restored=await writer(b,()=>restorePackage(backup)).writeIsolatedTest();assert.equal(restored.createCount,190);assert.equal(b.commits,1);
   const restoredRows=candidateRows(await b.port.listCollections());assert.deepEqual(restoredRows,actual);assert.equal(hash(restoredRows),backup.sha256);
-  assert.equal((await writer(b,()=>restorePackage(backup)).writeIsolatedTest()).createCount,0);assert.equal(b.commits,1);
+  const beforeRestoreReplay=b.probe.attempts;
+  assert.equal((await writer(b,()=>restorePackage(backup)).writeIsolatedTest()).createCount,0);assert.equal(b.commits,1);assert.equal(b.probe.attempts,beforeRestoreReplay);
   assert.equal(hash(candidateRows(await a.port.listCollections())),backup.sha256);
   // Existing Emulator deny-by-default Rules must prevent direct unauthenticated access.
   const path=origin()+"/v1/projects/"+projectId+"/databases/(default)/documents/catalog_emulator_runs/"+a.runId+"/vendors/"+expected.collections.vendors[0].vendor_id;
@@ -80,12 +83,12 @@ test("catalog Emulator: conflicting existing data and missing device abort witho
   await p.port.seedFixture("recipe_versions",v.recipe_version_id,conflict);
   const before=await p.port.listCollections();
   await assert.rejects(writer(p).writeIsolatedTest(),/CATALOG_EXISTING_CONFLICT/);
-  assert.equal(p.commits,0);assert.deepEqual(await p.port.listCollections(),before);
+  assert.equal(p.commits,0);assert.equal(p.probe.attempts,0);assert.deepEqual(await p.port.listCollections(),before);
   await p.port.removeFixture("recipe_versions",v.recipe_version_id);
   await p.port.removeFixture("brewing_devices","DEV-CLEVER-DRIPPER-S");
   const missing=await p.port.listCollections();
   await assert.rejects(writer(p).writeIsolatedTest(),/CATALOG_REFERENCE_MISSING/);
-  assert.equal(p.commits,0);assert.deepEqual(await p.port.listCollections(),missing);
+  assert.equal(p.commits,0);assert.equal(p.probe.attempts,0);assert.deepEqual(await p.port.listCollections(),missing);
   console.log("CATALOG_EMULATOR conflict_commit=0 missing_reference_commit=0");
  }finally{await cleanup(p);}
 });

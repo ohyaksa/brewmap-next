@@ -1,3 +1,4 @@
+import {createCommitProbe} from "./commit-probe.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync,writeFileSync,mkdtempSync,rmSync} from "node:fs";
@@ -28,9 +29,9 @@ const expected=mapUnifiedCatalogRc3(input,validate),eq=mapEquipmentRc3(input,val
 const fields={...IDS,...EQUIPMENT_ID_FIELDS,staging_receipts:"receipt_id",actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id",identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"};
 function make(){
  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
- let commits=0;
- const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,runId:"equip_"+randomUUID(),stagedReview:true,equipmentReview:true,purchaseReview:true,identityReview:true,fetchImpl:async(url,init)=>{if(String(url).endsWith(":commit"))commits++;return fetch(url,init);}});
- return {port,get commits(){return commits;}};
+ const probe=createCommitProbe();
+ const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,runId:"equip_"+randomUUID(),stagedReview:true,equipmentReview:true,purchaseReview:true,identityReview:true,fetchImpl:probe.fetch});
+ return {port,probe,get commits(){return probe.commits;}};
 }
 const eqWriter=p=>createEquipmentReviewWriter({mode:"isolated_test",port:p.port,input,validateItem:validate});
 const catalog=p=>createUnifiedCatalogStagingWriter({mode:"isolated_test",port:p.port,input,validateItem:validate,equipmentReview:true});
@@ -63,7 +64,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
   const first=await wa.save({requestId:"auth-one",vendorProductId:one.vendor_product_id,newLot:{lotCode:"TEST-A"},weightG:200});
   const second=await wa.save({requestId:"auth-two",vendorProductId:two.vendor_product_id,weightG:200});
   const third=await wb.save({requestId:"auth-one",vendorProductId:one.vendor_product_id});
-  assert.equal(p.commits,9);assert.notEqual(first.purchaseRecordId,third.purchaseRecordId);
+  assert.equal(p.commits,9);const beforeRejected=p.probe.attempts;assert.notEqual(first.purchaseRecordId,third.purchaseRecordId);
   const pr=await wa.get(first.purchaseRecordId);assert.equal(pr.purchaser_actor_id,a.actor);assert.equal(await wb.get(first.purchaseRecordId),null);
   const single={brewType:"single",totalDoseG:20,components:[{componentId:"c1",beanId:one.bean_id,purchaseRecordId:first.purchaseRecordId,ratioBp:10000,doseG:20}]};
   const s=await brew(a.idToken).review(single);assert.equal(s.purchase_record_id,first.purchaseRecordId);assert.equal(s.coffee_lot_id,pr.coffee_lot_id);assert.equal(s.executionEligible,false);
@@ -81,7 +82,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
   await p.port.seedFixture("user_accounts",b.owner,{...other,actor_id:a.actor});
   await assert.rejects(wa.save({requestId:"duplicate-binding",vendorProductId:one.vendor_product_id}),/USER_ACCOUNT_ACTOR_BINDING_NOT_UNIQUE/);
   await p.port.seedFixture("user_accounts",b.owner,other);
-  assert.equal(p.commits,9);
+  assert.equal(p.commits,9);assert.equal(p.probe.attempts,beforeRejected);
   const final=await p.port.listCollections();assert.deepEqual(pick(final,expected.collections),expected.collections);assert.deepEqual(pick(final,eq.collections),eq.collections);
   assert.equal(final.purchase_records.length,3);assert.equal(final.coffee_lots.length,1);assert.equal((await catalog(p).inspect()).status,"COMPLETE_REVIEW_ONLY");
   console.log("AUTH_PURCHASE_INTEGRATION catalog=880 equipment=31 purchase=3 lot=1 single=PASS blend=PASS cross_owner=BLOCKED inactive=BLOCKED invalid_token=BLOCKED rejected_commit=0");

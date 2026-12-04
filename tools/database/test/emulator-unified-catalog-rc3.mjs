@@ -1,3 +1,4 @@
+import {createCommitProbe} from "./commit-probe.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync,writeFileSync,mkdtempSync,rmSync} from "node:fs";
@@ -26,13 +27,9 @@ const hash=x=>createHash("sha256").update(JSON.stringify(canonical(x))).digest("
 const fields={...IDS,brewing_devices:"device_id",staging_receipts:"receipt_id"};
 function make(){
  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
- const runId="unified_"+randomUUID(),emulatorOrigin="http://"+process.env.FIRESTORE_EMULATOR_HOST;let commits=0,loseAt=0;
- const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin,runId,stagedReview:true,fetchImpl:async(url,init)=>{
-  const commit=String(url).endsWith(":commit");if(commit)commits++;
-  const response=await fetch(url,init);
-  if(commit&&commits===loseAt&&response.ok){loseAt=0;throw Error("SIMULATED_LOST_COMMIT_RESPONSE");}return response;
- }});
- return {port,get commits(){return commits;},loseResponseAt:n=>{loseAt=n;}};
+ const runId="unified_"+randomUUID(),emulatorOrigin="http://"+process.env.FIRESTORE_EMULATOR_HOST;const probe=createCommitProbe();
+ const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin,runId,stagedReview:true,fetchImpl:probe.fetch});
+ return {port,probe,get commits(){return probe.commits;},loseResponseAt:n=>probe.loseResponseAt(n)};
 }
 const writer=(p,restoreBackup=null)=>createUnifiedCatalogStagingWriter({mode:"isolated_test",port:p.port,input,validateItem:validate,restoreBackup});
 async function seed(p){
@@ -48,7 +45,7 @@ test("unified Emulator: lost commit response, resume 880, exact query, replay an
  try{
   await seed(a);const w=writer(a);
   assert.deepEqual(w.plan.map(x=>x.recordCount),[58,300,300,222]);
-  assert.equal((await w.inspect()).existingCount,0);assert.equal(a.commits,0);
+  assert.equal((await w.inspect()).existingCount,0);assert.equal(a.commits,0);assert.equal(a.probe.attempts,0);
   a.loseResponseAt(2);
   await assert.rejects(w.stage(),/SIMULATED_LOST_COMMIT_RESPONSE/);
   const partial=await writer(a).inspect();assert.equal(partial.status,"STAGING_INCOMPLETE");assert.equal(partial.completedBatches,2);assert.equal(partial.existingCount,358);assert.equal(partial.publicationAllowed,false);
@@ -56,7 +53,8 @@ test("unified Emulator: lost commit response, resume 880, exact query, replay an
   const stored=await a.port.listCollections();assert.equal(stored.staging_receipts.length,2);assert.equal(stored.staging_receipts.some(x=>x.receipt_id==="complete"),false);
   const result=await writer(a).stage();assert.equal(result.createdCount,522);assert.equal(result.status,"COMPLETE_REVIEW_ONLY");assert.equal(result.existingCount,880);assert.equal(result.completedBatches,4);assert.equal(result.publicationAllowed,false);assert.equal(result.executionAllowed,false);assert.equal(a.commits,5);
   const queried=await a.port.listCollections();assert.deepEqual(actual(queried),expected.collections);assert.equal(hash(actual(queried)),expected.sha256);assert.equal(queried.staging_receipts.length,5);
-  const replay=await writer(a).stage();assert.equal(replay.createdCount,0);assert.equal(replay.receiptsCreated,0);assert.equal(a.commits,5);
+  const beforeReplay=a.probe.attempts;
+  const replay=await writer(a).stage();assert.equal(replay.createdCount,0);assert.equal(replay.receiptsCreated,0);assert.equal(a.commits,5);assert.equal(a.probe.attempts,beforeReplay);
   const backup=await writer(a).backup(),file=join(temp,"catalog-880.json");
   writeFileSync(file,JSON.stringify(backup),{flag:"wx",mode:0o600});
   const disk=JSON.parse(readFileSync(file,"utf8"));
@@ -65,13 +63,14 @@ test("unified Emulator: lost commit response, resume 880, exact query, replay an
   assert.throws(()=>writer(b,corrupt),/UNIFIED_BACKUP_HASH_MISMATCH/);
   const {backup_sha256:ignored,...modified}=corrupt;
   assert.throws(()=>writer(b,{...modified,backup_sha256:catalogBackupHash(modified)}),/UNIFIED_BACKUP_MAPPER_MISMATCH/);
-  assert.equal(b.commits,0);
+  assert.equal(b.commits,0);assert.equal(b.probe.attempts,0);
   await seed(b);
   const restore=writer(b,disk);assert.equal((await restore.inspect()).existingCount,0);
   const restored=await restore.stage();assert.equal(restored.createdCount,880);assert.equal(restored.existingCount,880);assert.equal(restored.status,"COMPLETE_REVIEW_ONLY");assert.equal(restored.publicationAllowed,false);
   assert.equal(b.commits,5);assert.deepEqual(actual(await b.port.listCollections()),disk.collections);
   assert.deepEqual(await restore.backup(),disk);
-  assert.equal((await restore.stage()).createdCount,0);assert.equal(b.commits,5);
+  const beforeRestoreReplay=b.probe.attempts;
+  assert.equal((await restore.stage()).createdCount,0);assert.equal(b.commits,5);assert.equal(b.probe.attempts,beforeRestoreReplay);
   assert.equal(hash(actual(await a.port.listCollections())),expected.sha256);
   console.log("UNIFIED_EMULATOR partial=358 resumed=522 total=880 receipts=5 replay=0 sha256="+expected.sha256);
   console.log("UNIFIED_BACKUP file_records=880 restored=880 restore_replay=0 tampered=REJECTED backup_sha256="+disk.backup_sha256);
@@ -84,7 +83,8 @@ test("unified Emulator: previous 190 unchanged, conflict preflight zero commits,
   assert.equal((await old.writeIsolatedTest()).createCount,190);assert.equal(a.commits,1);
   const w=writer(a),pre=await w.inspect();assert.equal(pre.existingCount,190);assert.equal(pre.remainingCount,690);
   const row=expected.collections.recipe_versions.at(-1);await a.port.seedFixture("recipe_versions",row.recipe_version_id,{...row,testing_status:"conflict"});
-  await assert.rejects(w.stage(),/UNIFIED_EXISTING_CONFLICT/);assert.equal(a.commits,1);
+  const beforeConflict=a.probe.attempts;
+  await assert.rejects(w.stage(),/UNIFIED_EXISTING_CONFLICT/);assert.equal(a.commits,1);assert.equal(a.probe.attempts,beforeConflict);
   await a.port.removeFixture("recipe_versions",row.recipe_version_id);
   const result=await writer(a).stage();assert.equal(result.createdCount,690);assert.equal(result.existingCount,880);assert.equal(a.commits,6);
   assert.deepEqual(actual(await a.port.listCollections()),expected.collections);
