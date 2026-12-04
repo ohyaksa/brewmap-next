@@ -6,6 +6,8 @@ on:
       - "tools/database/**"
       - ".github/workflows/database-safety.yml"
       - "src/features/brewiq/**"
+      - "public/brewmotion/**"
+      - "tests/brewmotion/renderer-test-harness.mjs"
       - "src/features/recipes/**"
       - "package.json"
       - "tools/timer-authority/src/firestore-rest-host-session-persistence.mjs"

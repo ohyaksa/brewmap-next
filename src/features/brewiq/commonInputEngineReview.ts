@@ -103,3 +103,36 @@ export function projectConfirmedResearch(session:ConfirmedSession,prediction:Sto
  if(!research)return null;
  return Object.freeze({status:"SERVER_TIME_RESEARCH_PROJECTION" as const,sessionId:session.brew_session_id,inputHash:ref.input_hash,runtimeToken:runtime.runtimeToken,elapsedS,withinPlan:elapsedS<=review.durationS,planElapsedS:research.elapsedS,expected:research,executionEligible:false as const});
 }
+
+
+// Frame adapter for committed, server-verified records only. Visual geometry
+// is a qualitative illustration, not a reconstructed physical pour trajectory.
+type RendererSession=ConfirmedSession&Readonly<{device_id:string;session_status:string;plan_snapshot:ConfirmedSession["plan_snapshot"]&{parameters:Readonly<Record<string,ValueEnvelope>>;pour_events:readonly Event[]}}>;
+const RENDER_DRIPPERS=Object.freeze({"DEV-BLUE-BOTTLE-DRIPPER":"blueBottle","DEV-HARIO-V60-CLASSIC":"v60","DEV-KALITA-WAVE-155":"kalita","DEV-KALITA-WAVE-185":"kalita"} as const);
+export function projectConfirmedRendererFrame(session:RendererSession,prediction:StoredResearchPrediction,runtime:RuntimeProjection|null){
+ const projection=projectConfirmedResearch(session,prediction,runtime);
+ if(!projection||!runtime||session.session_status!=="committed"||!Object.hasOwn(RENDER_DRIPPERS,session.device_id))return null;
+ const dripper=RENDER_DRIPPERS[session.device_id as keyof typeof RENDER_DRIPPERS];
+ const plan=session.plan_snapshot,params=plan.parameters,review=prediction.predicted_outputs.temporal_research!;
+ const water=params?.water_total?.effective.value,temp=params?.water_temperature?.effective.value,duration=params?.target_total_time?.effective.value;
+ const dose=params?.dose?.effective.value;
+ if(params?.water_total?.effective.unit!=="g"||params?.water_temperature?.effective.unit!=="°C"||params?.target_total_time?.effective.unit!=="s"||params?.dose?.effective.unit!=="g"||typeof water!=="number"||!Number.isFinite(water)||water<=0||typeof dose!=="number"||!Number.isFinite(dose)||dose<=0||typeof temp!=="number"||!Number.isFinite(temp)||temp<=0||temp>100||duration!==review.durationS||water!==review.contactWaterG||review.method!=="POUR_OVER"||!Array.isArray(plan.pour_events)||!plan.pour_events.length||plan.pour_events.length>60)return null;
+ let time=0,amount=0,plannedWater=0,active:Event|null=null;
+ for(const [j,e] of plan.pour_events.entries()){
+  const start=e.timing.start_s.value,end=e.timing.end_s.value,dt=e.timing.duration_s.value,added=e.water.added_g.value;
+  if(e.sequence!==j+1||!["POUR","WAIT"].includes(e.event_type)||![start,end,dt,added,e.water.cumulative_g.value].every(Number.isFinite)||start!==time||end<=start||end>review.durationS||Math.abs(end-start-dt)>1e-7||added<0||(e.event_type==="POUR"?added<=0:added!==0))return null;
+  amount=Math.round((amount+added)*10)/10;if(amount!==e.water.cumulative_g.value)return null;
+  const t=projection.planElapsedS;
+  if(e.event_type==="POUR")plannedWater+=added*Math.max(0,Math.min(1,(t-start)/dt));
+  if(start<=t&&t<end)active=e;
+  time=end;
+ }
+ if(amount!==water||projection.expected.targetWaterG===null||Math.abs(plannedWater-projection.expected.targetWaterG)>1e-6)return null;
+ const endMass=review.points.at(-1)?.cupMassG,cup=projection.expected.expectedCupG;
+ if(typeof endMass!=="number"||!Number.isFinite(endMass)||endMass<=0||!Number.isFinite(cup)||cup<0||cup>endMass+1e-7)return null;
+ const running=runtime.status==="RUNNING"&&projection.elapsedS<review.durationS;
+ const pouring=running&&active?.event_type==="POUR";
+ const flow=pouring?active!.water.added_g.value/active!.timing.duration_s.value:0;
+ if(!Number.isFinite(flow)||flow>20)return null; // renderer supported range
+ return Object.freeze({enabled:true,serverTimeOnly:true,sessionId:session.brew_session_id,inputHash:projection.inputHash,runtimeToken:projection.runtimeToken,dripperType:dripper,timeSec:projection.planElapsedS,isRunning:running,isPouring:pouring,waterRatio:Math.max(0,Math.min(1,plannedWater/water)),extractedRatio:Math.max(0,Math.min(1,cup/endMass)),currentWaterG:plannedWater,totalWaterG:water,brewTemperatureC:temp,extractedVolumeMl:cup,activeDrip:running&&projection.expected.expectedIntervalFlowGPerS>0,flowRate:flow,flowMin:flow,flowMax:flow,impactPoint:[0,0],dropHeightCm:4,agitation:0,impactStrength:pouring?0.8:0,showSteam:false,showGuides:false,cutaway:false,thermalMode:false,concentrationRatio:0.4,motionBasis:"VISUAL_ONLY_CENTER_STREAM",volumeBasis:"VISUAL_APPROX_1G_PER_ML",executionEligible:false});
+}

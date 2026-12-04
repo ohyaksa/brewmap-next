@@ -53,6 +53,8 @@ import {createFirestoreRestTimerPersistence} from "../../timer-authority/src/fir
 import {createTimerAuthorityService} from "../../timer-authority/src/timer-authority-service.mjs";
 import {createTimerCore} from "../../../public/brewmotion/timer-core.mjs";
 import {RendererTimerRuntimeBridge} from "../../../public/brewmotion/timer-runtime-bridge.mjs";
+import {createConfirmedRendererConnection} from "../../../public/brewmotion/confirmed-renderer-connection.mjs";
+import {makeHarness} from "../../../tests/brewmotion/renderer-test-harness.mjs";
 import {pathToFileURL} from "node:url";
 import {createSchemaDefinitionValidator} from "../src/schema-validator.js";
 import {fixture as planFixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
@@ -209,20 +211,30 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
     const prediction=await p.port.runTransaction(tx=>tx.get("prediction_snapshots",computed.prediction.prediction_snapshot_id));
     const refFields=persistedHost.session.fields.plan_snapshot.mapValue.fields.calculation_result_ref.mapValue.fields;
     const decodedRef=Object.fromEntries(Object.entries(refFields).map(([k,v])=>[k,Object.hasOwn(v,"integerValue")?Number(v.integerValue):v.stringValue??null]));
-    const session={brew_session_id:sessionId,owner_actor_id:persistedHost.session.fields.owner_actor_id.stringValue,plan_snapshot:{calculation_result_ref:decodedRef}};
+    function decode(v){if(Object.hasOwn(v,"nullValue"))return null;if(Object.hasOwn(v,"integerValue"))return Number(v.integerValue);if(Object.hasOwn(v,"doubleValue"))return v.doubleValue;if(Object.hasOwn(v,"booleanValue"))return v.booleanValue;if(Object.hasOwn(v,"stringValue"))return v.stringValue;if(v.mapValue)return Object.fromEntries(Object.entries(v.mapValue.fields??{}).map(([k,x])=>[k,decode(x)]));if(v.arrayValue)return (v.arrayValue.values??[]).map(decode);throw Error("TEST_FIRESTORE_DECODE_UNSUPPORTED");}
+    const session=Object.fromEntries(Object.entries(persistedHost.session.fields).map(([k,v])=>[k,decode(v)]));
+    assert.deepEqual(session.plan_snapshot.calculation_result_ref,decodedRef);
+    let connection;
+    const harness=makeHarness({rendererFactory:options=>{connection=createConfirmedRendererConnection({canvas:options.canvas,session,prediction,projectFrame:engines.projectConfirmedRendererFrame,getTimerRuntimeProjection:()=>bridge.projection,rendererOptions:options});return connection.renderer;}});
+    const draw=ts=>{const next=[...harness.frames.entries()][0];assert.ok(next);harness.frames.delete(next[0]);next[1](ts);assert.equal(harness.renderer.running,true);};
+    connection.mount();
     const project=()=>engines.projectConfirmedResearch(session,prediction,bridge.projection);
     try{
      const reconciliation=await core.reconcile();assert.equal(reconciliation.status,"SERVER_CONFIRMED");
      assert.equal(bridge.connect({sessionId,timerCore:core,reconciliation}).connected,true);
-     assert.equal(project(),null);
+     assert.equal(project(),null);draw(100);assert.equal(harness.renderer.resourceSnapshot.dynamicBufferCount,0);
      assert.equal((await core.start("actual-start")).status,"CONFIRMED");assert.equal(project().elapsedS,0);
+     assert.equal(connection.frame.isPouring,true);assert.equal(connection.frame.flowRate,4);draw(140);assert.ok(harness.renderer.resourceSnapshot.dynamicBufferCount>0);
+     const before=harness.renderer.resourceSnapshot.dynamicSceneBuildCount;draw(180);assert.equal(harness.renderer.resourceSnapshot.dynamicSceneBuildCount,before);
      clock+=20000;assert.equal((await core.pause("actual-pause")).status,"CONFIRMED");
      assert.equal(project().elapsedS,20);assert.equal(project().expected.targetWaterG,40);assert.equal(project().expected.actualWaterG,null);
+     assert.equal(connection.frame.isPouring,false);assert.equal(connection.frame.isRunning,false);draw(220);
      const paused=project();clock+=10000;
      assert.equal((await core.reconcile()).status,"SERVER_CONFIRMED");assert.equal(project().elapsedS,paused.elapsedS);
-     assert.equal((await core.resume("actual-resume")).status,"CONFIRMED");clock+=15000;
+     assert.equal((await core.resume("actual-resume")).status,"CONFIRMED");assert.equal(connection.frame.isPouring,true);draw(260);clock+=15000;
      assert.equal((await core.stop("actual-stop")).status,"CONFIRMED");
      assert.equal(bridge.projection.status,"STOPPED");assert.equal(project().elapsedS,35);
+     assert.equal(connection.frame.isPouring,false);assert.equal(connection.frame.activeDrip,false);draw(300);
      assert.ok(Math.abs(project().expected.targetWaterG-126.7)<1e-7);
      assert.equal(project().inputHash,active.input.input_hash);
      assert.equal(engines.projectConfirmedResearch(session,prediction,{...bridge.projection,verification:"UNVERIFIED",elapsedMs:null}),null);
@@ -233,7 +245,10 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      const foreign=createTimerCore({sessionId,authority:hostFor(b.idToken).timerAuthority});
      try{assert.equal((await foreign.reconcile()).status,"UNVERIFIED");}finally{foreign.dispose();}
      console.log("ACTUAL_ENGINE_TIMER_RENDERER start_pause_resume_stop=PASS server_elapsed_projection=PASS snapshot_immutable=PASS cross_owner=BLOCKED stale_pair=BLOCKED unverified=BLOCKED");
-    }finally{bridge.dispose();core.dispose();}
+     bridge.clearSession("test-detach");assert.equal(connection.frame,null);draw(340);assert.equal(harness.renderer.resourceSnapshot.dynamicBufferCount,0);
+     assert.ok(harness.calls.filter(x=>Array.isArray(x)&&x[0]==="draw").length>0);
+     console.log("ACTUAL_ENGINE_DYNAMIC_RENDERER confirmed_frame=PASS draw_calls=PASS pause_stop=PASS detach=PASS mocked_webgl=PASS");
+    }finally{connection.dispose();bridge.dispose();core.dispose();}
    }finally{
     // Firestore parent deletion does not delete nested Timer documents.
     const children=await ctx.client.runTransaction(async tx=>{
