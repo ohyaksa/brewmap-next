@@ -13,7 +13,7 @@ describe("explicit personal pour reference and target preview",()=>{
   const r=createPersonalPourReference("20","300","150","POUR_OVER");expect(r.stages.map(s=>s.amountG)).toEqual(["40","86.7","86.7","86.6"]);
  });
  it("rejects missing or incompatible input, unsupported method and insufficient time",()=>{
-  for(const a of [["","300","150","POUR_OVER"],["20","40","150","POUR_OVER"],["20","300.01","150","POUR_OVER"],["20","300","139.9","POUR_OVER"],["20","300","150","CLEVER"]] as const)expect(()=>createPersonalPourReference(...a)).toThrow();
+  for(const a of [["","300","150","POUR_OVER"],["20","40","150","POUR_OVER"],["20","300.01","150","POUR_OVER"],["20","300","139.9","POUR_OVER"],["20","300","150","CLEVER"]] as const)expect(()=>createPersonalPourReference(a[0],a[1],a[2],a[3])).toThrow();
  });
  it("uses validated plan rows, shows constant cumulative water during waits and leaves 10s unallocated",()=>{
   const preset=createPersonalPourReference("20","300.1","150","POUR_OVER");

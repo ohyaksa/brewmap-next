@@ -25,7 +25,7 @@ export function createPersonalPourReference(dose:string,water:string,totalTime:s
 export function buildPourPlanPreview(plan:PlanReview){
  if(plan.analysis.brewMethod!=="POUR_OVER"||plan.stageStatus!=="complete")return null;
  const rows=plan.stages.map(s=>Object.freeze({...s,averageFlowGPerS:s.addedG/s.pourS}));
- const points=[Object.freeze({seconds:0,waterG:0})];
+ const points:Readonly<{seconds:number;waterG:number}>[]=[Object.freeze({seconds:0,waterG:0})];
  for(const s of rows){
   points.push(Object.freeze({seconds:s.pourEndS,waterG:s.cumulativeG}));
   if(s.endS>s.pourEndS)points.push(Object.freeze({seconds:s.endS,waterG:s.cumulativeG}));
