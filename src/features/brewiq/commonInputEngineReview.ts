@@ -2,10 +2,10 @@
 // engines. Isolated review only. No browser persistence or Host authority.
 import {buildFullPlanReview,type StageInput} from "./fullPlanReview";
 import {estimatePourReview,POUR_ESTIMATE_MODEL_ID,type EstimateDripper} from "./pourResearchEstimate";
-import {pourTemporalReview,projectTasteTrend} from "./temporalResearchReview";
+import {pourTemporalReview,projectTasteTrend,projectResearchAtTime,TEMPORAL_MODEL_ID,type TemporalReview} from "./temporalResearchReview";
 import {reviewRecipeCandidates,type Component} from "../recipes/recipeSimilarity";
 import {buildPublicReviewCandidates} from "../recipes/recommendationCandidates";
-import {LEGACY_BEAN_PROFILES} from "../recipes/originalRecipeCatalog";
+import {LEGACY_BEAN_PROFILES} from "../recipes/originalRecipeCatalog.ts";
 import {ADDITIONAL_VENDOR_BEANS} from "../recipes/additionalVendorBeans";
 import {beanSearchKey} from "../recipes/preferredVendorBeans";
 type ValueEnvelope=Readonly<{effective:Readonly<{value:number|null;unit:string|null}>}>;
@@ -83,4 +83,23 @@ export function predictCommonInput(input:CommonInputReview){
  const estimate=estimatePourReview(plan,device);
  const temporal=estimate?pourTemporalReview(plan,estimate):null;
  return wrap(input,"prediction",POUR_ESTIMATE_MODEL_ID,{estimate,temporal,trend:temporal?temporal.points.map(p=>({seconds:p.seconds,trend:projectTasteTrend(temporal,p.seconds)})):null,scope:"MANUAL_DIRECT_D_RESEARCH",blendSpecificCorrectionApplied:false});
+}
+
+
+// Pure read-only projection for a caller that has already verified committed
+// Session and Prediction records. Does not grant Host or Timer authority.
+type ConfirmedPlanRef=Readonly<{request_id:string;calculation_input_snapshot_id:string;input_revision_no:number;input_hash:string;calculation_run_id:string;prediction_snapshot_id:string}>;
+type ConfirmedSession=Readonly<{brew_session_id:string;owner_actor_id:string;plan_snapshot:{calculation_result_ref:ConfirmedPlanRef}}>;
+type StoredResearchPrediction=ConfirmedPlanRef&Readonly<{owner_actor_id:string;prediction_status:string;predicted_outputs:{temporal_research:TemporalReview|null}}>;
+type RuntimeProjection=Readonly<{sessionId:string;status:string;verification:string;elapsedMs:number|null;runtimeToken:number;lastSequence:number}>;
+export function projectConfirmedResearch(session:ConfirmedSession,prediction:StoredResearchPrediction,runtime:RuntimeProjection|null){
+ const ref=session?.plan_snapshot?.calculation_result_ref;
+ if(!ref||!prediction||!runtime||!session.brew_session_id||!session.owner_actor_id||runtime.sessionId!==session.brew_session_id||prediction.owner_actor_id!==session.owner_actor_id||runtime.verification!=="SERVER_CONFIRMED"||!["RUNNING","PAUSED","STOPPED"].includes(runtime.status)||!Number.isSafeInteger(runtime.elapsedMs)||runtime.elapsedMs===null||runtime.elapsedMs<0||!Number.isSafeInteger(runtime.runtimeToken)||runtime.runtimeToken<1||!Number.isSafeInteger(runtime.lastSequence)||runtime.lastSequence<1||prediction.prediction_status!=="uncalibrated_research")return null;
+ for(const k of ["request_id","calculation_input_snapshot_id","input_revision_no","input_hash","calculation_run_id","prediction_snapshot_id"] as const){if(ref[k]==null||ref[k]!==prediction[k])return null;}
+ const review=prediction.predicted_outputs?.temporal_research;
+ if(!review||review.modelId!==TEMPORAL_MODEL_ID||review.executionEligible!==false||!Number.isFinite(review.durationS)||review.durationS<=0)return null;
+ const elapsedS=runtime.elapsedMs/1000;
+ const research=projectResearchAtTime(review,Math.min(elapsedS,review.durationS));
+ if(!research)return null;
+ return Object.freeze({status:"SERVER_TIME_RESEARCH_PROJECTION" as const,sessionId:session.brew_session_id,inputHash:ref.input_hash,runtimeToken:runtime.runtimeToken,elapsedS,withinPlan:elapsedS<=review.durationS,planElapsedS:research.elapsedS,expected:research,executionEligible:false as const});
 }

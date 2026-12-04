@@ -49,6 +49,10 @@ import {createCalculationResultWriter} from "../src/calculation-result-writer.mj
 import {createIsolatedCalculatedHostResolver} from "../src/calculated-host-session-resolver.mjs";
 import {createFirestoreRestHostSessionPersistence} from "../../timer-authority/src/firestore-rest-host-session-persistence.mjs";
 import {createHostSessionAuthority} from "../../host-session-authority/src/host-session-authority.mjs";
+import {createFirestoreRestTimerPersistence} from "../../timer-authority/src/firestore-rest-timer-persistence.mjs";
+import {createTimerAuthorityService} from "../../timer-authority/src/timer-authority-service.mjs";
+import {createTimerCore} from "../../../public/brewmotion/timer-core.mjs";
+import {RendererTimerRuntimeBridge} from "../../../public/brewmotion/timer-runtime-bridge.mjs";
 import {pathToFileURL} from "node:url";
 import {createSchemaDefinitionValidator} from "../src/schema-validator.js";
 import {fixture as planFixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
@@ -174,29 +178,71 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
    const ctx=p.port.isolatedHostContext,sessionValidator=createSchemaDefinitionValidator(rc4,"BrewSession");
    const v=(c,r)=>c==="brew_sessions"?sessionValidator(r).valid:defs[c](r).valid;
    const resolver=createIsolatedCalculatedHostResolver({mode:"isolated_test",context:ctx,validateItem:v,now:()=>Date.parse("2026-12-04T00:01:00Z")});
+   let clock=Date.parse("2026-12-04T00:01:00Z");
    function hostFor(token){
     const auth=identity(token);
     const persistence=createFirestoreRestHostSessionPersistence({client:ctx.client,projectId:"demo-brewmap-next",getAuthenticatedUid:auth.verifiedUid,resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(tx),authUid),mapBrewSessionDraft:createBrewSessionDraftMapper(),validateBrewSessionRecord:sessionValidator,getDeviceMasterDocumentPath:({deviceId})=>ctx.documentPath("brewing_devices",deviceId),resolveCalculatedSessionRecord:resolver});
-    return createHostSessionAuthority({persistence,timerAuthority:{commitTransition:async()=>{throw Error("TEST_TIMER_NOT_ENABLED");}},readServerUtcMs:()=>Date.parse("2026-12-04T00:01:00Z")});
+    const timerPersistence=createFirestoreRestTimerPersistence({client:ctx.client,projectId:"demo-brewmap-next",getAuthenticatedUid:auth.verifiedUid,resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(tx),authUid),now:()=>clock,hostCancelGateIntegrationVerified:true});
+    const timerAuthority=createTimerAuthorityService({getAuthenticatedOwnerId:timerPersistence.resolveAuthenticatedOwnerId,persistence:timerPersistence,readServerUtcMs:()=>clock,createEventId:()=>randomUUID()});
+    return {host:createHostSessionAuthority({persistence,timerAuthority,readServerUtcMs:()=>clock}),timerAuthority};
    }
    const sessionId="calc-host-"+randomUUID(),hostRequest={sessionId,operationId:"host-calculated",sessionDraft:{calculation_request_id:active.request.request_id}};
    const root="http://"+process.env.FIRESTORE_EMULATOR_HOST+"/v1/projects/demo-brewmap-next/databases/(default)/documents/brew_sessions/"+sessionId;
    const hostRead=()=>ctx.client.runTransaction(async tx=>({session:await tx.getDocument({documentPath:"brew_sessions/"+sessionId}),gate:await tx.getDocument({documentPath:"brew_sessions/"+sessionId+"/host_session_gate/current"})}));
    try{
-    await assert.rejects(hostFor(b.idToken).createBrewSession(hostRequest),/CALCULATED_HOST_REQUEST_FORBIDDEN/);
-    await assert.rejects(hostFor(a.idToken).createBrewSession({...hostRequest,sessionDraft:{...hostRequest.sessionDraft,bean_id:"forged"}}),/CALCULATED_HOST_INPUT_INVALID/);
+    await assert.rejects(hostFor(b.idToken).host.createBrewSession(hostRequest),/CALCULATED_HOST_REQUEST_FORBIDDEN/);
+    await assert.rejects(hostFor(a.idToken).host.createBrewSession({...hostRequest,sessionDraft:{...hostRequest.sessionDraft,bean_id:"forged"}}),/CALCULATED_HOST_INPUT_INVALID/);
     assert.equal((await hostRead()).result.session,null);
-    const savedHost=await hostFor(a.idToken).createBrewSession(hostRequest);assert.equal(savedHost.gateStatus,"OPEN");
+    const savedHost=await hostFor(a.idToken).host.createBrewSession(hostRequest);assert.equal(savedHost.gateStatus,"OPEN");
     const persistedHost=(await hostRead()).result;
     assert.equal(persistedHost.session.fields.owner_actor_id.stringValue,a.actor);
     assert.equal(persistedHost.session.fields.purchase_record_id.stringValue,first.purchaseRecordId);
     assert.equal(persistedHost.session.fields.coffee_lot_id.stringValue,pr.coffee_lot_id);
     assert.equal(persistedHost.session.fields.plan_snapshot.mapValue.fields.calculation_result_ref.mapValue.fields.input_hash.stringValue,active.input.input_hash);
     assert.equal(persistedHost.gate.fields.status.stringValue,"OPEN");
-    assert.equal((await hostFor(a.idToken).createBrewSession(hostRequest)).replay,true);
+    assert.equal((await hostFor(a.idToken).host.createBrewSession(hostRequest)).replay,true);
     console.log("ACTUAL_ENGINE_HOST actual_auth=PASS real_engine=PASS firestore_result=PASS host_snapshot=PASS gate=PASS replay=PASS cross_owner=BLOCKED forged_lineage=BLOCKED");
+    const {timerAuthority}=hostFor(a.idToken);
+    const core=createTimerCore({sessionId,authority:timerAuthority}),bridge=new RendererTimerRuntimeBridge();
+    const originalRef=structuredClone(persistedHost.session.fields.plan_snapshot);
+    // Verify the persisted pair (rather than relying on a caller-created link).
+    const prediction=await p.port.runTransaction(tx=>tx.get("prediction_snapshots",computed.prediction.prediction_snapshot_id));
+    const refFields=persistedHost.session.fields.plan_snapshot.mapValue.fields.calculation_result_ref.mapValue.fields;
+    const decodedRef=Object.fromEntries(Object.entries(refFields).map(([k,v])=>[k,Object.hasOwn(v,"integerValue")?Number(v.integerValue):v.stringValue??null]));
+    const session={brew_session_id:sessionId,owner_actor_id:persistedHost.session.fields.owner_actor_id.stringValue,plan_snapshot:{calculation_result_ref:decodedRef}};
+    const project=()=>engines.projectConfirmedResearch(session,prediction,bridge.projection);
+    try{
+     const reconciliation=await core.reconcile();assert.equal(reconciliation.status,"SERVER_CONFIRMED");
+     assert.equal(bridge.connect({sessionId,timerCore:core,reconciliation}).connected,true);
+     assert.equal(project(),null);
+     assert.equal((await core.start("actual-start")).status,"CONFIRMED");assert.equal(project().elapsedS,0);
+     clock+=20000;assert.equal((await core.pause("actual-pause")).status,"CONFIRMED");
+     assert.equal(project().elapsedS,20);assert.equal(project().expected.targetWaterG,40);assert.equal(project().expected.actualWaterG,null);
+     const paused=project();clock+=10000;
+     assert.equal((await core.reconcile()).status,"SERVER_CONFIRMED");assert.equal(project().elapsedS,paused.elapsedS);
+     assert.equal((await core.resume("actual-resume")).status,"CONFIRMED");clock+=15000;
+     assert.equal((await core.stop("actual-stop")).status,"CONFIRMED");
+     assert.equal(bridge.projection.status,"STOPPED");assert.equal(project().elapsedS,35);
+     assert.ok(Math.abs(project().expected.targetWaterG-126.7)<1e-7);
+     assert.equal(project().inputHash,active.input.input_hash);
+     assert.equal(engines.projectConfirmedResearch(session,prediction,{...bridge.projection,verification:"UNVERIFIED",elapsedMs:null}),null);
+     assert.equal(engines.projectConfirmedResearch(session,{...prediction,input_hash:"0".repeat(64)},bridge.projection),null);
+     assert.equal(engines.projectConfirmedResearch(session,prediction,{...bridge.projection,sessionId:"other"}),null);
+     const finalHost=(await hostRead()).result;
+     assert.deepEqual(finalHost.session.fields.plan_snapshot,originalRef);assert.equal(finalHost.gate.fields.status.stringValue,"START_COMMITTED");
+     const foreign=createTimerCore({sessionId,authority:hostFor(b.idToken).timerAuthority});
+     try{assert.equal((await foreign.reconcile()).status,"UNVERIFIED");}finally{foreign.dispose();}
+     console.log("ACTUAL_ENGINE_TIMER_RENDERER start_pause_resume_stop=PASS server_elapsed_projection=PASS snapshot_immutable=PASS cross_owner=BLOCKED stale_pair=BLOCKED unverified=BLOCKED");
+    }finally{bridge.dispose();core.dispose();}
    }finally{
-    for(const url of [root+"/host_session_gate/current",root])await fetch(url,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"}).catch(()=>{});
+    // Firestore parent deletion does not delete nested Timer documents.
+    const children=await ctx.client.runTransaction(async tx=>{
+     const docs=[];for(const collectionId of ["timer_lifecycle","timer_lifecycle_events","timer_operations","host_session_gate"])docs.push(...await tx.runQuery({parentDocumentPath:"brew_sessions/"+sessionId,collectionId}));
+     return docs.map(d=>d.name);
+    });
+    const prefix="projects/demo-brewmap-next/databases/(default)/documents/brew_sessions/"+sessionId+"/";
+    for(const name of children.result){assert.ok(name.startsWith(prefix));const url="http://"+process.env.FIRESTORE_EMULATOR_HOST+"/v1/"+name;const res=await fetch(url,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});assert.ok(res.ok||res.status===404);}
+    const deleted=await fetch(root,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});assert.ok(deleted.ok||deleted.status===404);
     await p.port.seedFixture("brewing_devices",deviceId,dev);
    }
   }
