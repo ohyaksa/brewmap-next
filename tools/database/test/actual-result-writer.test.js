@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {createSchemaDefinitionValidator} from "../src/schema-validator.js";
+import {createActualResultWriter,normalizeActualResult,compareActualToPrediction} from "../src/actual-result-writer.mjs";
+import {createActualResultWorker} from "../src/actual-result-worker.mjs";
+import {createFirestoreRestTimerPersistence} from "../../timer-authority/src/firestore-rest-timer-persistence.mjs";
+import {createTimerAuthorityService} from "../../timer-authority/src/timer-authority-service.mjs";
+const prefix="projects/brewmap-next/databases/(default)/documents/",sid="session1",actor="actor1",uid="uid1",inputHash="a".repeat(64),path="brew_sessions/"+sid;
+const ref={request_id:"r1",calculation_input_snapshot_id:"i1",input_revision_no:1,input_hash:inputHash,calculation_run_id:"u1",recommendation_snapshot_id:"a1",prediction_snapshot_id:"p1"};
+const input={doseG:20,contactWaterG:300,bypassWaterG:20,beverageG:280,tdsPercent:1.4,scores:{acidity:3.7,sweetness:null,bitterness:3.7,body:4,balance:null,overall_rating:4},memo:"test"};
+function encode(v){if(v===null)return {nullValue:null};if(typeof v==="string")return {stringValue:v};if(typeof v==="boolean")return {booleanValue:v};if(typeof v==="number")return Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v};if(Array.isArray(v))return {arrayValue:{values:v.map(encode)}};return {mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};}
+const doc=(p,r)=>({name:prefix+p,fields:encode(r).mapValue.fields,updateTime:"2026-12-04T00:00:00Z"});
+const metric=(metric_id,value,unit)=>({metric_id,metric_contract_version:"BM-UNCALIBRATED-METRICS-0.1.0",value,unit,value_state:value===null?"unavailable":"estimated",computation_outcome:value===null?"not_computed":"computed",validation_outcome:"uncalibrated_research",reason:null});
+const prediction={...ref,created_at:"2026-12-04T00:00:00Z",owner_actor_id:actor,input_context:{},predicted_outputs:{metrics:[metric("estimated_ey",20,"%"),metric("estimated_tds_final",1.5,"%"),metric("estimated_cup_mass_final",null,"g")]},engine_version:"fixture",prediction_status:"uncalibrated_research"};
+const rc4=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
+const validators=new Map();
+function validateDefinition(n,r){if(!validators.has(n))validators.set(n,createSchemaDefinitionValidator(rc4,n));return validators.get(n)(r).valid===true;}
+function fixture(){
+ const session={brew_session_id:sid,owner_actor_id:actor,brew_type:"single",device_id:"device1",plan_snapshot:{parameters:{},pour_events:[],calculation_result_ref:ref},execution_events:[],session_status:"committed",created_at:"2026-12-04T00:00:00Z"};
+ const gate={extension_id:"BM-SDB-RAE",extension_version:"1.0.0",brew_session_id:sid,owner_actor_id:actor,gate_revision:0,status:"OPEN",winner_kind:null,winning_operation_id:null,request_fingerprint:null,committed_at_server_utc_ms:null,result:null};
+ const db=new Map([[path,doc(path,session)],[path+"/host_session_gate/current",doc(path+"/host_session_gate/current",gate)],["prediction_snapshots/p1",doc("prediction_snapshots/p1",prediction)]]),batches=[];
+ let clock=1000,owner=actor,serial=0;
+ const client={async runTransaction(work){const writes=[];const tx={async getDocument({documentPath}){assert.equal(writes.length,0);return structuredClone(db.get(documentPath)??null);},async runQuery({parentDocumentPath,collectionId}){assert.equal(writes.length,0);const base=parentDocumentPath+"/"+collectionId+"/";return [...db].filter(([k])=>k.startsWith(base)).map(([,v])=>structuredClone(v));},stageWrite(w){writes.push(w);}};
+ const out=await work(tx);for(const w of writes){const p=w.update.name.slice(prefix.length),old=db.get(p);if(w.currentDocument.exists===false)assert.equal(old,undefined);else assert.equal(w.currentDocument.updateTime,old.updateTime);}
+ for(const w of writes)db.set(w.update.name.slice(prefix.length),{...w.update,updateTime:"2026-12-04T00:00:"+String(++serial).padStart(2,"0")+"Z"});if(writes.length)batches.push(writes);return {result:out,commit:writes.length?{}:null};}};
+ const common={client,projectId:"brewmap-next",getAuthenticatedUid:async()=>uid,resolveOwnerActorInTransaction:async()=>({authUid:uid,ownerUserId:"user1",ownerActorId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,actorOwnershipVerified:true,actorStatusVerified:true,oneToOneVerified:true}),now:()=>clock};
+ const persistence=createFirestoreRestTimerPersistence({...common,hostCancelGateIntegrationVerified:true});
+ const timer=createTimerAuthorityService({persistence,getAuthenticatedOwnerId:persistence.resolveAuthenticatedOwnerId,readServerUtcMs:()=>clock,createEventId:()=> "event"+clock});
+ const writer=createActualResultWriter({...common,enabled:true,approval:{projectId:"brewmap-next",rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},validateDefinition});
+ return {db,batches,timer,writer,setClock:v=>clock=v,setOwner:v=>owner=v};
+}
+test("actual input never accepts prediction or fabricated EY, comparison preserves unknown final mass",()=>{
+ const a=normalizeActualResult(input);assert.equal(a.eyPercent,19.6);assert.equal(compareActualToPrediction(a,prediction)[2].difference,null);
+ assert.throws(()=>normalizeActualResult({...input,eyPercent:99}),/RESULT_INPUT_INVALID/);
+ assert.throws(()=>normalizeActualResult({...input,scores:{...input.scores,acidity:3.75}}),/RESULT_SENSORY_INVALID/);
+ assert.equal(normalizeActualResult({...input,tdsPercent:null}).eyPercent,null);
+});
+test("real Timer authority and result writer share atomic stopped-session verification and immutable replay",async()=>{
+ const f=fixture(),req={sessionId:sid,inputHash,input};
+ const before=structuredClone(f.db.get(path)),predBefore=structuredClone(f.db.get("prediction_snapshots/p1"));
+ await assert.rejects(f.writer.save(req),/RESULT_TIMER_NOT_STOPPED/);assert.equal(f.batches.length,0);
+ await f.timer.commitTransition({sessionId:sid,command:"START",operationId:"start1",expectedSequence:0});
+ await assert.rejects(f.writer.save(req),/RESULT_TIMER_NOT_STOPPED/);
+ f.setClock(151000);await f.timer.commitTransition({sessionId:sid,command:"STOP",operationId:"stop1",expectedSequence:1});
+ const result=await f.writer.save(req);assert.equal(result.status,"RESULT_COMMITTED");assert.equal(result.replay,false);assert.equal(f.batches.at(-1).length,2);
+ assert.deepEqual(f.db.get(path),before);assert.deepEqual(f.db.get("prediction_snapshots/p1"),predBefore);
+ const m=f.db.get("extraction_measurements/"+result.measurementId);assert.equal(m.fields.measurements.mapValue.fields.ey.mapValue.fields.value.doubleValue,19.6);
+ const n=f.batches.length;assert.equal((await f.writer.save(req)).replay,true);assert.equal(f.batches.length,n);
+ await assert.rejects(f.writer.save({...req,input:{...input,tdsPercent:1.5}}),/RESULT_EXISTING_CONFLICT/);
+ f.setOwner("other");await assert.rejects(f.writer.save(req),/SESSION_ACCESS_DENIED/);assert.equal(f.batches.length,n);
+});
+test("result Worker disabled by default before outbound requests",async()=>{
+ let calls=0;const handle=createActualResultWorker({validateDefinition,fetchImpl:async()=>{calls++;throw Error("unexpected");}});
+ const res=await handle(new Request("https://runtime.example/v1/brew-sessions/session1/results",{method:"POST"}),{FIREBASE_PROJECT_ID:"brewmap-next"});
+ assert.equal(res.status,503);assert.equal(calls,0);
+});
