@@ -7,6 +7,8 @@ import {
   evaluateHostSessionGate,
 } from "./host-session-gate.mjs";
 
+import {verifyStoppedTimerSnapshot} from "./timer-authority-service.mjs";
+
 const EXTENSION_ID = "BM-SDB-RAE";
 const EXTENSION_VERSION = "1.0.0";
 const CONFIRMED = "SERVER_CONFIRMED";
@@ -551,6 +553,16 @@ export function createFirestoreRestTimerPersistence({
     return run.result;
   }
 
+  // Result persistence reuses the existing identity/session checks and full
+  // lifecycle replay inside its own transaction; this method never writes.
+  async function readStoppedSessionInTransaction(restTx,{ownerId,sessionId}){
+    const owner=await verifyOwnerAndSession(restTx,ownerId,sessionId);
+    const snapshot=await readSnapshot(restTx,sessionId,owner.sessionDocumentId,owner.ownerActorId);
+    const terminal=verifyStoppedTimerSnapshot(snapshot,sessionId);
+    const gate=mapGate(await restTx.getDocument({documentPath:gatePath(owner.sessionDocumentId)}),sessionId,owner.ownerActorId).logical;
+    if(gate.status!=="START_COMMITTED"||gate.winnerKind!=="TIMER_START")throw fail("RESULT_GATE_UNVERIFIED");
+    return Object.freeze({session:documentFields(owner.sessionDocument),ownerActorId:owner.ownerActorId,terminal});
+  }
   async function runLifecycleTransaction(scope, work) {
     const ownerId = requiredText(scope?.ownerId, "OWNER_ACTOR_ID_REQUIRED");
     const sessionId = requiredText(scope?.sessionId, "SESSION_ID_REQUIRED");
@@ -656,6 +668,7 @@ export function createFirestoreRestTimerPersistence({
   return Object.freeze({
     resolveAuthenticatedOwnerId,
     readConsistentLifecycle,
+    readStoppedSessionInTransaction,
     runLifecycleTransaction,
   });
 }
