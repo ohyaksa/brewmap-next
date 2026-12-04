@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import {afterEach,describe,it,expect,vi} from "vitest";
+import {afterEach,describe,it,expect} from "vitest";
 import {cleanup,fireEvent,render,screen} from "@testing-library/react";
 import {emptyActualInput} from "../brewmotion/actualResultDraft";
 import {resultPayload,type ResultReceipt} from "../brewmotion/actualResultClient";
