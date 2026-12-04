@@ -26,6 +26,6 @@ export function manualRuntimeRequest(plan:PlanReview,deviceId:string,beanId:stri
  return {confirmation:"CONFIRMED_MANUAL_INPUT",stageOrigin:"explicit_manual",plan,deviceId,selection:{brewType:"single",totalDoseG:plan.analysis.doseG,components:[{componentId:"single",beanId,ratioBp:10000,doseG:plan.analysis.doseG}]}};
 }
 export async function publicRuntimeModule(name:string){
- const url=new URL(import.meta.env.BASE_URL+"brewmotion/"+name,window.location.href);
+ const url=new URL(import.meta.env.BASE_URL+name,window.location.href);
  return import(/* @vite-ignore */ url.href);
 }
