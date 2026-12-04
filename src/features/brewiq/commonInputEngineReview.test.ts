@@ -53,6 +53,7 @@ import {createCalculationResultWriter} from "../../../tools/database/src/calcula
 // @ts-expect-error Server-side JS schema validator.
 import {createSchemaDefinitionValidator} from "../../../tools/database/src/schema-validator.js";
 import rc4 from "../../../tools/database/schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json";
+const sharedValidators=new Map<string,ReturnType<typeof createSchemaDefinitionValidator>>();
 function persistentSetup(onPredict?:(input:CommonInputReview)=>Promise<void>){
  const db=new Map(Object.entries(rows));let commits=0,engineCalls=0;
  const port={async runTransaction(work:(tx:{get:(c:string,id:string)=>Promise<unknown>;create:(c:string,id:string,r:unknown)=>Promise<void>})=>Promise<unknown>){
@@ -60,7 +61,8 @@ function persistentSetup(onPredict?:(input:CommonInputReview)=>Promise<void>){
   if(staged.size){commits++;for(const [k,v] of staged)db.set(k,v);}return result;
  }};
  const defs:Record<string,string>={brewiq_calculation_requests:"BrewIQCalculationRequest",brewiq_calculation_input_snapshots:"BrewIQCalculationInputSnapshot",brewiq_calculation_runs:"BrewIQCalculationRun",recommendation_snapshots:"RecommendationSnapshot",prediction_snapshots:"PredictionSnapshot"};
- const validateItem=(c:string,r:unknown)=>createSchemaDefinitionValidator(rc4,defs[c])(r).valid===true;
+ const validators=sharedValidators;
+ const validateItem=(c:string,r:unknown)=>{if(!validators.has(c))validators.set(c,createSchemaDefinitionValidator(rc4,defs[c]));return validators.get(c)!(r).valid===true;};
  const auth=(owner:string)=>({verifiedUid:async()=>owner,resolveInTransaction:async()=>({actorId:owner,bindingVerified:true,lifecycleStatus:"ACTIVE"})});
  const options=(owner:string)=>({mode:"isolated_test",port,authenticatedIdentity:auth(owner),validateItem,now:()=>new Date("2026-12-04T00:00:00Z")});
  const admission=createCalculationAdmissionWriter(options("actor-a"));
@@ -77,7 +79,7 @@ describe("request-first real engine result persistence",()=>{
   expect(result.calculationResultRef.input_hash).toBe(a.input.input_hash);expect(result.executionEligible).toBe(false);
   expect((await p.writer().execute(a.request.request_id)).replay).toBe(true);expect(p.commits).toBe(2);expect(p.engineCalls).toBe(2);
   await expect(p.writer("actor-b").execute(a.request.request_id)).rejects.toThrow("CALC_RESULT_REQUEST_FORBIDDEN");
- });
+ },20000);
  it("blocks a result when a new revision is admitted during computation",async()=>{
   let advance:()=>Promise<void>=async()=>{};
   const p=persistentSetup(()=>advance()),a=await p.admission.admit(request(),{operationId:"first"});

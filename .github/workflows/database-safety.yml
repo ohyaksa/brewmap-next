@@ -5,6 +5,10 @@ on:
     paths:
       - "tools/database/**"
       - ".github/workflows/database-safety.yml"
+      - "src/features/brewiq/**"
+      - "src/features/recipes/**"
+      - "package.json"
+      - "tools/timer-authority/src/firestore-rest-host-session-persistence.mjs"
   push:
     branches:
       - "feat/02-database-safety-core-20261128"
@@ -44,5 +48,13 @@ jobs:
         run: npx --yes wrangler@4 deploy --dry-run --config wrangler.history.jsonc --outdir "${RUNNER_TEMP}/brewmap-history-worker"
       - name: Local Actor backup integration against PR #32 source
         run: node --test test/local-actor-backup-adapter.integration.mjs
+      - name: Install existing application engine build dependencies
+        working-directory: .
+        run: npm install --no-audit --no-fund
+      - name: Bundle actual shared calculation engines for Node Emulator
+        working-directory: .
+        run: ./node_modules/.bin/esbuild src/features/brewiq/commonInputEngineReview.ts --bundle --platform=node --format=esm --outfile="${RUNNER_TEMP}/bm-common-engine.mjs"
       - name: Firestore and Auth Emulator tests
-        run: npm run test:emulator
+        env:
+          BM_REQUIRE_ACTUAL_ENGINE: "1"
+        run: BM_ACTUAL_ENGINE_BUNDLE="${RUNNER_TEMP}/bm-common-engine.mjs" npm run test:emulator

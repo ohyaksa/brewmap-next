@@ -48,9 +48,8 @@ export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,run
  }});
  function check(col,id,r){if(!r||r[FIELDS[collection(col)]]!==id)fail("CATALOG_EMULATOR_ID_MISMATCH");return r;}
  function read(col,id,d){if(d===null)return null;if(d.name!==prefix+path(col,id))fail("CATALOG_EMULATOR_DOCUMENT_MISMATCH");return check(col,id,decodeFields(d.fields));}
- async function runTransaction(work){
-  const result=await client.runTransaction(async restTx=>{
-   const cache=new Map(),staged=new Set();let bytes=0;
+ // Only an isolated, trusted Host integration may borrow the same REST transaction.
+ function readContext(restTx,canRead=()=>true){
    // The canonical resolver expects root logical names. Translate only after
    // verifying exact physical namespace, collection and record ID. These
    // projected documents are read-only; never use their names for writes.
@@ -61,9 +60,16 @@ export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,run
     return Object.freeze({...d,name:prefix+col+"/"+id});
    }
    const identityTransaction=identityReview===true?Object.freeze({
-    async getDocument({documentPath}){const [c,i,...rest]=documentPath.split("/");if(rest.length||!["identity_crosswalks","user_accounts","actors"].includes(c)||staged.size)fail("CATALOG_IDENTITY_PATH_FORBIDDEN");const p=path(c,i),d=await restTx.getDocument({documentPath:p});return logicalIdentityDocument(c,i,d);},
-    async runQuery({collectionId,structuredQuery,parentDocumentPath}){if(collectionId!=="user_accounts"||parentDocumentPath||staged.size||structuredQuery?.where?.fieldFilter?.field?.fieldPath!=="actor_id"||structuredQuery.where.fieldFilter.op!=="EQUAL"||typeof structuredQuery.where.fieldFilter.value?.stringValue!=="string")fail("CATALOG_IDENTITY_QUERY_FORBIDDEN");const rows=await restTx.runQuery({parentDocumentPath:parent,collectionId,structuredQuery});return rows.map(d=>logicalIdentityDocument(collectionId,d.name?.split("/").at(-1),d));}
+    async getDocument({documentPath}){const [c,i,...rest]=documentPath.split("/");if(rest.length||!["identity_crosswalks","user_accounts","actors"].includes(c)||!canRead())fail("CATALOG_IDENTITY_PATH_FORBIDDEN");const p=path(c,i),d=await restTx.getDocument({documentPath:p});return logicalIdentityDocument(c,i,d);},
+    async runQuery({collectionId,structuredQuery,parentDocumentPath}){if(collectionId!=="user_accounts"||parentDocumentPath||!canRead()||structuredQuery?.where?.fieldFilter?.field?.fieldPath!=="actor_id"||structuredQuery.where.fieldFilter.op!=="EQUAL"||typeof structuredQuery.where.fieldFilter.value?.stringValue!=="string")fail("CATALOG_IDENTITY_QUERY_FORBIDDEN");const rows=await restTx.runQuery({parentDocumentPath:parent,collectionId,structuredQuery});return rows.map(d=>logicalIdentityDocument(collectionId,d.name?.split("/").at(-1),d));}
    }):null;
+
+  return Object.freeze({identityTransaction,async get(col,id){if(!canRead())fail("CATALOG_EMULATOR_READ_AFTER_WRITE");return read(col,id,await restTx.getDocument({documentPath:path(col,id)}));}});
+ }
+ async function runTransaction(work){
+  const result=await client.runTransaction(async restTx=>{
+   const cache=new Map(),staged=new Set();let bytes=0;
+   const {identityTransaction}=readContext(restTx,()=>staged.size===0);
    return work(Object.freeze({
     ...(identityTransaction?{identityTransaction}:{}),
     async get(col,id){const p=path(col,id);if(staged.size)fail("CATALOG_EMULATOR_READ_AFTER_WRITE");if(!cache.has(p))cache.set(p,read(col,id,await restTx.getDocument({documentPath:p})));return cache.get(p);},
@@ -95,5 +101,5 @@ export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,run
   const res=await fetchImpl(url,{method,redirect:"error",headers:{authorization:"Bearer owner","content-type":"application/json"},...(r===undefined?{}:{body:JSON.stringify({fields:{...encodeFields(check(col,id,r)),...(col==="identity_crosswalks"?{created_at:{timestampValue:r.created_at}}:{})}})})});
   if(!res.ok&&!(method==="DELETE"&&res.status===404))fail("CATALOG_EMULATOR_FIXTURE_HTTP_"+res.status);
  }
- return Object.freeze({runTransaction,listCollections,seedFixture:(col,id,r)=>fixtureRequest(col,id,"PATCH",r),removeFixture:(col,id)=>fixtureRequest(col,id,"DELETE")});
+ return Object.freeze({runTransaction,listCollections,...(calculationReview===true&&identityReview===true?{isolatedHostContext:Object.freeze({client,documentPath:path,readTransaction:restTx=>readContext(restTx)})}:{}),seedFixture:(col,id,r)=>fixtureRequest(col,id,"PATCH",r),removeFixture:(col,id)=>fixtureRequest(col,id,"DELETE")});
 }

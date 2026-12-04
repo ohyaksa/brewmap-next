@@ -20,11 +20,12 @@ export function createPurchaseAuthenticatedIdentity({mode,projectId,authEmulator
   must(Array.isArray(p.users)&&p.users.length===1&&p.users[0].disabled!==true,"PURCHASE_AUTH_USER_INVALID");
   return assertFirebaseAuthUidDocumentId(p.users[0].localId);
  }
- async function resolveInTransaction(tx,uid){
+ async function resolveHostIdentityInTransaction(tx,uid){
   must(tx?.identityTransaction,"PURCHASE_IDENTITY_TRANSACTION_REQUIRED");
   const p=await adapter.resolveOwnerActorInTransaction({tx:tx.identityTransaction,authUid:uid,requirePersonActor:true});
   must(p.authUid===uid&&p.identityMappingVerified===true&&p.actorOwnershipVerified===true&&p.actorStatusVerified===true&&p.oneToOneVerified===true,"PURCHASE_AUTH_PROOF_INVALID");
-  return {actorId:p.ownerActorId,lifecycleStatus:p.lifecycleStatus,bindingVerified:true};
+  return p;
  }
- return Object.freeze({verifiedUid,resolveInTransaction});
+ async function resolveInTransaction(tx,uid){const p=await resolveHostIdentityInTransaction(tx,uid);return {actorId:p.ownerActorId,lifecycleStatus:p.lifecycleStatus,bindingVerified:true};}
+ return Object.freeze({verifiedUid,resolveInTransaction,resolveHostIdentityInTransaction});
 }

@@ -133,11 +133,14 @@ export function createFirestoreRestHostSessionPersistence({
   mapBrewSessionDraft,
   validateBrewSessionRecord,
   getDeviceMasterDocumentPath,
+  resolveCalculatedSessionRecord,
 } = {}) {
   if (typeof client?.runTransaction !== "function") {
     throw new TypeError("FIRESTORE_REST_TRANSACTION_CLIENT_REQUIRED");
   }
   requiredText(projectId, "FIRESTORE_PROJECT_ID_REQUIRED");
+  // Explicitly isolated until the production Host locator/config is separately approved.
+  if (resolveCalculatedSessionRecord !== undefined && (projectId !== "demo-brewmap-next" || typeof resolveCalculatedSessionRecord !== "function")) throw fail("CALCULATED_HOST_ISOLATED_ONLY");
   requiredText(databaseId, "FIRESTORE_DATABASE_ID_REQUIRED");
   if (typeof getAuthenticatedUid !== "function") {
     throw new TypeError("VERIFIED_FIREBASE_UID_PROVIDER_REQUIRED");
@@ -259,7 +262,7 @@ export function createFirestoreRestHostSessionPersistence({
           const path = sessionPath(documentId);
           const existing = await restTx.getDocument({ documentPath: path });
           const record = assertMappedBrewSession(
-            mapBrewSessionDraft({ sessionId, ownerActorId, sessionDraft }),
+            resolveCalculatedSessionRecord ? await resolveCalculatedSessionRecord({transaction:restTx,sessionId,ownerActorId,sessionDraft,existingRecord:existing?decodeFields(existing.fields || {}):null}) : mapBrewSessionDraft({ sessionId, ownerActorId, sessionDraft }),
             sessionId,
             ownerActorId,
           );
