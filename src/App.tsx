@@ -1,16 +1,23 @@
-import { useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import LoginPage from "./auth/LoginPage";
 import { useAuth } from "./auth/AuthProvider";
+import { firebaseAuth, firebaseDemoEmulatorEnabled } from "./firebase";
+import { useSlice1Runtime } from "./features/slice1/Slice1RuntimeProvider";
 import { isPageId, navigationItems, type PageId } from "./lib/navigation";
 import BeansPage from "./features/beans/BeansPage";
 import RecipesPage from "./features/recipes/RecipesPage";
 import BrewMotionPage from "./features/brewmotion/BrewMotionPage";
+import BrewIQPage from "./features/brewiq/BrewIQPage";
+import type {AnalysisDraft} from "./features/brewiq/analysisDraft";
+import BrewLogPage from "./features/brewlog/BrewLogPage";
 
 const pageCopy: Record<PageId, { title: string; description: string }> = {
   dashboard: { title: "나의 커피 워크스페이스", description: "원두와 추출 경험을 한곳에서 관리합니다." },
   beans: { title: "원두 관리", description: "Bean Master와 구매 이력을 연결해 관리합니다." },
   recipes: { title: "추출 레시피", description: "드리퍼와 원두에 맞는 나만의 레시피를 관리합니다." },
   brewlog: { title: "추출 기록", description: "실제 추출 과정과 결과, 커피 노트를 축적합니다." },
-  brewiq: { title: "BrewIQ", description: "추출 조건 분석과 추천 기능을 준비하고 있습니다." },
+  brewiq: { title: "BrewIQ", description: "질량수지 분석과 검증된 추출 예측을 구분합니다." },
   vault: { title: "BrewVault", description: "커피 데이터를 안전하게 백업하고 복구합니다." },
   brewmotion: { title: "BrewMotion", description: "3D 브루잉 장면을 시각화하고 드리퍼를 선택합니다." }
 };
@@ -18,12 +25,49 @@ const pageCopy: Record<PageId, { title: string; description: string }> = {
 export default function App() {
   const [page, setPage] = useState<PageId>("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
-  const { user, loading, configured } = useAuth();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const { user, loading, logout } = useAuth();
+  const slice1 = useSlice1Runtime();
   const current = pageCopy[page];
+  const [analysisTransfer,setAnalysisTransfer]=useState<{uid:string;draft:AnalysisDraft;revision:number}|null>(null);
+  const analysisDraft=user&&analysisTransfer?.uid===user.uid?analysisTransfer.draft:null;
+
+  useEffect(()=>{setAnalysisTransfer(previous=>previous?.uid===user?.uid?previous:null);},[user?.uid]);
+
   function navigate(value: string) {
-    if (isPageId(value)) setPage(value);
+    if (isPageId(value)) {setAnalysisTransfer(null);setPage(value);}
     setMenuOpen(false);
   }
+  function analyzeRecipe(draft:AnalysisDraft){
+    if(!user)return;
+    setAnalysisTransfer(previous=>({uid:user.uid,draft,revision:(previous?.revision??0)+1}));setPage("brewiq");setMenuOpen(false);
+  }
+  async function authenticate(mode: "signin" | "signup", event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!firebaseAuth) return;
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      if (mode === "signup") await createUserWithEmailAndPassword(firebaseAuth, email.trim(), password);
+      else await signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Auth Emulator 인증에 실패했습니다.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+  async function leaveDemo() {
+    if (firebaseAuth) await signOut(firebaseAuth);
+  }
+
+  if (loading) {
+    return <main className="auth-page"><section className="auth-card auth-loading">BrewMap 인증 상태를 확인하고 있습니다...</section></main>;
+  }
+  if (!user && !firebaseDemoEmulatorEnabled) return <LoginPage />;
+
   return <div className="app-shell">
     <aside className={"sidebar " + (menuOpen ? "sidebar-open" : "")}>
       <div className="brand"><div className="brand-mark">B</div><div><strong>BrewMap</strong><span>PERSONAL COFFEE OS</span></div></div>
@@ -39,18 +83,39 @@ export default function App() {
       <header className="topbar">
         <button className="menu-toggle" onClick={() => setMenuOpen((open) => !open)} type="button" aria-label="메뉴 열기">☰</button>
         <div className="breadcrumb">BrewMap <span>/</span> {current.title}</div>
-        <div className="account-state"><span className={"status-indicator " + (configured ? "configured" : "")} />{loading ? "인증 확인 중" : user ? "로그인됨" : configured ? "로그아웃 상태" : "Firebase 연결 대기"}</div>
+        <div className="account-area">{user ? <><span className="account-email">{user.email ?? "Google 계정"}</span>{!firebaseDemoEmulatorEnabled && <button className="logout-action" type="button" onClick={() => void logout()}>로그아웃</button>}</> : <span className="account-email">LOCAL DEMO</span>}</div>
       </header>
       <div className="content">
+        {firebaseDemoEmulatorEnabled && <section className="data-panel demo-auth-panel">
+          <div className="panel-heading"><div><p className="eyebrow">LOCAL AUTH EMULATOR</p><h2>Demo Emulator 로그인</h2></div><span className="count-pill">운영 Firebase 미사용</span></div>
+          {user ? <div className="form-actions"><span>인증 UID: {user.uid}</span><button className="secondary-action" type="button" onClick={leaveDemo}>로그아웃</button><button className="secondary-action" type="button" onClick={slice1.retry}>소유자 연결 재확인</button></div> :
+            <form className="entry-form" onSubmit={(event) => authenticate("signin", event)}>
+              <div className="form-grid two">
+                <label>이메일<input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+                <label>비밀번호<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+              </div>
+              {authError && <p className="form-error" role="alert">{authError}</p>}
+              <div className="form-actions"><button className="primary-action" type="submit" disabled={authBusy}>로그인</button><button className="secondary-action" type="button" disabled={authBusy || !firebaseAuth} onClick={async () => {
+                if (!firebaseAuth) return;
+                setAuthBusy(true); setAuthError("");
+                try { await createUserWithEmailAndPassword(firebaseAuth, email.trim(), password); }
+                catch (error) { setAuthError(error instanceof Error ? error.message : "계정 생성에 실패했습니다."); }
+                finally { setAuthBusy(false); }
+              }}>Demo 계정 생성</button></div>
+              <p className="form-guidance">계정 생성 후 Demo IdentityCrosswalk / USER_ACCOUNT 시드를 별도 실행해야 저장 권한이 열립니다.</p>
+            </form>}
+          {user && slice1.loading && <p className="form-guidance">소유자 연결 확인 중입니다.</p>}
+          {user && slice1.error && <p className="form-error" role="alert">{slice1.error}</p>}
+        </section>}
         <div className="page-heading"><div><p className="eyebrow">BREWMAP NEXT / {page.toUpperCase()}</p><h1>{current.title}</h1><p className="page-description">{current.description}</p></div><div className="today-chip">MY COFFEE JOURNAL</div></div>
-        {page === "beans" ? <BeansPage /> : page === "recipes" ? <RecipesPage /> : page === "brewmotion" ? <BrewMotionPage /> : page === "dashboard" ? <>
+        {page === "beans" ? <BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /> : page === "recipes" ? <RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} onAnalyze={user?analyzeRecipe:undefined} user={user} /> : page === "brewmotion" ? <BrewMotionPage /> : page === "brewiq" ? <BrewIQPage key={(user?.uid??"signed-out")+":"+(analysisDraft?analysisTransfer?.revision??0:0)} draft={analysisDraft} /> : page === "brewlog" ? <BrewLogPage key={user?.uid ?? "signed-out"} user={user} /> : page === "dashboard" ? <>
           <section className="welcome-panel"><div><p className="eyebrow light">YOUR COFFEE, ORGANIZED</p><h2>좋은 커피 경험을<br />차곡차곡 기록하세요.</h2><p>원두부터 구매, 레시피, 추출 노트까지 하나의 흐름으로 관리합니다.</p></div><div className="cup-art" aria-hidden="true"><div className="cup-steam">～</div><div className="cup">B</div><div className="cup-shadow" /></div></section>
           <section className="summary-grid">
             <article className="summary-card"><span>BEAN MASTER</span><strong>원두 관리</strong><p>원두 기본 정보와 구매 로트를 연결합니다.</p><button onClick={() => navigate("beans")} type="button">원두 관리 열기 ↗</button></article>
             <article className="summary-card"><span>BREW RECIPES</span><strong>레시피 관리</strong><p>나에게 맞는 추출 조건을 저장합니다.</p><button onClick={() => navigate("recipes")} type="button">레시피 열기 ↗</button></article>
             <article className="summary-card"><span>BREW LOG</span><strong>추출 기록</strong><p>추출 결과와 감각 평가를 축적합니다.</p><button onClick={() => navigate("brewlog")} type="button">기록 열기 ↗</button></article>
           </section>
-        </> : <section className="placeholder-panel"><div className="placeholder-icon">{page === "brewlog" ? "03" : page === "brewiq" ? "04" : "05"}</div><div><p className="eyebrow">IMPLEMENTATION QUEUE</p><h2>{current.title} 화면 기반 준비 완료</h2><p>공통 앱 프레임에 연결된 화면입니다. 실제 데이터 입력과 저장 기능은 기존 데이터 구조 및 승인된 계약을 확인한 뒤 순서대로 구현합니다.</p></div></section>}
+        </> : <section className="placeholder-panel"><div className="placeholder-icon">05</div><div><p className="eyebrow">IMPLEMENTATION QUEUE</p><h2>{current.title} 화면 기반 준비 완료</h2><p>공통 앱 프레임에 연결된 화면입니다. 실제 데이터 입력과 저장 기능은 기존 데이터 구조 및 승인된 계약을 확인한 뒤 순서대로 구현합니다.</p></div></section>}
         <footer className="content-footer"><span>BREWMAP NEXT v{__APP_VERSION__}</span><span>생성일시 {__BUILD_DATETIME__} KST</span></footer>
       </div>
     </main>

@@ -1,0 +1,35 @@
+name: BrewIQ Recipe Engine
+on:
+  push:
+    branches:
+      - feat/brewiq-recipe-scaling-slice1
+    paths:
+      - "tools/brewiq/**"
+      - ".github/workflows/brewiq-recipe-engine.yml"
+  pull_request:
+    paths:
+      - "tools/brewiq/**"
+      - ".github/workflows/brewiq-recipe-engine.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recipe-engine-unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check BrewIQ module syntax
+        working-directory: tools/brewiq
+        run: |
+          node --check recipe-value.js
+          node --check recipe-scaling.js
+          node --check recipe-engine.mjs
+          node --check extraction-prediction.mjs
+      - name: Run BrewIQ unit tests
+        working-directory: tools/brewiq
+        run: npm test

@@ -1,0 +1,1698 @@
+{
+  "status": "REVIEW_REQUIRED",
+  "source": {
+    "filename": "BrewMap_Standard_DB_BM-SDB_v1.1.2_CANDIDATE.json",
+    "source_file_bytes_metadata": 2544157,
+    "raw_hash_verified": false,
+    "selected_collection_counts": {
+      "bean_masters": 24,
+      "brewing_devices": 8,
+      "sources": 85,
+      "source_evidence": 85,
+      "recipes": 37
+    },
+    "legacy_blob_sha": "d9d68136ee45dbd315985ee56de6b30585cde075",
+    "legacy_next_base": "ec53e97b4a65cd8bcf391703e2567188775fedc3",
+    "prior_recipe_source_refs_semantics": "source_evidence IDs, not source IDs"
+  },
+  "rules": [
+    "Identity match does not verify bean facts or authorize publication.",
+    "Source URL equality does not establish recipe equivalence or original source grade.",
+    "Candidate device family is not production locator approval; no substitution of special equipment or ambiguous model.",
+    "No write or activation."
+  ],
+  "beans": [
+    {
+      "legacy_id": "geisha",
+      "candidate_bean_id": "geisha",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-F0C13EDC61DA"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/beans",
+          "source_ids": [
+            "SRC-LEGACY-F0C13EDC61DA"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-F0C13EDC61DA"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "ethiopia_gesha_natural",
+      "candidate_bean_id": "ethiopia_gesha_natural",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/origin/ethiopia",
+          "source_ids": [
+            "SRC-LEGACY-5734653D46FC"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-5734653D46FC"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "yirgacheffe",
+      "candidate_bean_id": "yirgacheffe",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/origin/ethiopia",
+          "source_ids": [
+            "SRC-LEGACY-5734653D46FC"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-5734653D46FC"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "ethiopia_koke_honey",
+      "candidate_bean_id": "ethiopia_koke_honey",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/origin/ethiopia",
+          "source_ids": [
+            "SRC-LEGACY-5734653D46FC"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-5734653D46FC"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "ethiopia_sidama_washed",
+      "candidate_bean_id": "ethiopia_sidama_washed",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/origin/ethiopia",
+          "source_ids": [
+            "SRC-LEGACY-5734653D46FC"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-5734653D46FC"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "ethiopia_guji_natural",
+      "candidate_bean_id": "ethiopia_guji_natural",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-5734653D46FC"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/origin/ethiopia",
+          "source_ids": [
+            "SRC-LEGACY-5734653D46FC"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-5734653D46FC"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "kenya",
+      "candidate_bean_id": "kenya",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-C41A66858D57"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/origin/kenya",
+          "source_ids": [
+            "SRC-LEGACY-C41A66858D57"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-C41A66858D57"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "rwanda_bourbon_washed",
+      "candidate_bean_id": "rwanda_bourbon_washed",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-FBF10F066E3A"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/taste/floral",
+          "source_ids": [
+            "SRC-LEGACY-FBF10F066E3A"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-FBF10F066E3A"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "burundi_washed",
+      "candidate_bean_id": "burundi_washed",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/",
+          "source_ids": [
+            "SRC-LEGACY-2D5AEDC680D4"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-2D5AEDC680D4"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "tanzania_kilimanjaro_washed",
+      "candidate_bean_id": "tanzania_kilimanjaro_washed",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-FBF10F066E3A"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/taste/floral",
+          "source_ids": [
+            "SRC-LEGACY-FBF10F066E3A"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-FBF10F066E3A"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "colombia",
+      "candidate_bean_id": "colombia",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-B1B4A80DE47E",
+        "EVD-BRR-SRC-BEANBROTHERS-KALITA-WAVE"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/origin/colombia",
+          "source_ids": [
+            "SRC-LEGACY-B1B4A80DE47E"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-B1B4A80DE47E"
+          ],
+          "status": "exact_url_match_review_required"
+        },
+        {
+          "url": "https://beanbrothers.co.kr/info/coffeewiki_detail?cateCd=006009004&cateNm=&goodsNo=1000000576",
+          "source_ids": [
+            "BRR-SRC-BEANBROTHERS-KALITA-WAVE"
+          ],
+          "evidence_ids": [
+            "EVD-BRR-SRC-BEANBROTHERS-KALITA-WAVE"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "colombia_pink_bourbon",
+      "candidate_bean_id": "colombia_pink_bourbon",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-B1B4A80DE47E"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/origin/colombia",
+          "source_ids": [
+            "SRC-LEGACY-B1B4A80DE47E"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-B1B4A80DE47E"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "thailand",
+      "candidate_bean_id": "thailand",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [],
+      "legacy_source_matches": []
+    },
+    {
+      "legacy_id": "guatemala",
+      "candidate_bean_id": "guatemala",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-6F68BFE77153"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/origin/guatemala",
+          "source_ids": [
+            "SRC-LEGACY-6F68BFE77153"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-6F68BFE77153"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "costa_rica_honey",
+      "candidate_bean_id": "costa_rica_honey",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-AE02A355BEE9"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/origin/costa-rica",
+          "source_ids": [
+            "SRC-LEGACY-AE02A355BEE9"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-AE02A355BEE9"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "el_salvador_pacamara",
+      "candidate_bean_id": "el_salvador_pacamara",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/",
+          "source_ids": [
+            "SRC-LEGACY-2D5AEDC680D4"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-2D5AEDC680D4"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "brazil_cerrado",
+      "candidate_bean_id": "brazil_cerrado",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-8B8FACDAB671"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/process/natural",
+          "source_ids": [
+            "SRC-LEGACY-8B8FACDAB671"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-8B8FACDAB671"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "honduras_marcala",
+      "candidate_bean_id": "honduras_marcala",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/",
+          "source_ids": [
+            "SRC-LEGACY-2D5AEDC680D4"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-2D5AEDC680D4"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "peru_cajamarca_washed",
+      "candidate_bean_id": "peru_cajamarca_washed",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/",
+          "source_ids": [
+            "SRC-LEGACY-2D5AEDC680D4"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-2D5AEDC680D4"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "mandheling",
+      "candidate_bean_id": "mandheling",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/",
+          "source_ids": [
+            "SRC-LEGACY-2D5AEDC680D4"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-2D5AEDC680D4"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "indonesia_toraja",
+      "candidate_bean_id": "indonesia_toraja",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-2D5AEDC680D4"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/",
+          "source_ids": [
+            "SRC-LEGACY-2D5AEDC680D4"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-2D5AEDC680D4"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "india_monsooned_malabar",
+      "candidate_bean_id": "india_monsooned_malabar",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [],
+      "legacy_source_matches": []
+    },
+    {
+      "legacy_id": "darkblend",
+      "candidate_bean_id": "darkblend",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-6B37D0CFF1BD"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://blog.bluebottlecoffee.com/posts/brew-theory-extraction-strength-and-finding-the-sweet-spot-for-pour-over-coffee",
+          "source_ids": [
+            "SRC-LEGACY-6B37D0CFF1BD"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-6B37D0CFF1BD"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    },
+    {
+      "legacy_id": "colombia_decaf_ea",
+      "candidate_bean_id": "colombia_decaf_ea",
+      "identity_status": "same_id_and_name_candidate",
+      "source_evidence_refs": [
+        "EVD-LEGACY-B1B4A80DE47E"
+      ],
+      "legacy_source_matches": [
+        {
+          "url": "https://brewster.co.kr/guide/origin/colombia",
+          "source_ids": [
+            "SRC-LEGACY-B1B4A80DE47E"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-B1B4A80DE47E"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ]
+    }
+  ],
+  "devices": {
+    "bluebottle": {
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "status": "candidate_family_match"
+    },
+    "hario": {
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "status": "candidate_family_match"
+    },
+    "kalita": {
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "status": "model_selection_required"
+    },
+    "hario_switch": {
+      "candidate_device_ids": [
+        "DEV-HARIO-SWITCH"
+      ],
+      "status": "candidate_family_match"
+    },
+    "special_solo_dripper_melodrip": {
+      "candidate_device_ids": [],
+      "status": "missing_special_device"
+    }
+  },
+  "recipes": [
+    {
+      "legacy_recipe_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "special_equipment": false,
+      "device_status": "candidate_device_match",
+      "source_matches": [
+        {
+          "url": "https://bluebottlecoffee.com/us/eng/brew-guides/pour-over",
+          "source_ids": [
+            "BRR-SRC-BB-001"
+          ],
+          "evidence_ids": [
+            "EVD-BRR-SRC-BB-001"
+          ],
+          "status": "exact_url_match_review_required"
+        },
+        {
+          "url": "https://blog.bluebottlecoffee.com/posts/brew-theory-extraction-strength-and-finding-the-sweet-spot-for-pour-over-coffee",
+          "source_ids": [
+            "SRC-LEGACY-6B37D0CFF1BD"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-6B37D0CFF1BD"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [
+        "RCP-BEAN-DARKBLEND"
+      ],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "bluebottle_official_blend",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "special_equipment": false,
+      "device_status": "candidate_device_match",
+      "source_matches": [
+        {
+          "url": "https://blog.bluebottlecoffee.com/posts/brew-theory-extraction-strength-and-finding-the-sweet-spot-for-pour-over-coffee",
+          "source_ids": [
+            "SRC-LEGACY-6B37D0CFF1BD"
+          ],
+          "evidence_ids": [
+            "EVD-LEGACY-6B37D0CFF1BD"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [
+        "RCP-BEAN-DARKBLEND"
+      ],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "special_equipment": false,
+      "device_status": "candidate_device_match",
+      "source_matches": [
+        {
+          "url": "https://www.hario.co.uk/pages/brew-guides-v60-expert",
+          "source_ids": [
+            "BRR-SRC-HV-HARIO-UK-EXPERT"
+          ],
+          "evidence_ids": [
+            "EVD-BRR-SRC-HV-HARIO-UK-EXPERT"
+          ],
+          "status": "exact_url_match_review_required"
+        },
+        {
+          "url": "https://www.hario.co.uk/pages/brew-guides-v60-basic",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [
+        "BRR-HV-002"
+      ],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "hario_korea_official_v60",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "special_equipment": false,
+      "device_status": "candidate_device_match",
+      "source_matches": [
+        {
+          "url": "https://hariokorea.com/v60/",
+          "source_ids": [
+            "BRR-SRC-HV-HARIO-KOREA"
+          ],
+          "evidence_ids": [
+            "EVD-BRR-SRC-HV-HARIO-KOREA"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [
+        "BRR-HV-001"
+      ],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "special_equipment": false,
+      "device_status": "model_selection_required",
+      "source_matches": [
+        {
+          "url": "https://ep-shopify.s3.amazonaws.com/related-documents/kalita/kalita-wave-brewing-instructions.pdf",
+          "source_ids": [
+            "BRR-SRC-KALITA-WAVE185-OFFICIAL-INSTRUCTIONS"
+          ],
+          "evidence_ids": [
+            "EVD-BRR-SRC-KALITA-WAVE185-OFFICIAL-INSTRUCTIONS"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [
+        "RCP-KW-WAVE185-OFFICIAL-001"
+      ],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "kalita_wave_partners_coffee",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "special_equipment": false,
+      "device_status": "model_selection_required",
+      "source_matches": [
+        {
+          "url": "https://help.partnerscoffee.com/en-US/kalita-wave-4302305",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "kalita_wave_copan_roasters",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "special_equipment": false,
+      "device_status": "model_selection_required",
+      "source_matches": [
+        {
+          "url": "https://www.copancoffeeroasters.com/pages/brew-guide-kalita",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "kalita_wave_155_fuglen_korea",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155"
+      ],
+      "special_equipment": false,
+      "device_status": "candidate_device_match",
+      "source_matches": [
+        {
+          "url": "https://fuglencoffee.kr/sub/brew.html/brew.html",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "kalita_wave_185_fuglen_korea",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-185"
+      ],
+      "special_equipment": false,
+      "device_status": "candidate_device_match",
+      "source_matches": [
+        {
+          "url": "https://fuglencoffee.kr/sub/brew.html/brew.html",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "kalita_wave_bean_brothers",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "special_equipment": false,
+      "device_status": "model_selection_required",
+      "source_matches": [
+        {
+          "url": "https://beanbrothers.co.kr/info/coffeewiki_detail?cateCd=006009004&cateNm=&goodsNo=1000000576",
+          "source_ids": [
+            "BRR-SRC-BEANBROTHERS-KALITA-WAVE"
+          ],
+          "evidence_ids": [
+            "EVD-BRR-SRC-BEANBROTHERS-KALITA-WAVE"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [
+        "RCP-KW-BEANBROTHERS-WAVE-001",
+        "RCP-BEAN-COLOMBIA"
+      ],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "hoffmann_1cup_v60",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "special_equipment": false,
+      "device_status": "candidate_device_match",
+      "source_matches": [
+        {
+          "url": "https://www.youtube.com/watch?v=1oB1oDrDkHM",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        },
+        {
+          "url": "https://www.hario-usa.com/blogs/recipes-and-more-from-friends/james-hoffmann-1-cup-v60-technique",
+          "source_ids": [
+            "BRR-SRC-HV-HOFFMANN-ONECUP"
+          ],
+          "evidence_ids": [
+            "EVD-BRR-SRC-HV-HOFFMANN-ONECUP"
+          ],
+          "status": "exact_url_match_review_required"
+        },
+        {
+          "url": "https://baristat.com/ko/recipes/v60-hoffmann-one-cup/",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [
+        "BRR-HV-024"
+      ],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "kasuya_4_6_method",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "special_equipment": false,
+      "device_status": "candidate_device_match",
+      "source_matches": [
+        {
+          "url": "https://www.hario-europe.com/blogs/hario-community/v60-ambassadors-tetsu-kasuya",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=lJNPp-onikk",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        },
+        {
+          "url": "https://coffeemaster.app/recipes/tetsu-kasuya-46-method",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "hedrick_v60_4pour",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "special_equipment": false,
+      "device_status": "candidate_device_match",
+      "source_matches": [
+        {
+          "url": "https://www.youtube.com/watch?v=Ji4lZTtRAoo",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "scott_rao_v60",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "special_equipment": false,
+      "device_status": "candidate_device_match",
+      "source_matches": [
+        {
+          "url": "https://www.hario.co.uk/blogs/hario-ambassadors/hario-v60-recipe-interview-with-hario-ambassador-scott-rao",
+          "source_ids": [
+            "BRR-SRC-HV-SCOTT"
+          ],
+          "evidence_ids": [
+            "EVD-BRR-SRC-HV-SCOTT"
+          ],
+          "status": "exact_url_match_review_required"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "george_peng_wbrc_2025",
+      "candidate_device_ids": [],
+      "special_equipment": true,
+      "device_status": "special_equipment_review_required",
+      "source_matches": [
+        {
+          "url": "https://sprudge.com/how-to-brew-coffee-like-the-2025-world-brewers-cup-champion-338576.html",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=qmCtGAODMdg",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    },
+    {
+      "legacy_recipe_id": "park_junseong_kbrc_2026_switch",
+      "candidate_device_ids": [
+        "DEV-HARIO-SWITCH"
+      ],
+      "special_equipment": true,
+      "device_status": "special_equipment_review_required",
+      "source_matches": [
+        {
+          "url": "https://omydrip.bizplano.com/r/park-junseong-kbrc-2026",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        },
+        {
+          "url": "https://www.youtube.com/watch?v=s-FhjBY_Mh0",
+          "source_ids": [],
+          "evidence_ids": [],
+          "status": "unmatched"
+        }
+      ],
+      "prior_recipe_ids_sharing_source": [],
+      "recipe_equivalence": "not_established",
+      "execution_ready": false
+    }
+  ],
+  "derived": [
+    {
+      "candidate_id": "geisha__hario",
+      "legacy_bean_id": "geisha",
+      "candidate_bean_id": "geisha",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "geisha__bluebottle",
+      "legacy_bean_id": "geisha",
+      "candidate_bean_id": "geisha",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "geisha__kalita",
+      "legacy_bean_id": "geisha",
+      "candidate_bean_id": "geisha",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "ethiopia_gesha_natural__hario",
+      "legacy_bean_id": "ethiopia_gesha_natural",
+      "candidate_bean_id": "ethiopia_gesha_natural",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "ethiopia_gesha_natural__bluebottle",
+      "legacy_bean_id": "ethiopia_gesha_natural",
+      "candidate_bean_id": "ethiopia_gesha_natural",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "ethiopia_gesha_natural__kalita",
+      "legacy_bean_id": "ethiopia_gesha_natural",
+      "candidate_bean_id": "ethiopia_gesha_natural",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "yirgacheffe__hario",
+      "legacy_bean_id": "yirgacheffe",
+      "candidate_bean_id": "yirgacheffe",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "yirgacheffe__bluebottle",
+      "legacy_bean_id": "yirgacheffe",
+      "candidate_bean_id": "yirgacheffe",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "yirgacheffe__kalita",
+      "legacy_bean_id": "yirgacheffe",
+      "candidate_bean_id": "yirgacheffe",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "ethiopia_koke_honey__hario",
+      "legacy_bean_id": "ethiopia_koke_honey",
+      "candidate_bean_id": "ethiopia_koke_honey",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "ethiopia_koke_honey__bluebottle",
+      "legacy_bean_id": "ethiopia_koke_honey",
+      "candidate_bean_id": "ethiopia_koke_honey",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "ethiopia_koke_honey__kalita",
+      "legacy_bean_id": "ethiopia_koke_honey",
+      "candidate_bean_id": "ethiopia_koke_honey",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "ethiopia_sidama_washed__hario",
+      "legacy_bean_id": "ethiopia_sidama_washed",
+      "candidate_bean_id": "ethiopia_sidama_washed",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "ethiopia_sidama_washed__bluebottle",
+      "legacy_bean_id": "ethiopia_sidama_washed",
+      "candidate_bean_id": "ethiopia_sidama_washed",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "ethiopia_sidama_washed__kalita",
+      "legacy_bean_id": "ethiopia_sidama_washed",
+      "candidate_bean_id": "ethiopia_sidama_washed",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "ethiopia_guji_natural__hario",
+      "legacy_bean_id": "ethiopia_guji_natural",
+      "candidate_bean_id": "ethiopia_guji_natural",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "ethiopia_guji_natural__bluebottle",
+      "legacy_bean_id": "ethiopia_guji_natural",
+      "candidate_bean_id": "ethiopia_guji_natural",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "ethiopia_guji_natural__kalita",
+      "legacy_bean_id": "ethiopia_guji_natural",
+      "candidate_bean_id": "ethiopia_guji_natural",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "kenya__hario",
+      "legacy_bean_id": "kenya",
+      "candidate_bean_id": "kenya",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "kenya__bluebottle",
+      "legacy_bean_id": "kenya",
+      "candidate_bean_id": "kenya",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "kenya__kalita",
+      "legacy_bean_id": "kenya",
+      "candidate_bean_id": "kenya",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "rwanda_bourbon_washed__hario",
+      "legacy_bean_id": "rwanda_bourbon_washed",
+      "candidate_bean_id": "rwanda_bourbon_washed",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "rwanda_bourbon_washed__bluebottle",
+      "legacy_bean_id": "rwanda_bourbon_washed",
+      "candidate_bean_id": "rwanda_bourbon_washed",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "rwanda_bourbon_washed__kalita",
+      "legacy_bean_id": "rwanda_bourbon_washed",
+      "candidate_bean_id": "rwanda_bourbon_washed",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "burundi_washed__hario",
+      "legacy_bean_id": "burundi_washed",
+      "candidate_bean_id": "burundi_washed",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "burundi_washed__bluebottle",
+      "legacy_bean_id": "burundi_washed",
+      "candidate_bean_id": "burundi_washed",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "burundi_washed__kalita",
+      "legacy_bean_id": "burundi_washed",
+      "candidate_bean_id": "burundi_washed",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "tanzania_kilimanjaro_washed__hario",
+      "legacy_bean_id": "tanzania_kilimanjaro_washed",
+      "candidate_bean_id": "tanzania_kilimanjaro_washed",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "tanzania_kilimanjaro_washed__bluebottle",
+      "legacy_bean_id": "tanzania_kilimanjaro_washed",
+      "candidate_bean_id": "tanzania_kilimanjaro_washed",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "tanzania_kilimanjaro_washed__kalita",
+      "legacy_bean_id": "tanzania_kilimanjaro_washed",
+      "candidate_bean_id": "tanzania_kilimanjaro_washed",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "colombia__hario",
+      "legacy_bean_id": "colombia",
+      "candidate_bean_id": "colombia",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "colombia__bluebottle",
+      "legacy_bean_id": "colombia",
+      "candidate_bean_id": "colombia",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "colombia__kalita",
+      "legacy_bean_id": "colombia",
+      "candidate_bean_id": "colombia",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "colombia_pink_bourbon__hario",
+      "legacy_bean_id": "colombia_pink_bourbon",
+      "candidate_bean_id": "colombia_pink_bourbon",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "colombia_pink_bourbon__bluebottle",
+      "legacy_bean_id": "colombia_pink_bourbon",
+      "candidate_bean_id": "colombia_pink_bourbon",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "colombia_pink_bourbon__kalita",
+      "legacy_bean_id": "colombia_pink_bourbon",
+      "candidate_bean_id": "colombia_pink_bourbon",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "thailand__hario",
+      "legacy_bean_id": "thailand",
+      "candidate_bean_id": "thailand",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "thailand__bluebottle",
+      "legacy_bean_id": "thailand",
+      "candidate_bean_id": "thailand",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "thailand__kalita",
+      "legacy_bean_id": "thailand",
+      "candidate_bean_id": "thailand",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "guatemala__hario",
+      "legacy_bean_id": "guatemala",
+      "candidate_bean_id": "guatemala",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "guatemala__bluebottle",
+      "legacy_bean_id": "guatemala",
+      "candidate_bean_id": "guatemala",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "guatemala__kalita",
+      "legacy_bean_id": "guatemala",
+      "candidate_bean_id": "guatemala",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "costa_rica_honey__hario",
+      "legacy_bean_id": "costa_rica_honey",
+      "candidate_bean_id": "costa_rica_honey",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "costa_rica_honey__bluebottle",
+      "legacy_bean_id": "costa_rica_honey",
+      "candidate_bean_id": "costa_rica_honey",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "costa_rica_honey__kalita",
+      "legacy_bean_id": "costa_rica_honey",
+      "candidate_bean_id": "costa_rica_honey",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "el_salvador_pacamara__hario",
+      "legacy_bean_id": "el_salvador_pacamara",
+      "candidate_bean_id": "el_salvador_pacamara",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "el_salvador_pacamara__bluebottle",
+      "legacy_bean_id": "el_salvador_pacamara",
+      "candidate_bean_id": "el_salvador_pacamara",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "el_salvador_pacamara__kalita",
+      "legacy_bean_id": "el_salvador_pacamara",
+      "candidate_bean_id": "el_salvador_pacamara",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "brazil_cerrado__hario",
+      "legacy_bean_id": "brazil_cerrado",
+      "candidate_bean_id": "brazil_cerrado",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "brazil_cerrado__bluebottle",
+      "legacy_bean_id": "brazil_cerrado",
+      "candidate_bean_id": "brazil_cerrado",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "brazil_cerrado__kalita",
+      "legacy_bean_id": "brazil_cerrado",
+      "candidate_bean_id": "brazil_cerrado",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "honduras_marcala__hario",
+      "legacy_bean_id": "honduras_marcala",
+      "candidate_bean_id": "honduras_marcala",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "honduras_marcala__bluebottle",
+      "legacy_bean_id": "honduras_marcala",
+      "candidate_bean_id": "honduras_marcala",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "honduras_marcala__kalita",
+      "legacy_bean_id": "honduras_marcala",
+      "candidate_bean_id": "honduras_marcala",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "peru_cajamarca_washed__hario",
+      "legacy_bean_id": "peru_cajamarca_washed",
+      "candidate_bean_id": "peru_cajamarca_washed",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "peru_cajamarca_washed__bluebottle",
+      "legacy_bean_id": "peru_cajamarca_washed",
+      "candidate_bean_id": "peru_cajamarca_washed",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "peru_cajamarca_washed__kalita",
+      "legacy_bean_id": "peru_cajamarca_washed",
+      "candidate_bean_id": "peru_cajamarca_washed",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "mandheling__hario",
+      "legacy_bean_id": "mandheling",
+      "candidate_bean_id": "mandheling",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "mandheling__bluebottle",
+      "legacy_bean_id": "mandheling",
+      "candidate_bean_id": "mandheling",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "mandheling__kalita",
+      "legacy_bean_id": "mandheling",
+      "candidate_bean_id": "mandheling",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "indonesia_toraja__hario",
+      "legacy_bean_id": "indonesia_toraja",
+      "candidate_bean_id": "indonesia_toraja",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "indonesia_toraja__bluebottle",
+      "legacy_bean_id": "indonesia_toraja",
+      "candidate_bean_id": "indonesia_toraja",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "indonesia_toraja__kalita",
+      "legacy_bean_id": "indonesia_toraja",
+      "candidate_bean_id": "indonesia_toraja",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "india_monsooned_malabar__hario",
+      "legacy_bean_id": "india_monsooned_malabar",
+      "candidate_bean_id": "india_monsooned_malabar",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "india_monsooned_malabar__bluebottle",
+      "legacy_bean_id": "india_monsooned_malabar",
+      "candidate_bean_id": "india_monsooned_malabar",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "india_monsooned_malabar__kalita",
+      "legacy_bean_id": "india_monsooned_malabar",
+      "candidate_bean_id": "india_monsooned_malabar",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "darkblend__hario",
+      "legacy_bean_id": "darkblend",
+      "candidate_bean_id": "darkblend",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "darkblend__bluebottle",
+      "legacy_bean_id": "darkblend",
+      "candidate_bean_id": "darkblend",
+      "source_preset_id": "bluebottle_official_blend",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "darkblend__kalita",
+      "legacy_bean_id": "darkblend",
+      "candidate_bean_id": "darkblend",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "colombia_decaf_ea__hario",
+      "legacy_bean_id": "colombia_decaf_ea",
+      "candidate_bean_id": "colombia_decaf_ea",
+      "source_preset_id": "hario_uk_official_v60_basic",
+      "candidate_device_ids": [
+        "DEV-HARIO-V60-CLASSIC"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "colombia_decaf_ea__bluebottle",
+      "legacy_bean_id": "colombia_decaf_ea",
+      "candidate_bean_id": "colombia_decaf_ea",
+      "source_preset_id": "bluebottle_official_single_origin",
+      "candidate_device_ids": [
+        "DEV-BLUE-BOTTLE-DRIPPER"
+      ],
+      "execution_ready": false
+    },
+    {
+      "candidate_id": "colombia_decaf_ea__kalita",
+      "legacy_bean_id": "colombia_decaf_ea",
+      "candidate_bean_id": "colombia_decaf_ea",
+      "source_preset_id": "kalita_wave_official_manual",
+      "candidate_device_ids": [
+        "DEV-KALITA-WAVE-155",
+        "DEV-KALITA-WAVE-185"
+      ],
+      "execution_ready": false
+    }
+  ],
+  "summary": {
+    "bean_id_name_matches": 24,
+    "devices": 8,
+    "source_records": 85,
+    "evidence_records": 85,
+    "prior_recipes": 37,
+    "original_with_any_source_match": 8,
+    "original_without_source_match": [
+      "kalita_wave_partners_coffee",
+      "kalita_wave_copan_roasters",
+      "kalita_wave_155_fuglen_korea",
+      "kalita_wave_185_fuglen_korea",
+      "kasuya_4_6_method",
+      "hedrick_v60_4pour",
+      "george_peng_wbrc_2025",
+      "park_junseong_kbrc_2026_switch"
+    ],
+    "exact_url_link_count": 9,
+    "ambiguous_device_recipes": 4,
+    "special_recipes": 2,
+    "derived_count": 72,
+    "original_with_prior_recipe_source_overlap": 7
+  }
+}

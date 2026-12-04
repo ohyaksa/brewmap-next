@@ -1,0 +1,255 @@
+import { describe, expect, it } from "vitest";
+import { webcrypto } from "node:crypto";
+import { createFirebaseAuthScopedSlice1PendingOperationStore } from "./slice1-pending-operation-store";
+
+type RequestLike = {
+  result?: any;
+  error?: Error;
+  onsuccess?: (()=>void)|null;
+  onerror?: (()=>void)|null;
+  onupgradeneeded?: (()=>void)|null;
+  onblocked?: (()=>void)|null;
+};
+
+function clone<T>(value:T):T { return structuredClone(value); }
+
+class FakeRequest implements RequestLike {
+  result:any;
+  error?:Error;
+  onsuccess:(()=>void)|null=null;
+  onerror:(()=>void)|null=null;
+  onupgradeneeded:(()=>void)|null=null;
+  onblocked:(()=>void)|null=null;
+}
+
+class FakeObjectStore {
+  constructor(private transaction:FakeTransaction,private rows:Map<string,any>){}
+  add(value:any) {
+    return this.transaction.request(()=>{
+      if(this.rows.has(value.operationId)){
+        const error=new Error("ConstraintError");
+        error.name="ConstraintError";
+        throw error;
+      }
+      this.rows.set(value.operationId,clone(value));
+      return value.operationId;
+    });
+  }
+  get(key:string) { return this.transaction.request(()=>this.rows.has(key)?clone(this.rows.get(key)):undefined); }
+  getAll() { return this.transaction.request(()=>[...this.rows.values()].map(clone)); }
+  put(value:any) { return this.transaction.request(()=>{this.rows.set(value.operationId,clone(value));return value.operationId;}); }
+  delete(key:string) { return this.transaction.request(()=>{this.rows.delete(key);return undefined;}); }
+}
+
+class FakeTransaction {
+  oncomplete:(()=>void)|null=null;
+  onerror:(()=>void)|null=null;
+  onabort:(()=>void)|null=null;
+  error:Error|null=null;
+  private pending=0;
+  private finished=false;
+  constructor(private rows:Map<string,any>){}
+  objectStore(){return new FakeObjectStore(this,this.rows);}
+  request(action:()=>any) {
+    const request=new FakeRequest();
+    this.pending+=1;
+    queueMicrotask(()=>{
+      if(this.finished)return;
+      try{request.result=action();request.onsuccess?.();}
+      catch(error){
+        request.error=error as Error;
+        request.onerror?.();
+        this.abort(error as Error);
+      }finally{
+        this.pending-=1;
+        this.completeWhenIdle();
+      }
+    });
+    return request;
+  }
+  abort(error=new Error("AbortError")){
+    if(this.finished)return;
+    this.error=error;this.finished=true;
+    queueMicrotask(()=>this.onabort?.());
+  }
+  private completeWhenIdle(){
+    if(this.finished||this.pending!==0)return;
+    queueMicrotask(()=>{
+      if(this.finished||this.pending!==0)return;
+      this.finished=true;this.oncomplete?.();
+    });
+  }
+}
+
+class FakeDatabase {
+  onversionchange:(()=>void)|null=null;
+  objectStoreNames={contains:(name:string)=>this.state.stores.has(name)};
+  constructor(private state:{stores:Map<string,Map<string,any>>}){}
+  createObjectStore(name:string,{keyPath}:{keyPath:string}){
+    if(keyPath!=="operationId")throw new Error("UNEXPECTED_KEY_PATH");
+    this.state.stores.set(name,new Map());
+  }
+  transaction(){
+    const rows=this.state.stores.get("pending_operations");
+    if(!rows)throw new Error("OBJECT_STORE_NOT_FOUND");
+    return new FakeTransaction(rows);
+  }
+  close(){}
+}
+
+class FakeIndexedDB {
+  databases=new Map<string,{stores:Map<string,Map<string,any>>}>();
+  open(name:string,_version:number){
+    const request=new FakeRequest();
+    queueMicrotask(()=>{
+      let state=this.databases.get(name);
+      const isNew=!state;
+      if(!state){state={stores:new Map()};this.databases.set(name,state);}
+      request.result=new FakeDatabase(state);
+      if(isNew)request.onupgradeneeded?.();
+      request.onsuccess?.();
+    });
+    return request;
+  }
+}
+
+const beanRequest={
+  kind:"bean.create" as const,
+  input:{name:"Retry Bean",country:"Ethiopia",region:"Guji",farm:"",producer:"",varieties:"74110",process:"Honey",altitude:"1900"},
+  createdAt:"2026-12-01T02:30:00.000Z"
+};
+
+function createStore(options:{
+  indexedDBProvider:FakeIndexedDB;
+  auth:{currentUser:{uid:string}|null};
+  now?:()=>number;
+}){
+  return createFirebaseAuthScopedSlice1PendingOperationStore({
+    auth:options.auth as any,
+    indexedDBProvider:options.indexedDBProvider as any,
+    cryptoProvider:webcrypto as any,
+    now:options.now??(()=>1000)
+  });
+}
+
+describe("Slice 1 durable pending operation store",()=>{
+  it("persists the exact request, operation ID and timestamp across store recreation",async()=>{
+    const indexedDBProvider=new FakeIndexedDB();
+    const auth={currentUser:{uid:"firebase-user-a"}};
+    const first=createStore({indexedDBProvider,auth,now:()=>1000});
+    const prepared=await first.prepare("op_bean_001",beanRequest);
+    expect(prepared.status).toBe("CREATED");
+    expect(prepared.record.state).toBe("PREPARED");
+    await first.markSubmitted(prepared.record.operationId,prepared.record.requestFingerprint);
+    await first.close();
+
+    const restarted=createStore({indexedDBProvider,auth,now:()=>3000});
+    const recovered=await restarted.listRecoverable();
+    expect(recovered).toHaveLength(1);
+    expect(recovered[0].operationId).toBe("op_bean_001");
+    expect(recovered[0].state).toBe("SUBMITTED");
+    expect(recovered[0].request).toEqual(beanRequest);
+    expect(recovered[0].requestFingerprint).toBe(prepared.record.requestFingerprint);
+    await restarted.close();
+
+    const scopedName=[...indexedDBProvider.databases.keys()][0];
+    expect(scopedName).toMatch(/^brewmap-slice1-pending-v1-[0-9a-f]{64}$/);
+    expect(scopedName).not.toContain("firebase-user-a");
+    const stored=[...indexedDBProvider.databases.get(scopedName)!.stores.get("pending_operations")!.values()][0];
+    expect(JSON.stringify(stored)).not.toContain("firebase-user-a");
+  });
+
+  it("isolates account namespaces and invalidates stale handles after account changes",async()=>{
+    const indexedDBProvider=new FakeIndexedDB();
+    const auth={currentUser:{uid:"firebase-user-a"}};
+    const accountA=createStore({indexedDBProvider,auth});
+    await accountA.prepare("op_bean_A",beanRequest);
+
+    auth.currentUser={uid:"firebase-user-b"};
+    await expect(accountA.listRecoverable()).rejects.toThrow("SLICE1_PENDING_AUTH_SCOPE_CHANGED");
+    const accountB=createStore({indexedDBProvider,auth});
+    expect(await accountB.listRecoverable()).toHaveLength(0);
+
+    auth.currentUser={uid:"firebase-user-a"};
+    const accountAAfterReload=createStore({indexedDBProvider,auth});
+    const rows=await accountAAfterReload.listRecoverable();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].operationId).toBe("op_bean_A");
+    await accountA.close();
+    await accountB.close();
+    await accountAAfterReload.close();
+  });
+
+  it("reuses an identical operation record but rejects changed payload under the same operation ID",async()=>{
+    const indexedDBProvider=new FakeIndexedDB();
+    const auth={currentUser:{uid:"firebase-user-a"}};
+    const store=createStore({indexedDBProvider,auth});
+    const first=await store.prepare("op_same",beanRequest);
+    const retry=await store.prepare("op_same",beanRequest);
+    expect(retry.status).toBe("EXISTING");
+    expect(retry.record.requestFingerprint).toBe(first.record.requestFingerprint);
+
+    await expect(store.prepare("op_same",{
+      ...beanRequest,input:{...beanRequest.input,country:"Colombia"}
+    })).rejects.toThrow("SLICE1_PENDING_OPERATION_CONFLICT");
+    await store.close();
+  });
+
+  it("removes an intent only after the caller confirms success and verifies the fingerprint",async()=>{
+    const indexedDBProvider=new FakeIndexedDB();
+    const auth={currentUser:{uid:"firebase-user-a"}};
+    const store=createStore({indexedDBProvider,auth});
+    const prepared=await store.prepare("op_remove",beanRequest);
+    await expect(store.remove("op_remove","sha256:wrong")).rejects.toThrow("SLICE1_PENDING_RECORD_CHANGED");
+    expect(await store.listRecoverable()).toHaveLength(1);
+    await store.remove("op_remove",prepared.record.requestFingerprint);
+    expect(await store.listRecoverable()).toHaveLength(0);
+    await store.close();
+  });
+
+  it("discards only an intact PREPARED intent and refuses SUBMITTED or mismatched records",async()=>{
+    const indexedDBProvider=new FakeIndexedDB();
+    const auth={currentUser:{uid:"firebase-user-a"}};
+    const store=createStore({indexedDBProvider,auth});
+
+    const prepared=await store.prepare("op_discard_prepared",beanRequest);
+    await expect(store.discardPrepared("op_discard_prepared","sha256:wrong"))
+      .rejects.toThrow("SLICE1_PENDING_RECORD_CHANGED");
+    expect(await store.listRecoverable()).toHaveLength(1);
+    await store.discardPrepared("op_discard_prepared",prepared.record.requestFingerprint);
+    expect(await store.listRecoverable()).toHaveLength(0);
+
+    const submitted=await store.prepare("op_discard_submitted",beanRequest);
+    await store.markSubmitted(submitted.record.operationId,submitted.record.requestFingerprint);
+    await expect(store.discardPrepared("op_discard_submitted",submitted.record.requestFingerprint))
+      .rejects.toThrow("SLICE1_PENDING_NOT_PREPARED");
+    expect(await store.listRecoverable()).toHaveLength(1);
+    await store.close();
+  });
+
+  it("fails closed on corrupt stored payload fingerprints",async()=>{
+    const indexedDBProvider=new FakeIndexedDB();
+    const auth={currentUser:{uid:"firebase-user-a"}};
+    const store=createStore({indexedDBProvider,auth});
+    await store.prepare("op_corrupt",beanRequest);
+    const name=[...indexedDBProvider.databases.keys()][0];
+    const rows=indexedDBProvider.databases.get(name)!.stores.get("pending_operations")!;
+    const record=rows.get("op_corrupt");
+    rows.set("op_corrupt",{...record,request:{...record.request,input:{...record.request.input,name:"Tampered"}}});
+    await expect(store.listRecoverable()).rejects.toThrow("SLICE1_PENDING_FINGERPRINT_MISMATCH");
+    await store.close();
+  });
+
+  it("rejects owner identity injection and requests without stable timestamps",async()=>{
+    const indexedDBProvider=new FakeIndexedDB();
+    const auth={currentUser:{uid:"firebase-user-a"}};
+    const store=createStore({indexedDBProvider,auth});
+    await expect(store.prepare("op_owner",{
+      ...beanRequest,input:{...beanRequest.input,ownerUserId:"firebase-user-a"}
+    } as any)).rejects.toThrow("SLICE1_PENDING_OWNER_INJECTION_REJECTED");
+    await expect(store.prepare("op_timestamp",{
+      kind:"recipe.create",input:{name:"Daily"},publishedAt:"not-a-date"
+    } as any)).rejects.toThrow("SLICE1_PENDING_TIMESTAMP_INVALID");
+    await store.close();
+  });
+});

@@ -98,12 +98,29 @@ export class RendererTimerRuntimeBridge {
     }
 
     // Invalidate callbacks before detaching the previous subscription.
+    const previousSessionId = this.#activeSessionId;
     const generation = ++this.#generation;
     this.#detachCurrent();
     this.#activeSessionId = sessionId;
     this.#timerCore = timerCore;
     this.#lastRuntimeToken = 0;
     this.#projection = null;
+
+    // The internal projection is now empty. Notify external observers as well,
+    // otherwise a Host/UI subscriber may keep showing the previous Session
+    // until the new Timer Core publishes its first projection.
+    if (previousSessionId !== null) {
+      try {
+        this.#onProjection(null, Object.freeze({
+          sessionId,
+          previousSessionId,
+          generation,
+          reason: "session-replaced"
+        }));
+      } catch (error) {
+        this.#reject("PROJECTION_CALLBACK_ERROR", { error });
+      }
+    }
 
     const listener = raw => {
       if (this.#disposed || generation !== this.#generation ||
@@ -150,6 +167,17 @@ export class RendererTimerRuntimeBridge {
         this.#timerCore = null;
         this.#projection = null;
         this.#lastRuntimeToken = 0;
+        // A synchronous replay may already have published a projection before
+        // subscribe() failed or returned an invalid unsubscribe handle.
+        try {
+          this.#onProjection(null, Object.freeze({
+            sessionId,
+            generation,
+            reason: "subscription-failed"
+          }));
+        } catch (callbackError) {
+          this.#reject("PROJECTION_CALLBACK_ERROR", { error: callbackError });
+        }
       }
       throw error;
     }

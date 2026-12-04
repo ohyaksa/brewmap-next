@@ -1,0 +1,64 @@
+name: BrewMap Timer Authority Worker
+on:
+  pull_request:
+    paths:
+      - "tools/database/src/firestore-rest-transaction-client.mjs"
+      - "tools/database/src/user-account-actor-binding.mjs"
+      - "tools/database/src/local-actor-backup-adapter.mjs"
+      - "tools/timer-authority/**"
+      - "tools/host-session-authority/**"
+      - "tools/host-session-client/**"
+      - "public/brewmotion/timer-core.mjs"
+      - "tests/database/**"
+      - "tests/timer-authority/**"
+      - "tests/host-session-client/**"
+      - "tests/brewmotion/**"
+      - ".github/workflows/timer-authority-worker.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  worker-unit-and-emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tools/database
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Test the proposed branch head, not the synthetic merge ref.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install local database and Emulator test tooling
+        run: npm install --no-audit --no-fund --cache "${RUNNER_TEMP}/brewmap-npm-cache"
+      - name: Timer, Actor, HostSession and BrewMotion domain unit tests
+        run: >
+          node --test
+          ../../tests/database/firestore-rest-transaction-client.test.mjs
+          ../../tests/database/user-account-actor-binding.test.mjs
+          ../../tests/timer-authority/cloudflare-worker-auth.test.mjs
+          ../../tests/timer-authority/firestore-rest-timer-persistence.test.mjs
+          ../../tests/timer-authority/firestore-rest-host-session-persistence.test.mjs
+          ../../tests/timer-authority/host-session-gate-persistence.test.mjs
+          ../../tests/host-session-client/host-session-id-issuer-and-pending-store.test.mjs
+          ../../tests/host-session-client/host-session-http-client.test.mjs
+          ../../tests/host-session-client/host-manual-start.test.mjs
+          ../../tests/host-session-client/firebase-auth-host-manual-start.test.mjs
+          ../../tests/brewmotion/timer-core.test.mjs
+          ../../tests/brewmotion/host-session-gate.test.mjs
+          ../../tests/brewmotion/timer-authority-service.test.mjs
+          ../../tests/brewmotion/timer-core-bridge.integration.test.mjs
+          ../../tests/brewmotion/timer-runtime-bridge.test.mjs
+          ../../tests/brewmotion/host-session-authority.test.mjs
+          ../host-session-authority/test/host-session-authority.test.mjs
+      - name: Firestore Emulator REST integration tests (demo project only)
+        run: >
+          npx firebase emulators:exec
+          --only firestore
+          --project demo-brewmap-next
+          --config firebase.emulator.json
+          "node --test ../../tests/timer-authority/cloudflare-worker-firestore-emulator.test.mjs && node --test ../../tests/timer-authority/host-session-authority-firestore-emulator.test.mjs && node --test ../../tests/timer-authority/user-account-actor-binding-firestore-emulator.test.mjs"

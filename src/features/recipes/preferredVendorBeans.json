@@ -1,0 +1,151 @@
+{
+  "policy_id": "BM-NEXT-GDERO-DEFAULT-20261204-001",
+  "version": "1.1.0",
+  "status": "user_approved_preferred_reference",
+  "source": {
+    "notion_page_id": "42ae5a4c-ed89-8165-b4d4-fd3111d4f122",
+    "source_document": "커피그대로_단일품종_원두_목록-v15_상세판.xlsx",
+    "reported_sha256": "6a316b51796e8429295de1fb41138c71e672ab7afec3a2adf56e1c3a85f7d67c",
+    "basis": "Notion preserved product table, original workbook not reopened in this turn"
+  },
+  "products": [
+    {
+      "legacyProfileId": "brazil_cerrado",
+      "sourceCode": "S02",
+      "vendor": "커피그대로",
+      "productName": "브라질 FC 세하도 파트로치니오 하이커머셜",
+      "region": "Brazil Cerrado (Patrocinio)",
+      "variety": "Red, Catuai",
+      "process": "Natural",
+      "relation": "preferred_product_reference",
+      "sameBeanMasterConfirmed": false,
+      "lotVerified": false,
+      "sellerRoastLevel": null,
+      "recipeBasis": "legacy_starting_point_only"
+    },
+    {
+      "legacyProfileId": "guatemala",
+      "sourceCode": "S04",
+      "vendor": "커피그대로",
+      "productName": "과테말라 안티구아 SHB",
+      "region": "Guatemala Antigua",
+      "variety": "Caturra, Bourbon",
+      "process": "Washed",
+      "relation": "preferred_product_reference",
+      "sameBeanMasterConfirmed": false,
+      "lotVerified": false,
+      "sellerRoastLevel": null,
+      "recipeBasis": "legacy_starting_point_only"
+    },
+    {
+      "legacyProfileId": "colombia",
+      "sourceCode": "S05",
+      "vendor": "커피그대로",
+      "productName": "콜롬비아 후일라 수프리모 커머셜",
+      "region": "Colombia Huila",
+      "variety": "Caturra, Castillo",
+      "process": "Washed",
+      "relation": "preferred_product_reference",
+      "sameBeanMasterConfirmed": false,
+      "lotVerified": false,
+      "sellerRoastLevel": null,
+      "recipeBasis": "legacy_starting_point_only"
+    },
+    {
+      "legacyProfileId": "mandheling",
+      "sourceCode": "S06",
+      "vendor": "커피그대로",
+      "productName": "인도네시아 만델링 G1 프리미엄",
+      "region": "Indonesia Sumatra (Mandheling)",
+      "variety": "Rasuna",
+      "process": "Wet Hulling (길링바샤)",
+      "relation": "preferred_product_reference",
+      "sameBeanMasterConfirmed": false,
+      "lotVerified": false,
+      "sellerRoastLevel": null,
+      "recipeBasis": "legacy_starting_point_only"
+    },
+    {
+      "legacyProfileId": "yirgacheffe_g2",
+      "sourceCode": "S08",
+      "vendor": "커피그대로",
+      "productName": "에티오피아 예가체프 G2 하이커머셜",
+      "region": "Ethiopia Yirgacheffe",
+      "variety": "Heirloom",
+      "process": "Washed",
+      "relation": "separate_grade_reference",
+      "sameBeanMasterConfirmed": false,
+      "lotVerified": false,
+      "sellerRoastLevel": null,
+      "recipeBasis": "yirgacheffe_G1_starting_point_only"
+    },
+    {
+      "legacyProfileId": "ethiopia_koke_honey",
+      "sourceCode": null,
+      "vendor": "커피그대로",
+      "productName": "에티오피아 코케허니 예가체프 G1 스페셜티",
+      "region": "Ethiopia Yirgacheffe (Koke)",
+      "variety": "Heirloom",
+      "process": "Honey",
+      "relation": "preferred_product_reference",
+      "sameBeanMasterConfirmed": false,
+      "lotVerified": false,
+      "sellerRoastLevel": null,
+      "recipeBasis": "legacy_starting_point_only"
+    },
+    {
+      "legacyProfileId": "ethiopia_sidama_washed",
+      "sourceCode": null,
+      "vendor": "커피그대로",
+      "productName": "에티오피아 모모라 구지 G1 워시드 스페셜티",
+      "region": "Ethiopia Shakiso (Guji)",
+      "variety": "Heirloom",
+      "process": "Washed",
+      "relation": "preferred_product_reference",
+      "sameBeanMasterConfirmed": false,
+      "lotVerified": false,
+      "sellerRoastLevel": null,
+      "recipeBasis": "legacy_starting_point_only"
+    },
+    {
+      "legacyProfileId": "kenya",
+      "sourceCode": null,
+      "vendor": "커피그대로",
+      "productName": "케냐 AA PLUS 아이히더 프리미엄",
+      "region": "Kenya Nyeri (Ihithe)",
+      "variety": "SL28, SL34, RUIRU11",
+      "process": "Washed",
+      "relation": "preferred_product_reference",
+      "sameBeanMasterConfirmed": false,
+      "lotVerified": false,
+      "sellerRoastLevel": null,
+      "recipeBasis": "legacy_starting_point_only"
+    }
+  ],
+  "excluded": [
+    {
+      "code": "S01",
+      "reason": "Santos region differs"
+    },
+    {
+      "code": "S03",
+      "reason": "Sul de Minas / Yellow Bourbon differs"
+    },
+    {
+      "code": "S07",
+      "reason": "Washed vs Honey conflicts"
+    },
+    {
+      "productName": "에티오피아 아리차 내추럴 예가체프 G1 스페셜티",
+      "reason": "no exact matching legacy profile"
+    }
+  ],
+  "supersedes": "1.0.0",
+  "gradeSeparation": {
+    "G1": "yirgacheffe",
+    "G2": "yirgacheffe_g2",
+    "G2SearchKey": "catalog:gdero_yirgacheffe_g2",
+    "sameBeanMasterConfirmed": false,
+    "automaticHistoryRelink": false
+  }
+}

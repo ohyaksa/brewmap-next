@@ -1,0 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHistoricalWorkerHandler} from "../src/historical-brew-worker-handler.mjs";
+const env={FIREBASE_PROJECT_ID:"brewmap-next",BM_HISTORY_ENABLED:"true",BM_HISTORY_SERVER_REVIEWED:"true",BM_HISTORY_CREATE_ENABLED:"false",BREWMAP_ALLOWED_ORIGIN:"https://ohyaksa.github.io",FIRESTORE_SERVICE_ACCOUNT_EMAIL:"synthetic",FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY:"synthetic",FIREBASE_WEB_API_KEY:"synthetic"};
+function harness({validSince="100",disabled=false,uid="uid-A",lookupStatus=200}={}){
+ const calls=[];
+ const handler=createHistoricalWorkerHandler({
+ validateDefinition:()=>true,
+ createAuth:()=>({verifyFirebaseIdToken:async token=>{calls.push("verify");if(token!=="synthetic.token.valid")throw Error("INVALID");return {uid:"uid-A",claims:{auth_time:100}};},getFirestoreAccessToken:async()=>"synthetic-oauth"}),
+ fetchImpl:async (url,init)=>{calls.push("lookup");assert.ok(String(url).startsWith("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="));assert.deepEqual(JSON.parse(init.body),{idToken:"synthetic.token.valid"});assert.equal(init.redirect,"error");return new Response(JSON.stringify({users:[{localId:uid,validSince,disabled}]}),{status:lookupStatus});},
+ createClient:options=>{calls.push("client");assert.equal(options.projectId,"brewmap-next");assert.equal(options.maxAttempts,1);return {};},
+ createCore:options=>{assert.equal(options.projectId,"brewmap-next");return {listRecords:async({idToken})=>{calls.push("list");assert.equal((await options.verifyIdToken(idToken)).uid,"uid-A");return [];},previewPackage:async()=>{calls.push("preview");return {writeCount:0};},importPackage:async()=>{calls.push("import");assert.equal(options.allowCreate,true);return {createdCount:1};}};}
+ });
+ const request=(path="/v1/history",method="GET",body,headers={})=>new Request("https://history.example.test"+path,{method,headers:{origin:"https://ohyaksa.github.io",authorization:"Bearer synthetic.token.valid",...headers},...(body!==undefined?{body:JSON.stringify(body)}:{})});
+ return {handler,calls,request};
+}
+test("history worker rejects disabled and unapproved create before auth; allows only configured origin",async()=>{const h=harness();assert.equal((await h.handler(h.request(),{...env,BM_HISTORY_ENABLED:"false"})).status,503);assert.equal((await h.handler(h.request("/v1/history/import","POST",{entries:[]}),env)).status,503);assert.equal((await h.handler(h.request("/v1/history","GET",undefined,{origin:"https://evil.example"}),env)).status,403);assert.deepEqual(h.calls,[]);});
+test("history worker verifies signature and live user state, then serves private no-store GET",async()=>{const h=harness();const r=await h.handler(h.request(),env);assert.equal(r.status,200);assert.equal(r.headers.get("cache-control"),"no-store");assert.deepEqual(await r.json(),{status:"VERIFIED",records:[]});assert.deepEqual(h.calls,["verify","lookup","client","list"]);});
+test("revoked, disabled, mismatched, missing validSince or lookup failure all fail closed",async()=>{for(const options of [{validSince:"101"},{disabled:true},{uid:"foreign"},{validSince:"invalid"},{lookupStatus:403}]){const h=harness(options);assert.equal((await h.handler(h.request(),env)).status,401);assert.deepEqual(h.calls,["verify","lookup"]);}});
+test("preview and import gating; oversized batch denied; no import before approval",async()=>{const h=harness();assert.equal((await h.handler(h.request("/v1/history/preview","POST",{entries:[{}]}),env)).status,200);assert.ok(h.calls.includes("preview"));assert.equal((await h.handler(h.request("/v1/history/preview","POST",{entries:Array(31).fill({})}),env)).status,400);assert.equal((await h.handler(h.request("/v1/history/import","POST",{entries:[{}]}),{...env,BM_HISTORY_CREATE_ENABLED:"true"})).status,503);assert.equal((await h.handler(h.request("/v1/history/import","POST",{entries:[{}]}),{...env,BM_HISTORY_CREATE_ENABLED:"true",BM_HISTORY_IMPORT_RECOVERY_REVIEWED:"true"})).status,200);assert.equal(h.calls.filter(v=>v==="import").length,1);});

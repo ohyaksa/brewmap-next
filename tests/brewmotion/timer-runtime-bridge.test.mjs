@@ -248,3 +248,42 @@ test("callbacks from an older generation are rejected even when the Session ID i
   assert.equal(bridge.projection.elapsedMs,12000);
   bridge.dispose();
 });
+
+test("Session replacement publishes null before the next Session projection arrives", () => {
+  const published = [];
+  const coreA = makeCore();
+  const coreB = makeCore();
+  const bridge = new RendererTimerRuntimeBridge({ onProjection: value => published.push(value) });
+
+  bridge.connect({ sessionId: "s-1", timerCore: coreA, reconciliation: reconciliation("s-1") });
+  coreA.emit(projection("s-1", 1));
+  assert.equal(published.at(-1).sessionId, "s-1");
+
+  bridge.connect({ sessionId: "s-2", timerCore: coreB, reconciliation: reconciliation("s-2") });
+  assert.equal(bridge.projection, null);
+  assert.equal(published.at(-1), null, "observers must be told that the prior Session projection was cleared");
+
+  coreB.emit(projection("s-2", 1));
+  assert.equal(published.at(-1).sessionId, "s-2");
+  bridge.dispose();
+});
+
+test("failed subscribe after synchronous replay clears the externally published projection", () => {
+  const published = [];
+  const bridge = new RendererTimerRuntimeBridge({ onProjection: value => published.push(value) });
+  const invalidCore = {
+    subscribe(listener) {
+      listener(projection("s-fail", 1));
+      return null;
+    }
+  };
+
+  assert.throws(() => bridge.connect({
+    sessionId: "s-fail",
+    timerCore: invalidCore,
+    reconciliation: reconciliation("s-fail")
+  }), /unsubscribe function/);
+  assert.equal(bridge.projection, null);
+  assert.equal(published.at(-1), null, "subscription failure must revoke a synchronously replayed projection");
+  bridge.dispose();
+});

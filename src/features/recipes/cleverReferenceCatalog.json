@@ -1,0 +1,1315 @@
+{
+  "contract_version": "BM-CLEVER-CATALOG-0.1.0-review",
+  "status": "REVIEW_ONLY",
+  "write_count": 0,
+  "brewing_devices": [
+    {
+      "device_id": "DEV-CLEVER-DRIPPER-S",
+      "device_family": "clever_dripper",
+      "device_name": "Clever S (플라스틱)",
+      "device_category": "dripper",
+      "manufacturer": "Clever",
+      "model": "Clever Dripper S",
+      "size": {
+        "source": {
+          "value": 300,
+          "status": "source_reported",
+          "unit": "mL",
+          "raw_text": null,
+          "evidence_refs": [
+            "BM-EVD-CLEVER-SIZES"
+          ]
+        },
+        "effective": {
+          "value": 300,
+          "status": "source_value",
+          "unit": "mL",
+          "policy_id": null,
+          "evidence_refs": [
+            "BM-EVD-CLEVER-SIZES"
+          ]
+        }
+      },
+      "material": {
+        "source": {
+          "value": "plastic",
+          "status": "source_reported",
+          "unit": null,
+          "raw_text": "User requested plastic variant",
+          "evidence_refs": []
+        },
+        "effective": {
+          "value": "plastic",
+          "status": "source_value",
+          "unit": null,
+          "policy_id": null,
+          "evidence_refs": []
+        }
+      },
+      "filter_family": "size_2",
+      "brew_method": "immersion_then_percolation",
+      "status": "pending_registration",
+      "parent_reference_device_id": "DEV-CLEVER-DRIPPER"
+    },
+    {
+      "device_id": "DEV-CLEVER-DRIPPER-L",
+      "device_family": "clever_dripper",
+      "device_name": "Clever L (플라스틱)",
+      "device_category": "dripper",
+      "manufacturer": "Clever",
+      "model": "Clever Dripper L",
+      "size": {
+        "source": {
+          "value": 500,
+          "status": "source_reported",
+          "unit": "mL",
+          "raw_text": null,
+          "evidence_refs": [
+            "BM-EVD-CLEVER-SIZES"
+          ]
+        },
+        "effective": {
+          "value": 500,
+          "status": "source_value",
+          "unit": "mL",
+          "policy_id": null,
+          "evidence_refs": [
+            "BM-EVD-CLEVER-SIZES"
+          ]
+        }
+      },
+      "material": {
+        "source": {
+          "value": "plastic",
+          "status": "source_reported",
+          "unit": null,
+          "raw_text": "User requested plastic variant",
+          "evidence_refs": []
+        },
+        "effective": {
+          "value": "plastic",
+          "status": "source_value",
+          "unit": null,
+          "policy_id": null,
+          "evidence_refs": []
+        }
+      },
+      "filter_family": "size_4",
+      "brew_method": "immersion_then_percolation",
+      "status": "pending_registration",
+      "parent_reference_device_id": "DEV-CLEVER-DRIPPER"
+    }
+  ],
+  "sources": [
+    {
+      "source_id": "BM-SRC-CLEVER-OZONE",
+      "publisher": "Ozone Coffee",
+      "title": "Clever Dripper Brew Guide",
+      "url": "https://ozonecoffee.co.uk/pages/brew-guide-clever-dripper",
+      "source_type": "roaster_guide",
+      "source_directness": "primary_publisher_recipe",
+      "source_grade": "S2",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "source_id": "BM-SRC-CLEVER-CLEVER",
+      "publisher": "Clever Coffee Brewers",
+      "title": "Clever Dripper",
+      "url": "https://cleverbrewing.coffee/products/clever-dripper",
+      "source_type": "distributor_guide",
+      "source_directness": "primary_publisher_recipe",
+      "source_grade": "S2",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "source_id": "BM-SRC-CLEVER-SUBTEXT",
+      "publisher": "Subtext Coffee Roasters",
+      "title": "Clever Dripper Brew Guide",
+      "url": "https://www.subtext.coffee/en-us/pages/clever-dripper-brew-guide",
+      "source_type": "roaster_guide",
+      "source_directness": "primary_publisher_recipe",
+      "source_grade": "S2",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "source_id": "BM-SRC-CLEVER-PRIMA",
+      "publisher": "Prima Coffee Equipment / Ragan LaTour-Kelley",
+      "title": "Clever Dripper Brewing Guide",
+      "url": "https://prima-coffee.com/learn/video/brewing-guides/how-brew-clever-coffee-dripper/31771?setCurrencyId=1",
+      "source_type": "equipment_supplier_guide",
+      "source_directness": "primary_publisher_recipe",
+      "source_grade": "S4",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    }
+  ],
+  "source_evidence": [
+    {
+      "evidence_id": "BM-EVD-CLEVER-OZONE-S",
+      "source_id": "BM-SRC-CLEVER-OZONE",
+      "evidence_scope": "recipe_reference",
+      "captured_text": "15g / 250g; 95°C; 원두 15g 투입; 250g 주입; 붓기 지속시간 미명시; 15초 저어주기; 뚜껑을 덮고 타이머 135초까지; 서버 위에 올려 밸브 개방; 180~210초 무렵 배수 완료; 210초에 들어 올림",
+      "verification_status": "verified_primary_page",
+      "source_grade": "S2",
+      "url": "https://ozonecoffee.co.uk/pages/brew-guide-clever-dripper",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "evidence_id": "BM-EVD-CLEVER-CLEVER-L",
+      "source_id": "BM-SRC-CLEVER-CLEVER",
+      "evidence_scope": "recipe_reference",
+      "captured_text": "18.5g / 310g; 끓인 물 100°C; 타이머 시작 전 물 310g 전량 투입; 원두 투입 후 타이머 시작; 마른 덩어리를 풀어 균일하게 적심; 25초 이내 뚜껑; 70초에 제거; 크러스트를 깨고 두 바퀴 교반; 서버 위에 올려 개방하며 네 바퀴 추가 교반; 150초에 확인; 최대 165초까지 걸릴 수 있음",
+      "verification_status": "verified_primary_page",
+      "source_grade": "S2",
+      "url": "https://cleverbrewing.coffee/products/clever-dripper",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "evidence_id": "BM-EVD-CLEVER-SUBTEXT-L",
+      "source_id": "BM-SRC-CLEVER-SUBTEXT",
+      "evidence_scope": "recipe_reference",
+      "captured_text": "16g / 240g; 끓인 직후; 물 240g 전량 투입; 원두 추가; 부드럽게 저어 균일하게 적심; 가볍게 저어 크러스트를 깨거나 흔듦; 가볍게 스월 후 서버에 올림; 배수 목표 60~90초",
+      "verification_status": "verified_primary_page",
+      "source_grade": "S2",
+      "url": "https://www.subtext.coffee/en-us/pages/clever-dripper-brew-guide",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "evidence_id": "BM-EVD-CLEVER-SUBTEXT-TWO-L",
+      "source_id": "BM-SRC-CLEVER-SUBTEXT",
+      "evidence_scope": "recipe_reference",
+      "captured_text": "25g / 375g; 온도 별도 미명시; 원출처 증량 안내: 25g/375g; 충분히 적시고 분쇄를 더 굵게 조정. 별도 시간과 단계 미명시",
+      "verification_status": "verified_primary_page",
+      "source_grade": "S2",
+      "url": "https://www.subtext.coffee/en-us/pages/clever-dripper-brew-guide",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "evidence_id": "BM-EVD-CLEVER-PRIMA-L",
+      "source_id": "BM-SRC-CLEVER-PRIMA",
+      "evidence_scope": "recipe_reference",
+      "captured_text": "22g / 320g; 210°F; 22g 원두를 넣고 평탄화; 동심원으로 320g 주입하여 적심; 스푼으로 교반하고 뚜껑을 덮음; 3분까지 대기; 서버 위에 올려 배수 시작; 약 5분에 완료",
+      "verification_status": "verified_primary_page",
+      "source_grade": "S4",
+      "url": "https://prima-coffee.com/learn/video/brewing-guides/how-brew-clever-coffee-dripper/31771?setCurrencyId=1",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "evidence_id": "BM-EVD-CLEVER-SIZES",
+      "source_id": "BM-SRC-CLEVER-OZONE",
+      "evidence_scope": "device_size_filter",
+      "captured_text": "300mL / size 2 filter; 500mL / size 4 filter. Plastic device family requested. Capacity is not a mass limit.",
+      "verification_status": "verified_primary_page",
+      "source_grade": "S2",
+      "url": "https://ozonecoffee.co.uk/pages/brew-guide-clever-dripper",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    }
+  ],
+  "recipes": [
+    {
+      "recipe_id": "BM-REC-CLEVER-OZONE-S",
+      "recipe_name": "Ozone 기본 클레버",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "roaster_specific",
+      "device_id": "DEV-CLEVER-DRIPPER-S",
+      "applicability_scope": {
+        "device_size": "S",
+        "device_family": "clever_dripper",
+        "source_size_basis": "explicit_300ml",
+        "general_bean_reference": true
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S2",
+      "source_refs": [
+        "BM-EVD-CLEVER-OZONE-S"
+      ],
+      "current_version_id": "BM-REC-CLEVER-OZONE-S-V1",
+      "registration_basis": "dripper_based",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "recipe_id": "BM-REC-CLEVER-CLEVER-L",
+      "recipe_name": "Clever 공개 가이드",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "standard_original",
+      "device_id": "DEV-CLEVER-DRIPPER-L",
+      "applicability_scope": {
+        "device_size": "L",
+        "device_family": "clever_dripper",
+        "source_size_basis": "explicit_500ml",
+        "general_bean_reference": true
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S2",
+      "source_refs": [
+        "BM-EVD-CLEVER-CLEVER-L"
+      ],
+      "current_version_id": "BM-REC-CLEVER-CLEVER-L-V1",
+      "registration_basis": "dripper_based",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "recipe_id": "BM-REC-CLEVER-SUBTEXT-L",
+      "recipe_name": "Subtext 기본 클레버",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "roaster_specific",
+      "device_id": "DEV-CLEVER-DRIPPER-L",
+      "applicability_scope": {
+        "device_size": "L",
+        "device_family": "clever_dripper",
+        "source_size_basis": "size_4_filter",
+        "general_bean_reference": true
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S2",
+      "source_refs": [
+        "BM-EVD-CLEVER-SUBTEXT-L"
+      ],
+      "current_version_id": "BM-REC-CLEVER-SUBTEXT-L-V1",
+      "registration_basis": "dripper_based",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "recipe_id": "BM-REC-CLEVER-SUBTEXT-TWO-L",
+      "recipe_name": "Subtext 2잔용 증량 안내",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "parametric_original",
+      "device_id": "DEV-CLEVER-DRIPPER-L",
+      "applicability_scope": {
+        "device_size": "L",
+        "device_family": "clever_dripper",
+        "source_size_basis": "size_4_filter",
+        "general_bean_reference": true
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S2",
+      "source_refs": [
+        "BM-EVD-CLEVER-SUBTEXT-TWO-L"
+      ],
+      "current_version_id": "BM-REC-CLEVER-SUBTEXT-TWO-L-V1",
+      "registration_basis": "dripper_based",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    },
+    {
+      "recipe_id": "BM-REC-CLEVER-PRIMA-L",
+      "recipe_name": "Prima Coffee 클레버",
+      "recipe_family": "clever_immersion_then_percolation",
+      "recipe_kind": "standard_original",
+      "device_id": "DEV-CLEVER-DRIPPER-L",
+      "applicability_scope": {
+        "device_size": "L",
+        "device_family": "clever_dripper",
+        "source_size_basis": "size_4_filter",
+        "general_bean_reference": true
+      },
+      "catalog_status": "pending_review",
+      "source_grade": "S4",
+      "source_refs": [
+        "BM-EVD-CLEVER-PRIMA-L"
+      ],
+      "current_version_id": "BM-REC-CLEVER-PRIMA-L-V1",
+      "registration_basis": "dripper_based",
+      "access_scope": "catalog",
+      "owner_actor_id": null
+    }
+  ],
+  "recipe_versions": [
+    {
+      "recipe_version_id": "BM-REC-CLEVER-OZONE-S-V1",
+      "recipe_id": "BM-REC-CLEVER-OZONE-S",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "device_size": "S",
+        "device_family": "clever_dripper",
+        "source_size_basis": "explicit_300ml",
+        "general_bean_reference": true
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 15,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 15,
+            "status": "source_value",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 250,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 250,
+            "status": "source_value",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": 95,
+            "status": "source_reported",
+            "unit": "°C",
+            "raw_text": "95°C",
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 95,
+            "status": "source_value",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          }
+        },
+        "grind": {
+          "source": {
+            "value": "medium filter",
+            "status": "source_reported",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": "medium filter",
+            "status": "source_value",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_value",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ]
+          },
+          "effective": {
+            "value": 16.666666666666668,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-OZONE-S"
+            ],
+            "derivation": "water_total / dose"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": null,
+            "status": "not_yet_recorded",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": []
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "source_url": "https://ozonecoffee.co.uk/pages/brew-guide-clever-dripper",
+        "checked_date": "2026-12-03",
+        "source_recipe_key": "ozone-s",
+        "water_coffee_order": "coffee_first",
+        "timer_origin": "water_pour_start",
+        "release_at_s": 135,
+        "source_phases": [
+          {
+            "phase": "ADD_COFFEE",
+            "at_s": null,
+            "note": "원두 15g 투입"
+          },
+          {
+            "phase": "POUR",
+            "at_s": 0,
+            "note": "250g 주입; 붓기 지속시간 미명시"
+          },
+          {
+            "phase": "AGITATION",
+            "at_s": null,
+            "note": "15초 저어주기"
+          },
+          {
+            "phase": "STEEP",
+            "at_s": null,
+            "note": "뚜껑을 덮고 타이머 135초까지"
+          },
+          {
+            "phase": "RELEASE",
+            "at_s": 135,
+            "note": "서버 위에 올려 밸브 개방"
+          },
+          {
+            "phase": "DRAWDOWN",
+            "at_s": null,
+            "note": "180~210초 무렵 배수 완료; 210초에 들어 올림"
+          }
+        ],
+        "reference_only_reason": "Missing precise timing/valve/device identity conversion; do not synthesize executable events."
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    },
+    {
+      "recipe_version_id": "BM-REC-CLEVER-CLEVER-L-V1",
+      "recipe_id": "BM-REC-CLEVER-CLEVER-L",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "device_size": "L",
+        "device_family": "clever_dripper",
+        "source_size_basis": "explicit_500ml",
+        "general_bean_reference": true
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 18.5,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-CLEVER-L"
+            ]
+          },
+          "effective": {
+            "value": 18.5,
+            "status": "source_value",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-CLEVER-L"
+            ]
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 310,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-CLEVER-L"
+            ]
+          },
+          "effective": {
+            "value": 310,
+            "status": "source_value",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-CLEVER-L"
+            ]
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": 100,
+            "status": "source_reported",
+            "unit": "°C",
+            "raw_text": "끓인 물 100°C",
+            "evidence_refs": [
+              "BM-EVD-CLEVER-CLEVER-L"
+            ]
+          },
+          "effective": {
+            "value": 100,
+            "status": "source_value",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-CLEVER-L"
+            ]
+          }
+        },
+        "grind": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-CLEVER-L"
+            ]
+          },
+          "effective": {
+            "value": null,
+            "status": "not_yet_recorded",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-CLEVER-L"
+            ]
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              150,
+              165
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-CLEVER-L"
+            ]
+          },
+          "effective": {
+            "value": [
+              150,
+              165
+            ],
+            "status": "source_value",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-CLEVER-L"
+            ]
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-CLEVER-L"
+            ]
+          },
+          "effective": {
+            "value": 16.756756756756758,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-CLEVER-L"
+            ],
+            "derivation": "water_total / dose"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": null,
+            "status": "not_yet_recorded",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": []
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "source_url": "https://cleverbrewing.coffee/products/clever-dripper",
+        "checked_date": "2026-12-03",
+        "source_recipe_key": "clever-l",
+        "water_coffee_order": "water_first",
+        "timer_origin": "coffee_add",
+        "release_at_s": null,
+        "source_phases": [
+          {
+            "phase": "POUR",
+            "at_s": null,
+            "note": "타이머 시작 전 물 310g 전량 투입"
+          },
+          {
+            "phase": "ADD_COFFEE",
+            "at_s": 0,
+            "note": "원두 투입 후 타이머 시작"
+          },
+          {
+            "phase": "AGITATION",
+            "at_s": null,
+            "note": "마른 덩어리를 풀어 균일하게 적심"
+          },
+          {
+            "phase": "STEEP",
+            "at_s": null,
+            "note": "25초 이내 뚜껑; 70초에 제거"
+          },
+          {
+            "phase": "AGITATION",
+            "at_s": 70,
+            "note": "크러스트를 깨고 두 바퀴 교반"
+          },
+          {
+            "phase": "RELEASE",
+            "at_s": null,
+            "note": "서버 위에 올려 개방하며 네 바퀴 추가 교반"
+          },
+          {
+            "phase": "DRAWDOWN",
+            "at_s": null,
+            "note": "150초에 확인; 최대 165초까지 걸릴 수 있음"
+          }
+        ],
+        "reference_only_reason": "Missing precise timing/valve/device identity conversion; do not synthesize executable events."
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    },
+    {
+      "recipe_version_id": "BM-REC-CLEVER-SUBTEXT-L-V1",
+      "recipe_id": "BM-REC-CLEVER-SUBTEXT-L",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "device_size": "L",
+        "device_family": "clever_dripper",
+        "source_size_basis": "size_4_filter",
+        "general_bean_reference": true
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 16,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 16,
+            "status": "source_value",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 240,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 240,
+            "status": "source_value",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "°C",
+            "raw_text": "끓인 직후",
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": null,
+            "status": "not_yet_recorded",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          }
+        },
+        "grind": {
+          "source": {
+            "value": "medium-fine",
+            "status": "source_reported",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": "medium-fine",
+            "status": "source_value",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": [
+              180,
+              210
+            ],
+            "status": "source_value",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ]
+          },
+          "effective": {
+            "value": 15,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-L"
+            ],
+            "derivation": "water_total / dose"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": null,
+            "status": "not_yet_recorded",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": []
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "source_url": "https://www.subtext.coffee/en-us/pages/clever-dripper-brew-guide",
+        "checked_date": "2026-12-03",
+        "source_recipe_key": "subtext-l",
+        "water_coffee_order": "water_first",
+        "timer_origin": "not_stated",
+        "release_at_s": 120,
+        "source_phases": [
+          {
+            "phase": "POUR",
+            "at_s": null,
+            "note": "물 240g 전량 투입"
+          },
+          {
+            "phase": "ADD_COFFEE",
+            "at_s": null,
+            "note": "원두 추가"
+          },
+          {
+            "phase": "AGITATION",
+            "at_s": null,
+            "note": "부드럽게 저어 균일하게 적심"
+          },
+          {
+            "phase": "AGITATION",
+            "at_s": 90,
+            "note": "가볍게 저어 크러스트를 깨거나 흔듦"
+          },
+          {
+            "phase": "RELEASE",
+            "at_s": 120,
+            "note": "가볍게 스월 후 서버에 올림"
+          },
+          {
+            "phase": "DRAWDOWN",
+            "at_s": null,
+            "note": "배수 목표 60~90초"
+          }
+        ],
+        "reference_only_reason": "Missing precise timing/valve/device identity conversion; do not synthesize executable events."
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    },
+    {
+      "recipe_version_id": "BM-REC-CLEVER-SUBTEXT-TWO-L-V1",
+      "recipe_id": "BM-REC-CLEVER-SUBTEXT-TWO-L",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "device_size": "L",
+        "device_family": "clever_dripper",
+        "source_size_basis": "size_4_filter",
+        "general_bean_reference": true
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 25,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-TWO-L"
+            ]
+          },
+          "effective": {
+            "value": 25,
+            "status": "source_value",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-TWO-L"
+            ]
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 375,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-TWO-L"
+            ]
+          },
+          "effective": {
+            "value": 375,
+            "status": "source_value",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-TWO-L"
+            ]
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "°C",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-TWO-L"
+            ]
+          },
+          "effective": {
+            "value": null,
+            "status": "not_yet_recorded",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-TWO-L"
+            ]
+          }
+        },
+        "grind": {
+          "source": {
+            "value": "기본법보다 굵게 조정",
+            "status": "source_reported",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-TWO-L"
+            ]
+          },
+          "effective": {
+            "value": "기본법보다 굵게 조정",
+            "status": "source_value",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-TWO-L"
+            ]
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-TWO-L"
+            ]
+          },
+          "effective": {
+            "value": null,
+            "status": "not_yet_recorded",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-TWO-L"
+            ]
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-TWO-L"
+            ]
+          },
+          "effective": {
+            "value": 15,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-SUBTEXT-TWO-L"
+            ],
+            "derivation": "water_total / dose"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": null,
+            "status": "not_yet_recorded",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": []
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "source_url": "https://www.subtext.coffee/en-us/pages/clever-dripper-brew-guide",
+        "checked_date": "2026-12-03",
+        "source_recipe_key": "subtext-two-l",
+        "water_coffee_order": null,
+        "timer_origin": "not_stated",
+        "release_at_s": null,
+        "source_phases": [
+          {
+            "phase": "OTHER",
+            "at_s": null,
+            "note": "원출처 증량 안내: 25g/375g; 충분히 적시고 분쇄를 더 굵게 조정. 별도 시간과 단계 미명시"
+          }
+        ],
+        "reference_only_reason": "Missing precise timing/valve/device identity conversion; do not synthesize executable events."
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    },
+    {
+      "recipe_version_id": "BM-REC-CLEVER-PRIMA-L-V1",
+      "recipe_id": "BM-REC-CLEVER-PRIMA-L",
+      "version": "1",
+      "version_status": "reference_only",
+      "is_immutable": true,
+      "applicability_scope": {
+        "device_size": "L",
+        "device_family": "clever_dripper",
+        "source_size_basis": "size_4_filter",
+        "general_bean_reference": true
+      },
+      "parameters": {
+        "dose": {
+          "source": {
+            "value": 22,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-PRIMA-L"
+            ]
+          },
+          "effective": {
+            "value": 22,
+            "status": "source_value",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-PRIMA-L"
+            ]
+          }
+        },
+        "water_total": {
+          "source": {
+            "value": 320,
+            "status": "source_reported",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-PRIMA-L"
+            ]
+          },
+          "effective": {
+            "value": 320,
+            "status": "source_value",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-PRIMA-L"
+            ]
+          }
+        },
+        "water_temperature": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "°C",
+            "raw_text": "210°F",
+            "evidence_refs": [
+              "BM-EVD-CLEVER-PRIMA-L"
+            ]
+          },
+          "effective": {
+            "value": null,
+            "status": "not_yet_recorded",
+            "unit": "°C",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-PRIMA-L"
+            ]
+          }
+        },
+        "grind": {
+          "source": {
+            "value": "medium-coarse",
+            "status": "source_reported",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-PRIMA-L"
+            ]
+          },
+          "effective": {
+            "value": "medium-coarse",
+            "status": "source_value",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-PRIMA-L"
+            ]
+          }
+        },
+        "target_total_time": {
+          "source": {
+            "value": [
+              300,
+              300
+            ],
+            "status": "source_reported",
+            "unit": "s",
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-PRIMA-L"
+            ]
+          },
+          "effective": {
+            "value": [
+              300,
+              300
+            ],
+            "status": "source_value",
+            "unit": "s",
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-PRIMA-L"
+            ]
+          }
+        },
+        "brew_ratio": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": null,
+            "raw_text": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-PRIMA-L"
+            ]
+          },
+          "effective": {
+            "value": 14.545454545454545,
+            "status": "calculated",
+            "unit": null,
+            "policy_id": null,
+            "evidence_refs": [
+              "BM-EVD-CLEVER-PRIMA-L"
+            ],
+            "derivation": "water_total / dose"
+          }
+        },
+        "bypass_water": {
+          "source": {
+            "value": null,
+            "status": "not_stated",
+            "unit": "g",
+            "raw_text": null,
+            "evidence_refs": []
+          },
+          "effective": {
+            "value": null,
+            "status": "not_yet_recorded",
+            "unit": "g",
+            "policy_id": null,
+            "evidence_refs": []
+          }
+        }
+      },
+      "pour_events": [],
+      "data_provenance": {
+        "source_url": "https://prima-coffee.com/learn/video/brewing-guides/how-brew-clever-coffee-dripper/31771?setCurrencyId=1",
+        "checked_date": "2026-12-03",
+        "source_recipe_key": "prima-l",
+        "water_coffee_order": "coffee_first",
+        "timer_origin": "not_stated",
+        "release_at_s": 180,
+        "source_phases": [
+          {
+            "phase": "ADD_COFFEE",
+            "at_s": null,
+            "note": "22g 원두를 넣고 평탄화"
+          },
+          {
+            "phase": "POUR",
+            "at_s": null,
+            "note": "동심원으로 320g 주입하여 적심"
+          },
+          {
+            "phase": "AGITATION",
+            "at_s": null,
+            "note": "스푼으로 교반하고 뚜껑을 덮음"
+          },
+          {
+            "phase": "STEEP",
+            "at_s": null,
+            "note": "3분까지 대기"
+          },
+          {
+            "phase": "RELEASE",
+            "at_s": 180,
+            "note": "서버 위에 올려 배수 시작"
+          },
+          {
+            "phase": "DRAWDOWN",
+            "at_s": null,
+            "note": "약 5분에 완료"
+          }
+        ],
+        "reference_only_reason": "Missing precise timing/valve/device identity conversion; do not synthesize executable events."
+      },
+      "testing_status": "not_tested",
+      "readiness_status": "reference_only"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+# Historical Brew Worker — production readiness checklist (candidate)
+Project: brewmap-next; Firebase Spark + Workers Free; no billing changes.
+Current Hosting WIF service account is NOT the runtime data identity. Its DB metadata request returned HTTP 403; project IAM test did not return DB permissions.
+## Dedicated identity and secrets
+- Candidate service account: bm-next-history-runtime@brewmap-next.iam.gserviceaccount.com (proposed only, existence unverified).
+- Review IAM using native Firestore documentation: https://docs.cloud.google.com/firestore/native/docs/security/iam . Read/preview candidate permissions: datastore.databases.get, datastore.entities.get, datastore.entities.list. Create mode additionally requires datastore.entities.create; verify actual commit permission requirements, including any required update privilege, before enabling. No broad Owner/Editor, no user management/delete permissions. IAM is not per-owner isolation; Worker transaction resolver is mandatory. Inspect existing production Rules; direct historical document access must stay denied. Do not deploy emulator deny-all Rules over production.
+- Do not grant these permissions to Hosting CI identity. Do not publish credentials or personal data in GitHub, Pages, logs or chat. Runtime credential provisioning must be performed securely in the approved Cloudflare environment; existing service-account OAuth helper requires protected runtime secrets. Review key lifecycle and prefer short-lived credentials if supported by the approved architecture.
+- Secrets/config expected: FIRESTORE_SERVICE_ACCOUNT_EMAIL, FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY, FIREBASE_WEB_API_KEY, FIREBASE_PROJECT_ID=brewmap-next, BREWMAP_ALLOWED_ORIGIN (exact actual deployed app origin, no wildcard). The web API key is Firebase config, not authority. Never expose the private key to VITE_ or frontend. No key generation here.
+## Build and routes
+- In tools/database: npm install; node scripts/build-historical-validator.mjs; npx wrangler@4 deploy --dry-run --config wrangler.history.jsonc. No deployment command without separate release gate.
+- Candidate Worker uses nodejs_compat, static standalone validators, existing JWT verification and OAuth token helper. GET /v1/history; POST /v1/history/preview; POST /v1/history/import. Private, no-store, exact-origin policy, no raw errors. POST requires valid user token, verified active person Actor, schema + hashes + ownership. Import defaults disabled. Auth lookup uses the user's ID token; disabled/missing validSince or revoked token fails closed. Verify live behavior and production CORS before enabling.
+- Cloudflare Free: 50 external subrequests and 10ms CPU per invocation (verify current platform limits https://developers.cloudflare.com/workers/platform/limits/). Max 30 entries/request and single transaction attempt to bound subrequests; actual free runtime CPU and network quotas remain unverified. No paid plan activation. A 27-record batch is a candidate, not a guarantee it fits actual CPU budget. Do not split or auto-retry on unknown outcome without explicit recovery design; preview and readback first.
+- VITE_BREWMAP_HISTORY_API_URL is the reviewed Worker HTTPS origin only. Do not put personal files or credentials in app build.
+## Release order
+1. exact HEAD CI + dry-run bundle success, review credential/IAM and production Rules.
+2. confirm actual runtime identity, actor/account linkage, actual free execution. Enable read-only first (BM_HISTORY_ENABLED/BM_HISTORY_SERVER_REVIEWED); create disabled.
+3. owner-specific preview of actual 27/700g private package; verify zero writes and account-specific access.
+4. only after import/recovery approval enable BM_HISTORY_CREATE_ENABLED and BM_HISTORY_IMPORT_RECOVERY_REVIEWED. Verify exact 27 records/readback/700g/72 stages/12 historical predictions; repeat skips; turn create off after migration.
+5. BrewLog actual owner read test on deployed mobile and PC; verify no direct browser writes or cross-account exposure.
+No operation described here has been applied to production.

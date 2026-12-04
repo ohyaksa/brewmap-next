@@ -1,0 +1,48 @@
+name: BrewMap DB Safety
+
+on:
+  pull_request:
+    paths:
+      - "tools/database/**"
+      - ".github/workflows/database-safety.yml"
+  push:
+    branches:
+      - "feat/02-database-safety-core-20261128"
+    paths:
+      - "tools/database/**"
+      - ".github/workflows/database-safety.yml"
+
+jobs:
+  unit-and-emulator:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/database
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # PR runs test the exact head SHA; push runs retain the pushed commit SHA.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Checkout pinned Local Actor Store implementation
+        uses: actions/checkout@v4
+        with:
+          repository: ohyaksa/brewmap-next
+          ref: 9b231664d22b7a9fe63dc092f9d2223d6cdae09d
+          path: .deps/local-actor
+      - name: Unit tests
+        run: npm test
+      - name: Build standalone RC2 historical validators
+        run: |
+          node scripts/build-historical-validator.mjs
+          node -e 'const v=require("./generated/historical-validator.cjs"); if(v.HistoricalPendingPackage({})!==false || v.HistoricalBrewRecord({})!==false)process.exit(1)'
+      - name: Bundle history Worker (dry-run only, no deployment)
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.history.jsonc --outdir "${RUNNER_TEMP}/brewmap-history-worker"
+      - name: Local Actor backup integration against PR #32 source
+        run: node --test test/local-actor-backup-adapter.integration.mjs
+      - name: Firestore and Auth Emulator tests
+        run: npm run test:emulator

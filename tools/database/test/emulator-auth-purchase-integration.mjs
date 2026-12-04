@@ -1,0 +1,90 @@
+import {createCommitProbe} from "./commit-probe.mjs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync,writeFileSync,mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {catalogBackupHash} from "../src/unified-catalog-backup-rc3.mjs";
+import {randomUUID,createHash} from "node:crypto";
+import {createCatalogFirestoreEmulatorPort} from "../src/catalog-firestore-emulator-port.mjs";
+import {createUnifiedCatalogStagingWriter} from "../src/unified-catalog-staging-writer.mjs";
+import {createCatalogReviewWriter} from "../src/catalog-review-writer-rc3.mjs";
+import Ajv2020 from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
+import {mapUnifiedCatalogRc3} from "../src/unified-catalog-rc3.mjs";
+import {mapVendorCatalogRc3,CATALOG_REVIEW_ID_FIELDS as IDS} from "../src/vendor-catalog-rc3.mjs";
+const load=p=>JSON.parse(readFileSync(new URL(p,import.meta.url),"utf8"));
+const dir="../../../src/features/recipes/";
+const input={preferred:load(dir+"preferredVendorBeans.json"),additional:load(dir+"additionalVendorBeans.json"),fixture:load("../fixtures/legacy-catalog-d9d6813.json"),crosswalk:load("../fixtures/rc1-catalog-reference-crosswalk.json"),referenceIndex:load("../fixtures/bm-sdb-v1.1.2-reference-index.json"),cleverReference:load(dir+"cleverReferenceCatalog.json"),cleverDerived:load(dir+"cleverDerivedCatalog.json"),cleverG2:load(dir+"cleverG2DerivedCatalog.json"),cleverAdditional:load(dir+"cleverAdditionalDerivedCatalog.json"),createdAt:"2026-12-04T00:00:00Z"};
+const schema=load("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC3.json");
+const ajv=new Ajv2020({strict:false,allErrors:true,multipleOfPrecision:8});addFormats(ajv);ajv.addSchema(schema);
+const validators=new Map();
+function validate(col,r){if(!validators.has(col))validators.set(col,ajv.compile({$ref:schema.$id+"#/properties/collections/properties/"+col+"/items"}));const v=validators.get(col);assert.ok(v(r),col+":"+JSON.stringify(v.errors));return true;}
+
+
+import {mapEquipmentRc3,EQUIPMENT_ID_FIELDS} from "../src/equipment-catalog-rc3.mjs";
+import {createEquipmentReviewWriter} from "../src/equipment-review-writer.mjs";
+input.conversionSpec=load(dir+"grinderConversionSpec.json");
+const expected=mapUnifiedCatalogRc3(input,validate),eq=mapEquipmentRc3(input,validate);
+const fields={...IDS,...EQUIPMENT_ID_FIELDS,staging_receipts:"receipt_id",actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id",identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"};
+function make(){
+ assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
+ const probe=createCommitProbe();
+ const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,runId:"equip_"+randomUUID(),stagedReview:true,equipmentReview:true,purchaseReview:true,identityReview:true,fetchImpl:probe.fetch});
+ return {port,probe,get commits(){return probe.commits;}};
+}
+const eqWriter=p=>createEquipmentReviewWriter({mode:"isolated_test",port:p.port,input,validateItem:validate});
+const catalog=p=>createUnifiedCatalogStagingWriter({mode:"isolated_test",port:p.port,input,validateItem:validate,equipmentReview:true});
+async function seed(p){for(const [col,rs] of [["sources",[...input.referenceIndex.sources,...input.cleverReference.sources]],["source_evidence",[...input.referenceIndex.source_evidence,...input.cleverReference.source_evidence]]])for(const r of rs)await p.port.seedFixture(col,r[fields[col]],r);}
+async function cleanup(p){const rows=await p.port.listCollections();for(const [c,rs] of Object.entries(rows))for(const r of rs)await p.port.removeFixture(c,r[fields[c]]);}
+function pick(actual,expected){return Object.fromEntries(Object.entries(expected).map(([c,rs])=>[c,rs.map(r=>actual[c].find(x=>x[fields[c]]===r[fields[c]])??null)]));}
+
+import {createPurchaseReviewWriter} from "../src/purchase-review-writer.mjs";
+import {createPurchaseAuthenticatedIdentity} from "../src/purchase-authenticated-identity.mjs";
+import {createAuthenticatedPurchaseBrewReview} from "../src/purchase-brew-lineage.mjs";
+test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 catalog, purchases and single/blend lineage",{timeout:300000},async()=>{
+ const p=make(),authOrigin="http://"+process.env.FIREBASE_AUTH_EMULATOR_HOST,accounts=[];
+ async function authUser(i){
+  const r=await fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:randomUUID()+"@brewmap.local",password:"Demo-only-123!",returnSecureToken:true})});
+  assert.ok(r.ok);const a=await r.json();accounts.push(a);const owner="usr1_"+(i===1?"A":"B").repeat(42)+"A",actor="local_test_actor_"+i;
+  await p.port.seedFixture("identity_crosswalks",a.localId,{auth_uid:a.localId,owner_user_id:owner,provisioning_request_id:"prv_00000000-0000-4000-8000-00000000000"+i,created_at:"2026-12-04T00:00:00Z"});
+  await p.port.seedFixture("user_accounts",owner,{owner_user_id:owner,canonical_user_id:"testuser"+i,auth_uid:a.localId,account_lifecycle_status:"ACTIVE",actor_id:actor});
+  await p.port.seedFixture("actors",actor,{actor_id:actor,actor_type:"person",display_name:"Synthetic auth actor",status:"active",created_at:"2026-12-04T00:00:00Z"});
+  return {...a,owner,actor};
+ }
+ const identity=(token)=>createPurchaseAuthenticatedIdentity({mode:"isolated_test",projectId:"demo-brewmap-next",authEmulatorOrigin:authOrigin,getIdToken:async()=>token,port:p.port});
+ const purchase=(token)=>createPurchaseReviewWriter({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token),validateItem:validate,now:()=>new Date("2026-12-04T00:00:00Z")});
+ const brew=token=>createAuthenticatedPurchaseBrewReview({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token)});
+ try{
+  const a=await authUser(1),b=await authUser(2);await seed(p);
+  assert.equal((await eqWriter(p).writeIsolatedTest()).createdCount,31);
+  assert.equal((await catalog(p).stage()).createdCount,880);assert.equal(p.commits,6);
+  const items=expected.collections.vendor_products.filter(r=>r.bean_id!==null),one=items[0],two=items[1];
+  const wa=purchase(a.idToken),wb=purchase(b.idToken);
+  const first=await wa.save({requestId:"auth-one",vendorProductId:one.vendor_product_id,newLot:{lotCode:"TEST-A"},weightG:200});
+  const second=await wa.save({requestId:"auth-two",vendorProductId:two.vendor_product_id,weightG:200});
+  const third=await wb.save({requestId:"auth-one",vendorProductId:one.vendor_product_id});
+  assert.equal(p.commits,9);const beforeRejected=p.probe.attempts;assert.notEqual(first.purchaseRecordId,third.purchaseRecordId);
+  const pr=await wa.get(first.purchaseRecordId);assert.equal(pr.purchaser_actor_id,a.actor);assert.equal(await wb.get(first.purchaseRecordId),null);
+  const single={brewType:"single",totalDoseG:20,components:[{componentId:"c1",beanId:one.bean_id,purchaseRecordId:first.purchaseRecordId,ratioBp:10000,doseG:20}]};
+  const s=await brew(a.idToken).review(single);assert.equal(s.purchase_record_id,first.purchaseRecordId);assert.equal(s.coffee_lot_id,pr.coffee_lot_id);assert.equal(s.executionEligible,false);
+  const blend={brewType:"blend",totalDoseG:24,components:[{...single.components[0],ratioBp:7500,doseG:18},{componentId:"c2",beanId:two.bean_id,purchaseRecordId:second.purchaseRecordId,ratioBp:2500,doseG:6}]};
+  const bl=await brew(a.idToken).review(blend);assert.equal(bl.blend_snapshot.components.length,2);assert.equal(bl.blend_snapshot.components[1].coffee_lot_id,null);
+  await assert.rejects(brew(b.idToken).review(single),/BREW_PURCHASE_OWNER_OR_BEAN_MISMATCH/);
+  await assert.rejects(brew(a.idToken).review({...single,components:[{...single.components[0],beanId:two.bean_id}]}),/BREW_PURCHASE_OWNER_OR_BEAN_MISMATCH/);
+  await assert.rejects(purchase("invalid-token").save({requestId:"invalid",vendorProductId:one.vendor_product_id}),/PURCHASE_AUTH_TOKEN_REJECTED/);
+  const saved=await p.port.listCollections(),acct=saved.user_accounts.find(x=>x.owner_user_id===a.owner);
+  await p.port.seedFixture("user_accounts",a.owner,{...acct,account_lifecycle_status:"SUSPENDED"});
+  await assert.rejects(wa.save({requestId:"inactive",vendorProductId:one.vendor_product_id}),/USER_ACCOUNT_NOT_ACTIVE/);
+  await p.port.seedFixture("user_accounts",a.owner,acct);
+  // Verify the existing one-to-one check still runs through the logical adapter.
+  const other=saved.user_accounts.find(x=>x.owner_user_id===b.owner);
+  await p.port.seedFixture("user_accounts",b.owner,{...other,actor_id:a.actor});
+  await assert.rejects(wa.save({requestId:"duplicate-binding",vendorProductId:one.vendor_product_id}),/USER_ACCOUNT_ACTOR_BINDING_NOT_UNIQUE/);
+  await p.port.seedFixture("user_accounts",b.owner,other);
+  assert.equal(p.commits,9);assert.equal(p.probe.attempts,beforeRejected);
+  const final=await p.port.listCollections();assert.deepEqual(pick(final,expected.collections),expected.collections);assert.deepEqual(pick(final,eq.collections),eq.collections);
+  assert.equal(final.purchase_records.length,3);assert.equal(final.coffee_lots.length,1);assert.equal((await catalog(p).inspect()).status,"COMPLETE_REVIEW_ONLY");
+  console.log("AUTH_PURCHASE_INTEGRATION catalog=880 equipment=31 purchase=3 lot=1 single=PASS blend=PASS cross_owner=BLOCKED inactive=BLOCKED invalid_token=BLOCKED rejected_commit=0");
+ }finally{try{await cleanup(p);}finally{for(const a of accounts)await fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:delete?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken:a.idToken})}).catch(()=>{});}}
+});
