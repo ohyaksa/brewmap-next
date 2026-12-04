@@ -2,18 +2,18 @@
 // remain provenance, not actual observations or execution-ready instructions.
 import {DRIPPER_ORIGINAL_PRESETS,BARISTA_PRESETS,LEGACY_RECIPE_CATALOG_SOURCE} from "./originalRecipeCatalog";
 import {ACTIVE_DRIPPER_RECIPE_CANDIDATES} from "./beanDripperRecipeCombinations";
-import {buildPublicReviewCandidates,historicalReviewCandidate,type ReviewedConditionLink} from "./recommendationCandidates";
+import {buildPublicReviewCandidates,historicalReviewCandidate,savedRecipeReviewCandidate,type ReviewedConditionLink} from "./recommendationCandidates";
 import {reviewRecipeCandidates,type SearchCandidate,type SearchConditions} from "./recipeSimilarity";
 import type {HistoryRecord} from "../brewlog/BrewLogPage";
 import type {RecipeView} from "../slice1/slice1Types";
 import {buildAnalysisDraft,type AnalysisDraft,type RecommendationReference} from "../brewiq/analysisDraft";
 type Ranked=ReturnType<typeof reviewRecipeCandidates>["ranked"][number];
-type Context=Readonly<{query:SearchConditions;ranked:Ranked;history:readonly HistoryRecord[];historyLinks?:ReadonlyMap<string,ReviewedConditionLink>;saved:readonly RecipeView[]}>;
+type Context=Readonly<{query:SearchConditions;ranked:Ranked;history:readonly HistoryRecord[];historyLinks?:ReadonlyMap<string,ReviewedConditionLink>;saved:readonly RecipeView[];savedLinks?:ReadonlyMap<string,ReviewedConditionLink>}>;
 export type TransferReference=Omit<RecommendationReference,"transferMode">;
 const positive=(x:unknown):x is number=>typeof x==="number"&&Number.isFinite(x)&&x>0;
 const clean=(x:unknown)=>typeof x==="string"?x:"";
 function reject():never{throw Error("추천 후보의 원본 조건 또는 연결을 다시 확인해 주세요.");}
-export function resolveTransferReference({query,ranked,history,historyLinks,saved}:Context):TransferReference{
+export function resolveTransferReference({query,ranked,history,historyLinks,saved,savedLinks}:Context):TransferReference{
  const c=ranked.candidate;
  if(!ranked.match.eligible||!positive(c.doseG)||!["bluebottle","hario","kalita"].includes(c.deviceFamily??"")||c.beanScope.kind==="unknown")return reject();
  let water:RecommendationReference["originalWater"],revision:string,note:string;
@@ -46,12 +46,13 @@ export function resolveTransferReference({query,ranked,history,historyLinks,save
  }else if(c.id.startsWith("saved:")&&c.kind==="saved_recipe"){
   const recipe=saved.find(x=>x.versions.at(-1)?.id===c.id.slice(6)),v=recipe?.versions.at(-1);
   if(!recipe||!v)return reject();
-  // Saved candidates are currently unranked without a reviewed identity link.
-  // Future verified adapters may supply a current candidate with the same link.
+  const link=savedLinks?.get(v.id);
+  if(!link)return reject();
+  const reviewed=savedRecipeReviewCandidate(recipe,link);if(!reviewed)return reject();current=reviewed;
   if(Number(v.doseG)!==c.doseG||c.ratio===null||!positive(Number(v.contactWaterG))||Number(v.contactWaterG)/Number(v.doseG)!==c.ratio)return reject();
   water={value:Number(v.contactWaterG),unit:"g",basis:"saved_plan_reference"};
   revision=recipe.id+":"+v.id+":"+v.versionNo;
-  note="저장 버전 v"+v.versionNo+" / "+v.brewMethod+" / 원본 추출 계획, 실측 아님";
+  note="저장 버전 v"+v.versionNo+" / "+v.brewMethod+" / 사용자가 이번 화면에서 확인한 원두·장비 적용 범위이며 원래 원두·LOT의 증거가 아닙니다. 원본 추출 계획, 실측 아님";
  }else return reject();
  const latest=reviewRecipeCandidates(query,[current]).ranked[0];
  if(!latest||latest.candidate.id!==c.id||latest.match.similarity!==ranked.match.similarity||latest.score.index!==ranked.score.index||latest.score.basis!==ranked.score.basis||latest.score.policyVersion!==ranked.score.policyVersion||latest.match.policyVersion!==ranked.match.policyVersion||current.doseG!==c.doseG||current.ratio!==c.ratio||current.deviceFamily!==c.deviceFamily||current.title!==c.title||JSON.stringify(current.beanScope)!==JSON.stringify(c.beanScope))return reject();
