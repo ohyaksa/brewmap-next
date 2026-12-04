@@ -48,11 +48,11 @@ export function createCalculationServerCandidate({projectId,enabled=false,approv
   const state=contexts.get(tx);need(state&&!state.owner&&await identity.verifiedUid()===uid,"CALC_SERVER_IDENTITY_INVALID");
   const proof=await binding.resolveOwnerActorInTransaction({tx:state.rest,authUid:uid,requirePersonActor:true});
   need(proof.authUid===uid&&proof.lifecycleStatus==="ACTIVE"&&proof.identityMappingVerified===true&&proof.actorOwnershipVerified===true&&proof.actorStatusVerified===true&&proof.oneToOneVerified===true&&id(proof.ownerActorId),"CALC_SERVER_OWNER_UNVERIFIED");
-  state.owner=proof.ownerActorId;return {actorId:state.owner,lifecycleStatus:"ACTIVE",bindingVerified:true};
+  state.owner=proof.ownerActorId;state.uid=uid;return {actorId:state.owner,lifecycleStatus:"ACTIVE",bindingVerified:true};
  }});
  const port=Object.freeze({async runTransaction(work){
   const result=await client.runTransaction(async rest=>{
-   const state={rest,owner:null};const cache=new Map(),staged=new Set();let bytes=0;
+   const state={rest,owner:null,uid:null};const cache=new Map(),staged=new Set();let bytes=0;
    const tx=Object.freeze({async get(c,i){
     need(state.owner&&!staged.size,"CALC_SERVER_READ_FORBIDDEN");const p=path(c,i);
     if(!cache.has(p)){const doc=await rest.getDocument({documentPath:p});let record=null;
@@ -69,7 +69,7 @@ export function createCalculationServerCandidate({projectId,enabled=false,approv
     rest.stageWrite(write);staged.add(p);
    }});
    contexts.set(tx,state);
-   try{const output=await work(tx);if(staged.size)need(await identity.verifiedUid()&&state.owner,"CALC_SERVER_OWNER_UNVERIFIED");return output;}finally{contexts.delete(tx);}
+   try{const output=await work(tx);if(staged.size)need(state.owner&&await identity.verifiedUid()===state.uid,"CALC_SERVER_OWNER_UNVERIFIED");return output;}finally{contexts.delete(tx);}
   });return result.result;
  }});
  issued.set(port,{identity,validateItem});
