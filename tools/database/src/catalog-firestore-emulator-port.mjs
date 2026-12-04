@@ -28,14 +28,14 @@ function decode(v){
  fail("CATALOG_FIRESTORE_VALUE_INVALID");
 }
 function decodeFields(f){if(!f||typeof f!=="object"||Array.isArray(f))fail("CATALOG_FIRESTORE_FIELDS_INVALID");return Object.fromEntries(Object.entries(f).map(([k,v])=>[k,decode(v)]));}
-export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,runId,enabled=false,stagedReview=false,equipmentReview=false,purchaseReview=false,identityReview=false,calculationReview=false,fetchImpl=globalThis.fetch}={}){
+export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,runId,enabled=false,stagedReview=false,equipmentReview=false,purchaseReview=false,identityReview=false,calculationReview=false,resultReview=false,fetchImpl=globalThis.fetch}={}){
  if(enabled!==true)fail("CATALOG_EMULATOR_DISABLED");
  if(projectId!=="demo-brewmap-next")fail("CATALOG_EMULATOR_NON_DEMO_FORBIDDEN");
  const origin=new URL(emulatorOrigin);
  if(origin.protocol!=="http:"||!["127.0.0.1","localhost","[::1]"].includes(origin.hostname)||!origin.port||origin.username||origin.password||origin.pathname!=="/"||origin.search||origin.hash)fail("CATALOG_EMULATOR_NON_LOOPBACK_FORBIDDEN");
  if(typeof fetchImpl!=="function")fail("CATALOG_EMULATOR_FETCH_REQUIRED");
  const CALC_FIELDS=Object.freeze({"brewiq_calculation_requests":"request_id","brewiq_calculation_input_snapshots":"calculation_input_snapshot_id","brewiq_calculation_runs":"calculation_run_id","recommendation_snapshots":"recommendation_snapshot_id","prediction_snapshots":"prediction_snapshot_id"});
- const FIELDS=Object.freeze({...BASE_FIELDS,...(calculationReview===true?CALC_FIELDS:{}),...(stagedReview===true?{staging_receipts:"receipt_id"}:{}),...(equipmentReview===true?{grinders:"grinder_id",grinder_conversion_profiles:"conversion_profile_id"}:{}),...(purchaseReview===true?{actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id"}:{}),...(identityReview===true?{identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"}:{})});
+ const FIELDS=Object.freeze({...BASE_FIELDS,...(resultReview===true&&calculationReview===true&&identityReview===true?{extraction_measurements:"measurement_id",tasting_evaluations:"evaluation_id"}:{}),...(calculationReview===true?CALC_FIELDS:{}),...(stagedReview===true?{staging_receipts:"receipt_id"}:{}),...(equipmentReview===true?{grinders:"grinder_id",grinder_conversion_profiles:"conversion_profile_id"}:{}),...(purchaseReview===true?{actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id"}:{}),...(identityReview===true?{identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"}:{})});
  function collection(c){if(!Object.hasOwn(FIELDS,c))fail("CATALOG_EMULATOR_COLLECTION_FORBIDDEN");return c;}
  const parent="catalog_emulator_runs/"+segment(runId);
  const prefix="projects/"+projectId+"/databases/(default)/documents/";
@@ -101,5 +101,5 @@ export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,run
   const res=await fetchImpl(url,{method,redirect:"error",headers:{authorization:"Bearer owner","content-type":"application/json"},...(r===undefined?{}:{body:JSON.stringify({fields:{...encodeFields(check(col,id,r)),...(col==="identity_crosswalks"?{created_at:{timestampValue:r.created_at}}:{})}})})});
   if(!res.ok&&!(method==="DELETE"&&res.status===404))fail("CATALOG_EMULATOR_FIXTURE_HTTP_"+res.status);
  }
- return Object.freeze({runTransaction,listCollections,...(calculationReview===true&&identityReview===true?{isolatedHostContext:Object.freeze({client,documentPath:path,readTransaction:restTx=>readContext(restTx)})}:{}),seedFixture:(col,id,r)=>fixtureRequest(col,id,"PATCH",r),removeFixture:(col,id)=>fixtureRequest(col,id,"DELETE")});
+ return Object.freeze({runTransaction,listCollections,...(calculationReview===true&&identityReview===true?{isolatedHostContext:Object.freeze({client,documentPath:path,readTransaction:restTx=>readContext(restTx),resultReview:resultReview===true})}:{}),seedFixture:(col,id,r)=>fixtureRequest(col,id,"PATCH",r),removeFixture:(col,id)=>fixtureRequest(col,id,"DELETE")});
 }
