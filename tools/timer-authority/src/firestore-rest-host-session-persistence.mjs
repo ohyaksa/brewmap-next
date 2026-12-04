@@ -1,5 +1,6 @@
 import { createFirestoreRestHostSessionGateTransactionPort } from "./firestore-rest-timer-persistence.mjs";
 import { assertFirebaseAuthUidDocumentId } from "../../database/src/user-account-actor-binding.mjs";
+import { isServerCalculatedHostResolver } from "../../database/src/calculated-host-session-resolver.mjs";
 
 function fail(code) {
   const error = new Error(code);
@@ -140,7 +141,7 @@ export function createFirestoreRestHostSessionPersistence({
   }
   requiredText(projectId, "FIRESTORE_PROJECT_ID_REQUIRED");
   // Explicitly isolated until the production Host locator/config is separately approved.
-  if (resolveCalculatedSessionRecord !== undefined && (projectId !== "demo-brewmap-next" || typeof resolveCalculatedSessionRecord !== "function")) throw fail("CALCULATED_HOST_ISOLATED_ONLY");
+  if (resolveCalculatedSessionRecord !== undefined && (typeof resolveCalculatedSessionRecord !== "function" || (projectId !== "demo-brewmap-next" && !(projectId === "brewmap-next" && databaseId === "(default)" && isServerCalculatedHostResolver(resolveCalculatedSessionRecord))))) throw fail("CALCULATED_HOST_ISOLATED_ONLY");
   requiredText(databaseId, "FIRESTORE_DATABASE_ID_REQUIRED");
   if (typeof getAuthenticatedUid !== "function") {
     throw new TypeError("VERIFIED_FIREBASE_UID_PROVIDER_REQUIRED");
