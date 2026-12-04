@@ -560,7 +560,7 @@ export function createFirestoreRestTimerPersistence({
     const snapshot=await readSnapshot(restTx,sessionId,owner.sessionDocumentId,owner.ownerActorId);
     const terminal=verifyStoppedTimerSnapshot(snapshot,sessionId);
     const gate=mapGate(await restTx.getDocument({documentPath:gatePath(owner.sessionDocumentId)}),sessionId,owner.ownerActorId).logical;
-    if(gate.status!=="START_COMMITTED"||gate.winnerKind!=="TIMER_START")throw fail("RESULT_GATE_UNVERIFIED");
+    if(gate.status!=="START_COMMITTED"||gate.winnerKind!=="TIMER_START"||gate.winningOperationId!==snapshot.events[0]?.operationId||gate.committedAtMs!==snapshot.events[0]?.serverConfirmedAtMs)throw fail("RESULT_GATE_UNVERIFIED");
     return Object.freeze({session:documentFields(owner.sessionDocument),ownerActorId:owner.ownerActorId,terminal});
   }
   async function runLifecycleTransaction(scope, work) {
