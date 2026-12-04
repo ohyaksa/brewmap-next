@@ -41,6 +41,7 @@ jobs:
           ../../tests/database/firestore-rest-transaction-client.test.mjs
           ../../tests/database/user-account-actor-binding.test.mjs
           ../../tests/timer-authority/cloudflare-worker-auth.test.mjs
+          ../../tests/timer-authority/committed-motion-read-worker.test.mjs
           ../../tests/timer-authority/firestore-rest-timer-persistence.test.mjs
           ../../tests/timer-authority/firestore-rest-host-session-persistence.test.mjs
           ../../tests/timer-authority/host-session-gate-persistence.test.mjs
