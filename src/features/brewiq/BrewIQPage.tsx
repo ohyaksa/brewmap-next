@@ -10,6 +10,9 @@ import {estimatePourReview,type EstimateDripper} from "./pourResearchEstimate";
 import {pourTemporalReview} from "./temporalResearchReview";
 import TemporalResearchGraphs from "./TemporalResearchGraphs";
 import {createMotionPreview,type MotionPreview} from "../brewmotion/planMotionPreview";
+import ActualBrewStartPanel from "../brewmotion/ActualBrewStartPanel";
+import type {StartReceipt} from "../brewmotion/actualBrewRuntime";
+type BrewIQProps={draft?:AnalysisDraft|null;onPreviewMotion?:(preview:MotionPreview)=>void;onActualMotion?:(start:StartReceipt)=>void};
 
 const methods=[
  {value:"POUR_OVER",label:"Pour-over"},
@@ -17,11 +20,11 @@ const methods=[
  {value:"MOKA_POT",label:"Moka Pot"}
 ];
 
-export default function BrewIQPage({draft,onPreviewMotion}:{draft?:AnalysisDraft|null;onPreviewMotion?:(preview:MotionPreview)=>void}={}){
+export default function BrewIQPage({draft,onPreviewMotion,onActualMotion}:BrewIQProps={}){
  const [clever,setClever]=useState(draft?.brewMethod==="CLEVER");
- return <>{!draft&&<div className="form-actions"><button type="button" className="secondary-action" aria-pressed={!clever} onClick={()=>setClever(false)}>기존 추출 분석</button><button type="button" className="secondary-action" aria-pressed={clever} onClick={()=>setClever(true)}>클레버 연구 예측</button></div>}{clever?<CleverPredictionReview draft={draft}/>:<StandardBrewIQPage draft={draft} onPreviewMotion={onPreviewMotion}/>}</>;
+ return <>{!draft&&<div className="form-actions"><button type="button" className="secondary-action" aria-pressed={!clever} onClick={()=>setClever(false)}>기존 추출 분석</button><button type="button" className="secondary-action" aria-pressed={clever} onClick={()=>setClever(true)}>클레버 연구 예측</button></div>}{clever?<CleverPredictionReview draft={draft}/>:<StandardBrewIQPage draft={draft} onPreviewMotion={onPreviewMotion} onActualMotion={onActualMotion}/>}</>;
 }
-function StandardBrewIQPage({draft,onPreviewMotion}:{draft?:AnalysisDraft|null;onPreviewMotion?:(preview:MotionPreview)=>void}={}){
+function StandardBrewIQPage({draft,onPreviewMotion,onActualMotion}:BrewIQProps={}){
  const [brewMethod,setBrewMethod]=useState(draft?.brewMethod??"POUR_OVER");
  const [estimateDripper,setEstimateDripper]=useState<EstimateDripper|"">(draft?.source.kind==="recommendation_reference"?draft.source.reference.deviceFamily:"");
  const [doseG,setDoseG]=useState(draft?String(draft.doseG):"15");
@@ -67,6 +70,7 @@ function StandardBrewIQPage({draft,onPreviewMotion}:{draft?:AnalysisDraft|null;o
  const measured=result?.measured??null;
  const prediction=result?.prediction??null;
  return <div className="brewiq-workspace">
+  {!calculatedPlan&&<ActualBrewStartPanel plan={null} onOpen={onActualMotion}/>}
   <div className="preview-notice">
    <strong>BrewIQ v0.1 · 미보정 연구 예측</strong>
    <span>TDS 측정기 없이도 추정할 수 있습니다. 기존 연구 경험식 또는 명시된 기준 가정과 실측값, 검증된 모델 결과를 구분합니다.</span>
@@ -121,7 +125,8 @@ function StandardBrewIQPage({draft,onPreviewMotion}:{draft?:AnalysisDraft|null;o
    </div>
    {temporal?<TemporalResearchGraphs review={temporal}/>:research?<p className="form-guidance">시간별 예상 배출량과 맛 그래프는 주입 단계 및 전체 추출시간을 입력한 후 계산할 수 있습니다. 단계는 자동 생성하지 않습니다.</p>:null}
    {temporal&&onPreviewMotion&&<div className="form-actions"><button type="button" className="primary-action" disabled={calculatedPlan.analysis.waterTempC===null||calculatedPlan.analysis.waterTempC<=0||calculatedPlan.stages.some(s=>s.addedG/s.pourS>20)} onClick={()=>{const preview=createMotionPreview(calculatedPlan,estimateDripper);if(preview)onPreviewMotion(preview);}}>3D 계획 미리보기</button><p className="form-guidance">현재 계획의 시각화만 열립니다. 수온 입력 및 지원 주입속도(20 g/s 이하)가 필요합니다. 저장·실제 추출 시작은 아닙니다.</p></div>}
-   <p className="form-guidance">현재 결과는 화면에만 표시되며 BrewSession, PredictionSnapshot 또는 CoffeeNote에 저장되지 않습니다.</p>
+   <ActualBrewStartPanel plan={calculatedPlan} onOpen={onActualMotion}/>
+   <p className="form-guidance">위 분석 결과 자체는 비저장입니다. 실제 추출 연결은 별도의 검증된 저장 절차를 사용합니다.</p>
   </section>}
   <p className="form-guidance">지원 방식: Pour-over, AeroPress, Moka Pot. 푸어오버에는 미보정 연구 추정값을 표시하며, 검증 모델과 구분합니다. AeroPress 및 Moka Pot은 별도 모델이 필요합니다. 물의 미네랄 구성은 이 분석 범위에 포함하지 않습니다.</p>
  </div>;
