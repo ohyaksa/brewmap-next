@@ -631,3 +631,34 @@ test("Local Actor account link in PENDING_ACTIVATION cannot create BrewSession o
   assert.equal(read.result.parent, null);
   assert.equal(read.result.gate, null);
 });
+
+test("isolated mapped plan persists with Host Gate before server-confirmed Timer projection", async () => {
+  const {reviewManualPourSnapshot}=await import("../../tools/host-session-client/src/plan-snapshot-mapping-review.mjs");
+  const {fixture}=await import("../host-session-client/plan-snapshot-review-fixture.mjs");
+  const {createTimerCore}=await import("../../public/brewmotion/timer-core.mjs");
+  const {RendererTimerRuntimeBridge}=await import("../../public/brewmotion/timer-runtime-bridge.mjs");
+  const client=createClient();await ensureActor(client);
+  const sessionId="host-mapped-snapshot-demo";
+  const {hostAuthority,timerAuthority}=createAuthorities(client,sessionId,"unused-cancel-mapped");
+  const draft=reviewManualPourSnapshot(fixture()).candidateSessionDraft;
+  const request={sessionId,operationId:"host-create-mapped-demo",sessionDraft:draft};
+  const saved=await hostAuthority.createBrewSession(request);
+  assert.equal(saved.gateStatus,"OPEN");
+  const read=async()=> (await client.runTransaction(async tx=>({
+   parent:decodeFields((await tx.getDocument({documentPath:"brew_sessions/"+sessionId})).fields),
+   gate:decodeFields((await tx.getDocument({documentPath:"brew_sessions/"+sessionId+"/host_session_gate/current"})).fields)
+  }))).result;
+  const initial=await read();assert.deepEqual(initial.parent.plan_snapshot,draft.plan_snapshot);assert.equal(initial.gate.status,"OPEN");
+  assert.equal((await hostAuthority.createBrewSession(request)).replay,true);
+  const core=createTimerCore({sessionId,authority:timerAuthority});
+  const bridge=new RendererTimerRuntimeBridge();
+  try{
+   const reconciliation=await core.reconcile();assert.equal(reconciliation.status,"SERVER_CONFIRMED");
+   assert.equal(bridge.connect({sessionId,timerCore:core,reconciliation}).connected,true);
+   const started=await core.start("timer-start-mapped-demo");assert.equal(started.status,"CONFIRMED");
+   assert.equal(bridge.projection.verification,"SERVER_CONFIRMED");assert.equal(bridge.projection.status,"RUNNING");
+   const stopped=await core.stop("timer-stop-mapped-demo");assert.equal(stopped.status,"CONFIRMED");
+   assert.equal(bridge.projection.status,"STOPPED");
+   const final=await read();assert.deepEqual(final.parent.plan_snapshot,initial.parent.plan_snapshot);assert.equal(final.gate.status,"START_COMMITTED");
+  }finally{core.dispose();bridge.dispose();}
+});

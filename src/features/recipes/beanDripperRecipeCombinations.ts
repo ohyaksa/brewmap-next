@@ -2,7 +2,7 @@ import {ADDITIONAL_VENDOR_BEANS} from "./additionalVendorBeans";
 import {
   DRIPPER_ORIGINAL_PRESETS,
   LEGACY_BEAN_PROFILES
-} from "./originalRecipeCatalog";
+} from "./originalRecipeCatalog.ts";
 import { LEGACY_DRIPPER_TO_CANONICAL_DEVICE_ID, type CanonicalDripperDeviceId } from "./dripperDeviceSeedCandidates";
 
 type BeanProfile = typeof LEGACY_BEAN_PROFILES[keyof typeof LEGACY_BEAN_PROFILES];

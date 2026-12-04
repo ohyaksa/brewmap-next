@@ -26,11 +26,11 @@ import {mapEquipmentRc3,EQUIPMENT_ID_FIELDS} from "../src/equipment-catalog-rc3.
 import {createEquipmentReviewWriter} from "../src/equipment-review-writer.mjs";
 input.conversionSpec=load(dir+"grinderConversionSpec.json");
 const expected=mapUnifiedCatalogRc3(input,validate),eq=mapEquipmentRc3(input,validate);
-const fields={...IDS,...EQUIPMENT_ID_FIELDS,staging_receipts:"receipt_id",actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id",identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"};
+const fields={brewiq_calculation_requests:"request_id",brewiq_calculation_input_snapshots:"calculation_input_snapshot_id",brewiq_calculation_runs:"calculation_run_id",recommendation_snapshots:"recommendation_snapshot_id",prediction_snapshots:"prediction_snapshot_id",...IDS,...EQUIPMENT_ID_FIELDS,staging_receipts:"receipt_id",actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id",identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"};
 function make(){
  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
  const probe=createCommitProbe();
- const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,runId:"equip_"+randomUUID(),stagedReview:true,equipmentReview:true,purchaseReview:true,identityReview:true,fetchImpl:probe.fetch});
+ const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,runId:"equip_"+randomUUID(),stagedReview:true,equipmentReview:true,purchaseReview:true,identityReview:true,calculationReview:true,fetchImpl:probe.fetch});
  return {port,probe,get commits(){return probe.commits;}};
 }
 const eqWriter=p=>createEquipmentReviewWriter({mode:"isolated_test",port:p.port,input,validateItem:validate});
@@ -42,6 +42,23 @@ function pick(actual,expected){return Object.fromEntries(Object.entries(expected
 import {createPurchaseReviewWriter} from "../src/purchase-review-writer.mjs";
 import {createPurchaseAuthenticatedIdentity} from "../src/purchase-authenticated-identity.mjs";
 import {createAuthenticatedPurchaseBrewReview} from "../src/purchase-brew-lineage.mjs";
+import {createAuthenticatedPlanLineageReview} from "../src/authenticated-plan-lineage-review.mjs";
+import {createCalculationInputReview} from "../src/calculation-input-review.mjs";
+import {createCalculationAdmissionWriter} from "../src/calculation-admission-writer.mjs";
+import {createCalculationResultWriter} from "../src/calculation-result-writer.mjs";
+import {createIsolatedCalculatedHostResolver} from "../src/calculated-host-session-resolver.mjs";
+import {createFirestoreRestHostSessionPersistence} from "../../timer-authority/src/firestore-rest-host-session-persistence.mjs";
+import {createHostSessionAuthority} from "../../host-session-authority/src/host-session-authority.mjs";
+import {createFirestoreRestTimerPersistence} from "../../timer-authority/src/firestore-rest-timer-persistence.mjs";
+import {createTimerAuthorityService} from "../../timer-authority/src/timer-authority-service.mjs";
+import {createTimerCore} from "../../../public/brewmotion/timer-core.mjs";
+import {RendererTimerRuntimeBridge} from "../../../public/brewmotion/timer-runtime-bridge.mjs";
+import {createConfirmedRendererConnection} from "../../../public/brewmotion/confirmed-renderer-connection.mjs";
+import {makeHarness} from "../../../tests/brewmotion/renderer-test-harness.mjs";
+import {pathToFileURL} from "node:url";
+import {createSchemaDefinitionValidator} from "../src/schema-validator.js";
+import {fixture as planFixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
+import {createBrewSessionDraftMapper} from "../../timer-authority/src/brew-session-mapper.mjs";
 test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 catalog, purchases and single/blend lineage",{timeout:300000},async()=>{
  const p=make(),authOrigin="http://"+process.env.FIREBASE_AUTH_EMULATOR_HOST,accounts=[];
  async function authUser(i){
@@ -70,6 +87,36 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
   const s=await brew(a.idToken).review(single);assert.equal(s.purchase_record_id,first.purchaseRecordId);assert.equal(s.coffee_lot_id,pr.coffee_lot_id);assert.equal(s.executionEligible,false);
   const blend={brewType:"blend",totalDoseG:24,components:[{...single.components[0],ratioBp:7500,doseG:18},{componentId:"c2",beanId:two.bean_id,purchaseRecordId:second.purchaseRecordId,ratioBp:2500,doseG:6}]};
   const bl=await brew(a.idToken).review(blend);assert.equal(bl.blend_snapshot.components.length,2);assert.equal(bl.blend_snapshot.components[1].coffee_lot_id,null);
+  const planReview=token=>createAuthenticatedPlanLineageReview({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token)});
+  const {confirmation,stageOrigin,plan,deviceId}=planFixture();
+  const request={confirmation,stageOrigin,plan,deviceId,selection:single};
+  const sr=await planReview(a.idToken).review(request);
+  assert.equal(sr.verifiedLineage.purchase_record_id,first.purchaseRecordId);
+  assert.equal(sr.candidateSessionDraft.plan_snapshot.selected_bean_id,one.bean_id);
+  assert.ok(sr.missing.includes("single_purchase_lot_physical_mapping"));
+  const twentyBlend={...blend,totalDoseG:20,components:blend.components.map((c,i)=>({...c,doseG:i===0?15:5}))};
+  const br=await planReview(a.idToken).review({...request,selection:twentyBlend});
+  assert.equal(br.candidateSessionDraft.plan_snapshot.blend_snapshot.components[0].purchase_record_id,first.purchaseRecordId);
+  assert.equal(br.candidateSessionDraft.plan_snapshot.blend_snapshot.components[1].purchase_record_id,second.purchaseRecordId);
+  assert.equal(br.executionEligible,false);
+  for(const review of [sr,br])validate("brew_sessions",createBrewSessionDraftMapper({now:()=>1800000000000})({sessionId:"synthetic-plan-review",ownerActorId:a.actor,sessionDraft:review.candidateSessionDraft}));
+  await assert.rejects(planReview(b.idToken).review(request),/BREW_PURCHASE_OWNER_OR_BEAN_MISMATCH/);
+  await assert.rejects(planReview(a.idToken).review({...request,selection:blend}),/PLAN_LINEAGE_DOSE_MISMATCH/);
+  assert.equal(p.probe.attempts,beforeRejected);
+  console.log("PLAN_LINEAGE_REVIEW single=PASS blend=PASS actual_auth=PASS schema=PASS cross_owner=BLOCKED dose_mismatch=BLOCKED writes=0");
+  const received=[];
+  const calcAdapter=kind=>snapshot=>{received.push(snapshot);return {status:"REVIEW_ONLY",executionEligible:false,kind,engine_version:"emulator-fixture-only",owner_actor_id:snapshot.owner_actor_id,input_hash:snapshot.input_hash,input_revision_no:snapshot.input_revision_no,result:{fixture:true}};};
+  const calcReview=token=>createCalculationInputReview({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token),recommendationReview:calcAdapter("recommendation"),predictionReview:calcAdapter("prediction")});
+  const cr=await calcReview(a.idToken).review({...request,selection:twentyBlend},{inputRevisionNo:1});
+  assert.equal(received[0],received[1]);assert.equal(cr.recommendation.input_hash,cr.prediction.input_hash);assert.match(cr.input.input_hash,/^[a-f0-9]{64}$/);
+  assert.equal(cr.input.normalized_input.verified_lineage.blend_snapshot.components[1].purchase_record_id,second.purchaseRecordId);
+  const changed=structuredClone(request);changed.plan.analysis.waterTempC=94;
+  const before=await calcReview(a.idToken).review(request,{inputRevisionNo:1});
+  const after=await calcReview(a.idToken).review(changed,{inputRevisionNo:2});assert.notEqual(before.input.input_hash,after.input.input_hash);
+  await assert.rejects(calcReview(b.idToken).review(request,{inputRevisionNo:1}),/BREW_PURCHASE_OWNER_OR_BEAN_MISMATCH/);
+  assert.equal(p.probe.attempts,beforeRejected);
+  console.log("CALC_INPUT_REVIEW common_hash=PASS immutable_input=PASS revision_change=PASS actual_auth=PASS fixture_adapters=PASS writes=0");
+
   await assert.rejects(brew(b.idToken).review(single),/BREW_PURCHASE_OWNER_OR_BEAN_MISMATCH/);
   await assert.rejects(brew(a.idToken).review({...single,components:[{...single.components[0],beanId:two.bean_id}]}),/BREW_PURCHASE_OWNER_OR_BEAN_MISMATCH/);
   await assert.rejects(purchase("invalid-token").save({requestId:"invalid",vendorProductId:one.vendor_product_id}),/PURCHASE_AUTH_TOKEN_REJECTED/);
@@ -86,5 +133,135 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
   const final=await p.port.listCollections();assert.deepEqual(pick(final,expected.collections),expected.collections);assert.deepEqual(pick(final,eq.collections),eq.collections);
   assert.equal(final.purchase_records.length,3);assert.equal(final.coffee_lots.length,1);assert.equal((await catalog(p).inspect()).status,"COMPLETE_REVIEW_ONLY");
   console.log("AUTH_PURCHASE_INTEGRATION catalog=880 equipment=31 purchase=3 lot=1 single=PASS blend=PASS cross_owner=BLOCKED inactive=BLOCKED invalid_token=BLOCKED rejected_commit=0");
+  const rc4=load("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json"),crq="brewiq_calculation_requests",cin="brewiq_calculation_input_snapshots";
+  const cv={[crq]:createSchemaDefinitionValidator(rc4,"BrewIQCalculationRequest"),[cin]:createSchemaDefinitionValidator(rc4,"BrewIQCalculationInputSnapshot")};
+  const admission=token=>createCalculationAdmissionWriter({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token),validateItem:(c,r)=>cv[c](r).valid,now:()=>new Date("2026-12-04T00:00:00Z")});
+  const commitsBefore=p.commits;
+  const admitted=await admission(a.idToken).admit(request,{operationId:"calculation-first"});
+  assert.equal(admitted.input.input_revision_no,1);assert.equal(p.commits,commitsBefore+1);
+  assert.equal((await admission(a.idToken).admit(request,{operationId:"calculation-first"})).replay,true);assert.equal(p.commits,commitsBefore+1);
+  const revisionRequest=structuredClone(request);revisionRequest.plan.analysis.waterTempC=94;
+  const rev=await admission(a.idToken).admit(revisionRequest,{operationId:"calculation-next",previousRequestId:admitted.request.request_id});
+  assert.equal(rev.input.input_revision_no,2);assert.notEqual(rev.input.input_hash,admitted.input.input_hash);
+  await assert.rejects(admission(b.idToken).admit(revisionRequest,{operationId:"foreign",previousRequestId:admitted.request.request_id}),/CALC_ADMISSION_PREVIOUS_FORBIDDEN/);
+  assert.equal(p.commits,commitsBefore+2);
+  const calcRows=await p.port.listCollections();assert.equal(calcRows[crq].length,2);assert.equal(calcRows[cin].length,2);assert.equal(calcRows.brewiq_calculation_runs.length,0);
+  console.log("CALC_ADMISSION request_input_atomic=PASS replay=PASS revision=PASS cross_owner=BLOCKED commits=2");
+  // Storage fixture only: real engine execution tested in the app integration.
+  const defs={...cv,brewiq_calculation_runs:createSchemaDefinitionValidator(rc4,"BrewIQCalculationRun"),recommendation_snapshots:createSchemaDefinitionValidator(rc4,"RecommendationSnapshot"),prediction_snapshots:createSchemaDefinitionValidator(rc4,"PredictionSnapshot")};
+  let calls=0;
+  const adapter=(kind,version,result)=>s=>{calls++;return {status:"REVIEW_ONLY",executionEligible:false,kind,engine_version:version,owner_actor_id:s.owner_actor_id,input_revision_no:s.input_revision_no,input_hash:s.input_hash,result};};
+  const resultWriter=token=>createCalculationResultWriter({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token),validateItem:(c,r)=>defs[c](r).valid,now:()=>new Date("2026-12-04T00:00:00Z"),recommendationReview:adapter("recommendation","BRI-0.1.0-review",{mode:"REVIEW_ONLY",rankingPolicy:"BRI-0.1.0-review",similarityPolicy:"SIM-0.1.0-review",scope:"PUBLIC_REFERENCE_ONLY",ranked:[]}),predictionReview:adapter("prediction","BM-POUR-RESEARCH-0.1.0",{scope:"MANUAL_DIRECT_D_RESEARCH",blendSpecificCorrectionApplied:false,estimate:null,temporal:null,trend:null})});
+  await assert.rejects(resultWriter(a.idToken).execute(admitted.request.request_id),/CALC_RESULT_STALE_REVISION/);
+  await assert.rejects(resultWriter(b.idToken).execute(rev.request.request_id),/CALC_RESULT_REQUEST_FORBIDDEN/);
+  assert.equal(calls,0);
+  const calculated=await resultWriter(a.idToken).execute(rev.request.request_id);
+  assert.equal(calculated.run.execution_status,"completed");assert.equal(calculated.calculationResultRef.input_hash,rev.input.input_hash);assert.equal(calculated.prediction.prediction_status,"unavailable");
+  assert.equal(calculated.prediction.predicted_outputs.metrics.length,5);assert.equal(p.commits,commitsBefore+3);assert.equal(calls,2);
+  assert.equal((await resultWriter(a.idToken).execute(rev.request.request_id)).replay,true);assert.equal(calls,2);assert.equal(p.commits,commitsBefore+3);
+  const persisted=await p.port.listCollections();assert.equal(persisted.brewiq_calculation_runs.length,1);assert.equal(persisted.recommendation_snapshots.length,1);assert.equal(persisted.prediction_snapshots.length,1);
+  console.log("CALC_RESULT run_recommendation_prediction_atomic=PASS replay=PASS stale_revision=BLOCKED cross_owner=BLOCKED fixture_adapters=PASS commits=1");
+  if(process.env.BM_REQUIRE_ACTUAL_ENGINE==="1")assert.ok(process.env.BM_ACTUAL_ENGINE_BUNDLE,"actual engine bundle required");
+  if(process.env.BM_ACTUAL_ENGINE_BUNDLE){
+   const engines=await import(pathToFileURL(process.env.BM_ACTUAL_ENGINE_BUNDLE).href);
+   const actual=token=>createCalculationResultWriter({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token),validateItem:(c,r)=>defs[c](r).valid,now:()=>new Date("2026-12-04T00:00:00Z"),recommendationReview:engines.recommendCommonInput,predictionReview:engines.predictCommonInput});
+   // Fixture activation only, after baseline catalog integrity was verified.
+   const dev=calcRows.brewing_devices.find(d=>d.device_id===deviceId);assert.ok(dev);
+   await p.port.seedFixture("brewing_devices",deviceId,{...dev,status:"active"});
+   const active=await admission(a.idToken).admit(request,{operationId:"actual-engine-first"});
+   const computed=await actual(a.idToken).execute(active.request.request_id);
+   assert.equal(computed.prediction.prediction_status,"uncalibrated_research");
+   const expected=engines.predictCommonInput({status:"INPUT_REVIEW_ONLY",executionEligible:false,...active.input}).result.estimate;
+   const metrics=computed.prediction.predicted_outputs.metrics;
+   assert.equal(metrics.find(m=>m.metric_id==="estimated_ey").value,expected.eyPercent);
+   assert.ok(computed.prediction.predicted_outputs.temporal_research.points.length>1);
+   assert.equal(computed.recommendation.input_hash,computed.prediction.input_hash);
+   assert.equal((await actual(a.idToken).execute(active.request.request_id)).replay,true);
+   const ctx=p.port.isolatedHostContext,sessionValidator=createSchemaDefinitionValidator(rc4,"BrewSession");
+   const v=(c,r)=>c==="brew_sessions"?sessionValidator(r).valid:defs[c](r).valid;
+   const resolver=createIsolatedCalculatedHostResolver({mode:"isolated_test",context:ctx,validateItem:v,now:()=>Date.parse("2026-12-04T00:01:00Z")});
+   let clock=Date.parse("2026-12-04T00:01:00Z");
+   function hostFor(token){
+    const auth=identity(token);
+    const persistence=createFirestoreRestHostSessionPersistence({client:ctx.client,projectId:"demo-brewmap-next",getAuthenticatedUid:auth.verifiedUid,resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(tx),authUid),mapBrewSessionDraft:createBrewSessionDraftMapper(),validateBrewSessionRecord:sessionValidator,getDeviceMasterDocumentPath:({deviceId})=>ctx.documentPath("brewing_devices",deviceId),resolveCalculatedSessionRecord:resolver});
+    const timerPersistence=createFirestoreRestTimerPersistence({client:ctx.client,projectId:"demo-brewmap-next",getAuthenticatedUid:auth.verifiedUid,resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(tx),authUid),now:()=>clock,hostCancelGateIntegrationVerified:true});
+    const timerAuthority=createTimerAuthorityService({getAuthenticatedOwnerId:timerPersistence.resolveAuthenticatedOwnerId,persistence:timerPersistence,readServerUtcMs:()=>clock,createEventId:()=>randomUUID()});
+    return {host:createHostSessionAuthority({persistence,timerAuthority,readServerUtcMs:()=>clock}),timerAuthority};
+   }
+   const sessionId="calc-host-"+randomUUID(),hostRequest={sessionId,operationId:"host-calculated",sessionDraft:{calculation_request_id:active.request.request_id}};
+   const root="http://"+process.env.FIRESTORE_EMULATOR_HOST+"/v1/projects/demo-brewmap-next/databases/(default)/documents/brew_sessions/"+sessionId;
+   const hostRead=()=>ctx.client.runTransaction(async tx=>({session:await tx.getDocument({documentPath:"brew_sessions/"+sessionId}),gate:await tx.getDocument({documentPath:"brew_sessions/"+sessionId+"/host_session_gate/current"})}));
+   try{
+    await assert.rejects(hostFor(b.idToken).host.createBrewSession(hostRequest),/CALCULATED_HOST_REQUEST_FORBIDDEN/);
+    await assert.rejects(hostFor(a.idToken).host.createBrewSession({...hostRequest,sessionDraft:{...hostRequest.sessionDraft,bean_id:"forged"}}),/CALCULATED_HOST_INPUT_INVALID/);
+    assert.equal((await hostRead()).result.session,null);
+    const savedHost=await hostFor(a.idToken).host.createBrewSession(hostRequest);assert.equal(savedHost.gateStatus,"OPEN");
+    const persistedHost=(await hostRead()).result;
+    assert.equal(persistedHost.session.fields.owner_actor_id.stringValue,a.actor);
+    assert.equal(persistedHost.session.fields.purchase_record_id.stringValue,first.purchaseRecordId);
+    assert.equal(persistedHost.session.fields.coffee_lot_id.stringValue,pr.coffee_lot_id);
+    assert.equal(persistedHost.session.fields.plan_snapshot.mapValue.fields.calculation_result_ref.mapValue.fields.input_hash.stringValue,active.input.input_hash);
+    assert.equal(persistedHost.gate.fields.status.stringValue,"OPEN");
+    assert.equal((await hostFor(a.idToken).host.createBrewSession(hostRequest)).replay,true);
+    console.log("ACTUAL_ENGINE_HOST actual_auth=PASS real_engine=PASS firestore_result=PASS host_snapshot=PASS gate=PASS replay=PASS cross_owner=BLOCKED forged_lineage=BLOCKED");
+    const {timerAuthority}=hostFor(a.idToken);
+    const core=createTimerCore({sessionId,authority:timerAuthority}),bridge=new RendererTimerRuntimeBridge();
+    const originalRef=structuredClone(persistedHost.session.fields.plan_snapshot);
+    // Verify the persisted pair (rather than relying on a caller-created link).
+    const prediction=await p.port.runTransaction(tx=>tx.get("prediction_snapshots",computed.prediction.prediction_snapshot_id));
+    const refFields=persistedHost.session.fields.plan_snapshot.mapValue.fields.calculation_result_ref.mapValue.fields;
+    const decodedRef=Object.fromEntries(Object.entries(refFields).map(([k,v])=>[k,Object.hasOwn(v,"integerValue")?Number(v.integerValue):v.stringValue??null]));
+    function decode(v){if(Object.hasOwn(v,"nullValue"))return null;if(Object.hasOwn(v,"integerValue"))return Number(v.integerValue);if(Object.hasOwn(v,"doubleValue"))return v.doubleValue;if(Object.hasOwn(v,"booleanValue"))return v.booleanValue;if(Object.hasOwn(v,"stringValue"))return v.stringValue;if(v.mapValue)return Object.fromEntries(Object.entries(v.mapValue.fields??{}).map(([k,x])=>[k,decode(x)]));if(v.arrayValue)return (v.arrayValue.values??[]).map(decode);throw Error("TEST_FIRESTORE_DECODE_UNSUPPORTED");}
+    const session=Object.fromEntries(Object.entries(persistedHost.session.fields).map(([k,v])=>[k,decode(v)]));
+    assert.deepEqual(session.plan_snapshot.calculation_result_ref,decodedRef);
+    let connection;
+    const harness=makeHarness({rendererFactory:options=>{connection=createConfirmedRendererConnection({canvas:options.canvas,session,prediction,projectFrame:engines.projectConfirmedRendererFrame,getTimerRuntimeProjection:()=>bridge.projection,rendererOptions:options});return connection.renderer;}});
+    const draw=ts=>{const next=[...harness.frames.entries()][0];assert.ok(next);harness.frames.delete(next[0]);next[1](ts);assert.equal(harness.renderer.running,true);};
+    connection.mount();
+    const project=()=>engines.projectConfirmedResearch(session,prediction,bridge.projection);
+    try{
+     const reconciliation=await core.reconcile();assert.equal(reconciliation.status,"SERVER_CONFIRMED");
+     assert.equal(bridge.connect({sessionId,timerCore:core,reconciliation}).connected,true);
+     assert.equal(project(),null);draw(100);assert.equal(harness.renderer.resourceSnapshot.dynamicBufferCount,0);
+     assert.equal((await core.start("actual-start")).status,"CONFIRMED");assert.equal(project().elapsedS,0);
+     assert.equal(connection.frame.isPouring,true);assert.equal(connection.frame.flowRate,4);draw(140);assert.ok(harness.renderer.resourceSnapshot.dynamicBufferCount>0);
+     const before=harness.renderer.resourceSnapshot.dynamicSceneBuildCount;draw(180);assert.equal(harness.renderer.resourceSnapshot.dynamicSceneBuildCount,before);
+     clock+=20000;assert.equal((await core.pause("actual-pause")).status,"CONFIRMED");
+     assert.equal(project().elapsedS,20);assert.equal(project().expected.targetWaterG,40);assert.equal(project().expected.actualWaterG,null);
+     assert.equal(connection.frame.isPouring,false);assert.equal(connection.frame.isRunning,false);draw(220);
+     const paused=project();clock+=10000;
+     assert.equal((await core.reconcile()).status,"SERVER_CONFIRMED");assert.equal(project().elapsedS,paused.elapsedS);
+     assert.equal((await core.resume("actual-resume")).status,"CONFIRMED");assert.equal(connection.frame.isPouring,true);draw(260);clock+=15000;
+     assert.equal((await core.stop("actual-stop")).status,"CONFIRMED");
+     assert.equal(bridge.projection.status,"STOPPED");assert.equal(project().elapsedS,35);
+     assert.equal(connection.frame.isPouring,false);assert.equal(connection.frame.activeDrip,false);draw(300);
+     assert.ok(Math.abs(project().expected.targetWaterG-126.7)<1e-7);
+     assert.equal(project().inputHash,active.input.input_hash);
+     assert.equal(engines.projectConfirmedResearch(session,prediction,{...bridge.projection,verification:"UNVERIFIED",elapsedMs:null}),null);
+     assert.equal(engines.projectConfirmedResearch(session,{...prediction,input_hash:"0".repeat(64)},bridge.projection),null);
+     assert.equal(engines.projectConfirmedResearch(session,prediction,{...bridge.projection,sessionId:"other"}),null);
+     const finalHost=(await hostRead()).result;
+     assert.deepEqual(finalHost.session.fields.plan_snapshot,originalRef);assert.equal(finalHost.gate.fields.status.stringValue,"START_COMMITTED");
+     const foreign=createTimerCore({sessionId,authority:hostFor(b.idToken).timerAuthority});
+     try{assert.equal((await foreign.reconcile()).status,"UNVERIFIED");}finally{foreign.dispose();}
+     console.log("ACTUAL_ENGINE_TIMER_RENDERER start_pause_resume_stop=PASS server_elapsed_projection=PASS snapshot_immutable=PASS cross_owner=BLOCKED stale_pair=BLOCKED unverified=BLOCKED");
+     bridge.clearSession("test-detach");assert.equal(connection.frame,null);draw(340);assert.equal(harness.renderer.resourceSnapshot.dynamicBufferCount,0);
+     assert.ok(harness.calls.filter(x=>Array.isArray(x)&&x[0]==="draw").length>0);
+     console.log("ACTUAL_ENGINE_DYNAMIC_RENDERER confirmed_frame=PASS draw_calls=PASS pause_stop=PASS detach=PASS mocked_webgl=PASS");
+    }finally{connection.dispose();bridge.dispose();core.dispose();}
+   }finally{
+    // Firestore parent deletion does not delete nested Timer documents.
+    const children=await ctx.client.runTransaction(async tx=>{
+     const docs=[];for(const collectionId of ["timer_lifecycle","timer_lifecycle_events","timer_operations","host_session_gate"])docs.push(...await tx.runQuery({parentDocumentPath:"brew_sessions/"+sessionId,collectionId}));
+     return docs.map(d=>d.name);
+    });
+    const prefix="projects/demo-brewmap-next/databases/(default)/documents/brew_sessions/"+sessionId+"/";
+    for(const name of children.result){assert.ok(name.startsWith(prefix));const url="http://"+process.env.FIRESTORE_EMULATOR_HOST+"/v1/"+name;const res=await fetch(url,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});assert.ok(res.ok||res.status===404);}
+    const deleted=await fetch(root,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});assert.ok(deleted.ok||deleted.status===404);
+    await p.port.seedFixture("brewing_devices",deviceId,dev);
+   }
+  }
+
+
  }finally{try{await cleanup(p);}finally{for(const a of accounts)await fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:delete?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken:a.idToken})}).catch(()=>{});}}
 });

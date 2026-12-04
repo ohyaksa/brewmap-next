@@ -1,0 +1,90 @@
+import {describe,it,expect} from "vitest";
+import {recommendCommonInput,predictCommonInput,type CommonInputReview} from "./commonInputEngineReview";
+import {buildFullPlanReview} from "./fullPlanReview";
+import {estimatePourReview} from "./pourResearchEstimate";
+// @ts-expect-error Existing server-side JavaScript review module has no TS declarations.
+import {createCalculationInputReview} from "../../../tools/database/src/calculation-input-review.mjs";
+// @ts-expect-error Existing test-only JavaScript fixture.
+import {fixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
+const rows:Record<string,unknown>={"bean_masters/legacy_bean_geisha":{bean_id:"legacy_bean_geisha",access_scope:"catalog",owner_actor_id:null},"bean_masters/BM-CAND-BEAN-yirgacheffe_g2":{bean_id:"BM-CAND-BEAN-yirgacheffe_g2",access_scope:"catalog",owner_actor_id:null},"bean_masters/private-a":{bean_id:"private-a",access_scope:"private",owner_actor_id:"actor-a"},"brewing_devices/DEV-BLUE-BOTTLE-DRIPPER":{device_id:"DEV-BLUE-BOTTLE-DRIPPER",status:"pending_registration"}};
+function request(beanId="legacy_bean_geisha"){
+ const {confirmation,stageOrigin,plan,deviceId}=fixture();
+ return {confirmation,stageOrigin,plan,deviceId,selection:{brewType:"single",totalDoseG:20,components:[{componentId:"c1",beanId,ratioBp:10000,doseG:20}]}};
+}
+function setup(){
+ const tx={get:async(c:string,id:string)=>rows[c+"/"+id]??null};
+ const received:CommonInputReview[]=[];
+ const port={runTransaction:async(work:(t:typeof tx)=>Promise<unknown>)=>work(tx)};
+ const authenticatedIdentity={verifiedUid:async()=>"fixture-uid",resolveInTransaction:async()=>({actorId:"actor-a",bindingVerified:true,lifecycleStatus:"ACTIVE"})};
+ const calculator=createCalculationInputReview({mode:"isolated_test",port,authenticatedIdentity,recommendationReview:(input:CommonInputReview)=>{received.push(input);return recommendCommonInput(input);},predictionReview:(input:CommonInputReview)=>{received.push(input);return predictCommonInput(input);}});
+ return {calculator,received};
+}
+describe("common input real review engine adapters",()=>{
+ it("uses real catalog ranking and deployed prediction equations on the same immutable input",async()=>{
+  const {calculator,received}=setup();const r=await calculator.review(request(),{inputRevisionNo:1});
+  expect(received[0]).toBe(received[1]);expect(r.recommendation.input_hash).toBe(r.prediction.input_hash);
+  expect(r.recommendation.result.ranked.length).toBeGreaterThan(0);
+  expect(r.recommendation.result.ranked.some((x:{candidate:{id:string}})=>x.candidate.id==="derived:geisha__bluebottle")).toBe(true);
+  const expected=estimatePourReview(buildFullPlanReview({values:{brewMethod:"POUR_OVER",doseG:"20",contactWaterG:"300",bypassWaterG:"",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"",equipmentNote:""},source:{kind:"manual"},grinderChoice:"standard_d",stages:[]}),"bluebottle");
+  expect(r.prediction.result.estimate).toEqual(expected);expect(r.prediction.result.temporal.points.at(-1).cupMassG).toBeCloseTo(expected!.beverageBeforeBypassG);
+  expect(r.prediction.result.trend.length).toBe(r.prediction.result.temporal.points.length);expect(r.executionEligible).toBe(false);
+ });
+ it("does not identify a private bean by name or map G2 to G1",async()=>{
+  const {calculator}=setup();
+  const p=await calculator.review(request("private-a"),{inputRevisionNo:1});expect(p.recommendation.result.unmappedBeanKeys).toEqual(["unmapped:private-a"]);
+  const g=await calculator.review(request("BM-CAND-BEAN-yirgacheffe_g2"),{inputRevisionNo:1});
+  expect(g.recommendation.result.ranked.some((x:{candidate:{id:string}})=>x.candidate.id==="derived:yirgacheffe_g2__bluebottle")).toBe(true);
+  expect(g.recommendation.result.ranked.some((x:{candidate:{id:string}})=>x.candidate.id==="derived:yirgacheffe__bluebottle")).toBe(false);
+ });
+ it("recomputes when input changes and rejects incompatible mapping or altered ratio",async()=>{
+  const {calculator,received}=setup();const a=await calculator.review(request(),{inputRevisionNo:1});
+  const b=request();b.plan.analysis.waterTempC=94;const r=await calculator.review(b,{inputRevisionNo:2});
+  expect(r.input.input_hash).not.toBe(a.input.input_hash);expect(r.prediction.result.estimate.eyPercent-a.prediction.result.estimate.eyPercent).toBeCloseTo(.06);
+  const invalid=structuredClone(received[0]) as unknown as {normalized_input:{parameters:{brew_ratio:{effective:{value:number}}}}};
+  invalid.normalized_input.parameters.brew_ratio.effective.value=10;
+  expect(()=>predictCommonInput(invalid as unknown as CommonInputReview)).toThrow("ENGINE_REVIEW_PARAMETER_INVALID");
+ });
+});
+
+// @ts-expect-error Server-side JS isolated persistence adapter.
+import {createCalculationAdmissionWriter} from "../../../tools/database/src/calculation-admission-writer.mjs";
+// @ts-expect-error Server-side JS isolated persistence adapter.
+import {createCalculationResultWriter} from "../../../tools/database/src/calculation-result-writer.mjs";
+// @ts-expect-error Server-side JS schema validator.
+import {createSchemaDefinitionValidator} from "../../../tools/database/src/schema-validator.js";
+import rc4 from "../../../tools/database/schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json";
+const sharedValidators=new Map<string,ReturnType<typeof createSchemaDefinitionValidator>>();
+function persistentSetup(onPredict?:(input:CommonInputReview)=>Promise<void>){
+ const db=new Map(Object.entries(rows));let commits=0,engineCalls=0;
+ const port={async runTransaction(work:(tx:{get:(c:string,id:string)=>Promise<unknown>;create:(c:string,id:string,r:unknown)=>Promise<void>})=>Promise<unknown>){
+  const staged=new Map<string,unknown>();const result=await work({get:async(c,id)=>db.get(c+"/"+id)??null,create:async(c,id,r)=>{const k=c+"/"+id;expect(db.has(k)).toBe(false);staged.set(k,structuredClone(r));}});
+  if(staged.size){commits++;for(const [k,v] of staged)db.set(k,v);}return result;
+ }};
+ const defs:Record<string,string>={brewiq_calculation_requests:"BrewIQCalculationRequest",brewiq_calculation_input_snapshots:"BrewIQCalculationInputSnapshot",brewiq_calculation_runs:"BrewIQCalculationRun",recommendation_snapshots:"RecommendationSnapshot",prediction_snapshots:"PredictionSnapshot"};
+ const validators=sharedValidators;
+ const validateItem=(c:string,r:unknown)=>{if(!validators.has(c))validators.set(c,createSchemaDefinitionValidator(rc4,defs[c]));return validators.get(c)!(r).valid===true;};
+ const auth=(owner:string)=>({verifiedUid:async()=>owner,resolveInTransaction:async()=>({actorId:owner,bindingVerified:true,lifecycleStatus:"ACTIVE"})});
+ const options=(owner:string)=>({mode:"isolated_test",port,authenticatedIdentity:auth(owner),validateItem,now:()=>new Date("2026-12-04T00:00:00Z")});
+ const admission=createCalculationAdmissionWriter(options("actor-a"));
+ const writer=(owner="actor-a")=>createCalculationResultWriter({...options(owner),recommendationReview:(i:CommonInputReview)=>{engineCalls++;return recommendCommonInput(i);},predictionReview:async(i:CommonInputReview)=>{engineCalls++;await onPredict?.(i);return predictCommonInput(i);}});
+ return {admission,writer,db,get commits(){return commits;},get engineCalls(){return engineCalls;}};
+}
+describe("request-first real engine result persistence",()=>{
+ it("admits before computing, commits all results together and replays without recomputation",async()=>{
+  const p=persistentSetup(),a=await p.admission.admit(request(),{operationId:"first"});expect(p.commits).toBe(1);expect(p.engineCalls).toBe(0);
+  const result=await p.writer().execute(a.request.request_id);
+  expect(p.commits).toBe(2);expect(p.engineCalls).toBe(2);expect(result.run.execution_status).toBe("completed");
+  expect(result.prediction.predicted_outputs.metrics.find((x:{metric_id:string})=>x.metric_id==="estimated_tds_final").value).toBeNull();
+  expect(result.prediction.predicted_outputs.metrics.find((x:{metric_id:string})=>x.metric_id==="estimated_ey").value_state).toBe("estimated");
+  expect(result.calculationResultRef.input_hash).toBe(a.input.input_hash);expect(result.executionEligible).toBe(false);
+  expect((await p.writer().execute(a.request.request_id)).replay).toBe(true);expect(p.commits).toBe(2);expect(p.engineCalls).toBe(2);
+  await expect(p.writer("actor-b").execute(a.request.request_id)).rejects.toThrow("CALC_RESULT_REQUEST_FORBIDDEN");
+ },20000);
+ it("blocks a result when a new revision is admitted during computation",async()=>{
+  let advance:()=>Promise<void>=async()=>{};
+  const p=persistentSetup(()=>advance()),a=await p.admission.admit(request(),{operationId:"first"});
+  advance=async()=>{const modified=request();modified.plan.analysis.waterTempC=94;await p.admission.admit(modified,{operationId:"next",previousRequestId:a.request.request_id});};
+  await expect(p.writer().execute(a.request.request_id)).rejects.toThrow("CALC_RESULT_STALE_REVISION");
+  expect(p.commits).toBe(2);expect([...p.db.keys()].some(k=>k.startsWith("prediction_snapshots/"))).toBe(false);
+ });
+});

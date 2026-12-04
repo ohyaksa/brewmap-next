@@ -1,5 +1,5 @@
 import {buildCleverReviewCandidates} from "./cleverReferenceCatalog";
-import {DRIPPER_ORIGINAL_PRESETS,BARISTA_PRESETS} from "./originalRecipeCatalog";
+import {DRIPPER_ORIGINAL_PRESETS,BARISTA_PRESETS} from "./originalRecipeCatalog.ts";
 import {REVIEWED_ORIGINAL_SOURCES} from "./reviewedOriginalSources";
 import {beanSearchKey} from "./preferredVendorBeans";
 import {ACTIVE_DRIPPER_RECIPE_CANDIDATES} from "./beanDripperRecipeCombinations";

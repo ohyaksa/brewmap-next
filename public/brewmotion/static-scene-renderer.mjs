@@ -53,6 +53,7 @@ export function dynamicSceneCacheKey(frameState,dripperType,visualFrame=0) {
   return JSON.stringify({
     visualFrame,
     timeSec:frameState.timeSec,waterRatio:frameState.waterRatio,extractedRatio:frameState.extractedRatio,
+    serverTimeOnly:frameState.serverTimeOnly,isRunning:frameState.isRunning,activeDrip:frameState.activeDrip,
     isPouring:frameState.isPouring,impactPoint:frameState.impactPoint,flowRate:frameState.flowRate,
     dropHeightCm:frameState.dropHeightCm,agitation:frameState.agitation,cutaway:frameState.cutaway,
     flowMin:frameState.flowMin,flowMax:frameState.flowMax,pourEvent:frameState.pourEvent,pourProgress:frameState.pourProgress,
@@ -361,7 +362,7 @@ export class StaticSceneRenderer {
       isRunning:renderState?.isRunning===true,
       flowRate:renderState?.flowRate,
       dropHeightCm:renderState?.dropHeightCm,
-      activeDrip:renderState?.extractedRatio>0,
+      activeDrip:renderState?.extractedRatio>0&&renderState?.activeDrip!==false,
       nowMs:timestampMs
     });
   }
@@ -446,7 +447,8 @@ export class StaticSceneRenderer {
       return;
     }
     // Preserve the established 30 FPS dynamic GPU replacement budget while animating between timer ticks.
-    const visualFrame=Math.floor(timestampMs/33);
+    const visualTimeSec=frameState.serverTimeOnly===true?frameState.timeSec:timestampMs/1000;
+    const visualFrame=Math.floor(visualTimeSec*1000/33);
     const key=dynamicSceneCacheKey(frameState,this.#dripper,visualFrame);
     if(key===this.#dynamicStateKey)return;
     if(this.#dynamicStateKey!==""&&timestampMs-this.#lastDynamicBuild<33)return;
@@ -455,7 +457,7 @@ export class StaticSceneRenderer {
     const gpuGroups={};
     let candidateThermalNorm=-1;
     try {
-      const cpuGroups=buildDynamicSceneMeshes({...frameState,dripperType:this.#dripper,visualTimeSec:timestampMs/1000});
+      const cpuGroups=buildDynamicSceneMeshes({...frameState,dripperType:this.#dripper,visualTimeSec});
       candidateThermalNorm=Number.isFinite(cpuGroups.thermalNorm)?cpuGroups.thermalNorm:-1;
       for(const [name,cpuMesh] of Object.entries(cpuGroups)) {
         if(name==="thermalNorm"||!cpuMesh||cpuMesh.vertexCount===0)continue;
