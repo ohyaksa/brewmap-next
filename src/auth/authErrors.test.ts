@@ -14,6 +14,11 @@ describe("Firebase authentication error messages", () => {
     expect(getAuthErrorMessage({ code: "auth/redirect-no-result" })).toContain("Google 계정 인증 후");
   });
 
+  it("explains popup blocking without telling the user to disable browser privacy", () => {
+    expect(getAuthErrorMessage({ code: "auth/popup-blocked" })).toContain("이 사이트의 팝업을 허용");
+    expect(getAuthErrorMessage({ code: "auth/popup-closed-by-user" })).toContain("닫혔습니다");
+  });
+
   it("does not expose unknown provider error details", () => {
     expect(getAuthErrorMessage({ code: "auth/internal-error", message: "private detail" })).toBe(
       "인증 처리 중 문제가 발생했습니다. 잠시 후 다시 시도해 주세요."

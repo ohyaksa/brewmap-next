@@ -12,6 +12,8 @@ export function getAuthErrorMessage(error: unknown): string {
     "auth/invalid-credential": "이메일 또는 비밀번호를 확인해 주세요.",
     "auth/email-already-in-use": "이미 가입된 이메일입니다. 로그인해 주세요.",
     "auth/weak-password": "비밀번호는 6자 이상으로 설정해 주세요.",
+    "auth/popup-blocked": "Google 로그인 팝업이 차단되었습니다. 이 사이트의 팝업을 허용한 뒤 다시 시도해 주세요.",
+    "auth/cancelled-popup-request": "이전 Google 로그인 창이 취소되었습니다. 다시 시도해 주세요.",
     "auth/popup-closed-by-user": "Google 로그인 창이 닫혔습니다. 다시 시도해 주세요.",
     "auth/network-request-failed": "네트워크 연결을 확인한 뒤 다시 시도해 주세요.",
     "auth/too-many-requests": "로그인 시도가 많습니다. 잠시 후 다시 시도해 주세요.",
