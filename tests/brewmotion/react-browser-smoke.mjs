@@ -197,7 +197,18 @@ try {
   await cleverSeek(119.9);assert.ok(await clever.getByText("침지 · 닫힘",{exact:true}).isVisible());
   await cleverSeek(120);assert.ok(await clever.getByText("배수 · 열림",{exact:true}).isVisible());
   await cleverSeek(150);
-  await desktop.waitForFunction(()=>{const c=document.querySelector('canvas[aria-label="클레버 밸브 및 침지 3D 장면"]'),gl=c?.getContext("webgl");return !!gl&&c.width>0&&c.height>0&&gl.getError()===0;});
+  const cleverCanvas=clever.locator("canvas");
+  await cleverCanvas.scrollIntoViewIfNeeded();
+  try {
+    await desktop.waitForFunction(()=>document.querySelector('canvas[aria-label="클레버 밸브 및 침지 3D 장면"]')?.dataset.renderedTime==="150");
+  } catch(error) {
+    console.log("CLEVER_RENDER_DIAGNOSTIC",await clever.innerText(),await cleverCanvas.evaluate(c=>({renderedTime:c.dataset.renderedTime,width:c.width,height:c.height,contextLost:c.getContext("webgl")?.isContextLost(),error:c.getContext("webgl")?.getError()})));
+    throw error;
+  }
+  const cleverGl=await cleverCanvas.evaluate(c=>{const gl=c.getContext("webgl");return {width:c.width,height:c.height,healthy:!!gl&&!gl.isContextLost(),error:gl?.getError()??-1};});
+  assert.ok(cleverGl.width>0&&cleverGl.height>0&&cleverGl.healthy,JSON.stringify(cleverGl));
+  assert.equal(cleverGl.error,0);
+  assert.equal(await clever.getByRole("alert").count(),0);
   await cleverSeek(180);assert.ok(await clever.getByText("완료 · 열림",{exact:true}).isVisible());
   await desktop.getByRole("button",{name:"3D 미리보기 닫기"}).click();
   assert.equal(await desktop.locator('canvas[aria-label="클레버 밸브 및 침지 3D 장면"]').count(),0);
