@@ -4,6 +4,7 @@ import {useAuth} from "../../auth/AuthProvider";
 import {publicRuntimeModule,runtimeBase,scopedJournal,type StartReceipt} from "./actualBrewRuntime";
 import {projectConfirmedRendererFrame} from "../brewiq/commonInputEngineReview";
 import {emptyActualInput,reviewActualInput,ACTUAL_SCORE_KEYS,type ActualInput} from "./actualResultDraft";
+import {submitActualResult,type ResultReceipt} from "./actualResultClient";
 import "./brewmotion.css";
 type Projection={sessionId:string;status:string;verification:string;elapsedMs:number|null;lastSequence:number;runtimeToken:number};
 type Runtime={sessionId:string;records:{session:Parameters<typeof projectConfirmedRendererFrame>[0];prediction:Parameters<typeof projectConfirmedRendererFrame>[1]};getProjection:()=>Projection|null;reconcile:()=>Promise<{status:string}>;command:(type:string,op:string)=>Promise<{status:string}>;dispose:()=>void};
@@ -14,9 +15,10 @@ export default function ActualBrewMotionPage({start,onReturn}:{start:StartReceip
  const canvas=useRef<HTMLCanvasElement|null>(null),runtime=useRef<Runtime|null>(null),timer=useRef<Timer|null>(null),lock=useRef(false),active=useRef(false);
  const [projection,setProjection]=useState<Projection|null>(null),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[pending,setPending]=useState(false);
  const [input,setInput]=useState<ActualInput>(emptyActualInput),[draft,setDraft]=useState<ReturnType<typeof reviewActualInput>|null>(null);
+ const [resultReceipt,setResultReceipt]=useState<ResultReceipt|null>(null),[resultPending,setResultPending]=useState(false);
  useEffect(()=>{
   let live=true;active.current=true;let connection:{dispose:()=>void}|null=null;let attached:Runtime|null=null;
-  setReady(false);setProjection(null);setError("");setPending(false);
+  setReady(false);setProjection(null);setError("");setPending(false);setResultPending(false);setResultReceipt(null);
   if(!auth||!uid||!base){setError("운영 서버 연결이 확인되지 않았습니다.");return()=>{active.current=false;};}
   const a=auth,u=uid,url=base;
   async function init(){
@@ -36,7 +38,7 @@ export default function ActualBrewMotionPage({start,onReturn}:{start:StartReceip
     (connection as {mount:()=>void;dispose:()=>void}).mount();
     setReady(true);
     const stored=await scopedJournal(a,u,"result:"+start.receipt.sessionId).store.load();
-    if(live&&stored&&typeof stored==="object"&&"input" in stored){const x=(stored as {input:ActualInput}).input;setInput(x);setDraft(reviewActualInput(x));}
+    if(live&&stored&&typeof stored==="object"&&"input" in stored){const x=(stored as {input:ActualInput}).input;setInput(x);setDraft(reviewActualInput(x));setResultPending("submission" in stored);}
    }catch{if(live){setError("저장된 Session, 서버 Timer 또는 3D 연결을 검증하지 못했습니다.");setReady(false);}}
   }
   void init();
@@ -58,15 +60,19 @@ export default function ActualBrewMotionPage({start,onReturn}:{start:StartReceip
   }catch{if(active.current)setError("서버 확인 실패. 새 명령 대신 이전 명령 복구를 실행하세요.");}
   finally{try{const p=await t.hasPending();if(active.current)setPending(p);}catch{if(active.current)setPending(true);}lock.current=false;if(active.current)setBusy(false);}
  }
- async function saveDraft(e:FormEvent){
-  e.preventDefault();if(!auth||!uid||projection?.status!=="STOPPED"||projection.verification!=="SERVER_CONFIRMED"||pending||lock.current)return;
-  try{const reviewed=reviewActualInput(input),j=scopedJournal(auth,uid,"result:"+start.receipt.sessionId);await j.withLock(()=>j.store.save({input,reviewed}));if(active.current){setDraft(reviewed);setError("");}}catch(reason){if(active.current)setError(reason instanceof Error?reason.message:"초안 저장 실패");}
+ async function saveResult(e:FormEvent){
+  e.preventDefault();if(!auth||!uid||!base||!ready||projection?.status!=="STOPPED"||projection.verification!=="SERVER_CONFIRMED"||pending||lock.current||resultReceipt)return;
+  lock.current=true;setBusy(true);setError("");
+  try{const reviewed=reviewActualInput(input);setDraft(reviewed);const receipt=await submitActualResult({auth,uid,base,start,input});if(active.current){setResultReceipt(receipt);setResultPending(false);}}
+  catch(reason){if(active.current){setError(reason instanceof Error?reason.message:"저장 결과를 확인하지 못했습니다.");try{const j=scopedJournal(auth,uid,"result:"+start.receipt.sessionId),stored=await j.store.load();setResultPending(!!stored&&typeof stored==="object"&&"submission" in stored);}catch{setResultPending(true);}}}
+  finally{lock.current=false;if(active.current)setBusy(false);}
  }
  const status=projection?.verification==="SERVER_CONFIRMED"?projection.status:"UNVERIFIED",stopped=status==="STOPPED";
+ const resultLocked=busy||resultPending||resultReceipt!==null;
  const fields=[["doseG","실제 원두량 (g)"],["contactWaterG","실제 접촉수량 (g)"],["bypassWaterG","실제 바이패스 (g)"],["beverageG","최종 음료 중량 (g)"],["tdsPercent","최종 음료 실측 TDS (%)"]] as const;
  return <section className="brewmotion-page"><div className="data-panel"><h2>실제 추출 · 서버 확인</h2><p>Session {start.receipt.sessionId}</p><div className="brewmotion-canvas-wrap"><canvas ref={canvas} aria-label="서버 확인 BrewMotion 3D"/></div><p>서버 상태: {status} · {projection?.elapsedMs==null?"미확인":(projection.elapsedMs/1000).toFixed(1)+"초"}</p><p className="form-guidance">3D는 계획 시각화이며 실측 주입이 아닙니다. 서버 시간은 5초 간격으로 갱신합니다.</p>
  <div className="form-actions">{pending?<button disabled={!ready||busy} onClick={()=>void command("recover")}>이전 Timer 명령 복구</button>:<>{status==="IDLE"&&<button disabled={!ready||busy} onClick={()=>void command("start")}>실제 추출 시작</button>}{status==="RUNNING"&&<button disabled={!ready||busy} onClick={()=>void command("pause")}>일시정지</button>}{status==="PAUSED"&&<button disabled={!ready||busy} onClick={()=>void command("resume")}>재개</button>}{["RUNNING","PAUSED"].includes(status)&&<button disabled={!ready||busy} onClick={()=>void command("stop")}>추출 종료</button>}</>}<button disabled={!ready||busy} onClick={()=>void command("refresh")}>서버 상태 확인</button><button disabled={busy} onClick={onReturn}>BrewIQ로 돌아가기</button></div>
  {error&&<p role="alert">{error}</p>}
- {stopped&&!pending&&<form onSubmit={saveDraft} className="entry-form"><h3>추출 종료 · 실측 결과 입력</h3><p>측정하지 않은 값은 비워 둡니다. TDS와 중량은 동일한 최종 음료 기준입니다. EY는 실측값으로만 계산합니다.</p>{fields.map(([k,label])=><label key={k}>{label}<input inputMode="decimal" value={input[k]} onChange={e=>{setDraft(null);setInput(v=>({...v,[k]:e.target.value}));}}/></label>)}{ACTUAL_SCORE_KEYS.map((k,i)=><label key={k}>{scoreLabels[i]} (0~5, 0.1 단위)<input inputMode="decimal" value={input.scores[k]} onChange={e=>{setDraft(null);setInput(v=>({...v,scores:{...v.scores,[k]:e.target.value}}));}}/></label>)}<label>메모<textarea value={input.memo} onChange={e=>{setDraft(null);setInput(v=>({...v,memo:e.target.value}));}}/></label><button type="submit">실측 결과 로컬 초안 저장</button>{draft&&<p>로컬 초안 저장 · 계산 EY {draft.eyPercent===null?"미산출":draft.eyPercent.toFixed(2)+"%"}</p>}<p className="form-guidance">아직 운영 DB 결과 저장기는 연결되지 않았습니다. 초안은 이 계정·기기에서 복구하며, 새 추출은 차단합니다.</p></form>}
+ {stopped&&!pending&&<form onSubmit={saveResult} className="entry-form"><h3>추출 종료 · 실측 결과 입력</h3><p>측정하지 않은 값은 비워 둡니다. TDS와 중량은 동일한 최종 음료 기준입니다. EY는 실측값으로만 계산합니다.</p>{fields.map(([k,label])=><label key={k}>{label}<input inputMode="decimal" disabled={resultLocked} value={input[k]} onChange={e=>{setDraft(null);setInput(v=>({...v,[k]:e.target.value}));}}/></label>)}{ACTUAL_SCORE_KEYS.map((k,i)=><label key={k}>{scoreLabels[i]} (0~5, 0.1 단위)<input inputMode="decimal" disabled={resultLocked} value={input.scores[k]} onChange={e=>{setDraft(null);setInput(v=>({...v,scores:{...v.scores,[k]:e.target.value}}));}}/></label>)}<label>메모<textarea disabled={resultLocked} value={input.memo} onChange={e=>{setDraft(null);setInput(v=>({...v,memo:e.target.value}));}}/></label>{!resultReceipt&&<button type="submit" className="primary-action" disabled={!ready||busy}>{resultPending?"이전 결과 저장 확인 / 재시도":"실측 결과 및 관능평가 저장"}</button>}{draft&&<p>실측 기반 계산 EY {draft.eyPercent===null?"미산출":draft.eyPercent.toFixed(2)+"%"}</p>}{resultReceipt?<section className="recipe-detail" aria-label="예측 실측 비교"><h3>서버 저장 확인 · 예측과 실측 비교</h3><p>측정 기록 저장 완료{resultReceipt.evaluationId?" · 관능평가 저장 완료":" · 관능평가 미입력"}</p><table><thead><tr><th>항목</th><th>예측</th><th>실측 / 계산</th><th>차이 (실제−예측)</th></tr></thead><tbody>{resultReceipt.comparison.map(row=><tr key={row.key}><th>{row.key==="EY"?"EY":row.key==="TDS"?"최종 TDS":"최종 음료량"}</th><td>{row.predicted===null?"미산출":row.predicted.toFixed(2)+" "+row.unit}</td><td>{row.actual===null?"미측정":row.actual.toFixed(2)+" "+row.unit}</td><td>{row.difference===null?"비교 불가":(row.difference>0?"+":"")+row.difference.toFixed(2)+" "+(row.unit==="%"?"%p":"g")}</td></tr>)}</tbody></table><p className="form-guidance">최종 음료 기준만 비교합니다. 희석 전 예측이나 미입력 값을 대신 사용하지 않습니다. 예측값은 미보정 연구 추정값입니다.</p><button type="button" onClick={onReturn}>새 추출 준비</button></section>:<p className="form-guidance">저장 확인 전에는 기존 요청의 내용 변경 및 새 추출을 차단합니다. 결과 서버가 활성화되어 있어야 저장할 수 있습니다.</p>}</form>}
  </div></section>;
 }
