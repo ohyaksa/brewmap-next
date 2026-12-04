@@ -11,11 +11,11 @@ const need=(ok,c)=>{if(!ok)throw Error(c);};
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const sha=x=>createHash("sha256").update(canonicalJson(x),"utf8").digest("hex");
 const copy=x=>cloneJsonValue(x,"calculated host record");
-export function createIsolatedCalculatedHostResolver({mode,context,validateItem,now=()=>Date.now()}={}){
- need(mode==="isolated_test"&&typeof context?.readTransaction==="function"&&typeof validateItem==="function"&&typeof now==="function","CALCULATED_HOST_DISABLED");
+function buildCalculatedHostResolver({context,validateItem,now,serverCandidate=false}){
+ need(typeof context?.readTransaction==="function"&&typeof validateItem==="function"&&typeof now==="function","CALCULATED_HOST_DISABLED");
  return async function resolve({transaction,sessionId,ownerActorId,sessionDraft,existingRecord}){
   need(id(sessionId)&&id(ownerActorId)&&sessionDraft&&Object.keys(sessionDraft).length===1&&id(sessionDraft.calculation_request_id),"CALCULATED_HOST_INPUT_INVALID");
-  const tx=context.readTransaction(transaction),requestId=sessionDraft.calculation_request_id;
+  const tx=context.readTransaction(transaction,ownerActorId),requestId=sessionDraft.calculation_request_id;
   const r=await tx.get(R,requestId);
   need(r?.request_id===requestId&&r.owner_actor_id===ownerActorId&&r.admission_status==="committed"&&id(r.calculation_input_snapshot_id),"CALCULATED_HOST_REQUEST_FORBIDDEN");
   const i=await tx.get(I,r.calculation_input_snapshot_id);
@@ -28,6 +28,7 @@ export function createIsolatedCalculatedHostResolver({mode,context,validateItem,
   need(pair(u)&&pair(a)&&pair(p)&&u.execution_status==="completed"&&u.engine_version===RESULT_ENGINE_VERSION&&a.recommendation_snapshot_id===recId&&p.prediction_snapshot_id===predId&&p.recommendation_snapshot_id===recId&&p.prediction_status==="uncalibrated_research"&&p.model_version==="BM-POUR-RESEARCH-0.1.0"&&p.predicted_outputs?.metrics?.some(m=>m.metric_id==="estimated_ey"&&m.metric_contract_version===METRIC_VERSION&&m.value_state==="estimated"&&typeof m.value==="number"),"CALCULATED_HOST_RESULT_UNAVAILABLE");
   for(const [c,x] of [[R,r],[I,i],[U,u],[A,a],[P,p]])need(validateItem(c,x)===true,"CALCULATED_HOST_SCHEMA_INVALID:"+c);
   const n=i.normalized_input,l=n.verified_lineage;
+  if(serverCandidate)need(p.predicted_outputs?.temporal_research?.executionEligible===false&&Array.isArray(p.predicted_outputs.temporal_research.points)&&p.predicted_outputs.temporal_research.points.length>=2&&Array.isArray(n.pour_events)&&n.pour_events.length>0&&n.parameters?.water_temperature?.effective?.value>0,"CALCULATED_HOST_MOTION_PLAN_UNAVAILABLE");
   need(n.mapping_id==="BM-PLAN-SNAPSHOT-MAPPING-REVIEW-0.1.0"&&n.brew_method==="POUR_OVER"&&n.brew_type===l?.brew_type&&["single","blend"].includes(l.brew_type)&&id(n.device_id),"CALCULATED_HOST_SCOPE_INVALID");
   const device=await tx.get("brewing_devices",n.device_id);
   need(device?.device_id===n.device_id&&device.status==="active"&&n.device_status==="active","CALCULATED_HOST_DEVICE_NOT_ACTIVE");
@@ -45,3 +46,45 @@ export function createIsolatedCalculatedHostResolver({mode,context,validateItem,
   return record;
  };
 }
+
+export function createIsolatedCalculatedHostResolver({mode,context,validateItem,now=()=>Date.now()}={}){
+ need(mode==="isolated_test","CALCULATED_HOST_DISABLED");
+ return buildCalculatedHostResolver({context,validateItem,now});
+}
+const serverResolvers=new WeakSet();
+const rootFields=Object.freeze({[R]:"request_id",[I]:"calculation_input_snapshot_id",[U]:"calculation_run_id",[A]:"recommendation_snapshot_id",[P]:"prediction_snapshot_id",bean_masters:"bean_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",brewing_devices:"device_id"});
+function decode(v){
+ need(v&&typeof v==="object"&&Object.keys(v).length===1,"CALCULATED_HOST_STORED_INVALID");
+ if(typeof v.stringValue==="string")return v.stringValue;
+ if(typeof v.timestampValue==="string"&&Number.isFinite(Date.parse(v.timestampValue)))return v.timestampValue;
+ if(typeof v.booleanValue==="boolean")return v.booleanValue;
+ if(Object.hasOwn(v,"nullValue")&&(v.nullValue===null||v.nullValue==="NULL_VALUE"))return null;
+ if(typeof v.integerValue==="string"&&/^-?\d+$/.test(v.integerValue)&&Number.isSafeInteger(Number(v.integerValue)))return Number(v.integerValue);
+ if(typeof v.doubleValue==="number"&&Number.isFinite(v.doubleValue))return v.doubleValue;
+ if(v.arrayValue&&Array.isArray(v.arrayValue.values??[]))return (v.arrayValue.values??[]).map(decode);
+ if(v.mapValue)return decodeFields(v.mapValue.fields??{});
+ throw Error("CALCULATED_HOST_STORED_INVALID");
+}
+function decodeFields(f){need(f&&typeof f==="object"&&!Array.isArray(f),"CALCULATED_HOST_STORED_INVALID");return Object.fromEntries(Object.entries(f).map(([k,v])=>[k,decode(v)]));}
+// Server configuration assertions are not evidence of live approval. No writes here.
+export function createServerCalculatedHostResolver({projectId,enabled=false,approval,validateItem,now=()=>Date.now()}={}){
+ need(enabled===true&&projectId==="brewmap-next"&&approval?.projectId===projectId&&approval.rootMappingReviewed===true&&approval.iamReviewed===true&&approval.rulesReviewed===true&&approval.recoveryReviewed===true&&approval.hostGateReviewed===true,"CALCULATED_HOST_SERVER_DISABLED");
+ const prefix="projects/"+projectId+"/databases/(default)/documents/";
+ const context={readTransaction(transaction,ownerActorId){
+  need(typeof transaction?.getDocument==="function"&&id(ownerActorId),"CALCULATED_HOST_TRANSACTION_REQUIRED");
+  return Object.freeze({async get(c,i){
+   need(Object.hasOwn(rootFields,c)&&id(i),"CALCULATED_HOST_PATH_FORBIDDEN");
+   const path=c+"/"+i,d=await transaction.getDocument({documentPath:path});
+   if(d===null)return null;
+   need(d.name===prefix+path,"CALCULATED_HOST_DOCUMENT_MISMATCH");
+   const record=decodeFields(d.fields);need(record[rootFields[c]]===i,"CALCULATED_HOST_ID_MISMATCH");
+   if([R,I,U,A,P].includes(c))need(record.owner_actor_id===ownerActorId,"CALCULATED_HOST_OWNER_MISMATCH");
+   if(c==="purchase_records")need(record.purchaser_actor_id===ownerActorId,"CALCULATED_HOST_OWNER_MISMATCH");
+   if(c==="bean_masters"||c==="coffee_lots")need((record.access_scope==="catalog"&&record.owner_actor_id==null)||(record.access_scope==="private"&&record.owner_actor_id===ownerActorId),"CALCULATED_HOST_OWNER_MISMATCH");
+   return record;
+  }});
+ }};
+ const resolver=buildCalculatedHostResolver({context,validateItem,now,serverCandidate:true});
+ serverResolvers.add(resolver);return resolver;
+}
+export function isServerCalculatedHostResolver(resolver){return serverResolvers.has(resolver);}
