@@ -47,6 +47,7 @@ jobs:
           ../../tests/host-session-client/host-session-id-issuer-and-pending-store.test.mjs
           ../../tests/host-session-client/host-session-http-client.test.mjs
           ../../tests/host-session-client/host-manual-start.test.mjs
+          ../../tests/host-session-client/plan-snapshot-mapping-review.test.mjs
           ../../tests/host-session-client/firebase-auth-host-manual-start.test.mjs
           ../../tests/brewmotion/timer-core.test.mjs
           ../../tests/brewmotion/host-session-gate.test.mjs

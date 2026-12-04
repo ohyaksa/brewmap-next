@@ -1,0 +1,4 @@
+export function fixture(){
+ const stages=[{sequence:1,addedG:40,cumulativeG:40,pourS:10,waitS:10,startS:0,pourEndS:10,endS:20},{sequence:2,addedG:86.7,cumulativeG:126.7,pourS:15,waitS:25,startS:20,pourEndS:35,endS:60},{sequence:3,addedG:86.7,cumulativeG:213.4,pourS:15,waitS:25,startS:60,pourEndS:75,endS:100},{sequence:4,addedG:86.6,cumulativeG:300,pourS:15,waitS:25,startS:100,pourEndS:115,endS:140}];
+ return {mode:"isolated_review",confirmation:"CONFIRMED_MANUAL_INPUT",stageOrigin:"explicit_manual",deviceId:"DEV-BLUE-BOTTLE-DRIPPER",selectedBeanId:"synthetic-bean-review",plan:{status:"ANALYSIS_ONLY",executionEligible:false,analysis:{source:{kind:"manual"},brewMethod:"POUR_OVER",doseG:20,contactWaterG:300,bypassWaterG:null,waterTempC:93,brewTimeSeconds:150},grind:{choice:"standard_d",standardD:14},stageStatus:"complete",stageTimeS:140,unallocatedTimeS:10,stages}};
+}
