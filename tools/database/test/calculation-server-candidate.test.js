@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {createCalculationServerCandidate,isCalculationServerCandidate} from "../src/calculation-server-candidate.mjs";
 import {createCalculationAdmissionWriter} from "../src/calculation-admission-writer.mjs";
 import {createCalculationResultWriter} from "../src/calculation-result-writer.mjs";
+import {fixture as planFixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
 const PROJECT="brewmap-next",prefix="projects/"+PROJECT+"/databases/(default)/documents/",owner="usr1_"+"A".repeat(43),actor="local_actor_test",uid="uid1";
 const str=v=>({stringValue:v});
 const doc=(path,fields)=>({name:prefix+path,fields});
@@ -13,18 +14,18 @@ const documents=new Map([
  ["purchase_records/foreign",doc("purchase_records/foreign",{purchase_record_id:str("foreign"),purchaser_actor_id:str("someone_else")})]
 ]);
 function fixture(){
- let current=uid;const requests=[];
+ let current=uid;const requests=[],db=new Map(documents);
  const config={projectId:PROJECT,enabled:true,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},getAccessToken:async()=>"fake-server-token",verifyCurrentUid:async()=>current,validateItem:()=>true,fetchImpl:async(url,init)=>{
   const u=new URL(url),body=JSON.parse(init.body??"{}");requests.push({url,body,redirect:init.redirect});assert.equal(u.origin,"https://firestore.googleapis.com");assert.equal(init.redirect,"error");assert.equal(init.headers.authorization,"Bearer fake-server-token");
   let result;if(u.pathname.endsWith(":beginTransaction"))result={transaction:"t"};
-  else if(u.pathname.endsWith(":batchGet"))result=body.documents.map(n=>documents.has(n.slice(prefix.length))?{found:documents.get(n.slice(prefix.length))}:{missing:n});
+  else if(u.pathname.endsWith(":batchGet"))result=body.documents.map(n=>db.has(n.slice(prefix.length))?{found:db.get(n.slice(prefix.length))}:{missing:n});
   else if(u.pathname.endsWith(":runQuery"))result=[{document:account}];
-  else if(u.pathname.endsWith(":commit"))result={writeResults:body.writes.map(()=>({}))};
+  else if(u.pathname.endsWith(":commit")){for(const w of body.writes){assert.equal(db.has(w.update.name.slice(prefix.length)),false);db.set(w.update.name.slice(prefix.length),w.update);}result={writeResults:body.writes.map(()=>({}))};}
   else if(u.pathname.endsWith(":rollback"))result={};
   else throw Error("unexpected endpoint");
   return new Response(JSON.stringify(result),{status:200});
  }};
- return {config,requests,setUid:v=>{current=v;}};
+ return {config,requests,db,setUid:v=>{current=v;}};
 }
 test("server candidate requires explicit review, exact project and unforgeable port identity",()=>{
  const f=fixture();for(const extra of [{enabled:false},{projectId:"other"},{approval:{...f.config.approval,iamReviewed:false}}])assert.throws(()=>createCalculationServerCandidate({...f.config,...extra}),/CALC_SERVER_DISABLED/);
@@ -58,4 +59,23 @@ test("foreign read, unauthorized create, UID change and read before verification
   }),/CALC_SERVER_/);
   assert.equal(f.requests.some(x=>x.url.endsWith(":commit")),false);
  }
+});
+
+test("request-first writers use the guarded port; commit batches are atomic and replay does not write",async()=>{
+ const f=fixture(),p=createCalculationServerCandidate(f.config);
+ const {confirmation,stageOrigin,plan,deviceId,selectedBeanId}=planFixture();
+ f.db.set("bean_masters/"+selectedBeanId,doc("bean_masters/"+selectedBeanId,{bean_id:str(selectedBeanId),access_scope:str("catalog"),owner_actor_id:{nullValue:null}}));
+ f.db.set("brewing_devices/"+deviceId,doc("brewing_devices/"+deviceId,{device_id:str(deviceId),status:str("active")}));
+ const request={confirmation,stageOrigin,plan,deviceId,selection:{brewType:"single",totalDoseG:20,components:[{componentId:"c1",beanId:selectedBeanId,doseG:20,ratioBp:10000}]}};
+ const options={mode:"server_candidate",...p,now:()=>new Date("2026-12-04T00:00:00Z")};
+ const admission=createCalculationAdmissionWriter(options);
+ let calls=0;const adapter=(kind,version,result)=>input=>{calls++;return {status:"REVIEW_ONLY",executionEligible:false,kind,engine_version:version,owner_actor_id:input.owner_actor_id,input_hash:input.input_hash,input_revision_no:input.input_revision_no,result};};
+ const writer=createCalculationResultWriter({...options,recommendationReview:adapter("recommendation","BRI-0.1.0-review",{mode:"REVIEW_ONLY",rankingPolicy:"BRI-0.1.0-review",similarityPolicy:"SIM-0.1.0-review",scope:"PUBLIC_REFERENCE_ONLY",ranked:[]}),predictionReview:adapter("prediction","BM-POUR-RESEARCH-0.1.0",{scope:"MANUAL_DIRECT_D_RESEARCH",blendSpecificCorrectionApplied:false,estimate:null,temporal:null,trend:null})});
+ const a=await admission.admit(request,{operationId:"first"});assert.equal(a.status,"COMMITTED_SERVER_CANDIDATE");
+ assert.equal(calls,0);
+ const result=await writer.execute(a.request.request_id);assert.equal(result.status,"COMMITTED_SERVER_CANDIDATE");assert.equal(result.calculationResultRef.input_hash,a.input.input_hash);assert.equal(result.prediction.prediction_status,"unavailable");assert.equal(result.executionEligible,false);
+ assert.equal(calls,2);
+ assert.equal((await writer.execute(a.request.request_id)).replay,true);
+ assert.equal(calls,2);
+ assert.deepEqual(f.requests.filter(x=>x.url.endsWith(":commit")).map(x=>x.body.writes.length),[2,3]);
 });
