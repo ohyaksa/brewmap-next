@@ -1,0 +1,26 @@
+{
+  // Dry-run only until the actual service configuration and free limits are reviewed.
+  "name": "brewmap-runtime",
+  "main": "src/runtime-worker-entry.mjs",
+  "compatibility_date": "2026-12-03",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "vars": {
+    "FIREBASE_PROJECT_ID": "brewmap-next",
+    "BREWMAP_ALLOWED_ORIGIN": "https://ohyaksa.github.io",
+    "BM_CALC_ENABLED": "false",
+    "BM_CALC_ROOT_MAPPING_REVIEWED": "false",
+    "BM_CALC_IAM_REVIEWED": "false",
+    "BM_CALC_RULES_REVIEWED": "false",
+    "BM_CALC_RECOVERY_REVIEWED": "false",
+    "BM_HOST_ENABLED": "false",
+    "BM_HOST_ROOT_MAPPING_REVIEWED": "false",
+    "BM_HOST_IAM_REVIEWED": "false",
+    "BM_HOST_RULES_REVIEWED": "false",
+    "BM_HOST_RECOVERY_REVIEWED": "false",
+    "BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED": "false",
+    "BM_MOTION_READ_ENABLED": "false",
+    "BM_MOTION_ROOT_MAPPING_REVIEWED": "false",
+    "BM_MOTION_SERVER_REVIEWED": "false"
+  }
+}
