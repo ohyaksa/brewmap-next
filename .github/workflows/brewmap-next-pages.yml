@@ -1,6 +1,10 @@
 name: BrewMap Next GitHub Pages
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/brewmap-next-pages.yml"
+      - "scripts/verify-pages-production-config.mjs"
   push:
     branches:
       - main
@@ -14,6 +18,7 @@ on:
       - "src/**"
       - "public/brewmotion/**"
       - "tests/brewmotion/**"
+      - "scripts/verify-pages-production-config.mjs"
   workflow_dispatch:
     inputs:
       confirm_deploy:
@@ -38,10 +43,7 @@ concurrency:
 jobs:
   build-and-deploy:
     # A merge to main is the approved deployment trigger; manual runs still require explicit yes. 
-    if: github.event_name == 'push' || inputs.confirm_deploy == 'yes'
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.confirm_deploy == 'yes'
     runs-on: ubuntu-24.04
     steps:
       - name: Check out selected BrewMap Next ref
@@ -58,7 +60,14 @@ jobs:
         run: npm test
       - name: Run BrewMotion unit tests
         run: node --test tests/brewmotion/*.test.mjs
-      - name: Build production bundle
+      - name: Build isolated browser-test bundle (never deploy)
+        env:
+          VITE_FIREBASE_API_KEY: browser-smoke-only-api-key
+          VITE_FIREBASE_AUTH_DOMAIN: demo-brewmap-next.firebaseapp.com
+          VITE_FIREBASE_PROJECT_ID: demo-brewmap-next
+          VITE_FIREBASE_STORAGE_BUCKET: demo-brewmap-next.appspot.com
+          VITE_FIREBASE_MESSAGING_SENDER_ID: "1234567890"
+          VITE_FIREBASE_APP_ID: "1:1234567890:web:browser-smoke-only"
         run: npm run build
       - name: Verify GitHub Pages bundle and BrewMotion assets
         run: |
@@ -82,12 +91,39 @@ jobs:
           exit 1
       - name: Run desktop and mobile browser smoke tests
         run: node tests/brewmotion/react-browser-smoke.mjs
+      - name: Verify and build real Firebase configuration for GitHub Pages
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.BM_NEXT_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.BM_NEXT_FIREBASE_AUTH_DOMAIN || 'brewmap-next.firebaseapp.com' }}
+          VITE_FIREBASE_PROJECT_ID: brewmap-next
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.BM_NEXT_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.BM_NEXT_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.BM_NEXT_FIREBASE_APP_ID }}
+        run: |
+          set -eu
+          node scripts/verify-pages-production-config.mjs --env
+          rm -rf dist
+          npm run build
+          node scripts/verify-pages-production-config.mjs --bundle
+          test -s dist/static-scene-renderer.mjs
+          test -s dist/renderer-host.mjs
+          test -s dist/renderer-runtime.mjs
       - name: Configure GitHub Pages
+        if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
-      - name: Upload BrewMap Next build
+      - name: Upload verified production bundle only
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
-      - name: Deploy BrewMap Next test site
+  deploy:
+    needs: build-and-deploy
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.confirm_deploy == 'yes')
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Deploy verified BrewMap Next production site
         id: deployment
         uses: actions/deploy-pages@v4
