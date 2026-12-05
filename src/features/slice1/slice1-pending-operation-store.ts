@@ -260,15 +260,18 @@ async function verifyRecord(
  */
 export function createFirebaseAuthScopedSlice1PendingOperationStore({
   auth,
+  namespace = "demo",
   indexedDBProvider = globalThis.indexedDB,
   cryptoProvider = globalThis.crypto,
   now = () => Date.now(),
 }: {
   auth: { currentUser: { uid: string } | null } | null | undefined;
+  namespace?: "demo" | "production";
   indexedDBProvider?: IDBFactory;
   cryptoProvider?: Crypto;
   now?: () => number;
 }): Slice1PendingOperationStore {
+  if (namespace !== "demo" && namespace !== "production") throw fail("SLICE1_PENDING_NAMESPACE_INVALID");
   if (!auth || typeof auth !== "object") throw new TypeError("SLICE1_PENDING_AUTH_REQUIRED");
   if (typeof indexedDBProvider?.open !== "function") throw new TypeError("SLICE1_PENDING_INDEXEDDB_UNAVAILABLE");
   if (typeof now !== "function") throw new TypeError("SLICE1_PENDING_CLOCK_REQUIRED");
@@ -286,7 +289,7 @@ export function createFirebaseAuthScopedSlice1PendingOperationStore({
           cryptoProvider,
         );
         assertCurrentAuthUid(authUid, getAuthenticatedUid);
-        return openDatabase(indexedDBProvider, DATABASE_PREFIX + namespaceHash);
+        return openDatabase(indexedDBProvider, DATABASE_PREFIX + (namespace==="production"?"production-":"") + namespaceHash);
       })().catch((error) => {
         databasePromise = null;
         throw error;
