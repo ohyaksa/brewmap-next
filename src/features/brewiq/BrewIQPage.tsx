@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { previewExtractionMassBalance } from "./brewiqRuntime";
 import type {AnalysisDraft} from "./analysisDraft";
 import CleverPredictionReview from "./CleverPredictionReview";
@@ -49,6 +49,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
  const sliderUsable=sliderWater!==null&&sliderWater>=1&&sliderWater<=1000;
  const canApplyRatio=decimal(doseG)!==null&&Number(doseG)>0;
  const [error,setError]=useState("");
+ const resultRef=useRef<HTMLElement>(null);
 
  function invalidate(){setResult(null);setCalculatedPlan(null);setError("");}
  function changePlan(){setBeverageMassG("");setTdsPercent("");invalidate();}
@@ -106,10 +107,10 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
      <label>TDS (%) · 굴절계 실측 선택<input inputMode="decimal" value={tdsPercent} onChange={(event)=>{setTdsPercent(event.target.value);invalidate();}} placeholder="측정하지 않았다면 비워 둠" /></label>
     </div></details>
     {error&&<p className="form-error" role="alert">{error}</p>}
-    <p className="form-guidance">조건을 변경했다면 아래 버튼으로 예상 결과를 다시 계산하세요.</p><div className="form-actions"><button className="primary-action" type="submit">질량수지 분석</button></div>
+    <p className="form-guidance">조건을 변경했다면 아래 버튼으로 예상 결과를 다시 계산하세요.</p><div className="form-actions"><button className="primary-action" type="submit">질량수지 분석</button>{calculatedPlan&&result&&<button className="secondary-action" type="button" onClick={()=>resultRef.current?.scrollIntoView({block:"start",behavior:"auto"})}>분석 결과 바로 보기</button>}</div>
    </form>
   </section>
-  {result&&calculatedDraft&&calculatedPlan&&<section className="data-panel">
+  {result&&calculatedDraft&&calculatedPlan&&<section ref={resultRef} className="data-panel bm-analysis-result">
    <div className="panel-heading"><div><p className="eyebrow">CALCULATION RESULT</p><h2>분석 결과</h2></div><span className="count-pill">계산 완료</span></div>
    <p className="form-guidance">분석 입력: {calculatedDraft.doseG}g / 접촉수 {calculatedDraft.contactWaterG}g · 원본 레시피 변경 없음</p>{reference&&(calculatedDraft.doseG!==draft?.doseG||calculatedDraft.contactWaterG!==draft?.contactWaterG)&&<p className="form-guidance">추천 전달 후 변경된 조건의 재분석입니다. 이전 BRI를 새 조건의 평가점수로 사용하지 않습니다.</p>}
    {prediction?.status==="CALIBRATED_ESTIMATE"?<p>검증 모델 {prediction.modelId} · EY 예측 {prediction.eyPercent.toFixed(2)}%</p>:null}
@@ -121,7 +122,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
    </div>
    <section className="recipe-detail"><h3>검증한 추출 계획 (비저장)</h3><p>바이패스: {calculatedDraft.bypassWaterG===null?"미확정":calculatedDraft.bypassWaterG+"g"} · 수온: {calculatedDraft.waterTempC===null?"미확정":calculatedDraft.waterTempC+"°C"} · 전체 시간: {calculatedDraft.brewTimeSeconds===null?"미확정":calculatedDraft.brewTimeSeconds+"초"}</p><p>표준입자도: {calculatedPlan.grind.standardD===null?"미확정":"D"+calculatedPlan.grind.standardD} · 단계 {calculatedPlan.stages.length}개</p>{calculatedPlan.stageStatus==="complete"?<><p>단계 시간 합계 {calculatedPlan.stageTimeS}초{calculatedPlan.unallocatedTimeS!==null?" · 미배정 "+calculatedPlan.unallocatedTimeS+"초":""}</p><div className="record-list">{calculatedPlan.stages.map(s=><div key={s.sequence}><strong>{s.sequence}단계</strong><p>{s.startS}~{s.pourEndS}초 붓기 {s.addedG}g · {s.pourEndS}~{s.endS}초 대기 · 누적 {s.cumulativeG}g</p></div>)}</div></>:<p>단계 미입력 (자동 생성하지 않음)</p>}<PourPlanPreview plan={calculatedPlan}/><p className="form-guidance">계획 검토 결과이며 실행용 Snapshot은 아닙니다.</p></section>
    {result.massBalance.waterMinusBeverageMassG!==null&&<p className="form-guidance">물 투입량 − 추출액 중량: {result.massBalance.waterMinusBeverageMassG} g. 이는 원두 보수량만을 뜻하지 않는 복합 질량 차이입니다.</p>}
-   <div className="placeholder-panel">
+   <div className="recipe-detail">
     <div><p className="eyebrow">MEASURED RESULT</p><h3>실측값</h3>
      {measured?.status==="MEASURED"?<p>실측 TDS {measured.tdsPercent}% · 계산 EY {measured.eyPercent.toFixed(2)}%</p>:
       measured?.status==="MEASURED_TDS_ONLY"?<p>실측 TDS {measured.tdsPercent}% · 추출액 중량이 없어 EY 계산 불가</p>:
