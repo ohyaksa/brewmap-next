@@ -56,7 +56,7 @@ export default function QuickBrewHome({user,repository,repositoryLoading,reposit
  const defaults=recommendations?.recommended??null;
  const p=params&&paramsKey===key?params:defaults?.parameters??null;
  const result=useMemo(()=>{if(!bean||!p)return {value:null,error:""};try{return {value:buildQuickPlan(bean,settings,p,params&&paramsKey===key?manualSource??{kind:"manual"}:defaults?.source),error:""};}catch(e){return {value:null,error:e instanceof Error?e.message:"추천 조건 확인 필요"};}},[bean,settings,p,params,paramsKey,key,manualSource,defaults]);
- const preview=useMemo(()=>result.value?createMotionPreview(result.value.plan,settings.device):null,[result.value,settings.device]);
+ const preview=useMemo(()=>result.value?createMotionPreview(result.value.plan,settings.device,undefined,quickTasteReference(bean?.profileId)):null,[result.value,settings.device,bean?.profileId]);
  function persist(next:QuickSettings):boolean{setSettings(next);if(!preferencesReady)return false;if(!/^\d+(?:\.\d)?$/.test(next.dose.trim())||Number(next.dose)<5||Number(next.dose)>40){setPreferenceError("원두량을 확인한 후 설정을 저장하세요.");return false;}try{localStorage.setItem(quickStorageKey(uid),JSON.stringify(next));setPreferenceError("");return true;}catch{setPreferenceError("기기 설정을 저장할 수 없습니다. 현재 화면에서만 사용합니다.");return false;}}
  function select(x:QuickBean){setSelected(x.key);setManualSource(null);setParams(null);setParamsKey("");setSavedId("");setMessage("");}
  function update(patch:Partial<QuickParameters>){if(!p)return;setManualSource(null);setParams({...p,...patch});setParamsKey(key);setMessage("");}
