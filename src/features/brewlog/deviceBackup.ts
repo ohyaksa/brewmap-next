@@ -1,5 +1,8 @@
+import {validateObservation} from "../brewiq/localCalibration";
+import {readDeviceStageObservations} from "../brewmotion/actualStageReview";
 // Browser-only preservation package. No Firebase tokens, global Actor, runtime
-// command journals, unknown keys or other accounts. Never writes to storage.
+// command journals, unknown keys or other accounts. Recovery is explicit and
+// restricted to validated, missing local observations/guide markers.
 const FORMAT="BM-NEXT-DEVICE-BACKUP-1";
 export const MAX_BACKUP_BYTES=8*1024*1024;
 const MAX_ENTRIES=5000;
@@ -38,7 +41,7 @@ export async function createDeviceBackup(uid:string,storage:StorageRead,now=new 
  need(JSON.stringify(entries)===JSON.stringify(snapshot(uid,storage)));
  const result={payload,sha256};need(bytes(JSON.stringify(result)).length<=MAX_BACKUP_BYTES);return result;
 }
-export async function inspectDeviceBackup(raw:string,uid:string,storage:Pick<Storage,"getItem">,cryptoPort=globalThis.crypto.subtle){
+async function verifiedPackage(raw:string,uid:string,cryptoPort:SubtleCrypto){
  need(bytes(raw).length<=MAX_BACKUP_BYTES);
  const pkg=JSON.parse(raw) as DeviceBackup,p=pkg?.payload;
  need(exact(pkg,["payload","sha256"])&&typeof pkg.sha256==="string"&&hex.test(pkg.sha256)&&exact(p,["format","createdAt","accountFingerprint","entries"])&&p.format===FORMAT&&date(p.createdAt)&&typeof p.accountFingerprint==="string"&&hex.test(p.accountFingerprint)&&Array.isArray(p.entries)&&p.entries.length<=MAX_ENTRIES);
@@ -46,7 +49,61 @@ export async function inspectDeviceBackup(raw:string,uid:string,storage:Pick<Sto
  for(const e of p.entries){need(exact(e,["category","id","raw"])&&typeof e.id==="string"&&typeof e.raw==="string");const key=entryKey(uid,e);need(!seen.has(key));seen.add(key);}
  need(await digest(serialize(p),cryptoPort)===pkg.sha256);
  if(p.accountFingerprint!==await fingerprint(uid,cryptoPort))throw Error("BACKUP_ACCOUNT_MISMATCH");
+ return pkg;
+}
+export async function inspectDeviceBackup(raw:string,uid:string,storage:Pick<Storage,"getItem">,cryptoPort=globalThis.crypto.subtle){
+ const {payload:p}=await verifiedPackage(raw,uid,cryptoPort);
  const counts={preferences:0,guide:0,observation:0,stage:0,result:0};let missing=0,identical=0,conflict=0,invalidJson=0;
  for(const e of p.entries){counts[e.category]++;try{JSON.parse(e.raw);}catch{invalidJson++;}const old=storage.getItem(entryKey(uid,e));if(old===null)missing++;else if(old===e.raw)identical++;else conflict++;}
  return {createdAt:p.createdAt,counts,total:p.entries.length,missing,identical,conflict,invalidJson};
+}
+
+// Restorable scope deliberately excludes live result journals (including saved
+// receipts), preference references, authentication and command state.
+function recoverable(uid:string,e:Entry):boolean{
+ try{
+  const value=JSON.parse(e.raw);
+  if(e.category==="observation")return validateObservation(value).id===e.id;
+  if(e.category==="guide")return exact(value,["beanKey","at"])&&typeof value.beanKey==="string"&&value.beanKey.length>0&&value.beanKey.length<=512&&date(value.at);
+  if(e.category==="stage"){
+   const key=entryKey(uid,e),view={length:1,key:(i:number)=>i===0?key:null,getItem:(k:string)=>k===key?e.raw:null};
+   const result=readDeviceStageObservations(uid,view);
+   return result.invalid===0&&result.records.length===1&&result.records[0].sessionId===e.id;
+  }
+  return false;
+ }catch{return false;}
+}
+function recoveryPlan(uid:string,pkg:DeviceBackup,storage:Pick<Storage,"getItem">){
+ const entries:{key:string;raw:string}[]=[];let identical=0,conflict=0,excluded=0;
+ for(const e of pkg.payload.entries){
+  if(!recoverable(uid,e)){excluded++;continue;}
+  const key=entryKey(uid,e),old=storage.getItem(key);
+  if(old===null)entries.push({key,raw:e.raw});
+  else if(old===e.raw)identical++;
+  else conflict++;
+ }
+ return {entries,identical,conflict,excluded};
+}
+export async function previewDeviceRecovery(raw:string,uid:string,storage:Pick<Storage,"getItem">,cryptoPort=globalThis.crypto.subtle){
+ const pkg=await verifiedPackage(raw,uid,cryptoPort),plan=recoveryPlan(uid,pkg,storage);
+ return {missing:plan.entries.length,identical:plan.identical,conflict:plan.conflict,excluded:plan.excluded};
+}
+// User must close other BrewMap tabs before recovery; localStorage cannot
+// offer cross-tab transactions. Recheck synchronously before each write.
+// A quota error may leave already-added records, never roll back existing data.
+export async function recoverMissingDeviceRecords(raw:string,uid:string,storage:Pick<Storage,"getItem"|"setItem">,isCurrentAccount:()=>boolean,cryptoPort=globalThis.crypto.subtle){
+ const pkg=await verifiedPackage(raw,uid,cryptoPort);
+ if(!isCurrentAccount())throw Error("BACKUP_ACCOUNT_CHANGED");
+ const p=recoveryPlan(uid,pkg,storage);
+ let added=0,skipped=0,failed=false;
+ for(const e of p.entries){
+  if(!isCurrentAccount()){failed=true;break;}
+  try{
+   if(storage.getItem(e.key)!==null){skipped++;continue;}
+   storage.setItem(e.key,e.raw);
+   if(storage.getItem(e.key)!==e.raw){failed=true;break;}
+   added++;
+  }catch{failed=true;break;}
+ }
+ return {added,skipped,failed,remaining:p.entries.length-added-skipped,identical:p.identical,conflict:p.conflict,excluded:p.excluded};
 }
