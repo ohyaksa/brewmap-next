@@ -1,0 +1,12 @@
+# R14 research adoption for Next release
+User approval, 00_25 reply 018, 2026-12-05: 00 may review existing 14-room materials and use applicable results. Independent 2027 research and unvalidated parameter promotion remain separate.
+
+## Source review
+- BM-14-R-20261121-001 v0.1 (14-R), sections 2–7: existing data support observational BGC estimates Blue Bottle general 2.1148 (7 observations, 1.8567–2.2350), specific 74–75:26–25 blend 2.20425 (4, 2.188–2.235, dose 20–25g), Hario 1.9267 (2, dose 30g, 6th trial memo water, not alternative CSV). Some input masses approximate mL to g. No suitable Kalita coefficient in that source. No actual TDS in original 14 trials. Existing EY formula is historical experience-based candidate, not a fit to measured EY.
+- Current estimatePourReview already uses these Blue Bottle/Hario/blend coefficients and historical EY candidate with explicit scope; retain current calculations and original snapshots. Current Kalita 2.05 BGC and 19.6 EY remain assumptions, not validated by 14-R.
+- Original personal extraction record table: chronologically subsequent comparable blend/dose/dripper records 16,17,18,20 only. Recalculate existing blend coefficient against recorded first collected beverage masses. Exclude 15 (30g outside dose), 19 (dripper missing), 21 (different/unknown dripper). MAE 2.2772g, bias predicted minus observed +1.2847g; conditions and endpoint protocol not fully controlled. Not independent validated test, no coefficient refit, no TDS/EY inference.
+- R14-11 in BM-NEXT-14-REVIEW-20261119-003: no universal best brew; explicit goal, constraints and candidate options. Implement user-selected filters on existing single-variable comparisons (higher/lower TDS, traditional Golden Cup reference, all). No taste optimization, inferred weights, automatic application or new recommendation scoring.
+- R14-04: keep model version and validation status separate. Evidence view is read-only, no new parameter registry or operational promotion. Observed coefficient ranges converted to dose-specific beverage sensitivity only within prior dose scope, not a confidence interval, not a physical water-retention measurement. No changes to formulas, DB, Rules, IAM, credentials or historical records.
+
+## Pending
+CI, actual UI acceptance, further verified research review. No claim of independent physical/sensory validation or complete review of all R14 documents.

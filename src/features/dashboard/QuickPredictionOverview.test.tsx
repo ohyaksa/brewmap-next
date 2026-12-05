@@ -6,7 +6,7 @@ import {buildQuickPlan,DEFAULT_QUICK,quickDefaults,QUICK_CATALOG} from "./quickB
 import {createMotionPreview} from "../brewmotion/planMotionPreview";
 import QuickPredictionOverview,{goldenCupCoordinates} from "./QuickPredictionOverview";
 import QuickBrewHome from "./QuickBrewHome";
-import {compareQuickConditions} from "./QuickConditionComparison";
+import {compareQuickConditions,filterComparisonGoal} from "./QuickConditionComparison";
 import BrewIQPage from "../brewiq/BrewIQPage";
 const bean=QUICK_CATALOG[0];
 const settings={...DEFAULT_QUICK,dose:"25"};
@@ -75,4 +75,13 @@ describe("release prediction workspace",()=>{
   fireEvent.change(screen.getByLabelText("원두량 (g)"),{target:{value:"30"}});
   expect(container.querySelector("[data-quick-ey]")).toBeNull();
  });
+});
+
+it("filters comparison candidates by an explicit selected concentration/reference goal",()=>{
+ const r=buildQuickPlan(bean,settings,p),rows=compareQuickConditions(bean,settings,p,r.prediction);
+ expect(filterComparisonGoal(rows,"all")).toEqual(rows);
+ expect(filterComparisonGoal(rows,"lighter").length).toBeGreaterThan(0);
+ expect(filterComparisonGoal(rows,"lighter").every(row=>row.delta.tds!==null&&row.delta.tds<0)).toBe(true);
+ expect(filterComparisonGoal(rows,"stronger").every(row=>row.delta.tds!==null&&row.delta.tds>0)).toBe(true);
+ expect(filterComparisonGoal(rows,"golden").every(row=>row.prediction.goldenCupReference===true)).toBe(true);
 });
