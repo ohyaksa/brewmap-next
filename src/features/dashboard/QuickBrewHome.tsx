@@ -1,0 +1,81 @@
+import {useEffect,useMemo,useState} from "react";
+import type {User} from "firebase/auth";
+import type {Slice1ScreenRepository,PurchaseRecordView,RecipeView} from "../slice1/slice1Types";
+import {fetchHistoricalRecords,type HistoryRecord} from "../brewlog/BrewLogPage";
+import {buildQuickPlan,DEFAULT_QUICK,historyBeans,purchasedBeans,quickDefaults,quickStorageKey,readQuickSettings,savedQuickParameters,QUICK_CATALOG,QUICK_DEVICES,QUICK_GRINDERS,type QuickBean,type QuickSettings,type QuickParameters,type QuickGrinder} from "./quickBrew";
+import {createMotionPreview,type MotionPreview} from "../brewmotion/planMotionPreview";
+import type {PlanReview} from "../brewiq/fullPlanReview";
+import type {EstimateDripper} from "../brewiq/pourResearchEstimate";
+import "./quickBrew.css";
+type Props={user:User;repository:Slice1ScreenRepository|null;repositoryLoading:boolean;repositoryError:string;onNavigate:(page:string)=>void;onPreview:(p:MotionPreview)=>void;onEdit:(p:PlanReview,d:EstimateDripper)=>void;historyBaseUrl?:string};
+type Tab="recentPurchase"|"frequent"|"recentBrew"|"all";
+export default function QuickBrewHome({user,repository,repositoryLoading,repositoryError,onNavigate,onPreview,onEdit,historyBaseUrl=import.meta.env.VITE_BREWMAP_HISTORY_API_URL??""}:Props){
+ const uid=user.uid;
+ const [settings,setSettings]=useState<QuickSettings>(DEFAULT_QUICK),[preferencesReady,setPreferencesReady]=useState(false),[preferenceError,setPreferenceError]=useState("");
+ const [ownerData,setOwnerData]=useState<{status:"loading"|"ready"|"error";beans:QuickBean[];recipes:RecipeView[]}>({status:"loading",beans:[],recipes:[]});
+ const [history,setHistory]=useState<{status:"loading"|"ready"|"error";records:HistoryRecord[]}>({status:"loading",records:[]});
+ const [tab,setTab]=useState<Tab>("recentPurchase"),[selected,setSelected]=useState(""),[search,setSearch]=useState(""),[expanded,setExpanded]=useState(false),[params,setParams]=useState<QuickParameters|null>(null),[paramsKey,setParamsKey]=useState(""),[message,setMessage]=useState(""),[savedId,setSavedId]=useState("");
+ useEffect(()=>{try{setSettings(readQuickSettings(uid,localStorage));setPreferenceError("");setPreferencesReady(true);}catch{setPreferenceError("이 기기의 저장 설정을 읽을 수 없습니다. 기본값으로 이용할 수 있으나 이전 설정을 덮어쓰지 않습니다.");setPreferencesReady(false);}},[uid]);
+ useEffect(()=>{let live=true;setOwnerData({status:"loading",beans:[],recipes:[]});if(!repository)return;
+  async function load(){try{
+   const beans=await repository!.listBeans(),purchases:PurchaseRecordView[]=[];
+   // Read only, using the authenticated repository. No arbitrary cross-account query.
+   for(let i=0;i<beans.length;i+=6){if(!live)return;const group=await Promise.all(beans.slice(i,i+6).map(b=>repository!.listPurchases(b.id)));purchases.push(...group.flat());}
+   const recipes=await repository!.listRecipes();if(live)setOwnerData({status:"ready",beans:purchasedBeans(beans,purchases),recipes});
+  }catch{if(live)setOwnerData({status:"error",beans:[],recipes:[]});}}
+  void load();return()=>{live=false;};
+ },[repository,uid]);
+ useEffect(()=>{setHistory({status:"loading",records:[]});if(!historyBaseUrl)return;const ctrl=new AbortController();void fetchHistoricalRecords({baseUrl:historyBaseUrl,user,signal:ctrl.signal}).then(records=>{if(!ctrl.signal.aborted)setHistory({status:"ready",records});},()=>{if(!ctrl.signal.aborted)setHistory({status:"error",records:[]});});return()=>ctrl.abort();},[historyBaseUrl,user,uid]);
+ const recent=useMemo(()=>historyBeans(history.records),[history.records]);
+ const options=useMemo(()=>[...ownerData.beans,...recent,...QUICK_CATALOG],[ownerData.beans,recent]);
+ const recentPurchases=ownerData.beans.filter(x=>x.kind==="purchase");
+ const favorites=options.filter(x=>settings.favoriteKeys.includes(x.key));
+ const frequent=[...recent].sort((a,b)=>(b.brewCount??0)-(a.brewCount??0)||(b.brewDate??"").localeCompare(a.brewDate??""));
+ const frequentAndPinned=[...favorites,...frequent.filter(x=>!settings.favoriteKeys.includes(x.key))];
+ const lastSelected=settings.lastKeys.map(k=>options.find(x=>x.key===k)).filter((x):x is QuickBean=>!!x);
+ const fallback=[...lastSelected,...QUICK_CATALOG.filter(x=>!settings.lastKeys.includes(x.key))];
+ const group=tab==="recentPurchase"?recentPurchases:tab==="frequent"?frequentAndPinned:tab==="recentBrew"?recent:options;
+ const visible=search.trim()?options.filter(x=>x.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())):group;
+ const bean=options.find(x=>x.key===selected)??null;
+ const key=bean?bean.key+"|"+settings.device:"";
+ const defaults=bean?quickDefaults(bean,settings):null;
+ const p=params&&paramsKey===key?params:defaults?.parameters??null;
+ const result=useMemo(()=>{if(!bean||!p)return {value:null,error:""};try{return {value:buildQuickPlan(bean,settings,p),error:""};}catch(e){return {value:null,error:e instanceof Error?e.message:"추천 조건 확인 필요"};}},[bean,settings,p]);
+ const preview=result.value?createMotionPreview(result.value.plan,settings.device):null;
+ function persist(next:QuickSettings){setSettings(next);if(!preferencesReady)return;try{localStorage.setItem(quickStorageKey(uid),JSON.stringify(next));setPreferenceError("");}catch{setPreferenceError("기기 설정을 저장할 수 없습니다. 현재 화면에서만 사용합니다.");}}
+ function select(x:QuickBean){setSelected(x.key);setParams(null);setParamsKey("");setSavedId("");setMessage("");}
+ function update(patch:Partial<QuickParameters>){if(!p)return;setParams({...p,...patch});setParamsKey(key);setMessage("");}
+ function device(v:EstimateDripper){persist({...settings,device:v});setParams(null);setSavedId("");setMessage("");}
+ function remember(){if(!bean||!p||!result.value)return;persist({...settings,personal:[...settings.personal.filter(x=>x.key!==bean.key||x.device!==settings.device),{key:bean.key,device:settings.device,...p}].slice(-60)});setMessage(preferencesReady?"이 원두·드리퍼의 조건을 이 기기에 기억했습니다.":"현재 화면에만 적용했습니다.");}
+ function launch(edit:boolean){if(!bean||!result.value)return;persist({...settings,lastKeys:[bean.key,...settings.lastKeys.filter(k=>k!==bean.key)].slice(0,30)});if(edit)onEdit(result.value.plan,settings.device);else if(preview)onPreview(preview);}
+ function applySaved(){if(!p||!bean)return;try{const v=ownerData.recipes.flatMap(r=>r.versions.slice(-1)).find(x=>x.id===savedId);if(!v)throw Error("저장 버전을 먼저 선택하세요.");setParams(savedQuickParameters(v,p));setParamsKey(key);setMessage("선택한 저장 레시피의 비율·수온·전체시간·바이패스를 새 계획에 적용했습니다. 분쇄도·단계는 별도 참고 조건입니다.");}catch(e){setMessage(e instanceof Error?e.message:"저장 레시피 적용 실패");}}
+ const renderBean=(x:QuickBean)=><button type="button" key={x.key} className={"qb-bean "+(selected===x.key?"selected":"")} aria-pressed={selected===x.key} onClick={()=>select(x)}><strong>{x.label}</strong><small>{x.kind==="catalog"?"카탈로그 참고":x.kind==="history"?"과거 기록 원문"+(x.brewCount?" · "+x.brewCount+"회":""):x.kind==="purchase"?"구매 "+x.purchaseDate:"등록 원두"}{x.brewDate?" · "+x.brewDate:""}</small></button>;
+ const list=visible.slice(0,search?30:tab==="all"?30:6);
+ return <div className="qb-home">
+ <section className="qb-header"><div><p className="eyebrow">QUICK BREW</p><h2>오늘 어떤 커피를 내릴까요?</h2><p>원두와 용량을 선택하면 추출 조건을 바로 추천합니다.</p></div><button type="button" className="secondary-action" onClick={()=>onNavigate("beans")}>+ 원두 구입·등록</button></section>
+ <section className="data-panel qb-section"><div className="qb-title"><h3>1. 원두 선택</h3><button type="button" className="secondary-action" onClick={()=>onNavigate("beans")}>원두 관리</button></div>
+ <div className="qb-tabs" role="group" aria-label="원두 보기">{([{id:"recentPurchase",label:"최근 구매"},{id:"frequent",label:"자주 사용"},{id:"recentBrew",label:"최근 추출"},{id:"all",label:"전체"}] as const).map(t=><button key={t.id} type="button" aria-pressed={tab===t.id} onClick={()=>{setTab(t.id);setSearch("");}}>{t.label}</button>)}</div>
+ <label className="qb-search">원두 검색<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="이름으로 검색"/></label>
+ {!search&&tab==="recentPurchase"&&(!repository?<p className="form-guidance">{repositoryLoading?"구매 기록 연결 확인 중":"구매 기록 서버 연결 전입니다. 실제 구매 원두는 아직 확인할 수 없습니다."}</p>:ownerData.status==="loading"?<p>구매 기록 조회 중</p>:ownerData.status==="error"?<p role="alert">구매 기록을 확인하지 못했습니다.</p>:!recentPurchases.length?<p>확인된 구매 기록이 없습니다.</p>:null)}
+ {!search&&(tab==="recentBrew"||tab==="frequent")&&!historyBaseUrl&&<p className="form-guidance">과거 추출 서버 연결 전입니다. 실제 추출 빈도는 아직 확인할 수 없습니다. 즐겨찾기는 사용할 수 있습니다.</p>}
+ {!search&&(tab==="recentBrew"||tab==="frequent")&&historyBaseUrl&&history.status==="error"&&<p role="alert">과거 추출 기록을 확인하지 못했습니다.</p>}
+ {repositoryError&&<p role="alert">{repositoryError}</p>}
+ {list.length>0?<div className="qb-beans">{list.map(renderBean)}</div>:search?<p>일치하는 원두가 없습니다.</p>:<><p className="form-guidance">아래는 실제 구매·추출 기록이 아닌 선택 가능한 참고 원두입니다.</p><div className="qb-beans">{fallback.slice(0,4).map(renderBean)}</div><button type="button" className="secondary-action" onClick={()=>setTab("all")}>전체 원두 보기</button></>}
+ {lastSelected.length>0&&tab!=="all"&&!search&&<details><summary>이 기기 최근 선택 (추출 완료 기록 아님)</summary><div className="qb-beans">{lastSelected.slice(0,4).map(renderBean)}</div></details>}
+ {bean&&<div className="qb-selected"><strong>선택: {bean.label}</strong><button type="button" aria-pressed={settings.favoriteKeys.includes(bean.key)} onClick={()=>persist({...settings,favoriteKeys:settings.favoriteKeys.includes(bean.key)?settings.favoriteKeys.filter(k=>k!==bean.key):[...settings.favoriteKeys,bean.key].slice(-30)})}>{settings.favoriteKeys.includes(bean.key)?"즐겨찾기 해제":"즐겨찾기"}</button></div>}
+ </section>
+ <section className="data-panel qb-section"><h3>2. 원두량</h3><div className="qb-dose">{[15,20,25,30].map(n=><button type="button" key={n} aria-pressed={Number(settings.dose)===n} onClick={()=>persist({...settings,dose:String(n)})}>{n}g</button>)}<label>직접 입력 (g)<input type="number" inputMode="decimal" min="5" max="40" step=".1" value={settings.dose} onChange={e=>setSettings(s=>({...s,dose:e.target.value}))}/></label></div></section>
+ <section className="data-panel qb-section"><div className="qb-title"><h3>3. 내 추출 조건</h3><button type="button" className="secondary-action" aria-expanded={expanded} onClick={()=>setExpanded(x=>!x)}>{expanded?"설정 닫기":"장비·레시피 수정"}</button></div>
+ <div className="qb-equipment"><span>{QUICK_DEVICES.find(x=>x.id===settings.device)?.name}</span><span>{QUICK_GRINDERS.find(x=>x.id===settings.grinder)?.name}</span></div>
+ {expanded&&<div className="qb-edit"><p className="form-guidance">장비 선택 및 기억한 조건은 현재 계정의 이 기기에만 보존합니다. 표준 D는 물리 입자 지름이 아닙니다.</p><div className="form-grid two"><label>내 드리퍼<select value={settings.device} onChange={e=>device(e.target.value as EstimateDripper)}>{QUICK_DEVICES.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label><label>내 그라인더<select value={settings.grinder} onChange={e=>persist({...settings,grinder:e.target.value as QuickGrinder})}>{QUICK_GRINDERS.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label></div>
+ {p&&<><div className="form-grid two">{([{k:"ratio",label:"물/원두 비율",min:10,max:20,step:.1},{k:"temp",label:"수온 (°C)",min:80,max:100,step:.1},{k:"d",label:"표준 D",min:10,max:20,step:1},{k:"time",label:"전체시간 (초)",min:140,max:600,step:.1},{k:"bypass",label:"바이패스 (g)",min:0,max:500,step:.1}] as const).map(x=><label key={x.k}>{x.label}<input type="number" inputMode="decimal" min={x.min} max={x.max} step={x.step} value={Number.isFinite(p[x.k])?p[x.k]:""} onChange={e=>update({[x.k]:e.target.value===""?NaN:Number(e.target.value)})}/></label>)}</div><div className="form-actions"><button type="button" className="secondary-action" disabled={!result.value} onClick={remember}>이 조건 기억하기</button><button type="button" className="secondary-action" onClick={()=>{setParams(null);setMessage("");}}>추천값으로 돌아가기</button></div>
+ {ownerData.recipes.length>0&&<div><label>내 저장 레시피 (선택 적용)<select value={savedId} onChange={e=>setSavedId(e.target.value)}><option value="">선택</option>{ownerData.recipes.flatMap(r=>r.versions.slice(-1).map(v=><option key={v.id} value={v.id}>{r.name} · v{v.versionNo}</option>))}</select></label><button type="button" disabled={!savedId} onClick={applySaved}>이 원두·드리퍼에 참고 조건 적용</button></div>}
+ <p className="form-guidance">단계는 개인 4단계 참고 계획으로 생성합니다. 상세 수정에서 단계별 시간과 물량을 바꿀 수 있습니다.</p></>}
+ <button type="button" className="secondary-action" onClick={()=>onNavigate("recipes")}>저장 레시피 관리</button></div>}
+ {preferenceError&&<p role="alert">{preferenceError}</p>}{message&&<p role="status">{message}</p>}
+ {!bean?<p className="qb-empty">먼저 원두를 선택해 주세요.</p>:result.error?<p role="alert">{result.error}</p>:result.value&&<><div className="qb-metrics"><div><small>물량</small><strong>{result.value.plan.analysis.contactWaterG}g</strong></div><div><small>분쇄도</small><strong>{settings.grinder==="standard_d"?"D":""}{result.value.native}</strong><small>D{result.value.plan.grind.standardD}</small></div><div><small>온도</small><strong>{p?.temp}°C</strong></div><div><small>시간</small><strong>{p?.time}초</strong></div></div><p className="form-guidance">{params&&paramsKey===key?"현재 수정한 조건 · ":defaults?.basis+" · "}실측 검증 전 참고값</p><div className="qb-prediction">예상 TDS {result.value.prediction.tdsFinalPercent?.toFixed(2)??"미확정"}% · EY {result.value.prediction.eyPercent.toFixed(2)}% · 음료 {result.value.prediction.beverageFinalG?.toFixed(1)??"미확정"}g</div><details><summary>단계별 계획 보기</summary><div className="qb-stages">{result.value.plan.stages.map(s=><div key={s.sequence}><strong>{s.sequence}단계 {s.addedG}g</strong><span>붓기 {s.pourS}초 / 대기 {s.waitS}초 · 누적 {s.cumulativeG}g</span></div>)}</div></details>
+ <div className="qb-start"><button type="button" className="primary-action" disabled={!preview} onClick={()=>launch(false)}>추출 안내 시작</button><button type="button" className="secondary-action" onClick={()=>launch(true)}>상세 수정·예측</button></div><p className="form-guidance">3D와 기기 타이머 안내입니다. 운영 Runtime 연결 전에는 실제 Session 저장 및 실측 자동 기록이 활성화되지 않습니다.</p></>}
+ </section>
+ <div className="qb-links"><button type="button" className="secondary-action" onClick={()=>onNavigate("beans")}>원두 구입·관리</button><button type="button" className="secondary-action" onClick={()=>onNavigate("recipes")}>레시피 관리</button><button type="button" className="secondary-action" onClick={()=>onNavigate("brewlog")}>추출 기록</button></div>
+ </div>;
+}
