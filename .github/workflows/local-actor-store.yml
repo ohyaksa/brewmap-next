@@ -1,0 +1,27 @@
+name: BrewMap Local Actor Store
+
+on:
+  pull_request:
+    paths:
+      - "tools/local-actor/**"
+      - ".github/workflows/local-actor-store.yml"
+  push:
+    branches:
+      - "feat/local-actor-store-v1-20261129"
+    paths:
+      - "tools/local-actor/**"
+      - ".github/workflows/local-actor-store.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run Local Actor store tests
+        run: node --test tools/local-actor/test/local-actor-store.test.mjs
