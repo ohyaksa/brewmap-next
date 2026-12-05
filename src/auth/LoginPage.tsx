@@ -100,7 +100,7 @@ export default function LoginPage() {
           Google 계정으로 계속하기
         </button>
 
-        <p className="auth-footnote">계정 인증은 Firebase Authentication을 통해 처리됩니다.</p>
+        <p className="auth-footnote">이 기기의 로그인은 로그아웃할 때까지 유지합니다. 브라우저 저장소 삭제, 계정 정지 또는 인증 만료·철회 시 다시 로그인해야 할 수 있습니다. 공용 기기에서는 이용 후 로그아웃하세요.</p><p className="auth-footnote">운영 마스터에게 서버에 저장된 추출 기록의 읽기 권한이 부여될 수 있습니다. 일반 사용자는 본인 기록만 열람합니다. 로그인 정보와 개인 메모는 마스터 열람 목록에 포함하지 않습니다.</p>
       </section>
     </main>
   );
