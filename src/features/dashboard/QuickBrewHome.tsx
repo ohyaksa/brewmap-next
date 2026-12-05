@@ -6,6 +6,7 @@ import {buildQuickPlan,DEFAULT_QUICK,historyBeans,purchasedBeans,quickDefaults,q
 import {createMotionPreview,type MotionPreview} from "../brewmotion/planMotionPreview";
 import type {PlanReview} from "../brewiq/fullPlanReview";
 import type {EstimateDripper} from "../brewiq/pourResearchEstimate";
+import QuickPredictionOverview from "./QuickPredictionOverview";
 import "./quickBrew.css";
 type Props={user:User;repository:Slice1ScreenRepository|null;repositoryLoading:boolean;repositoryError:string;onNavigate:(page:string)=>void;onPreview:(p:MotionPreview,bean:QuickBean)=>void;onEdit:(p:PlanReview,d:EstimateDripper)=>void;historyBaseUrl?:string};
 type Tab="home"|"recentPurchase"|"frequent"|"recentBrew"|"all";
@@ -43,10 +44,10 @@ export default function QuickBrewHome({user,repository,repositoryLoading,reposit
  const bean=options.find(x=>x.key===selected)??null;
  useEffect(()=>{if(!selected){const first=settings.lastKeys.find(k=>options.some(x=>x.key===k));if(first)setSelected(first);}},[selected,settings.lastKeys,options]);
  const key=bean?bean.key+"|"+settings.device:"";
- const defaults=bean?quickDefaults(bean,settings):null;
+ const defaults=useMemo(()=>bean?quickDefaults(bean,settings):null,[bean,settings]);
  const p=params&&paramsKey===key?params:defaults?.parameters??null;
  const result=useMemo(()=>{if(!bean||!p)return {value:null,error:""};try{return {value:buildQuickPlan(bean,settings,p),error:""};}catch(e){return {value:null,error:e instanceof Error?e.message:"추천 조건 확인 필요"};}},[bean,settings,p]);
- const preview=result.value?createMotionPreview(result.value.plan,settings.device):null;
+ const preview=useMemo(()=>result.value?createMotionPreview(result.value.plan,settings.device):null,[result.value,settings.device]);
  function persist(next:QuickSettings):boolean{setSettings(next);if(!preferencesReady)return false;if(!/^\d+(?:\.\d)?$/.test(next.dose.trim())||Number(next.dose)<5||Number(next.dose)>40){setPreferenceError("원두량을 확인한 후 설정을 저장하세요.");return false;}try{localStorage.setItem(quickStorageKey(uid),JSON.stringify(next));setPreferenceError("");return true;}catch{setPreferenceError("기기 설정을 저장할 수 없습니다. 현재 화면에서만 사용합니다.");return false;}}
  function select(x:QuickBean){setSelected(x.key);setParams(null);setParamsKey("");setSavedId("");setMessage("");}
  function update(patch:Partial<QuickParameters>){if(!p)return;setParams({...p,...patch});setParamsKey(key);setMessage("");}
@@ -80,7 +81,7 @@ export default function QuickBrewHome({user,repository,repositoryLoading,reposit
  <p className="form-guidance">단계는 개인 4단계 참고 계획으로 생성합니다. 상세 수정에서 단계별 시간과 물량을 바꿀 수 있습니다.</p></>}
  <button type="button" className="secondary-action" onClick={()=>onNavigate("recipes")}>저장 레시피 관리</button></div>}
  {preferenceError&&<p role="alert">{preferenceError}</p>}{message&&<p role="status">{message}</p>}
- {!bean?<p className="qb-empty">먼저 원두를 선택해 주세요.</p>:result.error?<p role="alert">{result.error}</p>:result.value&&<><div className="qb-metrics"><div><small>물량</small><strong>{result.value.plan.analysis.contactWaterG}g</strong></div><div><small>분쇄도</small><strong>{settings.grinder==="standard_d"?"D":""}{result.value.native}</strong><small>D{result.value.plan.grind.standardD}</small></div><div><small>온도</small><strong>{p?.temp}°C</strong></div><div><small>시간</small><strong>{p?.time}초</strong></div></div><p className="form-guidance">{params&&paramsKey===key?"현재 수정한 조건 · ":defaults?.basis+" · "}실측 검증 전 참고값</p><div className="qb-prediction">예상 TDS {result.value.prediction.tdsFinalPercent?.toFixed(2)??"미확정"}% · EY {result.value.prediction.eyPercent.toFixed(2)}% · 음료 {result.value.prediction.beverageFinalG?.toFixed(1)??"미확정"}g</div><details><summary>단계별 계획 보기</summary><div className="qb-stages">{result.value.plan.stages.map(s=><div key={s.sequence}><strong>{s.sequence}단계 {s.addedG}g</strong><span>붓기 {s.pourS}초 / 대기 {s.waitS}초 · 누적 {s.cumulativeG}g</span></div>)}</div></details>
+ {!bean?<p className="qb-empty">먼저 원두를 선택해 주세요.</p>:result.error?<p role="alert">{result.error}</p>:result.value&&<><div className="qb-metrics"><div><small>물량</small><strong>{result.value.plan.analysis.contactWaterG}g</strong></div><div><small>분쇄도</small><strong>{settings.grinder==="standard_d"?"D":""}{result.value.native}</strong><small>D{result.value.plan.grind.standardD}</small></div><div><small>온도</small><strong>{p?.temp}°C</strong></div><div><small>시간</small><strong>{p?.time}초</strong></div></div><p className="form-guidance">{params&&paramsKey===key?"현재 수정한 조건 · ":defaults?.basis+" · "}실측 검증 전 참고값</p><QuickPredictionOverview prediction={result.value.prediction} temporal={preview?.review??null}/><details><summary>단계별 계획 보기</summary><div className="qb-stages">{result.value.plan.stages.map(s=><div key={s.sequence}><strong>{s.sequence}단계 {s.addedG}g</strong><span>붓기 {s.pourS}초 / 대기 {s.waitS}초 · 누적 {s.cumulativeG}g</span></div>)}</div></details>
  <div className="qb-start"><p className="qb-dock-summary">{settings.dose}g · 물 {result.value.plan.analysis.contactWaterG}g · D{result.value.plan.grind.standardD} · {p?.temp}°C</p><button type="button" className="primary-action" disabled={!preview} onClick={()=>launch(false)}>추출 안내 시작</button><button type="button" className="secondary-action" onClick={()=>launch(true)}>상세 수정·예측</button></div><p className="form-guidance">3D와 기기 타이머 안내입니다. 운영 Runtime 연결 전에는 실제 Session 저장 및 실측 자동 기록이 활성화되지 않습니다.</p></>}
  </section>
  <div className="qb-links"><button type="button" className="secondary-action" onClick={()=>onNavigate("beans")}>원두 구입·관리</button><button type="button" className="secondary-action" onClick={()=>onNavigate("recipes")}>레시피 관리</button><button type="button" className="secondary-action" onClick={()=>onNavigate("brewlog")}>추출 기록</button></div>
