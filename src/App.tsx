@@ -15,6 +15,7 @@ import type {AnalysisDraft} from "./features/brewiq/analysisDraft";
 import type {MotionPreview} from "./features/brewmotion/planMotionPreview";
 import BrewLogPage from "./features/brewlog/BrewLogPage";
 import QuickBrewHome from "./features/dashboard/QuickBrewHome";
+import {markQuickGuideBrewed,type QuickBean} from "./features/dashboard/quickBrew";
 import type {PlanReview} from "./features/brewiq/fullPlanReview";
 import type {EstimateDripper} from "./features/brewiq/pourResearchEstimate";
 
@@ -40,7 +41,7 @@ export default function App() {
   const current = pageCopy[page];
   const [analysisTransfer,setAnalysisTransfer]=useState<{uid:string;draft:AnalysisDraft;revision:number;initialPlan?:PlanReview;initialDevice?:EstimateDripper}|null>(null);
   const analysisDraft=user&&analysisTransfer?.uid===user.uid?analysisTransfer.draft:null;
-  const [motionTransfer,setMotionTransfer]=useState<{uid:string;preview:MotionPreview;quickGuide?:boolean}|null>(null);
+  const [motionTransfer,setMotionTransfer]=useState<{uid:string;preview:MotionPreview;quickGuide?:boolean;guideBeanKey?:string;guideId?:string}|null>(null);
   const motionPreview=user&&motionTransfer?.uid===user.uid?motionTransfer.preview:null;
   const [actualTransfer,setActualTransfer]=useState<{uid:string;start:StartReceipt}|null>(null);
   const actualStart=user&&actualTransfer?.uid===user.uid?actualTransfer.start:null;
@@ -60,9 +61,13 @@ export default function App() {
     if(!user||plan.status!=="ANALYSIS_ONLY"||plan.executionEligible!==false)return;
     setAnalysisTransfer(previous=>({uid:user.uid,draft:plan.analysis,initialPlan:plan,initialDevice:device,revision:(previous?.revision??0)+1}));setPage("brewiq");setMenuOpen(false);
   }
-  function previewMotion(preview:MotionPreview,quickGuide=false){
+  function previewMotion(preview:MotionPreview,quickGuide=false,bean?:QuickBean){
     if(!user||preview.kind!=="LOCAL_PLAN_PREVIEW"||preview.executionEligible!==false)return;
-    setActualTransfer(null);setMotionTransfer({uid:user.uid,preview,quickGuide});setPage("brewmotion");setMenuOpen(false);
+    setActualTransfer(null);setMotionTransfer({uid:user.uid,preview,quickGuide,...(quickGuide&&bean?{guideBeanKey:bean.key,guideId:crypto.randomUUID()}:{} )});setPage("brewmotion");setMenuOpen(false);
+  }
+  function confirmGuideBrewed(){
+    if(!user||firebaseAuth?.currentUser?.uid!==user.uid||motionTransfer?.uid!==user.uid||!motionTransfer.quickGuide||!motionTransfer.guideId||!motionTransfer.guideBeanKey)throw Error("현재 계정의 안내를 확인하지 못했습니다.");
+    markQuickGuideBrewed(user.uid,motionTransfer.guideId,motionTransfer.guideBeanKey,localStorage);
   }
   async function authenticate(mode: "signin" | "signup", event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -127,7 +132,7 @@ export default function App() {
           {user && slice1.error && <p className="form-error" role="alert">{slice1.error}</p>}
         </section>}
         <div className="page-heading"><div><p className="eyebrow">BREWMAP NEXT / {page.toUpperCase()}</p><h1>{current.title}</h1><p className="page-description">{current.description}</p></div><div className="today-chip">MY COFFEE JOURNAL</div></div>
-        {page === "beans" ? <BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /> : page === "recipes" ? <RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} onAnalyze={user?analyzeRecipe:undefined} user={user} /> : page === "brewmotion" ? (actualStart?<ActualBrewMotionPage key={actualStart.receipt.sessionId} start={actualStart} onReturn={()=>navigate("brewiq")}/>:<BrewMotionPage key={user?.uid??"signed-out"} preview={motionPreview} quickGuide={!!motionPreview&&motionTransfer?.quickGuide===true} />) : page === "brewiq" ? <BrewIQPage key={(user?.uid??"signed-out")+":"+(analysisDraft?analysisTransfer?.revision??0:0)} draft={analysisDraft} initialPlan={analysisDraft?analysisTransfer?.initialPlan:undefined} initialDevice={analysisDraft?analysisTransfer?.initialDevice:undefined} onPreviewMotion={user?previewMotion:undefined} onActualMotion={user?openActualMotion:undefined} /> : page === "brewlog" ? <BrewLogPage key={user?.uid ?? "signed-out"} user={user} /> : page === "dashboard" && user ? <QuickBrewHome key={user.uid} user={user} repository={slice1.repository} repositoryLoading={slice1.loading} repositoryError={slice1.error} onNavigate={navigate} onPreview={p=>previewMotion(p,true)} onEdit={analyzeQuickPlan}/> : page === "dashboard" ? <>
+        {page === "beans" ? <BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /> : page === "recipes" ? <RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} onAnalyze={user?analyzeRecipe:undefined} user={user} /> : page === "brewmotion" ? (actualStart?<ActualBrewMotionPage key={actualStart.receipt.sessionId} start={actualStart} onReturn={()=>navigate("brewiq")}/>:<BrewMotionPage key={user?.uid??"signed-out"} preview={motionPreview} quickGuide={!!motionPreview&&motionTransfer?.quickGuide===true} onConfirmBrew={motionTransfer?.quickGuide?confirmGuideBrewed:undefined} onReturnHome={()=>navigate("dashboard")} />) : page === "brewiq" ? <BrewIQPage key={(user?.uid??"signed-out")+":"+(analysisDraft?analysisTransfer?.revision??0:0)} draft={analysisDraft} initialPlan={analysisDraft?analysisTransfer?.initialPlan:undefined} initialDevice={analysisDraft?analysisTransfer?.initialDevice:undefined} onPreviewMotion={user?previewMotion:undefined} onActualMotion={user?openActualMotion:undefined} /> : page === "brewlog" ? <BrewLogPage key={user?.uid ?? "signed-out"} user={user} /> : page === "dashboard" && user ? <QuickBrewHome key={user.uid} user={user} repository={slice1.repository} repositoryLoading={slice1.loading} repositoryError={slice1.error} onNavigate={navigate} onPreview={(p,bean)=>previewMotion(p,true,bean)} onEdit={analyzeQuickPlan}/> : page === "dashboard" ? <>
           <section className="welcome-panel"><div><p className="eyebrow light">YOUR COFFEE, ORGANIZED</p><h2>좋은 커피 경험을<br />차곡차곡 기록하세요.</h2><p>원두부터 구매, 레시피, 추출 노트까지 하나의 흐름으로 관리합니다.</p></div><div className="cup-art" aria-hidden="true"><div className="cup-steam">～</div><div className="cup">B</div><div className="cup-shadow" /></div></section>
           <section className="summary-grid">
             <article className="summary-card"><span>BEAN MASTER</span><strong>원두 관리</strong><p>원두 기본 정보와 구매 로트를 연결합니다.</p><button onClick={() => navigate("beans")} type="button">원두 관리 열기 ↗</button></article>
