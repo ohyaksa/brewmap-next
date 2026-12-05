@@ -7,6 +7,7 @@
   "workers_dev": false,
   "vars": {
     "FIREBASE_PROJECT_ID": "brewmap-next",
+    "BM_IDENTITY_V2_REVIEWED": "false",
     "BM_HISTORY_ENABLED": "false",
     "BM_HISTORY_SERVER_REVIEWED": "false",
     "BM_HISTORY_CREATE_ENABLED": "false",
