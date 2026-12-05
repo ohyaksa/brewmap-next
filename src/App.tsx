@@ -1,5 +1,5 @@
 import type {TasteReference} from "./features/brewiq/basicTastePreview";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import LoginPage from "./auth/LoginPage";
 import { useAuth } from "./auth/AuthProvider";
@@ -38,6 +38,13 @@ const pageCopy: Record<PageId, { title: string; description: string }> = {
 export default function App() {
   const [page, setPage] = useState<PageId>("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton=useRef<HTMLButtonElement>(null),closeMenuButton=useRef<HTMLButtonElement>(null);
+  const sidebar=useRef<HTMLElement>(null);
+  const [mobileMenu,setMobileMenu]=useState(()=>window.matchMedia("(max-width:640px)").matches);
+  useEffect(()=>{const media=window.matchMedia("(max-width:640px)");const change=()=>{setMobileMenu(media.matches);setMenuOpen(false);};media.addEventListener("change",change);return()=>media.removeEventListener("change",change);},[]);
+  useEffect(()=>{if(!menuOpen||!mobileMenu)return;closeMenuButton.current?.focus();const previous=document.body.style.overflow;document.body.style.overflow="hidden";function key(e:KeyboardEvent){if(e.key==="Escape"){e.preventDefault();setMenuOpen(false);menuButton.current?.focus();}else if(e.key==="Tab"){const items=Array.from(sidebar.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])")??[]);const first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}}document.addEventListener("keydown",key);return()=>{document.body.style.overflow=previous;document.removeEventListener("keydown",key);};},[menuOpen,mobileMenu]);
+  useEffect(()=>{window.scrollTo({top:0,behavior:"instant"});},[page]);
+  function closeMenu(){setMenuOpen(false);menuButton.current?.focus();}
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
@@ -56,7 +63,10 @@ export default function App() {
   useEffect(()=>{setAnalysisTransfer(previous=>previous?.uid===user?.uid?previous:null);setMotionTransfer(previous=>previous?.uid===user?.uid?previous:null);setActualTransfer(previous=>previous?.uid===user?.uid?previous:null);},[user?.uid]);
 
   function navigate(value: string) {
-    if (isPageId(value)) {setAnalysisTransfer(null);setMotionTransfer(null);setActualTransfer(null);setPage(value);}
+    if (isPageId(value)) {
+      if(value===page){setMenuOpen(false);return;}
+      if(actualStart&&page==="brewmotion"&&!window.confirm("실제 추출 화면을 벗어나도 서버 타이머가 자동 종료되지는 않습니다. 추출 종료와 기록 저장을 확인하셨나요? 이동하시겠습니까?")){setMenuOpen(false);return;}
+      setAnalysisTransfer(null);setMotionTransfer(null);setActualTransfer(null);setPage(value);}
     setMenuOpen(false);
   }
   function analyzeRecipe(draft:AnalysisDraft){
@@ -103,19 +113,21 @@ export default function App() {
   if (!user && !firebaseDemoEmulatorEnabled) return <LoginPage />;
 
   return <div className="app-shell">
-    <aside className={"sidebar " + (menuOpen ? "sidebar-open" : "")}>
+    {menuOpen&&mobileMenu&&<div className="mobile-menu-scrim" onClick={closeMenu} aria-hidden="true"/>}
+    <aside ref={sidebar} id="main-navigation" className={"sidebar " + (menuOpen ? "sidebar-open" : "")} inert={mobileMenu&&!menuOpen} role={mobileMenu&&menuOpen?"dialog":undefined} aria-modal={mobileMenu&&menuOpen?true:undefined} aria-label="BrewMap 주 메뉴">
+      {mobileMenu&&<button ref={closeMenuButton} type="button" className="mobile-menu-close" onClick={closeMenu} aria-label="메뉴 닫기">닫기 ×</button>}
       <div className="brand"><div className="brand-mark">B</div><div><strong>BrewMap</strong><span>PERSONAL COFFEE OS</span></div></div>
       <nav aria-label="주 메뉴">
         {["워크스페이스", "커피 데이터", "도구"].map((group) => <section className="nav-group" key={group}>
           <p>{group}</p>
-          {navigationItems.filter((item) => item.group === group).map((item) => <button className={"nav-item " + (page === item.id ? "active" : "")} key={item.id} onClick={() => navigate(item.id)} type="button"><span className="nav-dot" />{item.label}</button>)}
+          {navigationItems.filter((item) => item.group === group).map((item) => <button className={"nav-item " + (page === item.id ? "active" : "")} key={item.id} onClick={() => navigate(item.id)} aria-current={page===item.id?"page":undefined} type="button"><span className="nav-dot" />{item.label}</button>)}
         </section>)}
       </nav>
-      <div className="sidebar-bottom"><span className="version-tag">BM NEXT · MVP 0.1</span><span className="sidebar-caption">기록하고, 추출하고, 발견하다.</span></div>
+      <div className="sidebar-bottom"><span className="version-tag">BM NEXT · v{__APP_VERSION__}</span><span className="sidebar-caption">기록하고, 추출하고, 발견하다.</span></div>
     </aside>
-    <main className="main-area">
+    <main className="main-area" inert={mobileMenu&&menuOpen}>
       <header className="topbar">
-        <button className="menu-toggle" onClick={() => setMenuOpen((open) => !open)} type="button" aria-label="메뉴 열기">☰</button>
+        <button ref={menuButton} className="menu-toggle" onClick={() => setMenuOpen((open) => !open)} type="button" aria-label="메뉴 열기" aria-expanded={menuOpen} aria-controls="main-navigation">☰</button>
         <div className="breadcrumb">BrewMap <span>/</span> {current.title}</div>
         <div className="account-area">{user ? <><span className="account-email">{user.email ?? "Google 계정"}</span>{!firebaseDemoEmulatorEnabled && <button className="logout-action" type="button" onClick={() => void logout()}>로그아웃</button>}</> : <span className="account-email">LOCAL DEMO</span>}</div>
       </header>
