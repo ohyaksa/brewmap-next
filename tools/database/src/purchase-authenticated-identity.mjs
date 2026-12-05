@@ -1,12 +1,15 @@
 // Auth Emulator token lookup plus existing canonical UID/Actor resolver.
 // Only loopback demo project; no production authentication adapter.
 import {createUserAccountActorBindingAdapter,assertFirebaseAuthUidDocumentId} from "./user-account-actor-binding.mjs";
+import {deriveCandidateOwnerId} from "./identity-credential-policy-v2.mjs";
 const must=(ok,c)=>{if(!ok)throw Error(c);};
-export function createPurchaseAuthenticatedIdentity({mode,projectId,authEmulatorOrigin,getIdToken,port}={}){
+export function createPurchaseAuthenticatedIdentity({mode,projectId,authEmulatorOrigin,getIdToken,port,candidateV2KeyBytes}={}){
  must(mode==="isolated_test"&&projectId==="demo-brewmap-next"&&typeof getIdToken==="function"&&typeof port?.runTransaction==="function","PURCHASE_AUTH_DISABLED");
  const o=new URL(authEmulatorOrigin);
  must(o.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(o.hostname)&&o.port&&!o.username&&!o.password&&o.pathname==="/"&&!o.search&&!o.hash,"PURCHASE_AUTH_NON_LOOPBACK");
- const adapter=createUserAccountActorBindingAdapter({transactionClient:port,writeMode:"disabled",locators:{
+ if(candidateV2KeyBytes!==undefined)must(candidateV2KeyBytes instanceof Uint8Array&&candidateV2KeyBytes.byteLength>=32,"CANDIDATE_V2_KEY_INVALID");
+ const key=candidateV2KeyBytes===undefined?null:Uint8Array.from(candidateV2KeyBytes);
+ const adapter=createUserAccountActorBindingAdapter({transactionClient:port,writeMode:"disabled",...(key?{verifyCandidateV2Identity:({canonicalUserId,ownerUserId})=>deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes:key})===ownerUserId}:{}),locators:{
   userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})
  },mappers:{
   userAccountFromDocument:d=>({ownerUserId:d.fields.owner_user_id?.stringValue,canonicalUserId:d.fields.canonical_user_id?.stringValue,authUid:d.fields.auth_uid?.stringValue,actorId:d.fields.actor_id?.stringValue??null,lifecycleStatus:d.fields.account_lifecycle_status?.stringValue}),
