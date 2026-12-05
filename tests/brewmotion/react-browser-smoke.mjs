@@ -200,7 +200,9 @@ try {
   const cleverCanvas=clever.locator("canvas");
   await cleverCanvas.scrollIntoViewIfNeeded();
   try {
-    await desktop.waitForFunction(()=>document.querySelector('canvas[aria-label="클레버 밸브 및 침지 3D 장면"]')?.dataset.renderedTime==="150");
+    // Use interval polling rather than a second requestAnimationFrame loop competing
+    // with SwiftShader. Still require the exact rendered drain frame and healthy GL.
+    await desktop.waitForFunction(()=>document.querySelector('canvas[aria-label="클레버 밸브 및 침지 3D 장면"]')?.dataset.renderedTime==="150",null,{polling:100,timeout:30000});
   } catch(error) {
     console.log("CLEVER_RENDER_DIAGNOSTIC",await clever.innerText(),await cleverCanvas.evaluate(c=>({renderedTime:c.dataset.renderedTime,width:c.width,height:c.height,contextLost:c.getContext("webgl")?.isContextLost(),error:c.getContext("webgl")?.getError()})));
     throw error;
