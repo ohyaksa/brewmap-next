@@ -100,6 +100,11 @@ try {
   await desktop.getByRole("button",{name:"추출 안내 시작",exact:true}).click();
   const guide=desktop.getByLabel("빠른 추출 타이머");
   await guide.waitFor({state:"visible"});
+  assert.ok(await guide.getByText("현재 목표 누적",{exact:true}).isVisible());
+  assert.ok(await guide.getByText("단계 종료 목표",{exact:true}).isVisible());
+  assert.ok(await guide.getByRole("progressbar",{name:"계획 물량 진행"}).isVisible());
+  assert.ok(await guide.getByRole("button",{name:"소리 꺼짐",exact:true}).isVisible());
+  assert.ok(await guide.getByRole("button",{name:"음성 꺼짐",exact:true}).isVisible());
   await guide.getByRole("button",{name:"안내 일시정지",exact:true}).click();
   assert.ok(await guide.getByText(/1단계/).first().isVisible());
   await guide.getByRole("button",{name:"홈으로",exact:true}).click();
