@@ -1,14 +1,15 @@
 // Explicit non-persisted plan visualization. Never creates a Session, a
 // SERVER_CONFIRMED projection, actual observation, or execution authorization.
+import type {Component} from "../recipes/recipeSimilarity";
 import type {PlanReview} from "../brewiq/fullPlanReview";
 import {estimatePourReview,type EstimateDripper} from "../brewiq/pourResearchEstimate";
 import {pourTemporalReview,projectResearchAtTime,type TemporalReview} from "../brewiq/temporalResearchReview";
 const drippers={bluebottle:"blueBottle",hario:"v60",kalita:"kalita"} as const;
 export type MotionPreview=Readonly<{kind:"LOCAL_PLAN_PREVIEW";executionEligible:false;dripper:"blueBottle"|"v60"|"kalita";plan:PlanReview;review:TemporalReview}>;
 function freeze<T>(x:T):T{if(x&&typeof x==="object"&&!Object.isFrozen(x)){for(const v of Object.values(x))freeze(v);Object.freeze(x);}return x;}
-export function createMotionPreview(plan:PlanReview,device:EstimateDripper|""):MotionPreview|null{
+export function createMotionPreview(plan:PlanReview,device:EstimateDripper|"",localReviewComponents?:readonly Component[]):MotionPreview|null{
  if(!device||!Object.hasOwn(drippers,device)||plan.status!=="ANALYSIS_ONLY"||plan.executionEligible!==false||plan.analysis.brewMethod!=="POUR_OVER"||plan.stageStatus!=="complete"||!plan.stages.length||plan.analysis.waterTempC===null||plan.analysis.waterTempC<=0||plan.stages.some(s=>s.addedG/s.pourS>20))return null;
- const estimate=estimatePourReview(plan,device),review=estimate?pourTemporalReview(plan,estimate):null;
+ const estimate=estimatePourReview(plan,device,localReviewComponents),review=estimate?pourTemporalReview(plan,estimate):null;
  if(!review)return null;
  return freeze(structuredClone({kind:"LOCAL_PLAN_PREVIEW" as const,executionEligible:false as const,dripper:drippers[device],plan,review}));
 }
