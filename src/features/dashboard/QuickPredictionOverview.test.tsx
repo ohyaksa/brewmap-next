@@ -6,6 +6,8 @@ import {buildQuickPlan,DEFAULT_QUICK,quickDefaults,QUICK_CATALOG} from "./quickB
 import {createMotionPreview} from "../brewmotion/planMotionPreview";
 import QuickPredictionOverview,{goldenCupCoordinates} from "./QuickPredictionOverview";
 import QuickBrewHome from "./QuickBrewHome";
+import {compareQuickConditions} from "./QuickConditionComparison";
+import BrewIQPage from "../brewiq/BrewIQPage";
 const bean=QUICK_CATALOG[0];
 const settings={...DEFAULT_QUICK,dose:"25"};
 const p=quickDefaults(bean,settings).parameters;
@@ -45,5 +47,32 @@ describe("quick prediction overview",()=>{
   fireEvent.click(screen.getByRole("button",{name:"장비·레시피 수정"}));
   fireEvent.change(screen.getByLabelText("물/원두 비율"),{target:{value:"18"}});
   expect(val()).not.toBe(doseChanged);expect(container.querySelector(".qb-model-label")?.textContent).toContain("미보정 연구 추정");
+ });
+});
+
+describe("release prediction workspace",()=>{
+ it("uses exactly the same B-type reference score in summary and graph",()=>{
+  const r=buildQuickPlan(bean,settings,p),preview=createMotionPreview(r.plan,settings.device)!;
+  const {container,rerender}=render(<QuickPredictionOverview prediction={r.prediction} temporal={preview.review} reference={{label:"참고 원두",notes:["산미"],roast:"light"}}/>);
+  const scores=()=>Array.from(container.querySelectorAll("[data-summary-taste]")).map(x=>x.textContent);
+  const endpoint=()=>Array.from(container.querySelectorAll("[data-final-taste]")).map(x=>x.textContent);
+  expect(scores()).toEqual(endpoint());const before=scores();
+  rerender(<QuickPredictionOverview prediction={r.prediction} temporal={preview.review} reference={{label:"참고 원두",notes:["산미"],roast:"dark"}}/>);
+  expect(scores()).toEqual(endpoint());expect(scores()).not.toEqual(before);
+ });
+ it("compares existing engine results without mutating or auto-applying conditions",()=>{
+  const r=buildQuickPlan(bean,settings,p);
+  const rows=compareQuickConditions(bean,settings,p,r.prediction);expect(rows.length).toBeGreaterThan(0);
+  for(const row of rows){const expected=buildQuickPlan(bean,settings,row.next,{kind:"manual"}).prediction;expect(row.prediction).toEqual(expected);expect(row.delta.ey).toBeCloseTo(expected.eyPercent-r.prediction.eyPercent);}
+  expect(buildQuickPlan(bean,settings,p).prediction).toEqual(r.prediction);
+  const k={...settings,device:"kalita" as const},kp=buildQuickPlan(bean,k,p).prediction;
+  expect(compareQuickConditions(bean,k,p,kp).every(row=>row.delta.ey===0)).toBe(true);
+ });
+ it("reuses an explicitly transferred preview and invalidates it when plan inputs change",()=>{
+  const r=buildQuickPlan(bean,settings,p);
+  const {container}=render(<BrewIQPage draft={r.plan.analysis} initialPlan={r.plan} initialDevice={settings.device} initialTasteReference={{label:"참고 원두",notes:[],roast:"medium"}}/>);
+  expect(container.querySelector("[data-quick-ey]")?.textContent).toBe(r.prediction.eyPercent.toFixed(2)+"%");
+  fireEvent.change(screen.getByLabelText("원두량 (g)"),{target:{value:"30"}});
+  expect(container.querySelector("[data-quick-ey]")).toBeNull();
  });
 });
