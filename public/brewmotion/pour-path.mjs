@@ -167,15 +167,15 @@ export function buildServerLiquid(volumeMl,timeSec=0,activeDrip=false,concentrat
     y:liquidTopY,
     radius:SERVER_GEOMETRY.bottomRadius+(SERVER_GEOMETRY.topRadius-SERVER_GEOMETRY.bottomRadius)*levelT
   };
-  const bodyColor=lerpColor("#4a1c09","#8c3f1a",concentrationRatio,0.85);
-  const topColor=lerpColor("#68290f","#b55829",concentrationRatio,0.92);
-  const rimColor=lerpColor("#c27a3e","#f0aa65",concentrationRatio,0.82);
+  const bodyColor=lerpColor("#a15a28","#46200e",concentrationRatio,0.85);
+  const topColor=lerpColor("#b6753d","#653016",concentrationRatio,0.92);
+  const rimColor=lerpColor("#d29b61","#9d6738",concentrationRatio,0.82);
   const parts=[
     // The liquid wall follows the server's inner taper; the shallow-pool floor is never above its surface.
     makeFrustumY(level.y,liquidBottomY,level.radius*0.94,SERVER_GEOMETRY.bottomRadius*0.94,[...bodyColor.slice(0,3),0.96],64),
     makeDisk(liquidBottomY+0.001,SERVER_GEOMETRY.bottomRadius*0.94,[...bodyColor.slice(0,3),0.96],64),
     makeDisk(level.y,level.radius*0.94,[...topColor.slice(0,3),0.98],64),
-    makeTorus([0,level.y+0.003,0],level.radius*0.93,0.007,rimColor,64,6)
+    makeTorus([0,level.y+0.003,0],level.radius*0.93,0.0035,rimColor,64,6)
   ];
   if(activeDrip){
     const rippleRadius=0.03+((timeSec*0.18)%0.20);
