@@ -1,3 +1,4 @@
+import {runtimeOwnerVerification} from "./runtime-owner-verification.mjs";
 import {createCloudflareFirebaseAuth} from "../../timer-authority/src/cloudflare-worker-auth.mjs";
 import {createFirestoreRestTransactionClient} from "./firestore-rest-transaction-client.mjs";
 import {createUserAccountActorBindingAdapter} from "./user-account-actor-binding.mjs";
@@ -46,7 +47,7 @@ export function createActualResultWorker({validateDefinition,fetchImpl=globalThi
    const client=createFirestoreRestTransactionClient({projectId:PROJECT,apiRoot:ORIGIN+"/v1",getAccessToken:auth.getFirestoreAccessToken,maxAttempts:1,fetchImpl:async(url,init)=>{
     const u=new URL(url);need(u.origin===ORIGIN&&u.pathname.startsWith("/v1/projects/"+PROJECT+"/databases/"),"RESULT_TARGET_FORBIDDEN");return fetchImpl(url,{...init,redirect:"error"});
    }});
-   const binding=createUserAccountActorBindingAdapter({transactionClient:client,writeMode:"disabled",locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},mappers:{
+   const binding=createUserAccountActorBindingAdapter({...runtimeOwnerVerification(env),transactionClient:client,writeMode:"disabled",locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},mappers:{
     userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
     actorMasterFromDocument:d=>({actorId:d.fields?.actor_id?.stringValue,actorType:d.fields?.actor_type?.stringValue,status:d.fields?.status?.stringValue}),mapActorBindingUpdate:()=>{throw Error("RESULT_IDENTITY_WRITE_FORBIDDEN");}
    }});

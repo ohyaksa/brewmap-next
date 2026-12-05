@@ -1,3 +1,5 @@
+import {runtimeOwnerVerification} from "../src/runtime-owner-verification.mjs";
+import {deriveCandidateOwnerId} from "../src/identity-credential-policy-v2.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createCalculationServerCandidate,isCalculationServerCandidate} from "../src/calculation-server-candidate.mjs";
@@ -16,13 +18,16 @@ const documents=new Map([
  ["user_accounts/"+owner,account],["actors/"+actor,doc("actors/"+actor,{actor_id:str(actor),actor_type:str("person"),status:str("active")})],
  ["purchase_records/foreign",doc("purchase_records/foreign",{purchase_record_id:str("foreign"),purchaser_actor_id:str("someone_else")})]
 ]);
-function fixture(){
+function fixture({candidateId=null}={}){
  let current=uid;const requests=[],db=new Map(documents);
+ const ownerV2=candidateId===null?null:deriveCandidateOwnerId({loginId:candidateId,keyBytes:Buffer.alloc(32,17)});
+ const activeAccount=ownerV2===null?account:doc("user_accounts/"+ownerV2,{...account.fields,owner_user_id:str(ownerV2),canonical_user_id:str(candidateId)});
+ if(ownerV2!==null){db.delete("user_accounts/"+owner);db.set("user_accounts/"+ownerV2,activeAccount);db.set("identity_crosswalks/"+uid,doc("identity_crosswalks/"+uid,{...documents.get("identity_crosswalks/"+uid).fields,owner_user_id:str(ownerV2)}));}
  const config={projectId:PROJECT,enabled:true,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},getAccessToken:async()=>"fake-server-token",verifyCurrentUid:async()=>current,validateItem:()=>true,fetchImpl:async(url,init)=>{
   const u=new URL(url),body=JSON.parse(init.body??"{}");requests.push({url,body,redirect:init.redirect});assert.equal(u.origin,"https://firestore.googleapis.com");assert.equal(init.redirect,"error");assert.equal(init.headers.authorization,"Bearer fake-server-token");
   let result;if(u.pathname.endsWith(":beginTransaction"))result={transaction:"t"};
   else if(u.pathname.endsWith(":batchGet"))result=body.documents.map(n=>db.has(n.slice(prefix.length))?{found:db.get(n.slice(prefix.length))}:{missing:n});
-  else if(u.pathname.endsWith(":runQuery"))result=[{document:account}];
+  else if(u.pathname.endsWith(":runQuery"))result=[{document:activeAccount}];
   else if(u.pathname.endsWith(":commit")){for(const w of body.writes){assert.equal(db.has(w.update.name.slice(prefix.length)),false);db.set(w.update.name.slice(prefix.length),w.update);}result={writeResults:body.writes.map(()=>({}))};}
   else if(u.pathname.endsWith(":rollback"))result={};
   else throw Error("unexpected endpoint");
@@ -101,4 +106,15 @@ test("calculation worker rejects disabled, revoked, malformed and oversized requ
  assert.equal((await handler(req({...payload,request:{large:"x".repeat(40000)}}),env)).status,413);
  assert.equal(serviceCalls,0);
  const ok=await handler(req(payload),env);assert.equal(ok.status,200);assert.equal((await ok.json()).executionEligible,false);assert.equal(serviceCalls,1);
+});
+
+test("runtime owner verification keeps v1 default and connects reviewed V2 to existing calculation transaction",async()=>{
+ const env={FIREBASE_PROJECT_ID:PROJECT,BM_IDENTITY_V2_REVIEWED:"true",BM_OWNER_ID_HMAC_KEY:Buffer.alloc(32,17).toString("base64url")};
+ assert.deepEqual(runtimeOwnerVerification({}),{});
+ for(const changes of [{BM_OWNER_ID_HMAC_KEY:"invalid"},{FIREBASE_PROJECT_ID:"other"},{BM_IDENTITY_V2_REVIEWED:"yes"}])assert.throws(()=>runtimeOwnerVerification({...env,...changes}),/OWNER_VERIFICATION_NOT_CONFIGURED/);
+ for(const [name,options,success] of [["한글",runtimeOwnerVerification(env),true],["ab",runtimeOwnerVerification(env),true],["한글",{},false],["한글",runtimeOwnerVerification({...env,BM_OWNER_ID_HMAC_KEY:Buffer.alloc(32,18).toString("base64url")}),false]]){
+  const f=fixture({candidateId:name}),p=createCalculationServerCandidate({...f.config,...options});
+  const run=()=>p.port.runTransaction(async tx=>{const verified=await p.authenticatedIdentity.resolveInTransaction(tx,uid);assert.equal(verified.actorId,actor);assert.equal(await tx.get("brewiq_calculation_requests","v2test"),null);await tx.create("brewiq_calculation_requests","v2test",{request_id:"v2test",owner_actor_id:actor});return "ok";});
+  if(success){assert.equal(await run(),"ok");assert.equal(f.requests.filter(x=>x.url.endsWith(":commit")).length,1);}else{await assert.rejects(run());assert.equal(f.requests.some(x=>x.url.endsWith(":commit")),false);}
+ }
 });

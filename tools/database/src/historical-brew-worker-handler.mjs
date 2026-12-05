@@ -1,3 +1,4 @@
+import {runtimeOwnerVerification} from "./runtime-owner-verification.mjs";
 // Cloudflare Workers entry boundary for private historical records.
 // No production deployment or credential provisioning is performed here.
 import {createCloudflareFirebaseAuth} from "../../timer-authority/src/cloudflare-worker-auth.mjs";
@@ -57,7 +58,7 @@ export function createHistoricalWorkerHandler({validateDefinition,createAuth=cre
     if(!canCreate&&u.pathname.endsWith(":commit"))fail("IMPORT_DISABLED");
     return fetchImpl(url,{...init,redirect:"error"});
    }});
-   const core=createCore({projectId:PROJECT,client,verifyIdToken:async supplied=>{if(supplied!==token)fail("AUTH_MISMATCH");return {uid:verified.uid};},validateDefinition,now:()=>new Date(now()),allowCreate:canCreate});
+   const core=createCore({...runtimeOwnerVerification(env),projectId:PROJECT,client,verifyIdToken:async supplied=>{if(supplied!==token)fail("AUTH_MISMATCH");return {uid:verified.uid};},validateDefinition,now:()=>new Date(now()),allowCreate:canCreate});
    if(path==="/v1/history"){const records=await core.listRecords({idToken:token});return json(200,{status:"VERIFIED",records},cors);}
    let pkg;try{pkg=await limitedBody(request);}catch(error){return json(error.message==="BODY_TOO_LARGE"?413:400,{status:"UNAVAILABLE",error:"INVALID_PACKAGE"},cors);}
    const result=path.endsWith("/preview")?await core.previewPackage({idToken:token,pkg}):await core.importPackage({idToken:token,pkg});

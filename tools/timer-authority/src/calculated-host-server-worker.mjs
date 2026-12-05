@@ -1,3 +1,4 @@
+import {runtimeOwnerVerification} from "../../database/src/runtime-owner-verification.mjs";
 // Production candidate, disabled until deployment evidence is reviewed.
 // Reuses the existing HTTP contract, Host authority, Gate and Timer persistence.
 import {createCloudflareTimerWorkerHandler} from "./cloudflare-worker-handler.mjs";
@@ -23,9 +24,10 @@ export function createCalculatedHostServerWorker({validateDefinition,fetchImpl=g
   const url=new URL(request.url);
   if(url.search||!(url.pathname==="/v1/brew-sessions"||/^\/v1\/brew-sessions\/[^/]+\/(timer|cancel)$/.test(url.pathname)))return json(404,"NOT_FOUND",cors);
   if(env.FIREBASE_PROJECT_ID!==PROJECT||!flags.every(k=>env[k]==="true")||!env.FIRESTORE_SERVICE_ACCOUNT_EMAIL||!env.FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY||!env.FIREBASE_WEB_API_KEY||env.FIRESTORE_API_ROOT||env.FIRESTORE_DATABASE_ID&&env.FIRESTORE_DATABASE_ID!=="(default)")return json(503,"HOST_SERVER_DISABLED",cors);
+  let identityOptions;try{identityOptions=runtimeOwnerVerification(env);}catch{return json(503,"HOST_IDENTITY_UNVERIFIED",cors);}
   const resolver=createServerCalculatedHostResolver({projectId:PROJECT,enabled:true,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true,hostGateReviewed:true},validateItem,now});
   // Identity resolver uses only the transaction supplied by Host/Timer.
-  const binding=createUserAccountActorBindingAdapter({transactionClient:{runTransaction(){fail("HOST_SERVER_SEPARATE_TRANSACTION_FORBIDDEN");}},writeMode:"disabled",locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},mappers:{
+  const binding=createUserAccountActorBindingAdapter({...identityOptions,transactionClient:{runTransaction(){fail("HOST_SERVER_SEPARATE_TRANSACTION_FORBIDDEN");}},writeMode:"disabled",locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},mappers:{
    userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
    actorMasterFromDocument:d=>({actorId:d.fields?.actor_id?.stringValue,actorType:d.fields?.actor_type?.stringValue,status:d.fields?.status?.stringValue}),mapActorBindingUpdate:()=>fail("HOST_SERVER_IDENTITY_WRITE_FORBIDDEN")
   }});
