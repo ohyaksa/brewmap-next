@@ -62,6 +62,8 @@ jobs:
           node -e 'const v=require("./generated/runtime-validators.cjs"); for(const name of ["BrewSession","BrewIQCalculationRequest","BrewIQCalculationInputSnapshot","BrewIQCalculationRun","RecommendationSnapshot","PredictionSnapshot","ExtractionMeasurement","TastingEvaluation"])if(typeof v[name]!=="function"||v[name]({})!==false)process.exit(1)'
       - name: Bundle unified Runtime Worker (dry-run only, no deployment)
         run: npx --yes wrangler@4 deploy --dry-run --config wrangler.runtime.jsonc --outdir "${RUNNER_TEMP}/brewmap-runtime-worker"
+      - name: Bundle standalone bootstrap Worker (dry-run only, no deployment)
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.bootstrap.jsonc --outdir "${RUNNER_TEMP}/brewmap-bootstrap-worker"
       - name: Firestore and Auth Emulator tests
         env:
           BM_REQUIRE_ACTUAL_ENGINE: "1"
