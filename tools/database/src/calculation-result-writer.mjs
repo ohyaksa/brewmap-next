@@ -31,7 +31,7 @@ function makeMetrics(result,input){
   need(bypass===null?e.beverageFinalG===null&&e.tdsFinalPercent===null:near(e.beverageFinalG,e.beverageBeforeBypassG+bypass)&&near(e.tdsFinalPercent,100*e.solidsG/e.beverageFinalG),"CALC_RESULT_BYPASS_MISMATCH");
  }else need(t===null&&trend===null,"CALC_RESULT_TEMPORAL_WITHOUT_ENDPOINT");
  if(t!==null){
-  need(e!==null&&t.modelId===TEMPORAL&&t.executionEligible===false&&t.method==="POUR_OVER"&&Array.isArray(t.points)&&t.points.length>=2&&t.points.length<=500&&Array.isArray(trend)&&trend.length===t.points.length&&near(t.durationS,input.normalized_input.parameters.target_total_time.effective.value),"CALC_RESULT_TEMPORAL_INVALID");
+  need(e!==null&&[TEMPORAL,"BM-TEMPORAL-SCENARIO-0.3.0"].includes(t.modelId)&&t.executionEligible===false&&t.method==="POUR_OVER"&&Array.isArray(t.points)&&t.points.length>=2&&t.points.length<=500&&Array.isArray(trend)&&trend.length===t.points.length&&near(t.durationS,input.normalized_input.parameters.target_total_time.effective.value),"CALC_RESULT_TEMPORAL_INVALID");
   need(t.points[0].seconds===0&&t.points[0].cupMassG===0&&near(t.points.at(-1).seconds,t.durationS)&&near(t.points.at(-1).cupMassG,e.beverageBeforeBypassG)&&near(t.points.at(-1).targetWaterG,water),"CALC_RESULT_TEMPORAL_ENDPOINT");
   const taste=v=>v===null||v&&["acidity","sweetness","bitterness"].every(k=>finite(v[k])&&v[k]>=0&&v[k]<=100);
   for(let j=0;j<t.points.length;j++){
