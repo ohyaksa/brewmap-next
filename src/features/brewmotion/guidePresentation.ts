@@ -8,7 +8,7 @@ export function guidePresentation(preview:MotionPreview,current:Projection,secon
  const remaining=Math.max(0,current.phase==="POUR"&&stage?stage.pourEndS-seconds:current.phase==="WAIT"&&stage?stage.endS-seconds:preview.review.durationS-seconds);
  const target=current.projection.targetWaterG??0,total=preview.review.contactWaterG;
  const phaseLabel=current.phase==="POUR"?current.stage+"단계 물 붓기":current.phase==="WAIT"?current.stage+"단계 대기":current.phase==="COMPLETE"?"안내 완료":"마지막 배출 대기";
- const nextLabel=current.phase==="POUR"&&stage&&stage.waitS>0?"다음: "+stage.waitS+"초 대기":next?"다음: "+next.sequence+"단계 "+next.addedG+"g 붓기":current.phase==="COMPLETE"?"직접 추출 여부를 확인해 주세요.":preview.review.durationS>(stage?.endS??seconds)?"다음: 마지막 배출 대기":"다음: 안내 완료";
+ const nextLabel=current.phase==="POUR"&&stage&&stage.waitS>0?"다음: "+stage.waitS+"초 대기":next?"다음: "+next.sequence+"단계 "+next.addedG+"g 붓기":current.phase==="COMPLETE"?"직접 추출 여부를 확인해 주세요.":current.phase==="UNALLOCATED"?"다음: 안내 완료":preview.review.durationS>(stage?.endS??seconds)?"다음: 마지막 배출 대기":"다음: 안내 완료";
  const cue=current.phase==="POUR"&&stage?phaseLabel+". "+stage.addedG+"그램, "+stage.pourS+"초 동안 부으세요.":current.phase==="WAIT"&&stage?stage.waitS+"초 대기하세요.":current.phase==="COMPLETE"?"추출 안내가 끝났습니다.":"추가 물 붓기 없이 배출을 기다리세요.";
  return {stage,phaseLabel,nextLabel,remaining,target,endTarget:stage?.cumulativeG??total,total,progress:Math.max(0,Math.min(100,100*seconds/preview.review.durationS)),waterProgress:Math.max(0,Math.min(100,100*target/total)),cue,cueKey:current.phase+":"+(current.stage??0)};
 }
