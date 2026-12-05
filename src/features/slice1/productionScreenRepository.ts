@@ -1,0 +1,65 @@
+import type {User} from "firebase/auth";
+import type {BeanMasterView,PurchaseRecordView,CoffeeLotView,RecipeView,RecipeVersionView,Slice1ScreenRepository} from "./slice1Types";
+import {firebaseAuth} from "../../firebase";
+import {validateRecipeInput,type RecipeInput} from "../recipes/recipeValidation";
+const ENDPOINT="https://brewmap-runtime.ohchanwuk.workers.dev";
+export const productionScreenEnabled=()=>import.meta.env.VITE_BREWMAP_RUNTIME_UI_ENABLED==="true"&&import.meta.env.VITE_BREWMAP_RUNTIME_API_URL===ENDPOINT&&import.meta.env.VITE_BREWMAP_LIBRARY_SCREEN_ENABLED==="true";
+const id=(v:unknown):v is string=>typeof v==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(v);
+const requireValue=(v:unknown)=>{if(!v)throw Error("운영 저장소 응답을 검증할 수 없습니다.");};
+const plain=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
+const text=(v:unknown)=>typeof v==="string"?v:typeof v==="number"&&Number.isFinite(v)?String(v):"";
+const val=(v:unknown)=>plain(v)?text(v.value):"";
+const names=["name","brewMethod","doseG","contactWaterG","bypassWaterG","waterTempC","brewTimeSeconds","grinderSetting","grinderScale","equipmentNote"];
+const purchaseStrings=["beanId","date","unit","seller","product","amount","currency","roastDate","bestBefore","memo"];
+function purchase(v:unknown):PurchaseRecordView{
+ if(!plain(v)||!id(v.id)||!purchaseStrings.every(k=>typeof v[k]==="string")||!id(v.beanId)||!(v.coffeeLotId===null||id(v.coffeeLotId))||typeof v.quantity!=="number"||!Number.isFinite(v.quantity)||v.quantity<=0||!["g","kg"].includes(String(v.unit)))throw Error("구매 원본 양식 확인 실패");
+ return Object.fromEntries([["id",v.id],["quantity",v.quantity],["coffeeLotId",v.coffeeLotId],...purchaseStrings.map(k=>[k,v[k]])]) as PurchaseRecordView;
+}
+function version(v:unknown):RecipeVersionView{
+ if(!plain(v)||!id(v.id)||!names.every(k=>typeof v[k]==="string")||typeof v.versionNo!=="number"||!Number.isSafeInteger(v.versionNo)||v.versionNo<1||typeof v.publishedAt!=="string"||!Number.isFinite(Date.parse(v.publishedAt)))throw Error("레시피 원본 양식 확인 실패");
+ const r=Object.fromEntries([["id",v.id],["versionNo",v.versionNo],["publishedAt",v.publishedAt],...names.map(k=>[k,v[k]])]) as RecipeVersionView;
+ requireValue(!validateRecipeInput(r));return r;
+}
+function recipe(v:unknown):RecipeView{
+ if(!plain(v)||!id(v.id)||typeof v.name!=="string"||!Array.isArray(v.versions)||v.versions.length===0||v.versions.length>100)throw Error("레시피 버전 확인 실패");
+ const versions=v.versions.map(version);requireValue(versions.every((x,i)=>x.versionNo===i+1&&x.name===v.name));return {id:v.id,name:v.name,versions};
+}
+function bean(r:Record<string,unknown>):BeanMasterView{
+ if(!id(r.id)||typeof r.label!=="string")throw Error("원두 기록 확인 실패");
+ return {id:r.id,name:r.label,country:val(r.country),region:val(r.region),farm:val(r.farm),producer:val(r.producer),varieties:Array.isArray(r.varieties)?r.varieties.map(val).filter(Boolean).join(", "):"",process:Array.isArray(r.process)?r.process.map(val).filter(Boolean).join(", "):"",altitude:val(r.altitude)};
+}
+export function createProductionScreenRepository(user:User,{fetchImpl=globalThis.fetch,currentUid=()=>firebaseAuth?.currentUser?.uid??null}: {fetchImpl?:typeof fetch;currentUid?:()=>string|null}={}):Slice1ScreenRepository {
+ const check=()=>{if(currentUid()!==user.uid)throw Error("로그인 계정이 변경되었습니다.");};
+ async function request(path:string,body?:unknown){
+  check();const token=await user.getIdToken();check();
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),20000);
+  try{
+   const response=await fetchImpl(ENDPOINT+path,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+token,...(body===undefined?{}:{"Content-Type":"application/json"})},...(body===undefined?{}:{body:JSON.stringify(body)}),credentials:"omit",cache:"no-store",redirect:"error",signal:abort.signal});
+   const r=await response.json();check();
+   if(!response.ok||r.status!=="VERIFIED")throw Error(response.status===409?"기존 저장 요청과 내용이 다릅니다. 원래 입력으로 다시 확인하세요.":"운영 저장소 연결 또는 권한을 확인하세요. 저장 요청은 복구 목록에 유지됩니다.");
+   return r;
+  }finally{clearTimeout(timer);}
+ }
+ async function list(kind:string){
+  const records:Record<string,unknown>[]=[];const seen=new Set<string>(),cursors=new Set<string>();let cursor:string|null=null;
+  for(let page=0;page<100;page++){
+   const q=new URLSearchParams({kind});if(cursor)q.set("cursor",cursor);
+   const r=await request("/v1/library?"+q);
+   if(!Array.isArray(r.records)||r.records.length>20||!(r.nextCursor===null||id(r.nextCursor)))throw Error("운영 목록 형식 오류");
+   for(const v of r.records){if(!plain(v)||!id(v.id)||seen.has(v.id))throw Error("운영 목록 중복 또는 형식 오류");seen.add(v.id);records.push(v);}
+   if(r.nextCursor===null)return records;
+   if(cursors.has(r.nextCursor))throw Error("운영 목록 페이지 반복");cursors.add(r.nextCursor);cursor=r.nextCursor;
+  }
+  throw Error("운영 목록 한도 초과 · 부분 목록을 사용하지 않습니다.");
+ }
+ return {
+  listBeans:async()=> (await list("beans")).map(bean),
+  createBean:async(input,operationId)=>{const r=await request("/v1/library/beans",{operationId,input});if(!id(r.id))throw Error("원두 등록 응답 오류");return {...input,id:r.id,name:input.name.trim()};},
+  listLots:async(beanId):Promise<CoffeeLotView[]>=> (await list("lots")).filter(r=>r.beanId===beanId).map(r=>({id:String(r.id),beanId,code:text(r.code),harvestYear:val(r.harvestYear),cropSeason:"",variety:"",process:val(r.process)})),
+  listPurchases:async(beanId)=> (await list("purchases")).filter(r=>r.beanId===beanId&&r.form!==null).map(r=>purchase(r.form)),
+  createPurchase:async(input,operationId)=>{const r=await request("/v1/library/purchases",{operationId,input:{...input,coffeeLotId:input.coffeeLotId??null}});const saved=purchase(r.form);requireValue(saved.id===r.id&&saved.beanId===input.beanId);return saved;},
+  listRecipes:async()=> (await list("recipes")).filter(r=>r.form!==null).map(r=>recipe(r.form)),
+  createRecipe:async(input,operationId,publishedAt)=>{const r=await request("/v1/library/recipes",{operationId,input,publishedAt,parentId:null});const v=version(r.form);if(!id(r.id)||v.versionNo!==1)throw Error("레시피 등록 응답 오류");return {id:r.id,name:v.name,versions:[v]};},
+  appendRecipeVersion:async(parentId,input,operationId,publishedAt)=>{const r=await request("/v1/library/recipes",{operationId,input,publishedAt,parentId});requireValue(r.id===parentId);return version(r.form);}
+ };
+}
