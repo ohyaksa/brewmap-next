@@ -27,10 +27,10 @@ function decode(v){
 function decodeFields(f){if(!f||typeof f!=="object"||Array.isArray(f))fail("HISTORICAL_FIELDS_INVALID");return Object.fromEntries(Object.entries(f).map(([k,v])=>[k,decode(v)]));}
 const query=(collectionId,fieldPath,value)=>({collectionId,structuredQuery:{from:[{collectionId}],where:{fieldFilter:{field:{fieldPath},op:"EQUAL",value:{stringValue:value}}}}});
 // Internal server-only persistence. Target/credentials are fixed by the caller's reviewed wrapper.
-export function createHistoricalFirestoreRestCore({projectId,databaseId="(default)",client,verifyIdToken,validateDefinition,now=()=>new Date(),allowCreate=false}={}){
+export function createHistoricalFirestoreRestCore({projectId,databaseId="(default)",client,verifyIdToken,validateDefinition,now=()=>new Date(),allowCreate=false,verifyCandidateV2Identity}={}){
  if(typeof client?.runTransaction!=="function"||typeof verifyIdToken!=="function"||typeof validateDefinition!=="function"||typeof now!=="function")fail("HISTORICAL_SERVER_DEPENDENCY_REQUIRED");
  const prefix="projects/"+projectId+"/databases/"+databaseId+"/documents/";
- const binding=createUserAccountActorBindingAdapter({transactionClient:client,locators:{userAccountsByActorIdQuery:({actorId})=>query("user_accounts","actor_id",actorId)},mappers:{
+ const binding=createUserAccountActorBindingAdapter({transactionClient:client,verifyCandidateV2Identity,locators:{userAccountsByActorIdQuery:({actorId})=>query("user_accounts","actor_id",actorId)},mappers:{
   userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
   actorMasterFromDocument:d=>({actorId:d.fields?.actor_id?.stringValue,actorType:d.fields?.actor_type?.stringValue,status:d.fields?.status?.stringValue}),
   mapActorBindingUpdate:()=>fail("HISTORICAL_IDENTITY_WRITE_FORBIDDEN")
