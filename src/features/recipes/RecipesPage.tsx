@@ -257,11 +257,11 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
    if(intent.parentId){
     const version:RecipeVersionView=await repository.appendRecipeVersion(intent.parentId,intent.input,intent.operationId,intent.publishedAt);
     setRecipes((current)=>current.map((recipe)=>recipe.id===intent.parentId
-      ?{...recipe,versions:[...recipe.versions,version]}
+      ?{...recipe,versions:recipe.versions.some(v=>v.id===version.id)?recipe.versions:[...recipe.versions,version]}
       :recipe));
    }else{
     const recipe=await repository.createRecipe(intent.input,intent.operationId,intent.publishedAt);
-    setRecipes((current)=>[...current,recipe]);setSelectedId(recipe.id);
+    setRecipes((current)=>current.some(r=>r.id===recipe.id)?current:[...current,recipe]);setSelectedId(recipe.id);
    }
    await pendingStore.remove(intent.operationId,intent.requestFingerprint);
    setPendingRecords((current)=>current.filter((row)=>row.operationId!==intent.operationId));
