@@ -1,4 +1,5 @@
 import {useId} from "react";
+import type {TasteReference} from "../brewiq/basicTastePreview";
 import type {estimatePourReview} from "../brewiq/pourResearchEstimate";
 import type {TemporalReview} from "../brewiq/temporalResearchReview";
 import TemporalResearchGraphs from "../brewiq/TemporalResearchGraphs";
@@ -15,7 +16,7 @@ export function goldenCupCoordinates(ey:number,tds:number|null){
  return {xmin,xmax,ymin,ymax,x,y,point:{x:x(ey),y:y(tds)},band:{x:x(18),y:y(1.35),width:x(22)-x(18),height:y(1.15)-y(1.35)}};
 }
 
-export default function QuickPredictionOverview({prediction:p,temporal}:{prediction:Prediction;temporal:TemporalReview|null}){
+export default function QuickPredictionOverview({prediction:p,temporal,reference}:{prediction:Prediction;temporal:TemporalReview|null;reference?:TasteReference}){
  const id=useId();
  const chart=goldenCupCoordinates(p.eyPercent,p.tdsFinalPercent);
  // Refuse a mismatched time series instead of displaying another plan's values.
@@ -47,8 +48,8 @@ export default function QuickPredictionOverview({prediction:p,temporal}:{predict
    </div>
    <p className="form-guidance">{p.modelId} · {p.bgcBasis}</p>
    {p.notes.map(n=><p className="form-guidance" key={n}>{n}</p>)}
-   {review?<TemporalResearchGraphs review={review}/>:<p>시간별 예상값 미확정</p>}
-   <p className="form-guidance">맛은 기존 상대 추세만 표시합니다. 원두별 최종 관능점수는 검증된 보정 모델이 마련되기 전에는 산출하지 않습니다.</p>
+   {review?<TemporalResearchGraphs key={reference?.label??"generic"} review={review} reference={reference}/>:<p>시간별 예상값 미확정</p>}
+   <p className="form-guidance">맛은 원두·배전도 참고 표현을 반영한 상대 추세만 표시합니다. 원두별 최종 관능점수는 검증된 보정 모델이 마련되기 전에는 산출하지 않습니다.</p>
   </details>
  </section>;
 }
