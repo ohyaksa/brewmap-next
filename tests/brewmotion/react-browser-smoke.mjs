@@ -80,8 +80,13 @@ async function signInForBrowserSmoke(page) {
   await page.getByLabel("이메일").fill("brewmap-smoke@example.test");
   await page.getByLabel("비밀번호").fill("test-password-123");
   await page.getByRole("button", { name: "이메일로 로그인" }).click();
-  await page.getByRole("button", { name: "BrewMotion" }).waitFor({ state: "visible" });
+  // The closed mobile drawer is deliberately inert and absent from the accessibility tree.
   await page.getByRole("heading", { name: "나의 커피 워크스페이스" }).waitFor({ state: "visible" });
+  if(await page.locator(".menu-toggle").isVisible()){
+    await page.locator(".menu-toggle").click();
+    await page.getByRole("button", { name: "BrewMotion", exact:true }).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "메뉴 닫기" }).click();
+  }else await page.getByRole("button", { name: "BrewMotion", exact:true }).waitFor({ state: "visible" });
   await page.waitForFunction(() => document.querySelector(".account-email")?.textContent?.trim() === "brewmap-smoke@example.test");
 }
 
