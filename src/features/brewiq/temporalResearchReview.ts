@@ -41,7 +41,7 @@ export function pourTemporalReview(plan:PlanReview,estimate:NonNullable<ReturnTy
   }
   points.push(point(t,mass,prev,taste,Math.min(a.contactWaterG,waterAt(t))));
  }
- return Object.freeze({modelId:TEMPORAL_MODEL_ID,method:"POUR_OVER",durationS:duration,contactWaterG:a.contactWaterG,endpoint:Object.freeze({modelId:estimate.modelId,eyPercent:estimate.eyPercent,tdsFinalPercent:estimate.tdsFinalPercent,tdsBeforeBypassPercent:estimate.tdsBeforeBypassPercent,beverageFinalG:estimate.beverageFinalG}),points:Object.freeze(points),tasteBasis:"구간 배출액의 상대 맛 경향 (0~100, 관능 점수 아님)",notes:Object.freeze(["수량: 계획 누적 주입 − BGC 순 질량 차이, 초기 충전 및 최대 5초 지연을 가정한 단순 시나리오. 실제 배수·막힘·D5/D15는 예측하지 않습니다.","맛: 배출 구간 기준, 초기 산미·쓴맛 강도 감소와 단맛 인상 변화 가설. 0~100 계수는 예시 가정이며 논문의 실측 계수가 아닙니다.","배출 없는 구간은 예측 추세를 보간하고 양 끝은 가장 가까운 모델값을 유지합니다. 구간 배출액 자체의 맛은 미산출입니다. 바이패스는 추출액 그래프에서 제외. 시간 미배정 구간은 추가 주입을 가정하지 않습니다."]),executionEligible:false});
+ return Object.freeze({modelId:TEMPORAL_MODEL_ID,method:"POUR_OVER",durationS:duration,contactWaterG:a.contactWaterG,endpoint:Object.freeze({modelId:estimate.modelId,eyPercent:estimate.eyPercent,tdsFinalPercent:estimate.tdsFinalPercent,tdsBeforeBypassPercent:estimate.tdsBeforeBypassPercent,beverageFinalG:estimate.beverageFinalG}),points:Object.freeze(points),tasteBasis:"구간 배출액의 상대 맛 경향 (0~100, 관능 점수 아님)",notes:Object.freeze(["수량: 계획 누적 주입 − BGC 순 질량 차이, 초기 충전 및 최대 5초 지연을 가정한 단순 시나리오. 실제 배수·막힘·D5/D15는 예측하지 않습니다.","맛: 배출 구간 기준, 초기 산미·쓴맛 강도 감소와 단맛 인상 변화 가설. 0~100 계수는 예시 가정이며 논문의 실측 계수가 아닙니다.","첫 모델값 이전은 미산출, 중간 빈 구간은 보간하며 마지막 이후는 표시용 추세를 유지합니다. 구간 배출액 자체의 맛은 미산출입니다. 바이패스는 추출액 그래프에서 제외. 시간 미배정 구간은 추가 주입을 가정하지 않습니다."]),executionEligible:false});
 }
 export function cleverTemporalReview(result:ReturnType<typeof predictCleverScenario>):TemporalReview{
  const {input:x,central:c}=result,duration=x.immersionS+x.drawdownS;
@@ -82,7 +82,7 @@ export function projectTasteTrend(review:TemporalReview,elapsedS:number){
  if(samples.length===0)return null;
  const first=samples[0],last=samples.at(-1)!;
  const j=samples.findIndex(p=>p.seconds>=elapsedS);
- if(elapsedS<first.seconds)return Object.freeze({taste:first.taste!,basis:"EDGE_HOLD" as const});
+ if(elapsedS<first.seconds||elapsedS===0)return null;
  if(elapsedS>last.seconds)return Object.freeze({taste:last.taste!,basis:"EDGE_HOLD" as const});
  const hi=samples[j];
  if(hi.seconds===elapsedS)return Object.freeze({taste:hi.taste!,basis:"MODEL_SAMPLE" as const});
