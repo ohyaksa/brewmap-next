@@ -8,7 +8,7 @@ import {validateNewRecordRc3} from "./bm-sdb-rc3-business-validator.mjs";
 const R="brewiq_calculation_requests",I="brewiq_calculation_input_snapshots",U="brewiq_calculation_runs",A="recommendation_snapshots",P="prediction_snapshots";
 export const RESULT_ENGINE_VERSION="BM-COMMON-RESEARCH-RUN-0.1.0";
 export const METRIC_VERSION="BM-UNCALIBRATED-METRICS-0.1.0";
-const REC="BRI-0.1.0-review",PRED="BM-POUR-RESEARCH-0.1.0",TEMPORAL="BM-TEMPORAL-SCENARIO-0.3.0";
+const REC="BRI-0.1.0-review",PRED="BM-POUR-RESEARCH-0.1.0",TEMPORAL="BM-TEMPORAL-SCENARIO-0.4.0";
 const need=(v,c)=>{if(!v)throw Error(c);};
 const id=v=>typeof v==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(v);
 const finite=v=>typeof v==="number"&&Number.isFinite(v);
