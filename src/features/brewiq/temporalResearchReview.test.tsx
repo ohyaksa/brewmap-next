@@ -39,18 +39,19 @@ describe("temporal research graphs",()=>{
  it("joins missing taste intervals continuously without relabeling the raw interval taste",()=>{
   const plan=build(),est=estimatePourReview(plan,"bluebottle")!,r=pourTemporalReview(plan,est)!;
   const raw=r.points.filter(p=>p.taste!==null),first=raw[0],last=raw.at(-1)!;
-  expect(projectTasteTrend(r,0)?.basis).toBe("EDGE_HOLD");
-  expect(projectTasteTrend(r,0)?.taste).toEqual(first.taste);
+  expect(projectTasteTrend(r,0)).toBeNull();
+  expect(projectTasteTrend(r,first.seconds/2)).toBeNull();
+  expect(projectTasteTrend(r,first.seconds)?.taste).toEqual(first.taste);
   expect(projectTasteTrend(r,150)?.taste).toEqual(last.taste);
   const gap=r.points.find(p=>p.taste===null&&p.seconds>first.seconds&&p.seconds<last.seconds)!;
   expect(gap).toBeTruthy();expect(projectResearchAtTime(r,gap.seconds)?.taste).toBeNull();
   expect(projectTasteTrend(r,gap.seconds)?.basis).toBe("INTERPOLATED");
-  for(const p of r.points){const v=projectTasteTrend(r,p.seconds)!;expect(Object.values(v.taste).every(n=>Number.isFinite(n)&&n>=0&&n<=100)).toBe(true);}
+  for(const p of r.points){const v=projectTasteTrend(r,p.seconds);if(p.seconds<first.seconds){expect(v).toBeNull();continue;}expect(Object.values(v!.taste).every(n=>Number.isFinite(n)&&n>=0&&n<=100)).toBe(true);}
   expect(projectTasteTrend(r,-1)).toBeNull();expect(projectTasteTrend(r,151)).toBeNull();
   render(<TemporalResearchGraphs review={r}/>);
   const chart=screen.getByRole("img",{name:"시간별 산미 단맛 쓴맛 상대 경향 그래프"});
   expect(chart.querySelectorAll("polyline[data-taste-trend]")).toHaveLength(3);
-  for(const line of chart.querySelectorAll("polyline[data-taste-trend]"))expect(line.getAttribute("points")!.split(" ")).toHaveLength(r.points.length);
+  for(const line of chart.querySelectorAll("polyline[data-taste-trend]"))expect(line.getAttribute("points")!.split(" ")).toHaveLength(r.points.filter(p=>p.seconds>=first.seconds).length);
  });
  it("renders both charts and updates time selector without claiming actual evaluation",()=>{
   const review=cleverTemporalReview(predictCleverScenario(clever));
@@ -58,6 +59,6 @@ describe("temporal research graphs",()=>{
   expect(screen.getByRole("img",{name:"시간별 예상 누적 추출액 그래프"})).toBeTruthy();
   expect(screen.getByRole("img",{name:"시간별 산미 단맛 쓴맛 상대 경향 그래프"})).toBeTruthy();
   fireEvent.change(screen.getByRole("slider"),{target:{value:"0"}});
-  expect(screen.getByText("누적 예상 추출액")).toBeTruthy();expect(screen.getByText("저울 미연결")).toBeTruthy();expect(screen.getByText("최종 예상 EY")).toBeTruthy();expect(screen.getByText(/실제 평가점수 아님/)).toBeTruthy();
+  expect(projectTasteTrend(review,0)).toBeNull();expect(screen.getAllByText("미산출").length).toBeGreaterThanOrEqual(3);expect(screen.getByText("누적 예상 추출액")).toBeTruthy();expect(screen.getByText("저울 미연결")).toBeTruthy();expect(screen.getByText("최종 예상 EY")).toBeTruthy();expect(screen.getByText(/실제 평가점수 아님/)).toBeTruthy();
  });
 });
