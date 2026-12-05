@@ -9,6 +9,8 @@ export interface Slice1ScreenRepository {
  createBean(input:Omit<BeanMasterView,"id">,operationId:string,createdAt:string):Promise<BeanMasterView>;
  listLots(beanId:string):Promise<CoffeeLotView[]>;
  listPurchases(beanId:string):Promise<PurchaseRecordView[]>;
+ /** Optional authenticated owner-wide read to avoid repeating paginated purchase queries for every bean. */
+ listAllPurchases?():Promise<PurchaseRecordView[]>;
  createPurchase(input:Omit<PurchaseRecordView,"id">,operationId:string,createdAt:string):Promise<PurchaseRecordView>;
  listRecipes():Promise<RecipeView[]>;
  createRecipe(input:RecipeInput,operationId:string,publishedAt:string):Promise<RecipeView>;
