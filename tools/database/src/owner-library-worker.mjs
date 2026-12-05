@@ -1,0 +1,160 @@
+// Production library adapter. The trusted Firebase UID and existing Actor
+// resolver are mandatory. No alternate collection or owner from the browser.
+import {createCloudflareFirebaseAuth} from "../../timer-authority/src/cloudflare-worker-auth.mjs";
+import {createFirestoreRestTransactionClient} from "./firestore-rest-transaction-client.mjs";
+import {createUserAccountActorBindingAdapter} from "./user-account-actor-binding.mjs";
+import {runtimeOwnerVerification} from "./runtime-owner-verification.mjs";
+import {validateNewRecordRc3} from "./bm-sdb-rc3-business-validator.mjs";
+import {canonicalJson} from "../../brewiq/recipe-value.js";
+import {createHash} from "node:crypto";
+const PROJECT="brewmap-next",ROOT="projects/"+PROJECT+"/databases/(default)/documents/",ORIGIN="https://ohyaksa.github.io";
+const FLAGS=["BM_LIBRARY_ENABLED","BM_LIBRARY_ROOT_MAPPING_REVIEWED","BM_LIBRARY_IAM_REVIEWED","BM_LIBRARY_RECOVERY_REVIEWED"];
+const kinds={beans:["bean_masters","bean_id","BeanMaster","owner_actor_id"],purchases:["purchase_records","purchase_record_id","PurchaseRecord","purchaser_actor_id"],recipes:["recipes","recipe_id","Recipe","owner_actor_id"],results:["brew_sessions","brew_session_id","BrewSession","owner_actor_id"]};
+const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
+const need=(x,c="LIBRARY_INVALID")=>{if(!x)throw Error(c);};
+const hash=x=>createHash("sha256").update(canonicalJson(x),"utf8").digest("hex");
+const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const json=(status,body,cors={})=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer",...cors}});
+function encode(v){
+ if(v===null)return {nullValue:null};
+ if(typeof v==="string")return {stringValue:v};
+ if(typeof v==="boolean")return {booleanValue:v};
+ if(typeof v==="number"&&Number.isFinite(v))return Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v};
+ if(Array.isArray(v))return {arrayValue:{values:v.map(encode)}};
+ if(v&&typeof v==="object"&&!Array.isArray(v))return {mapValue:{fields:fields(v,encode)}};
+ throw Error("LIBRARY_VALUE_INVALID");
+}
+function fields(f,fn){need(f&&typeof f==="object"&&!Array.isArray(f));return Object.fromEntries(Object.entries(f).map(([k,v])=>[k,fn(v)]));}
+function decode(v){
+ need(v&&typeof v==="object"&&Object.keys(v).length===1);
+ if(typeof v.stringValue==="string")return v.stringValue;
+ if(typeof v.timestampValue==="string"&&Number.isFinite(Date.parse(v.timestampValue)))return v.timestampValue;
+ if(typeof v.booleanValue==="boolean")return v.booleanValue;
+ if(Object.hasOwn(v,"nullValue")&&(v.nullValue===null||v.nullValue==="NULL_VALUE"))return null;
+ if(typeof v.integerValue==="string"&&/^-?\d+$/.test(v.integerValue)&&Number.isSafeInteger(Number(v.integerValue)))return Number(v.integerValue);
+ if(typeof v.doubleValue==="number"&&Number.isFinite(v.doubleValue))return v.doubleValue;
+ if(v.arrayValue&&Array.isArray(v.arrayValue.values??[]))return (v.arrayValue.values??[]).map(decode);
+ if(v.mapValue)return fields(v.mapValue.fields??{},decode);
+ throw Error("LIBRARY_VALUE_INVALID");
+}
+function document(d,col,key,keyField,definition,validate){
+ need(id(key)&&d?.name===ROOT+col+"/"+key);
+ const r=fields(d.fields,decode);need(r[keyField]===key&&validate(definition,r)===true);return r;
+}
+const proofOwner=(proof,uid)=>{
+ need(proof?.authUid===uid&&proof.lifecycleStatus==="ACTIVE"&&proof.identityMappingVerified===true&&proof.actorOwnershipVerified===true&&proof.actorStatusVerified===true&&proof.oneToOneVerified===true&&id(proof.ownerActorId),"LIBRARY_OWNER_UNVERIFIED");return proof.ownerActorId;
+};
+const scalar=x=>typeof x==="string"?x.slice(0,500):typeof x==="number"&&Number.isFinite(x)?x:null;
+const fv=v=>({source:{value:v,status:"user_entered",unit:null,raw_text:v,evidence_refs:[]},effective:{value:v,status:"user_override",unit:null,policy_id:null}});
+const observed=v=>({value:scalar(v?.effective?.value),status:v?.effective?.status??null,unit:v?.effective?.unit??null});
+const measured=v=>({value:typeof v?.value==="number"&&Number.isFinite(v.value)?v.value:null,status:v?.status??null,unit:v?.unit??null});
+const recordKeys=["name","country","region","farm","producer","varieties","process","altitude"];
+export function mapPrivateBean({owner,operationId,input,createdAt}){
+ need(id(owner)&&id(operationId)&&exact(input,recordKeys)&&recordKeys.every(k=>typeof input[k]==="string"&&input[k].length<=200)&&input.name.trim().length>0&&typeof createdAt==="string"&&Number.isFinite(Date.parse(createdAt)));
+ const raw=input;
+ // Preserve free-text altitude as a reported raw string, not an inferred number.
+ const origin=Object.fromEntries([["country","country"],["region","region"],["farm","farm"],["producer","producer"],["altitude","altitude_m"]].filter(([k])=>raw[k].trim()).map(([k,d])=>[d,fv(raw[k])]));
+ return {bean_id:"BM-BEAN-"+hash([owner,operationId]),canonical_name:raw.name.trim(),origin,variety:raw.varieties.trim()?[fv(raw.varieties)]:[],process:raw.process.trim()?[fv(raw.process)]:[],verification_status:"user_reported_unverified",source_evidence_refs:[],created_at:createdAt,status:"active",access_scope:"private",owner_actor_id:owner};
+}
+export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,now=()=>Date.now()}){
+ need(typeof client?.runTransaction==="function"&&typeof resolveOwner==="function"&&typeof validateDefinition==="function");
+ async function get(tx,col,key,keyField,def){need(id(key));const d=await tx.getDocument({documentPath:col+"/"+key});return d===null?null:document(d,col,key,keyField,def,validateDefinition);}
+ async function owner(tx){return proofOwner(await resolveOwner({tx,authUid:uid,requirePersonActor:true}),uid);}
+ async function list(kind,cursor=null){
+  need(Object.hasOwn(kinds,kind)&&(cursor===null||id(cursor)));const [col,keyField,def,ownerField]=kinds[kind];
+  return (await client.runTransaction(async tx=>{
+   const actor=await owner(tx);
+   const docs=await tx.runQuery({collectionId:col,structuredQuery:{from:[{collectionId:col}],where:{fieldFilter:{field:{fieldPath:ownerField},op:"EQUAL",value:{stringValue:actor}}},orderBy:[{field:{fieldPath:"__name__"},direction:"ASCENDING"}],limit:21,...(cursor?{startAt:{values:[{referenceValue:ROOT+col+"/"+cursor}],before:false}}:{})}});
+   need(Array.isArray(docs)&&docs.length<=21);
+   const records=[];let last=null;
+   for(const d of docs.slice(0,20)){
+    const key=d.name?.split("/").at(-1);const r=document(d,col,key,keyField,def,validateDefinition);need(r[ownerField]===actor,"LIBRARY_OWNER_MISMATCH");last=key;
+    if(kind==="beans"){need(r.access_scope==="private");records.push({id:key,label:r.canonical_name,country:observed(r.origin?.country),region:observed(r.origin?.region),farm:observed(r.origin?.farm),producer:observed(r.origin?.producer),altitude:observed(r.origin?.altitude_m),varieties:(r.variety??[]).map(observed),process:(r.process??[]).map(observed)});}
+    else if(kind==="purchases"){
+     // Do not return seller/product records across a private owner boundary.
+     const vendor=await get(tx,"vendors",r.vendor_id,"vendor_id","Vendor");
+     const product=r.vendor_product_id?await get(tx,"vendor_products",r.vendor_product_id,"vendor_product_id","VendorProduct"):null;
+     const scoped=v=>v&&((v.access_scope==="catalog"&&v.owner_actor_id===null)||(v.access_scope==="private"&&v.owner_actor_id===actor));
+     need(scoped(vendor)&&(!r.vendor_product_id||scoped(product)&&product.vendor_id===r.vendor_id&&product.bean_id===(r.bean_id??null)));
+     records.push({id:key,label:product?.product_name??vendor.vendor_name,beanId:r.bean_id??null,lotId:r.coffee_lot_id??null,date:r.purchase_date??null,seller:vendor.vendor_name,weight:observed(r.purchased_weight_g),price:observed(r.purchase_price),quantity:observed(r.quantity)});
+    }else if(kind==="recipes"){
+     need(r.access_scope==="private");
+     const v=await get(tx,"recipe_versions",r.current_version_id,"recipe_version_id","RecipeVersion");
+     need(v&&v.recipe_id===key&&v.is_immutable===true);
+     records.push({id:key,label:r.recipe_name,device:r.device_id,version:v.version,status:v.readiness_status??v.version_status,parameters:Object.fromEntries(["dose","water_total","bypass_water","water_temperature","target_total_time","grind","brew_ratio"].map(k=>[k,observed(v.parameters[k])]))});
+    }else{
+     if(r.session_status!=="committed")continue;
+     const measurementId="BM-MEAS-"+hash({owner:actor,sessionId:key}),evaluationId="BM-EVAL-"+hash({owner:actor,sessionId:key});
+     const m=await get(tx,"extraction_measurements",measurementId,"measurement_id","ExtractionMeasurement");
+     if(!m)continue;
+     need(m.brew_session_id===key);
+     const evalRef=m.measurement_protocol?.evaluation_id;
+     need(evalRef===null||evalRef===undefined||evalRef===evaluationId);
+     const e=evalRef?await get(tx,"tasting_evaluations",evaluationId,"evaluation_id","TastingEvaluation"):null;
+     need(!evalRef||e&&e.brew_session_id===key&&e.evaluator_id===actor);
+     records.push({id:key,label:r.bean_id??(r.brew_type==="blend"?"블렌딩":"원두 미확인"),device:r.device_id,date:m.created_at,metrics:Object.fromEntries(["dose","water_total","bypass_water","beverage_mass","tds","ey"].map(k=>[k,measured(m.measurements[k])])),scores:Object.fromEntries(["acidity","sweetness","bitterness","body","balance","overall_rating"].map(k=>[k,scalar(e?.fields?.[k]?.value)]))});
+    }
+   }
+   return {records,nextCursor:docs.length>20?last:null};
+  })).result;
+ }
+ async function createBean({operationId,input}){
+  need(id(operationId));
+  return (await client.runTransaction(async tx=>{
+   const actor=await owner(tx),candidate=mapPrivateBean({owner:actor,operationId,input,createdAt:new Date(now()).toISOString()});
+   const old=await get(tx,"bean_masters",candidate.bean_id,"bean_id","BeanMaster");
+   if(old){
+    need(old.owner_actor_id===actor&&old.access_scope==="private"&&canonicalJson(old)===canonicalJson({...candidate,created_at:old.created_at}),"LIBRARY_CONFLICT");
+    return {id:old.bean_id,replayed:true};
+   }
+   need(validateDefinition("BeanMaster",candidate)&&validateNewRecordRc3("bean_masters",candidate,{ownerActorId:actor}).length===0);
+   tx.stageWrite({update:{name:ROOT+"bean_masters/"+candidate.bean_id,fields:fields(candidate,encode)},currentDocument:{exists:false}});
+   return {id:candidate.bean_id,replayed:false};
+  })).result;
+ }
+ return Object.freeze({list,createBean});
+}
+async function readBody(req){
+ need((req.headers.get("content-type")??"").split(";")[0].trim().toLowerCase()==="application/json"&&req.body);
+ const reader=req.body.getReader(),chunks=[];let size=0;
+ try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>8192){await reader.cancel();throw Error("LIBRARY_SIZE");}chunks.push(value);}}finally{reader.releaseLock();}
+ const b=new Uint8Array(size);let at=0;for(const c of chunks){b.set(c,at);at+=c.byteLength;}return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(b));
+}
+export function createOwnerLibraryWorker({validateDefinition,fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,createClient=createFirestoreRestTransactionClient,createLibrary=createOwnerLibrary,now=()=>Date.now()}={}){
+ return async(request,env={})=>{
+  const url=new URL(request.url),create=url.pathname==="/v1/library/beans";
+  if(!create&&url.pathname!=="/v1/library")return json(404,{status:"UNVERIFIED"});
+  if(request.headers.get("origin")!==ORIGIN||env.BREWMAP_ALLOWED_ORIGIN!==ORIGIN)return json(403,{status:"UNVERIFIED"});
+  const cors={"access-control-allow-origin":ORIGIN,"access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"Authorization, Content-Type","vary":"Origin"};
+  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
+  if(request.method!==(create?"POST":"GET"))return json(405,{status:"UNVERIFIED"},cors);
+  if(env.FIREBASE_PROJECT_ID!==PROJECT||!FLAGS.every(k=>env[k]==="true")||!env.FIRESTORE_SERVICE_ACCOUNT_EMAIL||!env.FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY||!env.FIREBASE_WEB_API_KEY||create&&env.BM_LIBRARY_BEAN_WRITE_ENABLED!=="true")return json(503,{status:"DISABLED"},cors);
+  const token=/^Bearer ([A-Za-z0-9._-]{1,16384})$/.exec(request.headers.get("authorization")??"")?.[1];
+  if(!token)return json(401,{status:"UNVERIFIED"},cors);
+  let auth,uid;
+  try{
+   auth=createAuth({projectId:PROJECT,serviceAccountEmail:env.FIRESTORE_SERVICE_ACCOUNT_EMAIL,serviceAccountPrivateKey:env.FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY,fetchImpl,now});
+   const verified=await auth.verifyFirebaseIdToken(token);
+   const reply=await fetchImpl("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(env.FIREBASE_WEB_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken:token}),redirect:"error"});
+   need(reply.ok);const data=await reply.json(),u=data?.users?.length===1?data.users[0]:null;
+   need(u&&u.localId===verified.uid&&u.disabled!==true&&typeof u.validSince==="string"&&/^\d+$/.test(u.validSince)&&Number.isSafeInteger(Number(u.validSince))&&Number.isSafeInteger(verified.claims?.auth_time)&&verified.claims.auth_time>=Number(u.validSince));uid=verified.uid;
+  }catch{return json(401,{status:"UNVERIFIED"},cors);}
+  let body,kind,cursor;
+  try{
+   if(create){need(!url.search);body=await readBody(request);need(exact(body,["operationId","input"]));mapPrivateBean({owner:"validation",operationId:body.operationId,input:body.input,createdAt:new Date(now()).toISOString()});}
+   else{kind=url.searchParams.get("kind");cursor=url.searchParams.get("cursor");need(Object.hasOwn(kinds,kind??"")&&(cursor===null||id(cursor))&&[...url.searchParams.keys()].every(k=>["kind","cursor"].includes(k))&&url.searchParams.getAll("kind").length===1&&url.searchParams.getAll("cursor").length<=1);}
+  }catch{return json(400,{status:"UNVERIFIED",error:"INVALID_REQUEST"},cors);}
+  try{
+   const client=createClient({projectId:PROJECT,maxAttempts:1,getAccessToken:auth.getFirestoreAccessToken,fetchImpl:(u,init)=>{
+    const x=new URL(u);need(x.origin==="https://firestore.googleapis.com"&&x.pathname.startsWith("/v1/"+ROOT.slice(0,-1))&&(create?/:(beginTransaction|batchGet|runQuery|rollback|commit)$/:/:(beginTransaction|batchGet|runQuery|rollback)$/).test(x.pathname));
+    return fetchImpl(u,{...init,redirect:"error"});
+   }});
+   const binding=createUserAccountActorBindingAdapter({...runtimeOwnerVerification(env),transactionClient:client,writeMode:"disabled",locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},mappers:{
+    userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
+    actorMasterFromDocument:d=>({actorId:d.fields?.actor_id?.stringValue,actorType:d.fields?.actor_type?.stringValue,status:d.fields?.status?.stringValue}),mapActorBindingUpdate:()=>{throw Error("LIBRARY_IDENTITY_WRITE_FORBIDDEN");}
+   }});
+   const lib=createLibrary({client,uid,resolveOwner:args=>binding.resolveOwnerActorInTransaction(args),validateDefinition,now});
+   return json(200,{status:"VERIFIED",...(create?await lib.createBean(body):await lib.list(kind,cursor))},cors);
+  }catch(e){return json(e?.message==="LIBRARY_CONFLICT"?409:503,{status:"UNVERIFIED"},cors);}
+ };
+}
