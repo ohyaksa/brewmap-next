@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {emptyActualInput,reviewActualInput,type ActualInput} from "../brewmotion/actualResultDraft";
+import {emptyActualInput,reviewActualInput} from "../brewmotion/actualResultDraft";
 import type {CalibrationPlan,LocalObservation} from "./localCalibration";
 export default function LocalMeasurementForm({plan,id,onSave}:{plan:CalibrationPlan;id:string;onSave:(r:LocalObservation)=>void}){
  const [input,setInput]=useState(emptyActualInput),[confirmed,setConfirmed]=useState(false),[protocol,setProtocol]=useState(""),[saved,setSaved]=useState(false),[error,setError]=useState("");
