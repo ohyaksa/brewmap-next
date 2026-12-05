@@ -8,7 +8,7 @@ import type {BeanMasterView,PurchaseRecordView,RecipeVersionView} from "../slice
 import type {HistoryRecord} from "../brewlog/BrewLogPage";
 import {normalizeAnalysisMethod} from "../brewiq/analysisDraft";
 
-export type QuickBean=Readonly<{key:string;label:string;kind:"catalog"|"purchase"|"registered"|"history";profileId?:string;purchaseDate?:string;brewDate?:string;brewCount?:number}>;
+export type QuickBean=Readonly<{key:string;label:string;kind:"catalog"|"purchase"|"registered"|"history";profileId?:string;purchaseDate?:string;brewDate?:string;brewCount?:number;localBrewDate?:string;localBrewCount?:number}>;
 export type QuickGrinder="standard_d"|"encore_original"|"feima_600n";
 export type QuickSettings=Readonly<{device:EstimateDripper;grinder:QuickGrinder;dose:string;favoriteKeys:readonly string[];lastKeys:readonly string[];personal:readonly PersonalPlan[]}>;
 export type PersonalPlan=Readonly<{key:string;device:EstimateDripper;ratio:number;temp:number;time:number;d:number;bypass:number}>;
@@ -76,4 +76,25 @@ export function buildQuickPlan(bean:QuickBean,settings:QuickSettings,parameters:
  if(plan.stages.some(s=>s.addedG/s.pourS>20))throw Error("주입 속도 20g/s 초과: 상세 레시피에서 단계별 시간을 조정하세요.");
  const prediction=estimatePourReview(plan,settings.device);if(!prediction)throw Error("현재 조건의 예상값을 계산할 수 없습니다.");
  return {plan,prediction,native,basis:ref.basis};
+}
+
+// A voluntary "I brewed this" marker is for home sorting only. It is not a
+// BrewSession, a confirmed result, a saved recipe, or a measurement.
+const guidePrefix=(uid:string)=>quickStorageKey(uid)+":guide-confirmed:";
+export function markQuickGuideBrewed(uid:string,guideId:string,beanKey:string,storage:Pick<Storage,"getItem"|"setItem">,now=new Date()){
+ if(!/^[-A-Za-z0-9_]{1,100}$/.test(guideId)||!beanKey||beanKey.length>512||!Number.isFinite(now.getTime()))throw Error("GUIDE_MARKER_INVALID");
+ const key=guidePrefix(uid)+guideId;
+ const old=storage.getItem(key);
+ if(old!==null){const x=JSON.parse(old);if(x.beanKey!==beanKey)throw Error("GUIDE_MARKER_CONFLICT");return false;}
+ storage.setItem(key,JSON.stringify({beanKey,at:now.toISOString()}));return true;
+}
+export function readQuickGuideMarkers(uid:string,storage:Pick<Storage,"length"|"key"|"getItem">){
+ const result=new Map<string,{count:number;date:string}>(),prefix=guidePrefix(uid);
+ for(let i=0;i<storage.length;i++){
+  const k=storage.key(i);if(!k?.startsWith(prefix))continue;
+  try{const v=JSON.parse(storage.getItem(k)??"null");if(!v||typeof v.beanKey!=="string"||!v.beanKey||v.beanKey.length>512||typeof v.at!=="string"||!Number.isFinite(Date.parse(v.at)))continue;
+   const old=result.get(v.beanKey);result.set(v.beanKey,{count:(old?.count??0)+1,date:old&&old.date>v.at?old.date:v.at});
+  }catch{/* Leave original unchanged. */}
+ }
+ return result;
 }
