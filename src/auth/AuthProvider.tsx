@@ -1,9 +1,7 @@
 import {
-  browserLocalPersistence,
   getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
-  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -167,8 +165,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     provider.setCustomParameters({ prompt: "select_account" });
 
     const mode = selectGoogleSignInMode(window.location.origin, auth.app.options.authDomain);
-    // Call popup directly from the click handler; Firebase's browser default
-    // persists the authenticated session. Do not await unrelated work before opening.
+    // Durable Firebase persistence is configured at initialization for all providers.
+    // Open the popup directly from the click handler.
     await runGoogleSignIn(mode, {
       popup: async () => {
         clearGoogleRedirectPending();
@@ -176,7 +174,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // onAuthStateChanged remains the authority for workspace access.
       },
       redirect: async () => {
-        await setPersistence(auth, browserLocalPersistence);
         markGoogleRedirectPending();
         try {
           await signInWithRedirect(auth, provider);
