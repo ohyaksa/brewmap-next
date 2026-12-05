@@ -17,14 +17,20 @@ export function createRuntimeDiagnostic({fetchImpl=globalThis.fetch,createAuth=c
   if(!token)return json(401,{status:"DENIED"},cors);
   let auth,verified;
   try{
-   auth=createAuth({projectId:PROJECT,serviceAccountEmail:env.FIRESTORE_SERVICE_ACCOUNT_EMAIL,serviceAccountPrivateKey:env.FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY,fetchImpl});
+   auth=createAuth({projectId:PROJECT,serviceAccountEmail:env.FIRESTORE_SERVICE_ACCOUNT_EMAIL,serviceAccountPrivateKey:env.FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY.trim(),fetchImpl});
    verified=await auth.verifyFirebaseIdToken(token);
-   if(verified.uid!==env.BM_DIAGNOSTIC_OWNER_UID)return json(403,{status:"DENIED"},cors);
+  }catch{return json(401,{status:"AUTH_UNVERIFIED"},cors);}
+  if(verified.uid!==env.BM_DIAGNOSTIC_OWNER_UID)return json(403,{status:"DENIED"},cors);
+  let data;
+  try{
    const res=await fetchImpl("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(env.FIREBASE_WEB_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken:token}),redirect:"error"});
    if(!res.ok)throw Error("AUTH");
-   const data=await res.json(),u=data?.users?.length===1?data.users[0]:null;
+   data=await res.json();
+  }catch{return json(503,{status:"ACCOUNT_LOOKUP_UNVERIFIED"},cors);}
+  try{
+   const u=data?.users?.length===1?data.users[0]:null;
    if(!u||u.localId!==verified.uid||u.disabled===true||typeof u.validSince!=="string"||!/^\d+$/.test(u.validSince)||!Number.isSafeInteger(Number(u.validSince))||!Number.isSafeInteger(verified.claims?.auth_time)||verified.claims.auth_time<Number(u.validSince))throw Error("AUTH");
-  }catch{return json(401,{status:"AUTH_UNVERIFIED"},cors);}
+  }catch{return json(401,{status:"ACCOUNT_STATE_UNVERIFIED"},cors);}
   let access;
   try{access=await auth.getFirestoreAccessToken();}catch{return json(503,{status:"SERVICE_AUTH_UNVERIFIED"},cors);}
   try{
