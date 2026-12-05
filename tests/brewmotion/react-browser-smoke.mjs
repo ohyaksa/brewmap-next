@@ -255,12 +255,35 @@ try {
   await mobile.getByRole("heading", { name: "다시 만나서 반갑습니다." }).waitFor({ state: "visible" });
   await signInForBrowserSmoke(mobile);
   await mobile.getByRole("heading",{name:"오늘 어떤 커피를 내릴까요?"}).waitFor({state:"visible"});
+  const toggle=mobile.getByRole("button",{name:"메뉴 열기"});
+  await toggle.click();
+  await mobile.getByRole("dialog",{name:"BrewMap 주 메뉴"}).waitFor({state:"visible"});
+  assert.equal(await toggle.getAttribute("aria-expanded"),"true");
+  assert.equal(await mobile.locator(".main-area").getAttribute("inert"),"");
+  await mobile.getByRole("button",{name:"메뉴 닫기"}).click();
+  assert.equal(await toggle.getAttribute("aria-expanded"),"false");
+  await toggle.click();await mobile.keyboard.press("Escape");
+  assert.equal(await toggle.getAttribute("aria-expanded"),"false");
+  await mobile.getByRole("group",{name:"원두 보기"}).getByRole("button",{name:"전체",exact:true}).click();
+  const initialCount=await mobile.locator(".qb-bean").count();
+  const more=mobile.getByRole("button",{name:/원두 더 보기/});
+  if(await more.count()){await more.click();assert.ok(await mobile.locator(".qb-bean").count()>initialCount);}
+  await mobile.getByRole("searchbox").fill("BrewMap test no matching bean");
+  assert.ok(await mobile.getByText("일치하는 원두가 없습니다.",{exact:true}).isVisible());
+  await mobile.getByRole("button",{name:"지우기",exact:true}).click();
   await mobile.locator(".qb-bean").first().click();
   const startButton=mobile.getByRole("button",{name:"추출 안내 시작",exact:true});
   await startButton.scrollIntoViewIfNeeded();
   const homeFit=await mobile.locator(".qb-home").evaluate(e=>({width:e.clientWidth,scroll:e.scrollWidth}));
   assert.ok(homeFit.scroll<=homeFit.width+2,"Quick home must not overflow horizontally: "+JSON.stringify(homeFit));
   assert.ok((await startButton.boundingBox()).height>=44);
+  const dose=mobile.getByLabel("직접 입력 (g)",{exact:true});
+  await dose.focus();
+  assert.equal(await mobile.locator(".qb-start").evaluate(e=>getComputedStyle(e).position),"static");
+  await dose.blur();
+  assert.equal(await mobile.locator(".qb-start").evaluate(e=>getComputedStyle(e).position),"fixed");
+  console.log("RELEASE_UI drawer_dismiss=PASS search_and_more=PASS dock_input_focus=PASS");
+
   await mobile.getByRole("button", { name: "메뉴 열기" }).click();
   await mobile.getByRole("button", { name: "BrewMotion" }).click();
   const mobileCanvas = mobile.locator(".brewmotion-canvas-wrap canvas");
