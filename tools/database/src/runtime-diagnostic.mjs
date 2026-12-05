@@ -4,6 +4,19 @@ import {createCloudflareFirebaseAuth} from "../../timer-authority/src/cloudflare
 const PROJECT="brewmap-next",ORIGIN="https://ohyaksa.github.io",ROOT="projects/"+PROJECT+"/databases/(default)";
 const uidOK=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,128}$/.test(x);
 const json=(code,body,cors={})=>new Response(JSON.stringify(body),{status:code,headers:{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff",...cors}});
+// Map only known upstream error categories; never forward a raw response, key or token.
+async function lookupFailure(res){
+ let error;
+ try{error=(await res.json())?.error;}catch{return "ACCOUNT_LOOKUP_UNVERIFIED";}
+ const details=Array.isArray(error?.details)?error.details:[];
+ const reasons=details.map(d=>d?.reason);
+ const message=typeof error?.message==="string"?error.message:"";
+ if(reasons.includes("API_KEY_INVALID")||message==="API_KEY_INVALID")return "LOOKUP_KEY_INVALID";
+ if(reasons.some(r=>["API_KEY_SERVICE_BLOCKED","API_KEY_HTTP_REFERRER_BLOCKED","API_KEY_IP_ADDRESS_BLOCKED","SERVICE_DISABLED"].includes(r)))return "LOOKUP_KEY_RESTRICTED";
+ if(["INVALID_ID_TOKEN","TOKEN_EXPIRED","USER_NOT_FOUND","USER_DISABLED","PROJECT_NUMBER_MISMATCH"].includes(message))return "LOOKUP_TOKEN_REJECTED";
+ if(res.status===429)return "LOOKUP_RATE_LIMITED";
+ return "ACCOUNT_LOOKUP_UNVERIFIED";
+}
 export function createRuntimeDiagnostic({fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth}={}){
  return async(request,env={})=>{
   const url=new URL(request.url),origin=request.headers.get("origin");
@@ -23,8 +36,8 @@ export function createRuntimeDiagnostic({fetchImpl=globalThis.fetch,createAuth=c
   if(verified.uid!==env.BM_DIAGNOSTIC_OWNER_UID)return json(403,{status:"DENIED"},cors);
   let data;
   try{
-   const res=await fetchImpl("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(env.FIREBASE_WEB_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken:token}),redirect:"error"});
-   if(!res.ok)throw Error("AUTH");
+   const res=await fetchImpl("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key="+encodeURIComponent(env.FIREBASE_WEB_API_KEY.trim()),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({idToken:token}),redirect:"error"});
+   if(!res.ok)return json(503,{status:await lookupFailure(res)},cors);
    data=await res.json();
   }catch{return json(503,{status:"ACCOUNT_LOOKUP_UNVERIFIED"},cors);}
   try{
