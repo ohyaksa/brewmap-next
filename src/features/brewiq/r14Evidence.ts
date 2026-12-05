@@ -1,7 +1,7 @@
 // Evidence-only metadata for existing research candidate; never a parameter
 // promotion, calibrated prediction interval or new numeric model.
 import type {estimatePourReview} from "./pourResearchEstimate";
-type Prediction=NonNullable<ReturnType<typeof estimatePourReview>>;
+type Prediction=Omit<NonNullable<ReturnType<typeof estimatePourReview>>,"modelId">&{readonly modelId:string};
 export const R14_SOURCE="https://app.notion.com/p/41fe5a4ced898131a530e27c439ad404";
 export const R14_MEASUREMENTS="https://app.notion.com/p/41be5a4ced89806e83ffcacbde845178";
 export const R14_SCOPE=Object.freeze({
@@ -11,10 +11,10 @@ export const R14_SCOPE=Object.freeze({
 });
 export function r14Evidence(prediction:Prediction){
  const p=prediction;
- if(p.dripper==="kalita")return {kind:"NO_EVIDENCE" as const,reason:"14-R에 Kalita 실측 적합 계수 없음. 현재 2.05 g/g 및 EY 19.6%는 기존 계산기의 가정값입니다."};
  // Match exact existing model ID + coefficient/profile. Do not attach
  // evidence to an unrelated future model or infer a blend from a name.
  if(p.modelId!=="BM-POUR-RESEARCH-0.1.0"||!Number.isFinite(p.eyPercent)||p.eyPercent<=0)return null;
+ if(p.dripper==="kalita")return {kind:"NO_EVIDENCE" as const,reason:"14-R에 Kalita 실측 적합 계수 없음. 현재 2.05 g/g 및 EY 19.6%는 기존 계산기의 가정값입니다."};
  const profile=p.dripper==="bluebottle"&&p.bgcBasis==="BB_75_25 연구 프로파일"&&p.bgcK===2.20425?R14_SCOPE.blend:p.dripper==="bluebottle"&&p.bgcK===2.1148?R14_SCOPE.bb:p.dripper==="hario"&&p.bgcK===1.9267?R14_SCOPE.hario:null;
  if(!profile)return null;
  const dose=p.solidsG*100/p.eyPercent;
