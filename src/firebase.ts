@@ -1,5 +1,5 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
-import { connectAuthEmulator, getAuth } from "firebase/auth";
+import { browserLocalPersistence, indexedDBLocalPersistence, browserPopupRedirectResolver, connectAuthEmulator, getAuth, initializeAuth } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 
 export const firebaseDemoEmulatorEnabled =
@@ -29,10 +29,13 @@ const firebaseConfig = firebaseDemoEmulatorEnabled
     };
 const configured = firebaseDemoEmulatorEnabled || configuredFromEnvironment;
 
+const reuseApp=getApps().length>0;
 export const firebaseApp = configured
-  ? (getApps().length ? getApp() : initializeApp(firebaseConfig))
+  ? (reuseApp ? getApp() : initializeApp(firebaseConfig))
   : null;
-export const firebaseAuth = firebaseApp ? getAuth(firebaseApp) : null;
+// Use durable browser storage for every sign-in provider; do not configure
+// sessionStorage persistence or an application inactivity timeout.
+export const firebaseAuth = firebaseApp ? (reuseApp ? getAuth(firebaseApp) : initializeAuth(firebaseApp,{persistence:[indexedDBLocalPersistence,browserLocalPersistence],popupRedirectResolver:browserPopupRedirectResolver})) : null;
 export const firebaseDb = firebaseApp ? getFirestore(firebaseApp) : null;
 
 if (firebaseDemoEmulatorEnabled && firebaseAuth && firebaseDb) {
