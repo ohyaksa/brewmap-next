@@ -77,3 +77,21 @@ export function buildFullPlanReview({values,source,grinderChoice,stages}:{values
  const grind=reviewGrind(grinderChoice,values.grinderSetting,analysis.brewMethod,analysis.grinderScale);
  return Object.freeze({analysis,grind,...reviewStages(stages,analysis.contactWaterG,analysis.brewTimeSeconds,analysis.brewMethod),status:"ANALYSIS_ONLY",executionEligible:false});
 }
+
+// Explicit UI operation only: preserve the relative allocation and all timings,
+// rounding cumulative weights in 0.1g increments. Never silently change stages.
+export function redistributeStageWater(input:readonly StageInput[],contactWater:string):StageInput[]{
+ if(!input.length||input.length>30)throw Error("먼저 유효한 분할 주입 계획을 입력하세요.");
+ const amounts=input.map(s=>tenths(s.amountG,"단계별 물량")),total=amounts.reduce((a,b)=>a+b,0),target=tenths(contactWater,"접촉수량");
+ if(!Number.isSafeInteger(total)||target<input.length)throw Error("단계별 물량을 0.1g 이상으로 배분할 수 없습니다.");
+ reviewStages(input,total/10,null,"POUR_OVER");
+ let oldCumulative=0,newCumulative=0;
+ const next=input.map((s,i)=>{
+  oldCumulative+=amounts[i];const boundary=i===input.length-1?target:Math.round(oldCumulative/total*target);
+  const amount=boundary-newCumulative;newCumulative=boundary;
+  if(amount<1)throw Error("비례 재배분으로 0.1g 미만 단계가 발생합니다. 직접 조정하세요.");
+  return {...s,amountG:String(amount/10)};
+ });
+ reviewStages(next,target/10,null,"POUR_OVER");
+ return next;
+}
