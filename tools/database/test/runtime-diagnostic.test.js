@@ -32,3 +32,11 @@ test("failure stages remain distinct and never grant read on failed authenticati
  for(const [opts,status,http] of [[{tokenFail:true},"AUTH_UNVERIFIED",401],[{lookupFail:true},"ACCOUNT_LOOKUP_UNVERIFIED",503],[{revoked:true},"ACCOUNT_STATE_UNVERIFIED",401],[{disabled:true},"ACCOUNT_STATE_UNVERIFIED",401]]){const {h,calls}=fixture(opts);const res=await h(request(),env);assert.equal(res.status,http);assert.deepEqual(await res.json(),{status});assert.ok(!calls.includes("oauth"));assert.ok(!calls.includes("read"));}
  const {h}=fixture({checkTrim:true});const res=await h(request(),{...env,FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY:"synthetic\n"});assert.equal(res.status,200);
 });
+
+test("lookup reports only allowlisted categories and preserves denial",async()=>{
+ for(const [error,status] of [[{details:[{reason:"API_KEY_INVALID",metadata:{key:"secret"}}]},"LOOKUP_KEY_INVALID"],[{details:[{reason:"API_KEY_SERVICE_BLOCKED"}]},"LOOKUP_KEY_RESTRICTED"],[{message:"INVALID_ID_TOKEN"},"LOOKUP_TOKEN_REJECTED"],[{message:"private unexpected response"},"ACCOUNT_LOOKUP_UNVERIFIED"]]){
+  let oauth=false;
+  const h=createRuntimeDiagnostic({createAuth:()=>({verifyFirebaseIdToken:async()=>({uid,claims:{auth_time:100}}),getFirestoreAccessToken:async()=>{oauth=true;throw Error("must not run");}}),fetchImpl:async(url)=>{assert.equal(url,"https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=synthetic");return Response.json({error},{status:400});}});
+  const res=await h(request(),{...env,FIREBASE_WEB_API_KEY:" synthetic\n"});assert.equal(res.status,503);assert.deepEqual(await res.json(),{status});assert.equal(oauth,false);
+ }
+});
