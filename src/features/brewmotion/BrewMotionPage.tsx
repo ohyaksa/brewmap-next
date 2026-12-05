@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./brewmotion.css";
+import "../dashboard/quickBrew.css";
 import {projectMotionPreview,type MotionPreview} from "./planMotionPreview";
 
 type Dripper = "v60" | "blueBottle" | "kalita";
@@ -10,19 +11,21 @@ const labels: Record<Dripper, string> = {
   kalita: "Kalita Wave"
 };
 
-export default function BrewMotionPage({preview=null}:{preview?:MotionPreview|null}={}) {
+export default function BrewMotionPage({preview=null,quickGuide=false}:{preview?:MotionPreview|null;quickGuide?:boolean}={}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<{ setDripper: (value: Dripper) => void; dispose: () => boolean } | null>(null);
   const [dripper, setDripper] = useState<Dripper>(preview?.dripper??"v60");
   const [status, setStatus] = useState("3D Renderer 준비 중");
   const [error, setError] = useState("");
   const [seconds,setSeconds]=useState(0);
-  const [playing,setPlaying]=useState(false);
+  const [playing,setPlaying]=useState(!!preview&&quickGuide);
+  const [hiddenPause,setHiddenPause]=useState(false);
   const current=preview?projectMotionPreview(preview,seconds,playing):null;
   const frameRef=useRef(current?.frame??null);
   frameRef.current=current?.frame??null;
   // Local preview clock only; never used as server-confirmed elapsed time.
-  useEffect(()=>{if(!preview||!playing)return;let last=performance.now();const id=window.setInterval(()=>{const now=performance.now(),dt=Math.max(0,Math.min(.25,(now-last)/1000));last=now;setSeconds(s=>Math.min(preview.review.durationS,s+dt));},100);return ()=>window.clearInterval(id);},[preview,playing]);
+  useEffect(()=>{if(!preview||!playing)return;let last=performance.now();const id=window.setInterval(()=>{const now=performance.now(),dt=Math.max(0,quickGuide?(now-last)/1000:Math.min(.25,(now-last)/1000));last=now;setSeconds(s=>Math.min(preview.review.durationS,s+dt));},100);return ()=>window.clearInterval(id);},[preview,playing,quickGuide]);
+  useEffect(()=>{if(!quickGuide)return;const pause=()=>{if(document.hidden){setPlaying(false);setHiddenPause(true);}};document.addEventListener("visibilitychange",pause);return()=>document.removeEventListener("visibilitychange",pause);},[quickGuide]);
   useEffect(()=>{if(preview&&seconds>=preview.review.durationS)setPlaying(false);},[preview,seconds]);
 
   useEffect(() => {
@@ -83,15 +86,16 @@ export default function BrewMotionPage({preview=null}:{preview?:MotionPreview|nu
   return <section className="brewmotion-page">
     <div className="brewmotion-panel">
       <div className="brewmotion-heading">
-        <div><p className="eyebrow">BREWMOTION / RENDERER</p><h2>3D 브루잉 장면</h2><p>기존 BrewMotion Renderer를 React 앱 내부 화면에 연결했습니다.</p></div>
+        <div><p className="eyebrow">BREWMOTION / RENDERER</p><h2>{quickGuide?"빠른 추출 안내":"3D 브루잉 장면"}</h2><p>{quickGuide?"계획에 맞추어 직접 물을 부으세요. 기기 타이머 안내입니다.":"기존 BrewMotion Renderer를 React 앱 내부 화면에 연결했습니다."}</p></div>
         <span className="brewmotion-state">{status}</span>
       </div>
+      {quickGuide&&preview&&current&&<div className="qb-guide-clock" aria-label="빠른 추출 타이머"><strong>{Math.floor(seconds/60)}:{String(Math.floor(seconds%60)).padStart(2,"0")} / {Math.floor(preview.review.durationS/60)}:{String(Math.floor(preview.review.durationS%60)).padStart(2,"0")}</strong><span>{current.phase==="POUR"?current.stage+"단계 물 붓기":current.phase==="WAIT"?current.stage+"단계 대기":current.phase==="UNALLOCATED"?"미배정 시간 · 추가 주입 없음":"안내 완료"} · 목표 누적 {current.projection.targetWaterG?.toFixed(1)}g</span><div className="form-actions"><button type="button" className="primary-action" onClick={()=>{if(seconds>=preview.review.durationS)setSeconds(0);setHiddenPause(false);setPlaying(v=>!v);}}>{playing?"안내 일시정지":seconds===0?"안내 시작":"안내 계속"}</button><button type="button" className="secondary-action" onClick={()=>{setPlaying(false);setSeconds(0);setHiddenPause(false);}}>안내 초기화</button></div>{hiddenPause&&<p>화면을 벗어나 안내를 일시정지했습니다. 실제 경과시간을 확인 후 계속하세요.</p>}{current.phase==="COMPLETE"&&<p>안내가 끝났습니다. 실제 추출 완료·서버 기록 여부와는 별개입니다.</p>}</div>}
       <div className="brewmotion-canvas-wrap"><canvas ref={canvasRef} aria-label="BrewMotion 3D 드리퍼 장면" /></div>
       {error && <p className="brewmotion-error" role="alert">초기화 오류: {error}</p>}
       <div className="brewmotion-drippers" role="group" aria-label="드리퍼 선택">
         {(Object.keys(labels) as Dripper[]).map((key) => <button key={key} type="button" className={dripper === key ? "active" : ""} aria-pressed={dripper === key} disabled={!!preview} onClick={() => changeDripper(key)}>{labels[key]}</button>)}
       </div>
-      {preview&&current?<section className="recipe-detail" aria-label="3D 계획 미리보기"><h3>계산된 추출 계획 · 비저장 미리보기</h3><p>실제 추출 실행 아님 · {preview.plan.analysis.doseG}g / {preview.review.contactWaterG}g · {preview.plan.analysis.waterTempC}°C</p><div className="form-actions"><button type="button" className="primary-action" onClick={()=>{if(seconds>=preview.review.durationS)setSeconds(0);setPlaying(v=>!v);}}>{playing?"미리보기 일시정지":"미리보기 재생"}</button><button type="button" className="secondary-action" onClick={()=>{setPlaying(false);setSeconds(0);}}>미리보기 초기화</button></div><label>미리보기 시간 (초)<input type="range" min="0" max={preview.review.durationS} step="0.1" value={seconds} onChange={e=>{setPlaying(false);setSeconds(Number(e.target.value));}}/></label><p data-motion-phase={current.phase}>{seconds.toFixed(1)} / {preview.review.durationS}초 · {current.stage===null?"":current.stage+"단계 "}{({POUR:"주입",WAIT:"대기",UNALLOCATED:"미배정",COMPLETE:"완료"} as const)[current.phase]}</p><div className="recipe-metrics"><div><small>목표 누적 주입량</small><strong data-preview-water>{current.projection.targetWaterG?.toFixed(1)} g</strong></div><div><small>예상 추출액</small><strong data-preview-cup>{current.projection.expectedCupG.toFixed(1)} g</strong></div>{(["acidity","sweetness","bitterness"] as const).map((k,i)=><div key={k}><small>{["산미","단맛","쓴맛"][i]} 상대 추세</small><strong>{current.projection.tasteTrend?.taste[k].toFixed(0)??"미산출"}</strong></div>)}</div><p className="brewmotion-note">물줄기 중앙·높이 4cm 및 액체 부피 1g≈1mL는 시각화용 가정입니다. 실제 주입 경로·실측값이 아닙니다. 미배정 시간에 추가 주입하지 않습니다. 로컬 미리보기 시계는 서버 Timer가 아니며 저장하지 않습니다.</p></section>:<p className="brewmotion-note">정적 장면 미리보기입니다. BrewIQ에서 추출 계획을 계산하고 3D 계획 미리보기로 전달할 수 있습니다.</p>}
+      {preview&&current?<section className="recipe-detail" aria-label="3D 계획 미리보기"><h3>{quickGuide?"추출 계획 · 기기 안내":"계산된 추출 계획 · 비저장 미리보기"}</h3><p>{quickGuide?"서버 저장 아님":"실제 추출 실행 아님"} · {preview.plan.analysis.doseG}g / {preview.review.contactWaterG}g · {preview.plan.analysis.waterTempC}°C</p><div className="form-actions"><button type="button" className="primary-action" onClick={()=>{if(seconds>=preview.review.durationS)setSeconds(0);setPlaying(v=>!v);}}>{playing?"미리보기 일시정지":"미리보기 재생"}</button><button type="button" className="secondary-action" onClick={()=>{setPlaying(false);setSeconds(0);}}>미리보기 초기화</button></div><label>미리보기 시간 (초)<input type="range" min="0" max={preview.review.durationS} step="0.1" value={seconds} onChange={e=>{setPlaying(false);setSeconds(Number(e.target.value));}}/></label><p data-motion-phase={current.phase}>{seconds.toFixed(1)} / {preview.review.durationS}초 · {current.stage===null?"":current.stage+"단계 "}{({POUR:"주입",WAIT:"대기",UNALLOCATED:"미배정",COMPLETE:"완료"} as const)[current.phase]}</p><div className="recipe-metrics"><div><small>목표 누적 주입량</small><strong data-preview-water>{current.projection.targetWaterG?.toFixed(1)} g</strong></div><div><small>예상 추출액</small><strong data-preview-cup>{current.projection.expectedCupG.toFixed(1)} g</strong></div>{(["acidity","sweetness","bitterness"] as const).map((k,i)=><div key={k}><small>{["산미","단맛","쓴맛"][i]} 상대 추세</small><strong>{current.projection.tasteTrend?.taste[k].toFixed(0)??"미산출"}</strong></div>)}</div><p className="brewmotion-note">물줄기 중앙·높이 4cm 및 액체 부피 1g≈1mL는 시각화용 가정입니다. 실제 주입 경로·실측값이 아닙니다. 미배정 시간에 추가 주입하지 않습니다. 로컬 미리보기 시계는 서버 Timer가 아니며 저장하지 않습니다.</p></section>:<p className="brewmotion-note">정적 장면 미리보기입니다. BrewIQ에서 추출 계획을 계산하고 3D 계획 미리보기로 전달할 수 있습니다.</p>}
       <p className="brewmotion-note">운영 BrewSession 저장 및 실제 추출 시작은 서버 연결 승인 전까지 비활성 상태입니다.</p>
     </div>
   </section>;
