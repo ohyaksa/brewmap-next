@@ -34,7 +34,8 @@ describe("explicit personal pour reference and target preview",()=>{
   expect((screen.getByRole("button",{name:"개인 4단계 참고 계획 적용"}) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button",{name:"질량수지 분석"}));
   expect(screen.getByRole("img",{name:"시간별 계획 누적 주입량 그래프"})).toBeTruthy();
-  expect(screen.getByText("1단계 목표 평균 유량 4.00 g/s")).toBeTruthy();
+  expect(screen.getByRole("table",{name:/단계별 계획 요약/})).toBeTruthy();
+  expect(screen.getByRole("cell",{name:"4.00"})).toBeTruthy();
   fireEvent.change(screen.getByLabelText("접촉수량 (g)"),{target:{value:"300"}});
   expect(screen.queryByRole("img",{name:"시간별 계획 누적 주입량 그래프"})).toBeNull();
  });
