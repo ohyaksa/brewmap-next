@@ -1,3 +1,4 @@
+import PredictionTasteSummary from "../brewiq/PredictionTasteSummary";
 import {useId} from "react";
 import type {TasteReference} from "../brewiq/basicTastePreview";
 import type {estimatePourReview} from "../brewiq/pourResearchEstimate";
@@ -16,7 +17,7 @@ export function goldenCupCoordinates(ey:number,tds:number|null){
  return {xmin,xmax,ymin,ymax,x,y,point:{x:x(ey),y:y(tds)},band:{x:x(18),y:y(1.35),width:x(22)-x(18),height:y(1.15)-y(1.35)}};
 }
 
-export default function QuickPredictionOverview({prediction:p,temporal,reference}:{prediction:Prediction;temporal:TemporalReview|null;reference?:TasteReference}){
+export default function QuickPredictionOverview({prediction:p,temporal,reference,detailed=false}:{prediction:Prediction;temporal:TemporalReview|null;reference?:TasteReference;detailed?:boolean}){
  const id=useId();
  const chart=goldenCupCoordinates(p.eyPercent,p.tdsFinalPercent);
  // Refuse a mismatched time series instead of displaying another plan's values.
@@ -25,12 +26,13 @@ export default function QuickPredictionOverview({prediction:p,temporal,reference
  return <section className="qb-prediction-overview" aria-label="빠른 추출 예상 결과">
   <h4>예상 추출 결과</h4>
   <div className="qb-prediction-grid">
-   <div><small>최종 TDS</small><strong data-quick-tds>{fmt(p.tdsFinalPercent,2,"%")}</strong></div>
-   <div><small>EY</small><strong data-quick-ey>{fmt(p.eyPercent,2,"%")}</strong></div>
-   <div><small>최종 음료량</small><strong data-quick-cup>{fmt(p.beverageFinalG,1,"g")}</strong></div>
+   <div><small>{detailed?"예상 최종 TDS":"최종 TDS"}</small><strong data-quick-tds>{fmt(p.tdsFinalPercent,2,"%")}</strong></div>
+   <div><small>{detailed?"예상 EY":"EY"}</small><strong data-quick-ey>{fmt(p.eyPercent,2,"%")}</strong></div>
+   <div><small>{detailed?"예상 최종 음료량":"최종 음료량"}</small><strong data-quick-cup>{fmt(p.beverageFinalG,1,"g")}</strong></div>
   </div>
-  <p className="qb-model-label">미보정 연구 추정 · {p.eyBasis==="EMPIRICAL_CANDIDATE"?"경험식":"19.6% 기준 가정"}</p>
+  <p className="qb-model-label">{detailed?"미보정 추정값":"미보정 연구 추정"} · {p.eyBasis==="EMPIRICAL_CANDIDATE"?"경험식":"19.6% 기준 가정"}</p>
   <p className="qb-golden-label"><strong>Golden Cup · {verdict}</strong><small>EY 18~22% / TDS 1.15~1.35% 참고 범위 · 맛의 우열 판정 아님</small></p>
+  <PredictionTasteSummary review={review} reference={reference}/>
   <details><summary>예측 그래프 및 계산 근거</summary>
    {chart?<svg role="img" aria-labelledby={id} viewBox="0 0 320 184" className="qb-golden-chart">
     <title id={id}>최종 TDS와 EY 예상점 및 전통 Golden Cup 참고 범위</title>
@@ -48,7 +50,7 @@ export default function QuickPredictionOverview({prediction:p,temporal,reference
    </div>
    <p className="form-guidance">{p.modelId} · {p.bgcBasis}</p>
    {p.notes.map(n=><p className="form-guidance" key={n}>{n}</p>)}
-   {review?<TemporalResearchGraphs key={reference?.label??"generic"} review={review} reference={reference}/>:<p>시간별 예상값 미확정</p>}
+   {review?<TemporalResearchGraphs key={reference?.label??"generic"} review={review} reference={reference} lockRoast/>:<p>시간별 예상값 미확정</p>}
    <p className="form-guidance">맛은 원두·배전도 참고 표현을 반영한 상대 추세만 표시합니다. 원두별 최종 관능점수는 검증된 보정 모델이 마련되기 전에는 산출하지 않습니다.</p>
   </details>
  </section>;

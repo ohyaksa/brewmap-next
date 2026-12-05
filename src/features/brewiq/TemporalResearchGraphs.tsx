@@ -3,10 +3,10 @@ import {projectResearchAtTime,type TemporalReview} from "./temporalResearchRevie
 import {TASTE_ROASTS,type TasteReference,type TasteRoast} from "./basicTastePreview";
 import {buildCumulativeTaste,cumulativeTasteAt,CUMULATIVE_TASTE_MODEL_ID} from "./cumulativeTastePreview";
 const colors={acidity:"#b87019",sweetness:"#25845b",bitterness:"#7653b0"};
-export default function TemporalResearchGraphs({review,reference,elapsedS}:{review:TemporalReview;reference?:TasteReference;elapsedS?:number}){
+export default function TemporalResearchGraphs({review,reference,elapsedS,lockRoast=false}:{review:TemporalReview;reference?:TasteReference;elapsedS?:number;lockRoast?:boolean}){
  const [selected,setSelected]=useState(review.points.length-1);
  const [override,setOverride]=useState<TasteRoast|null>(null);
- const roast=override??reference?.roast??"unknown";
+ const roast=(lockRoast?null:override)??reference?.roast??"unknown";
  const model=useMemo(()=>buildCumulativeTaste(review,roast,reference),[review,roast,reference]);
  const selectedPoint=review.points[Math.min(selected,review.points.length-1)];
  const seconds=elapsedS===undefined?selectedPoint.seconds:Math.max(0,Math.min(review.durationS,elapsedS));
@@ -41,7 +41,7 @@ export default function TemporalResearchGraphs({review,reference,elapsedS}:{revi
   <p className="form-guidance">파랑: 목표 주입 유속 · 갈색: 예상 배출 유속 · 연한 파랑 배경: 주입 구간. 배수는 미보정 가정이며 실측값이 아닙니다.</p>
   <h3>B 타입 · 시간별 누적 예상 맛 (0~5)</h3>
   <p className="form-guidance">현재까지 서버에 회수한 커피의 참고 맛 지수입니다. 최초 배출 전 미산출. 추가 배출량이 0이면 점수가 유지됩니다. 기존 구간 맛 지수를 질량 가중한 잠정 표시 모델이며 검증된 성분 농도·관능 점수가 아닙니다. 바이패스 희석 전 기준입니다.</p>
-  {elapsedS===undefined&&<label>배전도 참고 시나리오<select value={roast} onChange={e=>setOverride(e.target.value as TasteRoast)}>{TASTE_ROASTS.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>}
+  {elapsedS===undefined&&!lockRoast&&<label>배전도 참고 시나리오<select value={roast} onChange={e=>setOverride(e.target.value as TasteRoast)}>{TASTE_ROASTS.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>}
   <p className="form-guidance">{reference?reference.label+" · "+(reference.notes.length?reference.notes.join(" / "):"향미 참고 정보 없음"):"원두별 향미 정보 미확인"} · 실제 구매 배전도 또는 관능점수가 아니며 TDS/EY에는 반영하지 않습니다.</p>
   <svg role="img" aria-label="시간별 산미 단맛 쓴맛 상대 경향 그래프" viewBox="0 0 320 154" style={{width:"100%",maxWidth:520}}>{shade()}{axes("5")}{[0,1,2,3,4].map(v=><g key={v}><line x1="38" x2="308" y1={tasteY(v)} y2={tasteY(v)} stroke="currentColor" opacity=".1"/><text x="30" y={tasteY(v)+3} textAnchor="end" fontSize="9" fill="currentColor">{v}</text></g>)}{(["acidity","sweetness","bitterness"] as const).map(k=><polyline key={k} data-taste-trend={k} points={lines(k)} fill="none" stroke={colors[k]} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"/>)}{displayTaste&&(["acidity","sweetness","bitterness"] as const).map(k=><circle key={k} cx={x(seconds)} cy={tasteY(displayTaste[k])} r="3" fill={colors[k]}/>)}</svg>
   <p style={{display:"flex",gap:12,flexWrap:"wrap"}}><span style={{color:colors.acidity}}>● 산미</span><span style={{color:colors.sweetness}}>● 단맛</span><span style={{color:colors.bitterness}}>● 쓴맛</span></p>
