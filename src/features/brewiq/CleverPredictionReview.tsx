@@ -1,4 +1,5 @@
 import {useMemo,useState} from "react";
+import CleverMotionReview from "../brewmotion/CleverMotionReview";
 import {cleverTemporalReview} from "./temporalResearchReview";
 import TemporalResearchGraphs from "./TemporalResearchGraphs";
 import {CLEVER_BEAN_OPTIONS,CLEVER_DERIVED_COUNT,cleverBeanProfileId,cleverDerivedById,cleverDerivedScenario,findCleverDerived} from "../recipes/cleverDerivedCatalog";
@@ -18,8 +19,9 @@ function Selection({item,draft}:{item:NonNullable<ReturnType<typeof findCleverDe
  const [result,setResult]=useState<ReturnType<typeof predictCleverScenario>|null>(null);
  const [taste,setTaste]=useState<ReturnType<typeof cleverTasteTendencies>|null>(null);
  const [error,setError]=useState("");
+ const [showMotion,setShowMotion]=useState(false);
  const lim=CLEVER_REVIEW_LIMITS[base.size],ratio=currentRatio(input.doseG,input.waterG);
- const resetResult=()=>{setResult(null);setTaste(null);setError("");};
+ const resetResult=()=>{setResult(null);setTaste(null);setError("");setShowMotion(false);};
  const change=(k:keyof Fields,v:string)=>{setInput(old=>({...old,[k]:v}));resetResult();};
  const applyRatio=(n:number)=>{const w=ratioWater(input.doseG,n);if(w!==null)change("waterG",w);else setError("원두량을 확인해 주세요.");};
  let grind:ReturnType<typeof reviewGrind>|null=null,grindError="";
@@ -49,7 +51,7 @@ function Selection({item,draft}:{item:NonNullable<ReturnType<typeof findCleverDe
    <div><small>총 용출률 (잔류액 포함)</small><strong>{result.central.totalDissolvedEyPercent.toFixed(2)}%</strong></div>
    <div><small>물 회수율 (희석 전)</small><strong>{result.central.waterRecoveryPercent.toFixed(1)}%</strong></div></div>
    <p className="form-guidance">범위는 계수 민감도 시나리오이며 통계 신뢰구간이 아닙니다. 컵 기준 EY=TDS×최종 추출액량/원두량. 총 용출률은 잔류액 속 고형분까지 포함하여 별도로 표시합니다.</p>
-   <TemporalResearchGraphs review={cleverTemporalReview(result)}/>
+   <TemporalResearchGraphs review={cleverTemporalReview(result)}/><div className="form-actions"><button type="button" className="secondary-action" onClick={()=>setShowMotion(x=>!x)}>{showMotion?"3D 미리보기 닫기":"클레버 3D 미리보기 열기"}</button></div>{showMotion&&<CleverMotionReview input={result.input}/>}
    <h3>예상 맛의 변화 방향 (정성 가설)</h3><p>{taste.strength}</p><ul><li>산미: {taste.acidity}</li><li>단맛: {taste.sweetness}</li><li>쓴맛: {taste.bitterness}</li><li>바디: {taste.body}</li></ul><p>원두 참고 향미: {item.version.data_provenance.legacy_tasting_notes.join(" / ")||"미확인"} (실제 로트의 평가 아님)</p>
   </section>}
   <details className="form-guidance"><summary>연구 모델의 가정과 근거</summary><p>평형 용출률 약 21% 참고. 가정: 기준 속도 {CLEVER_MODEL.baseRatePerS}/s, 온도 Q10 {CLEVER_MODEL.temperatureQ10}, D 한 단계 감쇠계수 {CLEVER_MODEL.dStepRate}, 배수시간 가중치 {CLEVER_MODEL.drawdownWeight}, 잔류 용액 {CLEVER_MODEL.retainedSolutionGPerG}g/g. 배전도 속도 배수 0.85~1.15. 속도 ±25%, 잔류액 2~3g/g 민감도. 균질 용액 가정이며 별도 여과층 이동/막힘/열손실은 검증하지 않았습니다.</p><p><a href="https://doi.org/10.1038/s41598-021-85787-1" target="_blank" rel="noreferrer">침지식 평형 및 질량수지 연구</a> · <a href="https://doi.org/10.1038/s41598-024-69867-6" target="_blank" rel="noreferrer">침지식 관능 연구</a></p></details>
