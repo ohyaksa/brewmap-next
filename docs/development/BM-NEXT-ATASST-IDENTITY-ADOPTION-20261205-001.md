@@ -1,0 +1,22 @@
+# Existing Google account adoption — candidate v1.1 supplement (2026-12-05)
+
+Status: DRAFT for explicit design approval. No modification of authoritative v1.0.1 schema, production Rules, IAM, key custody, account data or runtime flags.
+
+## Reuse from AtAsst
+Source: ohyaksa/AtAsst index.html at 5fe4ba778e3c26137ac6ef2ed2d7af877426806e; related commits 8118b929, d5778242, e3195bd5.
+- Existing MASTER_ADMIN path: Google provider check, fresh server-side userAccounts/{uid} read, ACTIVE and role/person_id validation; auth state changes close protected features.
+- Separate ADMIN password test: exact expected UID and password provider, actual denied protected reads, logout; isolated password-change/re-authentication tests.
+- Reuse behavior and test pattern only. No reuse of AtAsst credentials, account IDs, role documents, test passwords or data. Do not copy its client role check as a substitute for BrewMap server authorization.
+
+## BrewMap implementation in this PR
+prepareExistingGoogleIntent requires trusted verified Google principal and separate admin authorization bound to the exact UID, canonical ID and request. Reuses the existing deterministic HMAC allocator. inspectExistingGoogleSnapshot classifies exact expected crosswalk/account/request documents in a transaction-consistent snapshot. Confirmed absent is distinct from failed/unknown read; partial/inconsistent or unresolved states stop. Even matching identity records require the existing full Actor resolver. All outcomes are no-write; no public route, no runtime wiring, no authenticated token acquisition. Tests use synthetic data only. No claim that these tests verify the entire schema or cross-account uniqueness.
+
+## Proposed provider-aware adoption contract (not activated)
+1. Keep the existing Google Auth principal enabled and UID unchanged. Verify current ID token, live account state/revocation, sign-in provider and separate privileged admin intent. No new Auth creation, password reset, alias credential, or disabling.
+2. Preserve the canonical 4–24 ASCII ID and HMAC owner ID. Proposed amendment: required internal_alias field may be explicit null only for existing Google adoption (never for password-account creation); request discriminator provisioning_kind=EXISTING_GOOGLE distinguishes the new atomic path. The existing password path is unchanged, including its existing non-null alias requirement. Exact schema version and legacy discriminator compatibility require approval.
+3. Proposed existing-Google path: no fabricated AUTH_CREATED event, no external Auth mutation. After preflight, create-only USER_ACCOUNT, IdentityCrosswalk and COMPLETED provisioning receipt atomically (three existing paths); native timestamps, explicit null leases/actor_id, existing lifecycle ACTIVE only following trusted verification of the already-enabled principal. A separate contract must govern this initial state and retry reconciliation; no bypass of existing password state machine. No new collection. A read/commit race must be guarded by transaction and exists:false preconditions; unknown result must reconcile original request, never overwrite or mint replacements.
+4. Adopt existing Local Actor unchanged if recoverable, otherwise separately approve first Local Actor creation. Full transaction-scoped owner/Actor proof remains required, and state changes fail closed. A fresh device must not create another Actor. Existing writer currently is emulator-only; no direct console document creation.
+5. Keep client direct writes denied, all normal operational feature gates false, service-account read-only until deployment review of a narrowly scoped privileged bootstrap operation, minimal permissions, recovery and secret custody. Establish independent administrator authority; diagnostic UID alone is not sufficient. Key material never in repo/chat.
+6. Required acceptance before actual writes: account/UID unchanged, same-request replay, different canonical ID/UID rejection, reverse binding and all schema validation, stale/conflicting and ambiguous results, failed transaction atomicity, full actor proof, cross-device same owner, no protected access after revoked/disabled/signout, no data loss.
+
+This proposal is not an authorization to change the schema or grant production permissions. Operational key custody, alias contract amendment, existing-principal initial transition, administrator authority, local Actor recovery, and production write validation remain prerequisites. No action required on AtAsst.
