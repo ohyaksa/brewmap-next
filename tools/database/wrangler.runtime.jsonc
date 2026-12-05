@@ -1,10 +1,11 @@
 {
-  // Dry-run only until the actual service configuration and free limits are reviewed.
+  // Public reachability check only. Keep all production data APIs disabled until reviewed.
   "name": "brewmap-runtime",
   "main": "src/runtime-worker-entry.mjs",
   "compatibility_date": "2026-12-03",
   "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": false,
+  "workers_dev": true,
+  "preview_urls": false,
   "vars": {
     "FIREBASE_PROJECT_ID": "brewmap-next",
     "BREWMAP_ALLOWED_ORIGIN": "https://ohyaksa.github.io",
