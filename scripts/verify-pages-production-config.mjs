@@ -14,6 +14,8 @@ const allowedRuntime="https://brewmap-runtime.ohchanwuk.workers.dev";
 if(bootstrap!==""&&bootstrap!==allowedBootstrap)throw Error("BOOTSTRAP_ENDPOINT_NOT_APPROVED");
 if(!["true","false"].includes(enabled))throw Error("RUNTIME_UI_FLAG_INVALID");
 if(enabled==="true"&&runtime!==allowedRuntime||enabled==="false"&&runtime!=="")throw Error("RUNTIME_UI_ENDPOINT_CONFIG_INVALID");
+const library=process.env.VITE_BREWMAP_LIBRARY_SCREEN_ENABLED??"false";
+if(!["true","false"].includes(library)||library==="true"&&enabled!=="true")throw Error("LIBRARY_SCREEN_CONFIG_INVALID");
 if(process.argv[2]==="--bundle"){
  const html=readFileSync("dist/index.html","utf8");
  if(!html.includes("/brewmap-next/assets/"))throw Error("PAGES_BASE_INVALID");
