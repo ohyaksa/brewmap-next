@@ -1,3 +1,4 @@
+import PredictionEvidencePanel from "../brewiq/PredictionEvidencePanel";
 import PredictionTasteSummary from "../brewiq/PredictionTasteSummary";
 import {useId} from "react";
 import type {TasteReference} from "../brewiq/basicTastePreview";
@@ -33,6 +34,7 @@ export default function QuickPredictionOverview({prediction:p,temporal,reference
   <p className="qb-model-label">{detailed?"미보정 추정값":"미보정 연구 추정"} · {p.eyBasis==="EMPIRICAL_CANDIDATE"?"경험식":"19.6% 기준 가정"}</p>
   <p className="qb-golden-label"><strong>Golden Cup · {verdict}</strong><small>EY 18~22% / TDS 1.15~1.35% 참고 범위 · 맛의 우열 판정 아님</small></p>
   <PredictionTasteSummary review={review} reference={reference}/>
+  <PredictionEvidencePanel prediction={p}/>
   <details><summary>예측 그래프 및 계산 근거</summary>
    {chart?<svg role="img" aria-labelledby={id} viewBox="0 0 320 184" className="qb-golden-chart">
     <title id={id}>최종 TDS와 EY 예상점 및 전통 Golden Cup 참고 범위</title>
