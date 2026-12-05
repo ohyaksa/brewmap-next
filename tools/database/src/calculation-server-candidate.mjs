@@ -33,13 +33,13 @@ function decode(v){
 }
 function decodeFields(f){need(f&&typeof f==="object"&&!Array.isArray(f),"CALC_SERVER_FIELDS_INVALID");return Object.fromEntries(Object.entries(f).map(([k,v])=>[k,decode(v)]));}
 // Attestation is server configuration, not evidence of a deployed or verified environment.
-export function createCalculationServerCandidate({projectId,enabled=false,approval,getAccessToken,verifyCurrentUid,validateItem,fetchImpl=globalThis.fetch}={}){
+export function createCalculationServerCandidate({projectId,enabled=false,approval,getAccessToken,verifyCurrentUid,validateItem,verifyCandidateV2Identity,fetchImpl=globalThis.fetch}={}){
  need(enabled===true&&projectId===PROJECT&&approval?.projectId===PROJECT&&approval.rootMappingReviewed===true&&approval.iamReviewed===true&&approval.rulesReviewed===true&&approval.recoveryReviewed===true,"CALC_SERVER_DISABLED");
  need(typeof getAccessToken==="function"&&typeof verifyCurrentUid==="function"&&typeof validateItem==="function"&&typeof fetchImpl==="function","CALC_SERVER_DEPENDENCY_REQUIRED");
  const client=createFirestoreRestTransactionClient({projectId:PROJECT,apiRoot:ORIGIN+"/v1",getAccessToken,maxAttempts:1,fetchImpl:async(url,init)=>{
   const u=new URL(url);need(u.origin===ORIGIN&&u.pathname.startsWith("/v1/projects/"+PROJECT+"/databases/"),"CALC_SERVER_TARGET_INVALID");return fetchImpl(url,{...init,redirect:"error"});
  }});
- const binding=createUserAccountActorBindingAdapter({transactionClient:client,writeMode:"disabled",locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},mappers:{
+ const binding=createUserAccountActorBindingAdapter({transactionClient:client,writeMode:"disabled",verifyCandidateV2Identity,locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},mappers:{
  userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
  actorMasterFromDocument:d=>({actorId:d.fields?.actor_id?.stringValue,actorType:d.fields?.actor_type?.stringValue,status:d.fields?.status?.stringValue}),mapActorBindingUpdate:()=>{throw Error("CALC_SERVER_IDENTITY_WRITE_FORBIDDEN");}
  }});
