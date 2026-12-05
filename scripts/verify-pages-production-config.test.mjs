@@ -28,3 +28,11 @@ test("production artifact requires config, correct base and no test-only token",
   writeFileSync(js,JSON.stringify(cfg));writeFileSync(html,'<script src="/assets/index.js"></script>');assert.notEqual(run("--bundle",{},dir).status,0);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test("optional operational endpoint flags default off; exact designated destinations only",()=>{
+ const bootstrap="https://brewmap-first-account-bootstrap.ohchanwuk.workers.dev/v1/bootstrap/existing-google",runtime="https://brewmap-runtime.ohchanwuk.workers.dev";
+ assert.equal(run("--env",{VITE_BREWMAP_RUNTIME_UI_ENABLED:"false"}).status,0);
+ assert.equal(run("--env",{VITE_BREWMAP_BOOTSTRAP_URL:bootstrap}).status,0);
+ assert.equal(run("--env",{VITE_BREWMAP_RUNTIME_UI_ENABLED:"true",VITE_BREWMAP_RUNTIME_API_URL:runtime}).status,0);
+ for(const overrides of [{VITE_BREWMAP_BOOTSTRAP_URL:bootstrap+"?x=1"},{VITE_BREWMAP_BOOTSTRAP_URL:"https://unreviewed.example/v1/bootstrap/existing-google"},{VITE_BREWMAP_RUNTIME_UI_ENABLED:"TRUE"},{VITE_BREWMAP_RUNTIME_UI_ENABLED:"true"},{VITE_BREWMAP_RUNTIME_UI_ENABLED:"true",VITE_BREWMAP_RUNTIME_API_URL:"https://unreviewed.example"},{VITE_BREWMAP_RUNTIME_UI_ENABLED:"false",VITE_BREWMAP_RUNTIME_API_URL:runtime}])assert.notEqual(run("--env",overrides).status,0);
+});
