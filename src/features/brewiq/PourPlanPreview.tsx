@@ -12,7 +12,7 @@ export default function PourPlanPreview({plan}:{plan:PlanReview}){
    {p.rows.map(r=><circle key={r.sequence} cx={x(r.pourEndS)} cy={y(r.cumulativeG)} r="3" fill="#a26c36"/>)}
    <text x="36" y="132" fontSize="10" fill="currentColor">0초</text><text x="304" y="132" textAnchor="end" fontSize="10" fill="currentColor">{p.scheduledSeconds}초</text>
   </svg>
-  <div className="record-list">{p.rows.map(r=><div key={r.sequence}><strong>{r.sequence}단계 목표 평균 유량 {r.averageFlowGPerS.toFixed(2)} g/s</strong><p>{r.startS}~{r.pourEndS}초 · 누적 {r.cumulativeG}g</p></div>)}</div>
+  <div style={{overflowX:"auto",maxWidth:"100%"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:".85rem"}}><caption>단계별 계획 요약 · 모바일 좌우 스크롤</caption><thead><tr>{["단계","붓기 시작~종료(초)","대기(초)","물량(g)","누적(g)","유속(g/s)"].map(h=><th key={h} scope="col" style={{padding:"6px",whiteSpace:"nowrap",borderBottom:"1px solid #d9d1c5"}}>{h}</th>)}</tr></thead><tbody>{p.rows.map(r=><tr key={r.sequence}>{[r.sequence,r.startS+"~"+r.pourEndS,r.waitS,r.addedG,r.cumulativeG,r.averageFlowGPerS.toFixed(2)].map((n,i)=><td key={i} style={{padding:"6px",textAlign:"right",whiteSpace:"nowrap",borderBottom:"1px solid #e9e5db"}}>{n}</td>)}</tr>)}</tbody></table></div>
   <p className="form-guidance">균일 주입 가정의 목표 안내선입니다. 실제 유량·배출량·EY/TDS 예측이 아니며 대기 구간에는 추가 주입이 없습니다.{p.unallocatedSeconds===null?" 전체 추출시간 미확정.":p.unallocatedSeconds>0?` 미배정 시간 ${p.unallocatedSeconds}초는 그래프와 동작에서 제외합니다.`:""}</p>
  </section>;
 }
