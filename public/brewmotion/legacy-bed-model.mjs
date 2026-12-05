@@ -75,8 +75,8 @@ export function buildLegacyBedScene({
 }={}) {
   const side=[],top=[],guides=[],ns=64,nr=14,ny=9;
   const wet=clamp(waterRatio,0,1.15),yBottom=0.685,yTop=1.035+Math.min(1,wet)*0.028;
-  const rBottom=dripperType==="kalita"?0.285:dripperType==="blueBottle"?0.265:0.198;
-  const rTop=dripperRadiusAtY(yTop,dripperType)-0.030;
+  const rBottom=dripperType==="kalita"?0.272:dripperType==="blueBottle"?0.253:0.186;
+  const rTop=dripperRadiusAtY(yTop,dripperType)-0.042;
   const surface=(r,a)=>calculateBedSurfaceY({
     radius:r,angle:a,agitation,phaseSec:timeSec,waterRatio:wet,impactPoint,impactStrength,isPouring,bedShape
   });
@@ -128,12 +128,12 @@ export function buildLegacyBedScene({
       let col;
       if(wet<0.01)col=(i+j)%3===0?rgba("#6a432b"):rgba("#5c3923");
       else {
-        const foamPatch=Math.sin(a*5+u0*12+timeSec*0.6)*0.5+0.5;
+        const foamPatch=0.5+0.20*Math.sin(a*3+u0*7+timeSec*0.17)+0.15*Math.cos(a*7-u0*13)+0.10*Math.sin(a*13+u0*21);
         const isImpact=impactPoint&&Math.hypot(r0*Math.cos(a)-impactPoint[0],r0*Math.sin(a)-impactPoint[2])<0.085;
         if(isImpact&&isPouring)col=rgba("#f2d3a8");
         else if(wet<0.22&&u0<0.78&&foamPatch>0.28)col=rgba("#d9a36c");
         else if(u0>0.68&&foamPatch>0.32)col=rgba("#cfa06e");
-        else col=foamPatch>0.62?rgba("#8c5938"):rgba("#683f26");
+        else {const dark=rgba("#683f26"),light=rgba("#a16a42");col=dark.map((v,k)=>v+(light[k]-v)*clamp(foamPatch,0,1));}
       }
       pushTri(top,pt(r0,a),pt(r1,a),pt(r1,b),col);
       pushTri(top,pt(r0,a),pt(r1,b),pt(r0,b),col);

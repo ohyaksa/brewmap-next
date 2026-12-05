@@ -38,8 +38,8 @@ export function buildStaticSceneAssets() {
   push(opaqueStatic,makeBox(0,-0.495,0.682,0.82,0.036,0.02,c("#08131a")));
 
   // Conical glass server and handle.
-  push(serverGlass,makeFrustumY(0.34,-0.44,0.31,0.56,c("#a8d8ec",0.19),64));
-  push(serverGlass,makeFrustumY(0.64,0.33,0.225,0.312,c("#a8d8ec",0.22),64));
+  push(serverGlass,makeFrustumY(0.34,-0.44,0.31,0.56,c("#c4e2ed",0.105),64));
+  push(serverGlass,makeFrustumY(0.64,0.33,0.225,0.312,c("#c4e2ed",0.12),64));
   push(serverGlass,makeTorus([0,0.64,0],0.225,0.015,c("#c8e9f8",0.68)));
   push(serverGlass,makeTorus([0,0.34,0],0.31,0.008,c("#b8e2f4",0.38)));
   push(serverGlass,makeTorus([0,-0.426,0],0.56,0.016,c("#a9d4e6",0.50)));
@@ -64,11 +64,11 @@ export function buildStaticSceneAssets() {
   }
   push(v60Dripper,merge(v60Ribs));
   const pTopY=1.89,pBotY=0.65,rTop=0.22+(pTopY-0.62)*0.5-0.024,rBot=0.22+(pBotY-0.62)*0.5-0.022;
-  push(v60Paper,makeFrustumY(pTopY,pBotY,rTop,rBot,c("#f5efe2",0.46),64));
+  push(v60Paper,makeFrustumY(pTopY,pBotY,rTop,rBot,c("#f5efe2",0.34),64));
   push(v60Paper,makeTorus([0,pTopY,0],rTop,0.006,c("#fcf8ef",0.78),64,6));
 
   // Blue Bottle.
-  push(blueBottleDripper,makeFrustumY(1.80,0.64,0.78,0.30,c("#f7f9fb",0.78),64));
+  push(blueBottleDripper,makeFrustumY(1.80,0.64,0.78,0.30,c("#f7f9fb",0.27),64));
   push(blueBottleDripper,makeTorus([0,1.80,0],0.78,0.025,c("#ffffff",0.96)));
   push(blueBottleDripper,makeRingY(0.645,0.08,0.46,c("#f0f4f8",0.94),64));
   push(blueBottleDripper,makeTorus([0,0.645,0],0.46,0.016,c("#ffffff",0.96),64,8));
@@ -86,12 +86,12 @@ export function buildStaticSceneAssets() {
     const rB0=0.275+f0*0.6,rB1=0.275+f1*0.6,rT0=0.745+f0,rT1=0.745+f1;
     const p1=[rT0*Math.cos(a0),1.85,rT0*Math.sin(a0)],p2=[rB1*Math.cos(a1),0.66,rB1*Math.sin(a1)];
     const p3=[rT1*Math.cos(a1),1.85,rT1*Math.sin(a1)],p4=[rB0*Math.cos(a0),0.66,rB0*Math.sin(a0)];
-    waveTriangles.push([p1,p2,p3,c("#fcfaf2",0.52)],[p1,p4,p2,c("#f2eee3",0.52)]);
+    waveTriangles.push([p1,p2,p3,c("#fcfaf2",0.32)],[p1,p4,p2,c("#f2eee3",0.32)]);
   }
   push(blueBottlePaper,trianglesToMeshData(waveTriangles));
 
   // Kalita Wave 185.
-  push(kalitaDripper,makeFrustumY(1.78,0.64,0.77,0.32,c("#b8cad8",0.64),64));
+  push(kalitaDripper,makeFrustumY(1.78,0.64,0.77,0.32,c("#b8cad8",0.38),64));
   push(kalitaDripper,makeTorus([0,1.78,0],0.77,0.022,c("#dce7f0",0.95)));
   push(kalitaDripper,makeRingY(0.645,0.06,0.47,c("#c6d6e4",0.90),64));
   push(kalitaDripper,makeTorus([0,0.645,0],0.47,0.015,c("#e2ecf5",0.95),64,8));
@@ -107,7 +107,7 @@ export function buildStaticSceneAssets() {
     const rB0=0.29+f0*0.55,rB1=0.29+f1*0.55,rT0=0.73+f0,rT1=0.73+f1;
     const p1=[rT0*Math.cos(a0),1.83,rT0*Math.sin(a0)],p2=[rB1*Math.cos(a1),0.66,rB1*Math.sin(a1)];
     const p3=[rT1*Math.cos(a1),1.83,rT1*Math.sin(a1)],p4=[rB0*Math.cos(a0),0.66,rB0*Math.sin(a0)];
-    kalitaWaveTriangles.push([p1,p2,p3,c("#fdfbf4",0.54)],[p1,p4,p2,c("#f0ece0",0.54)]);
+    kalitaWaveTriangles.push([p1,p2,p3,c("#fdfbf4",0.36)],[p1,p4,p2,c("#f0ece0",0.36)]);
   }
   push(kalitaPaper,trianglesToMeshData(kalitaWaveTriangles));
 

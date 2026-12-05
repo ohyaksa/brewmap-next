@@ -90,7 +90,7 @@ export function buildDynamicSceneMeshes(input){
     if(activeDrip){
       const landingY=Math.max(-0.41,level+0.02);
       const span=Math.max(0.08,0.615-landingY);
-      const dripColor=mixColor("#6e2c11","#c8763b",extractedRatio,0.92);
+      const dripColor=mixColor("#a15a28","#46200e",concentration,0.92);
       const holes=dripperType==="kalita"?[[-0.068,0],[0.034,0.058],[0.034,-0.058]]:[[0,0]];
       const dripMeshes=[],flowFactor=isPouring?1:0.68;
       for(let h=0;h<holes.length;h++){

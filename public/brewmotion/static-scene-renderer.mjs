@@ -341,24 +341,25 @@ export class StaticSceneRenderer {
     };
 
     draw(this.#meshes.opaque,0,false);
-    draw(this.#meshes.server,2,true);
     const dripper=this.#dripper==="blueBottle"?"blueBottle":this.#dripper;
     const material=this.#dripper==="blueBottle"?5:this.#dripper==="kalita"?6:2;
-    draw(this.#meshes[dripper+"Paper"],4,true);
-    draw(this.#meshes[dripper],material,true);
-
     const dynamic=this.#dynamicMeshes;
     const thermalNorm=renderState?.thermalMode===true?(this.#dynamicThermalNorm>=0?this.#dynamicThermalNorm:(Number.isFinite(renderState?.temperatureNorm)?renderState.temperatureNorm:-1)):-1;
     draw(dynamic.bed,1,false,renderState?.cutaway===true,thermalNorm);
+    // Depth-writing solids first. Front glass and paper are composed over
+    // the coffee instead of being erased by a later opaque bed/liquid draw.
+    draw(dynamic.kettle,0,false,false,-1);
+    draw(dynamic.liquid,3,false,false,-1);
+    draw(dynamic.slurry,3,true,renderState?.cutaway===true,thermalNorm);
+    draw(this.#meshes.server,2,true);
+    draw(this.#meshes[dripper+"Paper"],4,true);
+    draw(this.#meshes[dripper],material,true);
     draw(dynamic.guides,4,true,false,-1);
     draw(dynamic.cutawayParticles,3,true,renderState?.cutaway===true,thermalNorm);
-    draw(dynamic.slurry,3,true,renderState?.cutaway===true,thermalNorm);
     draw(dynamic.stream,3,true,false,-1);
     draw(dynamic.pourTrail,3,true,false,-1);
     draw(dynamic.drops,3,true,false,-1);
     draw(dynamic.impact,3,true,false,-1);
-    draw(dynamic.kettle,0,false,false,-1);
-    draw(dynamic.liquid,3,true,false,-1);
     draw(dynamic.drips,3,true,false,-1);
     draw(dynamic.steam,0,true,false,-1);
     if(this.#dripper==="clever"&&renderState?.enabled===true){
