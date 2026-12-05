@@ -185,7 +185,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
       await pendingStore.remove(intent.operationId,intent.requestFingerprint);
       beanIntent.current=null;setPendingBeanIntent(false);
       setPendingBeanRecords((current)=>current.filter((row)=>row.operationId!==intent.operationId));
-      setBeans((current)=>[...current,saved]);setSelected(saved.id);setSelectedLotId("");
+      setBeans((current)=>current.some(x=>x.id===saved.id)?current:[...current,saved]);setSelected(saved.id);setSelectedLotId("");
       setBean({name:"",country:"",region:"",farm:"",producer:"",varieties:"",process:"",altitude:""});
       setBeanError("");
     }catch(error){
@@ -247,7 +247,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
       await pendingStore.remove(intent.operationId,intent.requestFingerprint);
       purchaseIntent.current=null;setPendingPurchaseIntent(false);
       setPendingPurchaseRecords((current)=>current.filter((row)=>row.operationId!==intent.operationId));
-      setPurchases((current)=>[...current,saved]);
+      setPurchases((current)=>current.some(x=>x.id===saved.id)?current:[...current,saved]);
       setPurchase((current)=>({...current,seller:"",product:"",amount:"",roastDate:"",bestBefore:"",memo:""}));
       setPurchaseError("");
     }catch(error){
