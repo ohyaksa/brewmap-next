@@ -1,4 +1,4 @@
-import {r14Evidence,laterBlendMassCheck,R14_SOURCE,R14_MEASUREMENTS} from "./r14Evidence";
+import {r14Evidence,laterBlendMassCheck} from "./r14Evidence";
 import type {estimatePourReview} from "./pourResearchEstimate";
 export default function PredictionEvidencePanel({prediction}:{prediction:NonNullable<ReturnType<typeof estimatePourReview>>}){
  const evidence=r14Evidence(prediction);
@@ -12,6 +12,6 @@ export default function PredictionEvidencePanel({prediction}:{prediction:NonNull
    {evidence.profile.coefficient===2.20425&&(()=>{const check=laterBlendMassCheck();return <p>14-R 이후 동일 조합·20~25g Blue Bottle 기록 {check.n}건의 음료량 재계산: MAE {check.mae.toFixed(2)}g. 조건 통제·독립 검증은 아니며 자동 보정하지 않습니다.</p>;})()}
   </>}
   <p>EY와 TDS는 실측 검증되지 않은 후보값입니다. 관능 점수는 실측 TDS/EY로 변환하지 않습니다.</p>
-  <p><a href={R14_SOURCE} target="_blank" rel="noreferrer">14-R 연구 근거</a> · <a href={R14_MEASUREMENTS} target="_blank" rel="noreferrer">기존 실험 기록</a></p>
+  <p className="form-guidance">근거: 14-R v0.1 · 기존 추출 기록 16·17·18·20회차 재계산.</p>
  </details>;
 }
