@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+import {afterEach,describe,it,expect,vi} from "vitest";
+import {cleanup,fireEvent,render,screen} from "@testing-library/react";
+import type {User} from "firebase/auth";
+import {buildQuickPlan,DEFAULT_QUICK,quickDefaults,QUICK_CATALOG} from "./quickBrew";
+import {createMotionPreview} from "../brewmotion/planMotionPreview";
+import QuickPredictionOverview,{goldenCupCoordinates} from "./QuickPredictionOverview";
+import QuickBrewHome from "./QuickBrewHome";
+const bean=QUICK_CATALOG[0];
+const settings={...DEFAULT_QUICK,dose:"25"};
+const p=quickDefaults(bean,settings).parameters;
+afterEach(()=>{cleanup();localStorage.clear();});
+describe("quick prediction overview",()=>{
+ it("plots unrounded final values in the correct reference rectangle; never clamps outliers",()=>{
+  const a=goldenCupCoordinates(20,1.25)!;
+  expect(a.point.x).toBeGreaterThan(a.band.x);
+  expect(a.point.x).toBeLessThan(a.band.x+a.band.width);
+  expect(a.point.y).toBeGreaterThan(a.band.y);
+  expect(a.point.y).toBeLessThan(a.band.y+a.band.height);
+  const b=goldenCupCoordinates(30,2.5)!;expect(b.point.x).toBeGreaterThan(b.band.x+b.band.width);expect(b.point.y).toBeLessThan(b.band.y);
+  expect(goldenCupCoordinates(20,null)).toBeNull();expect(goldenCupCoordinates(NaN,1.2)).toBeNull();
+ });
+ it("shows final predictions, Golden Cup, and matching timeline; labels reference taste trends only",()=>{
+  const r=buildQuickPlan(bean,settings,p),preview=createMotionPreview(r.plan,settings.device)!;
+  const {rerender}=render(<QuickPredictionOverview prediction={r.prediction} temporal={preview.review}/>);
+  expect(screen.getByText(/미보정 연구 추정/)).toBeTruthy();
+  expect(screen.getByRole("img",{name:/최종 TDS와 EY 예상점/})).toBeTruthy();
+  expect(screen.getByText(/원두별 최종 관능점수는/)).toBeTruthy();
+  expect(screen.getByRole("img",{name:/시간별 산미 단맛 쓴맛 상대 경향/})).toBeTruthy();
+  const changed=buildQuickPlan(bean,settings,{...p,bypass:40});
+  rerender(<QuickPredictionOverview prediction={changed.prediction} temporal={preview.review}/>);
+  expect(screen.queryByRole("img",{name:/시간별 산미 단맛 쓴맛 상대 경향/})).toBeNull();
+  expect(screen.getByText("시간별 예상값 미확정")).toBeTruthy();
+  expect(changed.prediction.eyPercent).toBe(r.prediction.eyPercent);
+  expect(changed.prediction.tdsFinalPercent!).toBeLessThan(r.prediction.tdsFinalPercent!);
+ });
+ it("updates predictions as dose and contact ratio change, without separate calculation action",()=>{
+  const {container}=render(<QuickBrewHome user={{uid:"overview"} as User} repository={null} repositoryLoading={false} repositoryError="" onNavigate={vi.fn()} onPreview={vi.fn()} onEdit={vi.fn()} historyBaseUrl=""/>);
+  fireEvent.click(screen.getAllByRole("button",{name:/카탈로그 참고/})[0]);
+  const val=()=>container.querySelector("[data-quick-cup]")?.textContent;
+  const before=val();
+  fireEvent.click(screen.getByRole("button",{name:"25g"}));expect(val()).not.toBe(before);
+  const doseChanged=val();
+  fireEvent.click(screen.getByRole("button",{name:"장비·레시피 수정"}));
+  fireEvent.change(screen.getByLabelText("물/원두 비율"),{target:{value:"18"}});
+  expect(val()).not.toBe(doseChanged);expect(screen.getByText(/미보정 연구 추정/)).toBeTruthy();
+ });
+});
