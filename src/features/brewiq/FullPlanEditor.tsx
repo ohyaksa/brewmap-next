@@ -1,11 +1,13 @@
 import {useState} from "react";
 import type {BrewMethod} from "./analysisDraft";
-import {GRINDER_CHOICES,reviewGrind,reviewStages,decimal,type GrinderChoice,type StageInput} from "./fullPlanReview";
+import {GRINDER_CHOICES,reviewGrind,reviewStages,redistributeStageWater,decimal,type GrinderChoice,type StageInput} from "./fullPlanReview";
 import {createPersonalPourReference} from "./pourPlanPreview";
 export type PlanDetails=Readonly<{bypassWaterG:string;waterTempC:string;brewTimeSeconds:string;grinderChoice:GrinderChoice;grinderSetting:string;grinderScale:string;equipmentNote:string;stages:readonly StageInput[]}>;
 export default function FullPlanEditor({details:d,method,dose,contactWater,onChange}:{details:PlanDetails;method:BrewMethod;dose?:string;contactWater:string;onChange:(d:PlanDetails)=>void}){
  const [showStages,setShowStages]=useState(false);
  const [presetError,setPresetError]=useState("");
+ const [redistributionMessage,setRedistributionMessage]=useState("");
+ function redistribute(){try{const stages=redistributeStageWater(d.stages,contactWater);onChange({...d,stages});setShowStages(true);setRedistributionMessage("기존 물량 비율대로 재배분했습니다. 붓기·대기시간은 그대로입니다. 유속과 뜸 물량을 확인하세요.");}catch(e){setRedistributionMessage(e instanceof Error?e.message:"재배분 실패");}}
  function applyPersonalReference(){
   try{if(d.stages.length)throw Error("기존 단계가 있으면 먼저 직접 삭제해 주세요.");const preset=createPersonalPourReference(dose??"",contactWater,d.brewTimeSeconds,method);onChange({...d,stages:preset.stages,brewTimeSeconds:preset.brewTimeSeconds});setShowStages(true);setPresetError("");}catch(e){setPresetError(e instanceof Error?e.message:"참고 계획 생성 불가");}
  }
@@ -29,7 +31,7 @@ export default function FullPlanEditor({details:d,method,dose,contactWater,onCha
   {method==="POUR_OVER"&&<p className="form-guidance">핸드드립 권장 D10~D20, 기본 참고 D14. 물리 입자 지름과 동일한 단위가 아닙니다.</p>}
   {method==="POUR_OVER"&&<button type="button" className="secondary-action" onClick={()=>update({grinderChoice:"standard_d",grinderSetting:"14",grinderScale:""})}>표준 D14 직접 적용</button>}
   <h3>분할 주입 계획</h3>
-  <p>{stageText}</p>{stageError&&<p className="form-guidance">{stageError}</p>}
+  <p>{stageText}</p>{stageError&&<p className="form-guidance">{stageError}</p>}{method==="POUR_OVER"&&d.stages.length>0&&stageError.includes("주입량 합계")&&<div className="form-actions"><button type="button" className="secondary-action" onClick={redistribute}>접촉수량에 맞게 기존 단계 물량 재배분</button></div>}{redistributionMessage&&<p role="status">{redistributionMessage}</p>}
   {method==="POUR_OVER"&&<><button type="button" className="secondary-action" disabled={d.stages.length>0} onClick={applyPersonalReference}>개인 4단계 참고 계획 적용</button><p className="form-guidance">선택 적용: 뜸 2배 물량·10초 붓기/10초 대기, 나머지 3회 균등·15초 붓기/25초 대기. 합계 140초. 전체 시간이 비어 있을 때만 150초를 입력하며 남은 시간은 미배정으로 표시합니다. 기존 단계는 덮어쓰지 않습니다. 원본 레시피나 검증된 드리퍼 기본 동작이 아닙니다.</p>{presetError&&<p className="form-error" role="alert">{presetError}</p>}</>}
   <button type="button" className="secondary-action" onClick={()=>setShowStages(v=>!v)}>{showStages?"단계 편집 접기":"단계 편집 열기"}</button>
   {showStages&&<>
