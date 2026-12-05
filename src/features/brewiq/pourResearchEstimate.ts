@@ -1,22 +1,25 @@
 // Research scenario, deliberately separate from calibrated prediction engine and measured results.
 // Prior BrewIQ_Mobile_v0.51 (2026-11-25), 14-R Existing 14 Trials Refit v0.1.
 // This is a cup-based EY estimate, not total extraction from retained solution.
+import type {Component} from "../recipes/recipeSimilarity";
 import type {PlanReview} from "./fullPlanReview";
 export const DRIPPER_ESTIMATE_OPTIONS=["bluebottle","hario","kalita"] as const;
 export type EstimateDripper=typeof DRIPPER_ESTIMATE_OPTIONS[number];
 export const POUR_ESTIMATE_MODEL_ID="BM-POUR-RESEARCH-0.1.0";
 export const BGC_REFERENCE=Object.freeze({bluebottle:2.1148,hario:1.9267,kalita:2.05});
 export const FIXED_EY_REFERENCE=19.6;
-export function estimatePourReview(plan:PlanReview,dripper:EstimateDripper|""){
+export function estimatePourReview(plan:PlanReview,dripper:EstimateDripper|"",localReviewComponents?:readonly Component[]){
  const a=plan.analysis;
  if(a.brewMethod!=="POUR_OVER"||!DRIPPER_ESTIMATE_OPTIONS.some(d=>d===dripper))return null;
  const device=dripper as EstimateDripper;
  const d=a.doseG,w=a.contactWaterG,r=w/d;
  if(!Number.isFinite(d)||d<=0||!Number.isFinite(w)||w<=0||!Number.isFinite(r))return null;
  const notes:string[]=["미보정 연구 추정값: TDS/EY 실측 검증 전. 원두·배전도·로스팅일별 보정은 아직 적용하지 않습니다."];
- const components=a.source.kind==="recommendation_reference"?a.source.reference.selectedComponents:[];
+ const components=a.source.kind==="recommendation_reference"?a.source.reference.selectedComponents:localReviewComponents??[];
+ if(localReviewComponents!==undefined&&(a.source.kind!=="manual"||components.length<1||components.length>3||new Set(components.map(x=>x.beanKey)).size!==components.length||components.some(x=>!x.beanKey.trim()||!Number.isSafeInteger(x.ratioBp)||x.ratioBp<=0)||components.reduce((n,x)=>n+x.ratioBp,0)!==10000))return null;
  const exactBlend=device==="bluebottle"&&d>=20&&d<=25&&components.length===2&&components.some(x=>x.beanKey==="legacy:ethiopia_koke_honey"&&x.ratioBp>=7400&&x.ratioBp<=7500)&&components.some(x=>x.beanKey==="legacy:colombia"&&x.ratioBp>=2500&&x.ratioBp<=2600);
  const k=exactBlend?2.20425:BGC_REFERENCE[device];
+ if(components.length>1)notes.push(exactBlend?"한정된 기존 BB 75:25 BGC 연구 프로파일만 적용. EY에는 별도 블렌딩 보정 없음.":"블렌딩 조합별 보정 자료 미확인: 일반 드리퍼 모델 사용, 개별 원두 예측값을 임의 혼합하지 않음.");
  const bgcBasis=exactBlend?"BB_75_25 연구 프로파일":device==="bluebottle"?"BB_GENERAL 7건 평균":device==="hario"?"HARIO 30g 연구 프로파일(n=2)":"KALITA 가정 계수(실측 미확인)";
  if(device==="bluebottle"&&(d<20||d>30)||device==="hario"&&d!==30)notes.push("BGC 기존 관측 원두량 범위 밖: 외삽 추정입니다.");
  if(device==="kalita")notes.push("Kalita BGC=2.05는 연구 계산기의 가정값입니다.");

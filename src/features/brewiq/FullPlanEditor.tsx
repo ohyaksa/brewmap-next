@@ -15,7 +15,7 @@ export default function FullPlanEditor({details:d,method,dose,contactWater,onCha
  const update=(patch:Partial<PlanDetails>)=>onChange({...d,...patch});
  const step=(index:number,field:keyof StageInput,value:string)=>update({stages:d.stages.map((s,i)=>i===index?{...s,[field]:value}:s)});
  return <section className="recipe-detail">
-  <h3>세부 추출 계획</h3><p className="form-guidance">빈 칸은 미확정입니다. 원본 레시피와 별도로 수정하며, 질량수지 이외의 예측 모델에는 아직 연결하지 않습니다.</p>
+  <h3>세부 추출 계획</h3><p className="form-guidance">빈 칸은 미확정입니다. 원본 레시피와 별도로 수정하며, 지원되는 푸어오버 연구 모델과 계획 미리보기에 사용되며 실제 측정값은 아닙니다.</p>
   <div className="form-grid two">
    <label>바이패스 물량 (g)<input inputMode="decimal" value={d.bypassWaterG} onChange={e=>update({bypassWaterG:e.target.value})} placeholder="없으면 0, 미확정은 빈 칸"/></label>
    <label>수온 (°C)<input inputMode="decimal" value={d.waterTempC} onChange={e=>update({waterTempC:e.target.value})}/></label>
@@ -34,11 +34,11 @@ export default function FullPlanEditor({details:d,method,dose,contactWater,onCha
   <button type="button" className="secondary-action" onClick={()=>setShowStages(v=>!v)}>{showStages?"단계 편집 접기":"단계 편집 열기"}</button>
   {showStages&&<>
    <p className="form-guidance">붓기와 대기 시간은 각 단계의 지속 시간입니다. 첫 주입은 0초부터 계산합니다. 바이패스는 이 합계에 포함하지 않습니다. 단계가 없으면 자동으로 만들지 않습니다. 참고 계획은 위 버튼을 직접 선택할 때만 생성됩니다.</p>
-   {d.stages.map((s,i)=><div key={i} className="recipe-detail"><strong>{i+1}단계</strong><div className="form-grid two">
+   {d.stages.map((s,i)=>{const a=decimal(s.amountG),p=decimal(s.pourS),cumulative=d.stages.slice(0,i+1).map(x=>decimal(x.amountG)),prior=d.stages.slice(0,i).flatMap(x=>[decimal(x.pourS),decimal(x.waitS)]),start=prior.every(n=>n!==null)?prior.reduce<number>((sum,n)=>sum+(n??0),0):null;return <div key={i} className="recipe-detail"><strong>{i+1}단계</strong><p>시작 {start===null?"미확정":start.toFixed(1)+"초"} · 누적 {cumulative.every(n=>n!==null&&n>0)?cumulative.reduce<number>((sum,n)=>sum+(n??0),0).toFixed(1)+"g":"미확정"} · 평균 유속 {a!==null&&a>0&&p!==null&&p>0?(a/p).toFixed(2)+"g/s":"미확정"}</p><div className="form-grid two">
     <label>{i+1}단계 주입량 (g)<input inputMode="decimal" value={s.amountG} onChange={e=>step(i,"amountG",e.target.value)}/></label>
     <label>{i+1}단계 붓기 (초)<input inputMode="decimal" value={s.pourS} onChange={e=>step(i,"pourS",e.target.value)}/></label>
     <label>{i+1}단계 대기 (초)<input inputMode="decimal" value={s.waitS} onChange={e=>step(i,"waitS",e.target.value)}/></label>
-   </div><button type="button" className="secondary-action" onClick={()=>update({stages:d.stages.filter((_,j)=>i!==j)})}>{i+1}단계 삭제</button></div>)}
+   </div><button type="button" className="secondary-action" onClick={()=>update({stages:d.stages.filter((_,j)=>i!==j)})}>{i+1}단계 삭제</button></div>;})}
    <button type="button" className="secondary-action" disabled={method!=="POUR_OVER"||d.stages.length>=30} onClick={()=>update({stages:[...d.stages,{amountG:"",pourS:"",waitS:""}]})}>주입 단계 추가</button>
   </>}
  </section>;

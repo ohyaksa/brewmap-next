@@ -3,6 +3,7 @@
  * Render-only CPU geometry. Host supplies every frame-state value.
  * No Timer Core, recipe progression, persistence, or BrewSession authority.
  */
+import {buildCleverDynamicMeshes} from "./clever-scene.mjs";
 import { makeSphere, makeTorus, makeGuideTube } from "./geometry.mjs";
 import { buildLegacyBedScene, calculateThermalState } from "./legacy-bed-model.mjs";
 import { buildGooseneckKettle, buildParabolicStream, buildServerLiquid, buildPourTrail, beakerLevelForVolume } from "./pour-path.mjs";
@@ -28,6 +29,7 @@ const empty=()=>({vertexCount:0,strideFloats:10,data:new Float32Array(0)});
 
 export function buildDynamicSceneMeshes(input){
   if(!input||typeof input!=="object"||Array.isArray(input))throw new TypeError("A frame-state object is required");
+  if(input.dripperType==="clever")return buildCleverDynamicMeshes(input);
   const time=finite(input.timeSec),visualTime=finite(input.visualTimeSec,time);
   const waterRatio=clamp(finite(input.waterRatio),0,1.15);
   const extractedRatio=clamp(finite(input.extractedRatio),0,1);

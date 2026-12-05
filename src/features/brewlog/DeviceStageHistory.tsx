@@ -1,0 +1,9 @@
+import {useEffect,useState} from "react";
+import {readDeviceStageObservations} from "../brewmotion/actualStageReview";
+const fmt=(n:number|null,unit:string)=>n===null?"미기록":n.toFixed(1)+" "+unit;
+export default function DeviceStageHistory({uid}:{uid:string}){
+ const [data,setData]=useState<{uid:string;value:ReturnType<typeof readDeviceStageObservations>|null}|null>(null),[attempt,setAttempt]=useState(0);
+ useEffect(()=>{const refresh=()=>{try{setData({uid,value:readDeviceStageObservations(uid,localStorage)});}catch{setData({uid,value:null});}};refresh();window.addEventListener("storage",refresh);return()=>window.removeEventListener("storage",refresh);},[uid,attempt]);
+ const active=data?.uid===uid?data:null;
+ return <section className="data-panel"><div className="panel-heading"><h2>단계별 실측 기록 · 이 기기</h2><button type="button" className="secondary-action" onClick={()=>setAttempt(x=>x+1)}>단계 기록 새로고침</button></div><p>직접 입력한 실측 기록입니다. 서버 전체 이력·현재 저장 여부를 보장하지 않습니다.</p>{!active?<p>기기 기록 확인 중</p>:!active.value?<p role="alert">기기 저장소를 읽을 수 없습니다.</p>:<>{active.value.invalid>0&&<p role="alert">형식 오류 {active.value.invalid}건은 원본을 보존하고 표시하지 않습니다.</p>}{active.value.records.length===0?<p>이 기기에 단계별 실측 기록이 없습니다.</p>:active.value.records.map(r=><details className="recipe-detail" key={r.sessionId}><summary>{new Date(r.recordedAt).toLocaleString("ko-KR")} · {r.plans.length}단계</summary><p>Session {r.sessionId} · 기기 기록 시각</p><p>합계 {fmt(r.review.totalG,"g")} · 단계 시간 {fmt(r.review.totalS,"초")}</p><div className="bl-table-wrap"><table><thead><tr>{["단계","계획량","실제 주입량","실제 누적","실제 붓기","실제 대기","평균 유속"].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{r.review.rows.map((s,i)=><tr key={s.sequence}><th>{s.sequence}</th><td>{fmt(r.plans[i].plannedG,"g")}</td><td>{fmt(s.amountG,"g")}</td><td>{fmt(s.cumulativeG,"g")}</td><td>{fmt(s.pourS,"초")}</td><td>{fmt(s.waitS,"초")}</td><td>{fmt(s.averageFlowGPerS,"g/s")}</td></tr>)}</tbody></table></div></details>)}</>}</section>;
+}
