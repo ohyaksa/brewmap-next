@@ -1,0 +1,29 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createRuntimeDiagnostic} from "../src/runtime-diagnostic.mjs";
+const origin="https://ohyaksa.github.io",uid="test_owner",name="projects/brewmap-next/databases/(default)/documents/identity_crosswalks/"+uid;
+const env={FIREBASE_PROJECT_ID:"brewmap-next",BREWMAP_ALLOWED_ORIGIN:origin,BM_DIAGNOSTIC_OWNER_UID:uid,FIRESTORE_SERVICE_ACCOUNT_EMAIL:"synthetic@example.test",FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY:"synthetic",FIREBASE_WEB_API_KEY:"synthetic"};
+const request=(options={})=>new Request("https://runtime.example.test/v1/diagnostics/read-only"+(options.search??""),{method:options.method??"GET",headers:{origin:options.origin??origin,authorization:options.token??"Bearer synthetic"}});
+function fixture({actualUid=uid,disabled=false,revoked=false,serviceFail=false,readFail=false,found=false,wrongName=false}={}){
+ const calls=[];
+ const h=createRuntimeDiagnostic({createAuth:()=>({verifyFirebaseIdToken:async()=>({uid:actualUid,claims:{auth_time:100}}),getFirestoreAccessToken:async()=>{if(serviceFail)throw Error("synthetic secret");calls.push("oauth");return "synthetic access token";}}),fetchImpl:async(url,init)=>{
+  if(url.startsWith("https://identitytoolkit.googleapis.com/")){calls.push("lookup");return Response.json({users:[{localId:actualUid,disabled,validSince:revoked?"101":"99"}]});}
+  assert.equal(url,"https://firestore.googleapis.com/v1/projects/brewmap-next/databases/(default)/documents:batchGet");assert.equal(init.method,"POST");assert.deepEqual(JSON.parse(init.body).documents,[name]);assert.ok(JSON.parse(init.body).mask);
+  calls.push("read");return readFail?new Response("synthetic confidential error",{status:403}):Response.json([{readTime:"2026-12-05T00:00:00Z",...(found?{found:{name:wrongName?name+"x":name,fields:{private:{stringValue:"never return"}}}}:{missing:wrongName?name+"x":name})}]);
+ }});
+ return {h,calls};
+}
+test("disabled, wrong origin, non-GET and missing authorization perform no upstream operations",async()=>{
+ const {h,calls}=fixture();
+ for(const [req,e,status] of [[request(),{...env,BM_DIAGNOSTIC_OWNER_UID:""},503],[request({origin:"https://other.example.test"}),env,403],[request({method:"POST"}),env,405],[request({token:""}),env,401],[request({search:"?uid=other"}),env,404]])assert.equal((await h(req,e)).status,status);
+ assert.deepEqual(calls,[]);
+});
+test("different UID, disabled account and revoked sign-in never acquire service token",async()=>{
+ for(const opts of [{actualUid:"other"},{disabled:true},{revoked:true}]){const {h,calls}=fixture(opts);assert.ok([401,403].includes((await h(request(),env)).status));assert.ok(!calls.includes("oauth"));assert.ok(!calls.includes("read"));}
+});
+test("valid owner reads only exact crosswalk and reports existence without fields",async()=>{
+ for(const found of [false,true]){const {h,calls}=fixture({found});const res=await h(request(),env);assert.equal(res.status,200);assert.deepEqual(await res.json(),{status:"READ_VERIFIED",identityRecord:found?"PRESENT":"MISSING"});assert.deepEqual(calls,["lookup","oauth","read"]);assert.equal(res.headers.get("cache-control"),"no-store");}
+});
+test("service token, Firestore errors and mismatched reply fail closed without revealing upstream data",async()=>{
+ for(const [opts,status] of [[{serviceFail:true},"SERVICE_AUTH_UNVERIFIED"],[{readFail:true},"FIRESTORE_READ_UNVERIFIED"],[{wrongName:true},"FIRESTORE_READ_UNVERIFIED"]]){const {h}=fixture(opts);const res=await h(request(),env);assert.equal(res.status,503);assert.deepEqual(await res.json(),{status});}
+});
