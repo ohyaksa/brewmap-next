@@ -22,14 +22,15 @@ describe("quick prediction overview",()=>{
  });
  it("shows final predictions, Golden Cup, and matching timeline; labels reference taste trends only",()=>{
   const r=buildQuickPlan(bean,settings,p),preview=createMotionPreview(r.plan,settings.device)!;
-  const {rerender}=render(<QuickPredictionOverview prediction={r.prediction} temporal={preview.review}/>);
-  expect(screen.getByText(/미보정 연구 추정/)).toBeTruthy();
-  expect(screen.getByRole("img",{name:/최종 TDS와 EY 예상점/})).toBeTruthy();
+  const {rerender,container}=render(<QuickPredictionOverview prediction={r.prediction} temporal={preview.review}/>);
+  expect(container.querySelector(".qb-model-label")?.textContent).toContain("미보정 연구 추정");
+  fireEvent.click(screen.getByText("예측 그래프 및 계산 근거"));
+  expect(container.querySelector("svg.qb-golden-chart [data-predicted-point]")).toBeTruthy();
   expect(screen.getByText(/원두별 최종 관능점수는/)).toBeTruthy();
-  expect(screen.getByRole("img",{name:/시간별 산미 단맛 쓴맛 상대 경향/})).toBeTruthy();
+  expect(container.querySelector("svg[aria-label='시간별 산미 단맛 쓴맛 상대 경향 그래프']")).toBeTruthy();
   const changed=buildQuickPlan(bean,settings,{...p,bypass:40});
   rerender(<QuickPredictionOverview prediction={changed.prediction} temporal={preview.review}/>);
-  expect(screen.queryByRole("img",{name:/시간별 산미 단맛 쓴맛 상대 경향/})).toBeNull();
+  expect(container.querySelector("svg[aria-label='시간별 산미 단맛 쓴맛 상대 경향 그래프']")).toBeNull();
   expect(screen.getByText("시간별 예상값 미확정")).toBeTruthy();
   expect(changed.prediction.eyPercent).toBe(r.prediction.eyPercent);
   expect(changed.prediction.tdsFinalPercent!).toBeLessThan(r.prediction.tdsFinalPercent!);
@@ -43,6 +44,6 @@ describe("quick prediction overview",()=>{
   const doseChanged=val();
   fireEvent.click(screen.getByRole("button",{name:"장비·레시피 수정"}));
   fireEvent.change(screen.getByLabelText("물/원두 비율"),{target:{value:"18"}});
-  expect(val()).not.toBe(doseChanged);expect(screen.getByText(/미보정 연구 추정/)).toBeTruthy();
+  expect(val()).not.toBe(doseChanged);expect(container.querySelector(".qb-model-label")?.textContent).toContain("미보정 연구 추정");
  });
 });
