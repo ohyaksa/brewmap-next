@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,describe,expect,it,vi} from "vitest";
-import {cleanup,fireEvent,render,screen,within} from "@testing-library/react";
+import {cleanup,fireEvent,render,screen,within,waitFor} from "@testing-library/react";
 import type {User} from "firebase/auth";
 import type {BeanMasterView,PurchaseRecordView,Slice1ScreenRepository} from "../slice1/slice1Types";
 import type {HistoryRecord} from "../brewlog/BrewLogPage";
@@ -80,4 +80,20 @@ describe("quick brew personal home",()=>{
   fireEvent.click(within(screen.getByRole("group",{name:"원두 보기"})).getByRole("button",{name:"최근 추출"}));
   expect(screen.getByRole("button",{name:/기기 추출 확인 1회/})).toBeTruthy();expect(write).not.toHaveBeenCalled();
  });
+});
+
+it("offers all owner and catalog beans without a fixed list ceiling; search resets display limit",async()=>{
+ const rows=Array.from({length:37},(_,i)=>bean("b"+i,"테스트원두 "+String(i).padStart(2,"0")));
+ const all=vi.fn(async()=>rows.map(b=>purchase("p"+b.id,b.id,"2026-12-05"))),individual=vi.fn(async()=>[]);
+ const repo={listBeans:async()=>rows,listAllPurchases:all,listPurchases:individual,listRecipes:async()=>[]} as unknown as Slice1ScreenRepository;
+ render(<QuickBrewHome user={user} repository={repo} repositoryLoading={false} repositoryError="" onNavigate={()=>{}} onPreview={()=>{}} onEdit={()=>{}} historyBaseUrl=""/>);
+ await waitFor(()=>expect(screen.getByText("37종 중 6종 표시")).toBeTruthy());
+ expect(all).toHaveBeenCalledTimes(1);expect(individual).not.toHaveBeenCalled();
+ fireEvent.change(screen.getByRole("searchbox"),{target:{value:"테스트원두"}});
+ expect(screen.getByText("37종 중 12종 표시")).toBeTruthy();
+ for(let i=0;i<3;i++)fireEvent.click(screen.getByRole("button",{name:/원두 더 보기/}));
+ expect(screen.getByText("37종 중 37종 표시")).toBeTruthy();
+ expect(screen.getAllByRole("button",{name:/테스트원두 .*구매/})).toHaveLength(37);
+ fireEvent.click(screen.getByRole("button",{name:"지우기"}));
+ expect(screen.getByText("37종 중 6종 표시")).toBeTruthy();
 });
