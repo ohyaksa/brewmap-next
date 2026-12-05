@@ -2,7 +2,7 @@
 // engines. Isolated review only. No browser persistence or Host authority.
 import {buildFullPlanReview,type StageInput} from "./fullPlanReview";
 import {estimatePourReview,POUR_ESTIMATE_MODEL_ID,type EstimateDripper} from "./pourResearchEstimate";
-import {pourTemporalReview,projectTasteTrend,projectResearchAtTime,TEMPORAL_MODEL_ID,type TemporalReview} from "./temporalResearchReview";
+import {pourTemporalReview,projectTasteTrend,projectResearchAtTime,TEMPORAL_MODEL_ID,LEGACY_TEMPORAL_MODEL_ID,type TemporalReview} from "./temporalResearchReview";
 import {reviewRecipeCandidates,type Component} from "../recipes/recipeSimilarity";
 import {buildPublicReviewCandidates} from "../recipes/recommendationCandidates";
 import {LEGACY_BEAN_PROFILES} from "../recipes/originalRecipeCatalog.ts";
@@ -97,7 +97,7 @@ export function projectConfirmedResearch(session:ConfirmedSession,prediction:Sto
  if(!ref||!prediction||!runtime||!session.brew_session_id||!session.owner_actor_id||runtime.sessionId!==session.brew_session_id||prediction.owner_actor_id!==session.owner_actor_id||runtime.verification!=="SERVER_CONFIRMED"||!["RUNNING","PAUSED","STOPPED"].includes(runtime.status)||!Number.isSafeInteger(runtime.elapsedMs)||runtime.elapsedMs===null||runtime.elapsedMs<0||!Number.isSafeInteger(runtime.runtimeToken)||runtime.runtimeToken<1||!Number.isSafeInteger(runtime.lastSequence)||runtime.lastSequence<1||prediction.prediction_status!=="uncalibrated_research")return null;
  for(const k of ["request_id","calculation_input_snapshot_id","input_revision_no","input_hash","calculation_run_id","prediction_snapshot_id"] as const){if(ref[k]==null||ref[k]!==prediction[k])return null;}
  const review=prediction.predicted_outputs?.temporal_research;
- if(!review||review.modelId!==TEMPORAL_MODEL_ID||review.executionEligible!==false||!Number.isFinite(review.durationS)||review.durationS<=0)return null;
+ if(!review||![TEMPORAL_MODEL_ID,LEGACY_TEMPORAL_MODEL_ID].includes(review.modelId)||review.executionEligible!==false||!Number.isFinite(review.durationS)||review.durationS<=0)return null;
  const elapsedS=runtime.elapsedMs/1000;
  const research=projectResearchAtTime(review,Math.min(elapsedS,review.durationS));
  if(!research)return null;

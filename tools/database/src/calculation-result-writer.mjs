@@ -8,7 +8,7 @@ import {validateNewRecordRc3} from "./bm-sdb-rc3-business-validator.mjs";
 const R="brewiq_calculation_requests",I="brewiq_calculation_input_snapshots",U="brewiq_calculation_runs",A="recommendation_snapshots",P="prediction_snapshots";
 export const RESULT_ENGINE_VERSION="BM-COMMON-RESEARCH-RUN-0.1.0";
 export const METRIC_VERSION="BM-UNCALIBRATED-METRICS-0.1.0";
-const REC="BRI-0.1.0-review",PRED="BM-POUR-RESEARCH-0.1.0",TEMPORAL="BM-TEMPORAL-SCENARIO-0.3.0";
+const REC="BRI-0.1.0-review",PRED="BM-POUR-RESEARCH-0.1.0",TEMPORAL="BM-TEMPORAL-SCENARIO-0.4.0";
 const need=(v,c)=>{if(!v)throw Error(c);};
 const id=v=>typeof v==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(v);
 const finite=v=>typeof v==="number"&&Number.isFinite(v);
@@ -31,7 +31,7 @@ function makeMetrics(result,input){
   need(bypass===null?e.beverageFinalG===null&&e.tdsFinalPercent===null:near(e.beverageFinalG,e.beverageBeforeBypassG+bypass)&&near(e.tdsFinalPercent,100*e.solidsG/e.beverageFinalG),"CALC_RESULT_BYPASS_MISMATCH");
  }else need(t===null&&trend===null,"CALC_RESULT_TEMPORAL_WITHOUT_ENDPOINT");
  if(t!==null){
-  need(e!==null&&t.modelId===TEMPORAL&&t.executionEligible===false&&t.method==="POUR_OVER"&&Array.isArray(t.points)&&t.points.length>=2&&t.points.length<=500&&Array.isArray(trend)&&trend.length===t.points.length&&near(t.durationS,input.normalized_input.parameters.target_total_time.effective.value),"CALC_RESULT_TEMPORAL_INVALID");
+  need(e!==null&&[TEMPORAL,"BM-TEMPORAL-SCENARIO-0.3.0"].includes(t.modelId)&&t.executionEligible===false&&t.method==="POUR_OVER"&&Array.isArray(t.points)&&t.points.length>=2&&t.points.length<=500&&Array.isArray(trend)&&trend.length===t.points.length&&near(t.durationS,input.normalized_input.parameters.target_total_time.effective.value),"CALC_RESULT_TEMPORAL_INVALID");
   need(t.points[0].seconds===0&&t.points[0].cupMassG===0&&near(t.points.at(-1).seconds,t.durationS)&&near(t.points.at(-1).cupMassG,e.beverageBeforeBypassG)&&near(t.points.at(-1).targetWaterG,water),"CALC_RESULT_TEMPORAL_ENDPOINT");
   const taste=v=>v===null||v&&["acidity","sweetness","bitterness"].every(k=>finite(v[k])&&v[k]>=0&&v[k]<=100);
   for(let j=0;j<t.points.length;j++){
