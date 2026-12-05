@@ -101,14 +101,14 @@ function assertDocumentNameMatches(document, documentPath, code) {
   }
 }
 
-function requireIdentityCrosswalkDocument(document, expectedAuthUid) {
+function requireIdentityCrosswalkDocument(document, expectedAuthUid, validateOwnerId = assertCanonicalOwnerUserId) {
   const fields = document?.fields;
   const authUid = fields?.auth_uid?.stringValue;
   if (authUid !== expectedAuthUid) {
     throw new Error("IDENTITY_CROSSWALK_AUTH_UID_MISMATCH");
   }
 
-  const ownerUserId = assertCanonicalOwnerUserId(
+  const ownerUserId = validateOwnerId(
     fields?.owner_user_id?.stringValue,
     "IDENTITY_CROSSWALK_OWNER_USER_ID_FORMAT_INVALID"
   );
@@ -138,7 +138,7 @@ function requireQuerySpec(value, label) {
   return value;
 }
 
-function requireMappedAccount(value, document) {
+function requireMappedAccount(value, document, validateOwnerId = assertCanonicalOwnerUserId) {
   if (!value || typeof value !== "object" ||
       typeof value.ownerUserId !== "string" || !value.ownerUserId ||
       (value.actorId !== null && value.actorId !== undefined &&
@@ -147,7 +147,7 @@ function requireMappedAccount(value, document) {
       typeof document?.name !== "string" || !document.name) {
     throw new Error("USER_ACCOUNT_ACTOR_MAPPER_INVALID");
   }
-  const ownerUserId = assertCanonicalOwnerUserId(
+  const ownerUserId = validateOwnerId(
     value.ownerUserId,
     "USER_ACCOUNT_ACTOR_MAPPER_INVALID"
   );
@@ -203,7 +203,8 @@ export function createUserAccountActorBindingAdapter({
   assertEmulatorTarget,
   getAuthenticatedUid,
   now = () => new Date(),
-  writeMode = "disabled"
+  writeMode = "disabled",
+  verifyCandidateV2Identity
 } = {}) {
   if (typeof transactionClient?.runTransaction !== "function") {
     throw new TypeError("FIRESTORE_TRANSACTION_CLIENT_REQUIRED");
@@ -229,6 +230,18 @@ export function createUserAccountActorBindingAdapter({
   }
   if (writeMode === "emulator-only" && typeof assertEmulatorTarget !== "function") {
     throw new TypeError("EMULATOR_TARGET_ATTESTATION_REQUIRED");
+  }
+
+  // Optional candidate v2 read verification. All existing production callers
+  // omit this port; v1-only validation and all writer behavior remain unchanged.
+  if (verifyCandidateV2Identity !== undefined &&
+      (typeof verifyCandidateV2Identity !== "function" || writeMode !== "disabled")) {
+    throw new Error("CANDIDATE_V2_READ_ONLY_REQUIRED");
+  }
+  function validateOwnerId(value, code) {
+    if (verifyCandidateV2Identity && typeof value === "string" && value.length === 48 &&
+        /^usr2_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value)) return value;
+    return assertCanonicalOwnerUserId(value, code);
   }
 
   async function readAccount(tx, ownerUserId) {
@@ -265,7 +278,7 @@ export function createUserAccountActorBindingAdapter({
     const docs = await tx.runQuery(spec);
     if (!Array.isArray(docs)) throw new Error("USER_ACCOUNT_ACTOR_QUERY_INVALID");
     return docs.map(document => {
-      const account = requireMappedAccount(mappers.userAccountFromDocument(document), document);
+      const account = requireMappedAccount(mappers.userAccountFromDocument(document), document, validateOwnerId);
       if (account.actorId !== actorId) throw new Error("USER_ACCOUNT_ACTOR_QUERY_MISMATCH");
       return account;
     });
@@ -421,7 +434,7 @@ export function createUserAccountActorBindingAdapter({
       "IDENTITY_CROSSWALK_DOCUMENT_ID_MISMATCH"
     );
 
-    const crosswalk = requireIdentityCrosswalkDocument(crosswalkDocument, verifiedUid);
+    const crosswalk = requireIdentityCrosswalkDocument(crosswalkDocument, verifiedUid, validateOwnerId);
     const ownerUserId = crosswalk.ownerUserId;
 
     // Read USER_ACCOUNT by its approved owner_user_id document ID in the
@@ -436,14 +449,24 @@ export function createUserAccountActorBindingAdapter({
     );
 
     const accountDto = mappers.userAccountFromDocument(accountDocument);
-    const account = requireMappedAccount(accountDto, accountDocument);
+    const account = requireMappedAccount(accountDto, accountDocument, validateOwnerId);
     if (account.ownerUserId !== ownerUserId) {
       throw new Error("USER_ACCOUNT_OWNER_MISMATCH");
     }
     if (accountDto.authUid !== verifiedUid) {
       throw new Error("USER_ACCOUNT_AUTH_UID_MISMATCH");
     }
-    if (typeof accountDto.canonicalUserId !== "string" ||
+    if (ownerUserId.startsWith("usr2_")) {
+      // The injected trusted verifier must recompute the exact v2 HMAC from
+      // the stored canonical ID. No format-only ownership proof is sufficient.
+      if (typeof accountDto.canonicalUserId !== "string" ||
+          !/^[a-z0-9가-힣]{2,8}(?![\s\S])/.test(accountDto.canonicalUserId) ||
+          accountDto.canonicalUserId !== accountDto.canonicalUserId.normalize("NFC") ||
+          /^[a-z0-9]{4,8}$/.test(accountDto.canonicalUserId) ||
+          await verifyCandidateV2Identity({canonicalUserId:accountDto.canonicalUserId,ownerUserId,authUid:verifiedUid}) !== true) {
+        throw new Error("USER_ACCOUNT_V2_IDENTITY_UNVERIFIED");
+      }
+    } else if (typeof accountDto.canonicalUserId !== "string" ||
         !CANONICAL_USER_ID_PATTERN.test(accountDto.canonicalUserId)) {
       throw new Error("USER_ACCOUNT_CANONICAL_USER_ID_INVALID");
     }

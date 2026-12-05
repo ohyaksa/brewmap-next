@@ -41,6 +41,7 @@ function pick(actual,expected){return Object.fromEntries(Object.entries(expected
 
 import {createPurchaseReviewWriter} from "../src/purchase-review-writer.mjs";
 import {createPurchaseAuthenticatedIdentity} from "../src/purchase-authenticated-identity.mjs";
+import {deriveCandidateOwnerId} from "../src/identity-credential-policy-v2.mjs";
 import {createAuthenticatedPurchaseBrewReview} from "../src/purchase-brew-lineage.mjs";
 import {createAuthenticatedPlanLineageReview} from "../src/authenticated-plan-lineage-review.mjs";
 import {createCalculationInputReview} from "../src/calculation-input-review.mjs";
@@ -62,19 +63,29 @@ import {fixture as planFixture} from "../../../tests/host-session-client/plan-sn
 import {createBrewSessionDraftMapper} from "../../timer-authority/src/brew-session-mapper.mjs";
 test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 catalog, purchases and single/blend lineage",{timeout:300000},async()=>{
  const p=make(),authOrigin="http://"+process.env.FIREBASE_AUTH_EMULATOR_HOST,accounts=[];
+ const candidateV2KeyBytes=Uint8Array.from({length:32},(_,i)=>i);
  async function authUser(i){
   const r=await fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:randomUUID()+"@brewmap.local",password:"Demo-only-123!",returnSecureToken:true})});
-  assert.ok(r.ok);const a=await r.json();accounts.push(a);const owner="usr1_"+(i===1?"A":"B").repeat(42)+"A",actor="local_test_actor_"+i;
+  assert.ok(r.ok);const a=await r.json();accounts.push(a);const canonical=i===1?"커피사용자":"testuser2",owner=i===1?deriveCandidateOwnerId({loginId:canonical,keyBytes:candidateV2KeyBytes}):"usr1_"+"B".repeat(42)+"A",actor="local_test_actor_"+i;
   await p.port.seedFixture("identity_crosswalks",a.localId,{auth_uid:a.localId,owner_user_id:owner,provisioning_request_id:"prv_00000000-0000-4000-8000-00000000000"+i,created_at:"2026-12-04T00:00:00Z"});
-  await p.port.seedFixture("user_accounts",owner,{owner_user_id:owner,canonical_user_id:"testuser"+i,auth_uid:a.localId,account_lifecycle_status:"ACTIVE",actor_id:actor});
+  await p.port.seedFixture("user_accounts",owner,{owner_user_id:owner,canonical_user_id:canonical,auth_uid:a.localId,account_lifecycle_status:"ACTIVE",actor_id:actor});
   await p.port.seedFixture("actors",actor,{actor_id:actor,actor_type:"person",display_name:"Synthetic auth actor",status:"active",created_at:"2026-12-04T00:00:00Z"});
   return {...a,owner,actor};
  }
- const identity=(token)=>createPurchaseAuthenticatedIdentity({mode:"isolated_test",projectId:"demo-brewmap-next",authEmulatorOrigin:authOrigin,getIdToken:async()=>token,port:p.port});
+ const identity=(token,key=candidateV2KeyBytes)=>createPurchaseAuthenticatedIdentity({mode:"isolated_test",projectId:"demo-brewmap-next",authEmulatorOrigin:authOrigin,getIdToken:async()=>token,port:p.port,...(key===null?{}:{candidateV2KeyBytes:key})});
  const purchase=(token)=>createPurchaseReviewWriter({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token),validateItem:validate,now:()=>new Date("2026-12-04T00:00:00Z")});
  const brew=token=>createAuthenticatedPurchaseBrewReview({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token)});
  try{
   const a=await authUser(1),b=await authUser(2);await seed(p);
+  assert.match(a.owner,/^usr2_/);assert.match(b.owner,/^usr1_/);
+  const proof=(auth)=>p.port.runTransaction(async tx=>auth.resolveHostIdentityInTransaction(tx,await auth.verifiedUid()));
+  const beforeProof=p.probe.attempts;
+  const korean=await proof(identity(a.idToken));assert.equal(korean.ownerUserId,a.owner);assert.equal(korean.ownerActorId,a.actor);
+  assert.equal((await proof(identity(b.idToken,null))).ownerUserId,b.owner);
+  await assert.rejects(proof(identity(a.idToken,null)),/IDENTITY_CROSSWALK_OWNER_USER_ID_FORMAT_INVALID/);
+  await assert.rejects(proof(identity(a.idToken,new Uint8Array(32).fill(9))),/USER_ACCOUNT_V2_IDENTITY_UNVERIFIED/);
+  assert.equal(p.probe.attempts,beforeProof);
+  console.log("KO_IDENTITY actual_auth=PASS v2_hmac=PASS v1=PASS missing_v2_verifier=BLOCKED wrong_key=BLOCKED");
   assert.equal((await eqWriter(p).writeIsolatedTest()).createdCount,31);
   assert.equal((await catalog(p).stage()).createdCount,880);assert.equal(p.commits,6);
   const items=expected.collections.vendor_products.filter(r=>r.bean_id!==null),one=items[0],two=items[1];
