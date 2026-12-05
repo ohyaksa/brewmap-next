@@ -58,6 +58,20 @@ describe("quick brew personal home",()=>{
   fireEvent.click(screen.getByRole("button",{name:"단계 편집 열기"}));
   expect((screen.getByLabelText("1단계 주입량 (g)") as HTMLInputElement).value).toBe("50");
  });
+ it("remembers dose and selection after unmount and return, without changing another account",()=>{
+  const props={user,repository:null,repositoryLoading:false,repositoryError:"",onNavigate:vi.fn(),onPreview:vi.fn(),onEdit:vi.fn(),historyBaseUrl:""};
+  const first=render(<QuickBrewHome {...props}/>);
+  fireEvent.click(screen.getAllByRole("button",{name:/카탈로그 참고/})[0]);
+  fireEvent.click(screen.getByRole("button",{name:"25g"}));
+  fireEvent.click(screen.getByRole("button",{name:"추출 안내 시작"}));
+  expect(readQuickSettings("alice",localStorage).dose).toBe("25");
+  expect(readQuickSettings("alice",localStorage).lastKeys).toHaveLength(1);
+  expect(readQuickSettings("bob",localStorage).dose).toBe("20");
+  first.unmount();
+  render(<QuickBrewHome {...props}/>);
+  expect(screen.getByRole("button",{name:"25g"}).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText(/선택:/)).toBeTruthy();
+ });
  it("shows actual recent purchases and local user-confirmed selection on the home, without writes",async()=>{
   const write=vi.fn();const repo={listBeans:async()=>[bean("a","구입한 원두")],listPurchases:async()=>[purchase("p","a","2026-12-04")],listRecipes:async()=>[],createBean:write,createPurchase:write} as unknown as Slice1ScreenRepository;
   markQuickGuideBrewed("alice","guide-2",QUICK_CATALOG[0].key,localStorage,new Date("2026-12-05T00:00:00Z"));
