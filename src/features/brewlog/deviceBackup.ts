@@ -64,7 +64,7 @@ function recoverable(uid:string,e:Entry):boolean{
  try{
   const value=JSON.parse(e.raw);
   if(e.category==="observation")return validateObservation(value).id===e.id;
-  if(e.category==="guide")return exact(value,["beanKey","at"])&&typeof value.beanKey==="string"&&value.beanKey.length>0&&value.beanKey.length<=512&&date(value.at);
+  if(e.category==="guide")return /^[-A-Za-z0-9_]{1,100}$/.test(e.id)&&exact(value,["beanKey","at"])&&typeof value.beanKey==="string"&&value.beanKey.length>0&&value.beanKey.length<=512&&date(value.at);
   if(e.category==="stage"){
    const key=entryKey(uid,e),view={length:1,key:(i:number)=>i===0?key:null,getItem:(k:string)=>k===key?e.raw:null};
    const result=readDeviceStageObservations(uid,view);
