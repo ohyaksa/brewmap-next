@@ -1,0 +1,26 @@
+import {useEffect,useRef,useState} from "react";
+import type {User} from "firebase/auth";
+import {firebaseAuth} from "../../firebase";
+const endpoint="https://brewmap-runtime.ohchanwuk.workers.dev/v1/diagnostics/read-only";
+const labels:Record<string,string>={NOT_CONFIGURED:"진단용 UID 또는 서버 인증 설정 미완료",DENIED:"진단 허용 계정 또는 접속 조건 불일치",AUTH_UNVERIFIED:"Firebase 사용자 인증 확인 실패",SERVICE_AUTH_UNVERIFIED:"서버 서비스 계정 인증 확인 실패",FIRESTORE_READ_UNVERIFIED:"Firestore 읽기 권한 또는 응답 확인 실패",UNAVAILABLE:"진단 서버 연결 실패"};
+export default function RuntimeDiagnosticPanel({user}:{user:User}){
+ const [result,setResult]=useState(""),[busy,setBusy]=useState(false);
+ const active=useRef<AbortController|null>(null);
+ useEffect(()=>()=>{active.current?.abort();active.current=null;},[user.uid]);
+ async function check(){
+  if(active.current||firebaseAuth?.currentUser?.uid!==user.uid)return;
+  const controller=new AbortController();active.current=controller;setBusy(true);setResult("");
+  const timer=setTimeout(()=>controller.abort(),20000);
+  try{
+   const token=await user.getIdToken(true);
+   if(controller.signal.aborted||firebaseAuth?.currentUser?.uid!==user.uid)return;
+   const res=await fetch(endpoint,{method:"GET",headers:{Authorization:"Bearer "+token},cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});
+   const body=await res.json();
+   if(active.current!==controller||firebaseAuth?.currentUser?.uid!==user.uid)return;
+   if(res.ok&&body.status==="READ_VERIFIED"&&(body.identityRecord==="MISSING"||body.identityRecord==="PRESENT"))setResult("Firebase 인증 및 Firestore 읽기 성공 · "+(body.identityRecord==="MISSING"?"내부 사용자 연결 문서 없음":"내부 사용자 연결 문서 존재 (유효성 별도 검증)"));
+   else setResult(labels[body.status]??labels.UNAVAILABLE);
+  }catch{if(active.current===controller)setResult(labels.UNAVAILABLE);}
+  finally{clearTimeout(timer);if(active.current===controller){active.current=null;setBusy(false);}}
+ }
+ return <section className="data-panel"><h2>서버 연결 진단</h2><p>허용된 로그인 계정만 실행할 수 있습니다. 실제 Firestore 읽기만 확인하며 저장·삭제는 하지 않습니다.</p><button className="secondary-action" type="button" disabled={busy} onClick={()=>void check()}>{busy?"확인 중":"읽기 전용 연결 확인"}</button>{result&&<p role="status">{result}</p>}</section>;
+}
