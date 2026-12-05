@@ -6,14 +6,17 @@ import {createCalculationServerWorker} from "./calculation-server-worker.mjs";
 import {createCalculatedHostServerWorker} from "../../timer-authority/src/calculated-host-server-worker.mjs";
 import {createCommittedMotionReadWorker} from "../../timer-authority/src/committed-motion-read-worker.mjs";
 import {createRuntimeDiagnostic} from "./runtime-diagnostic.mjs";
+import {createMasterBrewRecordsWorker} from "./master-brew-records-worker.mjs";
 const diagnostic=createRuntimeDiagnostic();
 const validateDefinition=(name,value)=>typeof validators[name]==="function"&&validators[name](value)===true;
+const master=createMasterBrewRecordsWorker({validateDefinition});
 const calc=createCalculationServerWorker({validateDefinition,recommendationReview:recommendCommonInput,predictionReview:predictCommonInput});
 const host=createCalculatedHostServerWorker({validateDefinition});
 const motion=createCommittedMotionReadWorker({validateDefinition});
 const results=createActualResultWorker({validateDefinition});
 export default {fetch(request,env){
  const path=new URL(request.url).pathname;
+ if(path==="/v1/master/access"||path==="/v1/master/brew-records")return master(request,env);
  if(path==="/v1/diagnostics/read-only")return diagnostic(request,env);
  if(/^\/v1\/brew-sessions\/[^/]+\/results$/.test(path))return results(request,env);
  if(path==="/v1/brewiq/calculations")return calc(request,env);
