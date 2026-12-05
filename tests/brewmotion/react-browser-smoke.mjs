@@ -255,7 +255,7 @@ try {
   await mobile.getByRole("heading", { name: "다시 만나서 반갑습니다." }).waitFor({ state: "visible" });
   await signInForBrowserSmoke(mobile);
   await mobile.getByRole("heading",{name:"오늘 어떤 커피를 내릴까요?"}).waitFor({state:"visible"});
-  const toggle=mobile.getByRole("button",{name:"메뉴 열기"});
+  const toggle=mobile.locator(".menu-toggle");
   await toggle.click();
   await mobile.getByRole("dialog",{name:"BrewMap 주 메뉴"}).waitFor({state:"visible"});
   assert.equal(await toggle.getAttribute("aria-expanded"),"true");
