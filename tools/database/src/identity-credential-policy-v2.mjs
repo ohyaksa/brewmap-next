@@ -5,7 +5,7 @@ import {deriveOwnerUserIdV1} from "./owner-id-allocator-v1.mjs";
 // NFC accepts modern decomposed Hangul, not compatibility jamo or lookalikes.
 // No spaces, punctuation or invisible characters; no NFKC compatibility fold.
 export function normalizeNewLoginId(value){
- if(typeof value!=="string"||! /^[A-Za-z0-9가-힣\u1100-\u1112\u1161-\u1175\u11A8-\u11C2]+$/u.test(value))throw new TypeError("LOGIN_ID_INVALID");
+ if(typeof value!=="string"||/[^A-Za-z0-9가-힣\u1100-\u1112\u1161-\u1175\u11A8-\u11C2]/u.test(value))throw new TypeError("LOGIN_ID_INVALID");
  const id=value.normalize("NFC").toLowerCase();
  if(!/^[a-z0-9가-힣]{2,8}$/u.test(id))throw new TypeError("LOGIN_ID_INVALID");
  return id;
