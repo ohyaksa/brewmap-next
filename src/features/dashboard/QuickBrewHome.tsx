@@ -32,7 +32,9 @@ export default function QuickBrewHome({user,repository,repositoryLoading,reposit
   async function load(){try{
    const beans=await repository!.listBeans(),purchases:PurchaseRecordView[]=[];
    // Read only, using the authenticated repository. No arbitrary cross-account query.
-   for(let i=0;i<beans.length;i+=6){if(!live)return;const group=await Promise.all(beans.slice(i,i+6).map(b=>repository!.listPurchases(b.id)));purchases.push(...group.flat());}
+   if(repository!.listAllPurchases)purchases.push(...await repository!.listAllPurchases());
+   else for(let i=0;i<beans.length;i+=6){if(!live)return;const group=await Promise.all(beans.slice(i,i+6).map(b=>repository!.listPurchases(b.id)));purchases.push(...group.flat());}
+   if(!live)return;
    const recipes=await repository!.listRecipes();if(live)setOwnerData({status:"ready",beans:purchasedBeans(beans,purchases),recipes});
   }catch{if(live)setOwnerData({status:"error",beans:[],recipes:[]});}}
   void load();return()=>{live=false;};
