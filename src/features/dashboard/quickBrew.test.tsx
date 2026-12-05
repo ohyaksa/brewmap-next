@@ -50,9 +50,9 @@ describe("quick brew personal home",()=>{
   const open=vi.fn(),edit=vi.fn(),nav=vi.fn();
   render(<QuickBrewHome user={user} repository={null} repositoryLoading={false} repositoryError="" onNavigate={nav} onPreview={open} onEdit={edit} historyBaseUrl=""/>);
   expect(screen.getByText(/실제 구매 원두는 아직 확인할 수 없습니다/)).toBeTruthy();
-  fireEvent.click(screen.getAllByRole("button",{name:/카탈로그 참고/})[0]);fireEvent.click(screen.getByRole("button",{name:"25g",exact:true}));
-  fireEvent.click(screen.getByRole("button",{name:"추출 안내 시작",exact:true}));expect(open).toHaveBeenCalledTimes(1);const [preview,chosen]=open.mock.calls[0];expect(preview.plan.analysis.doseG).toBe(25);expect(preview.executionEligible).toBe(false);expect(chosen.kind).toBe("catalog");
-  fireEvent.click(screen.getByRole("button",{name:"상세 수정·예측",exact:true}));const [plan,device]=edit.mock.calls[0];expect(plan.stages).toHaveLength(4);
+  fireEvent.click(screen.getAllByRole("button",{name:/카탈로그 참고/})[0]);fireEvent.click(screen.getByRole("button",{name:"25g"}));
+  fireEvent.click(screen.getByRole("button",{name:"추출 안내 시작"}));expect(open).toHaveBeenCalledTimes(1);const [preview,chosen]=open.mock.calls[0];expect(preview.plan.analysis.doseG).toBe(25);expect(preview.executionEligible).toBe(false);expect(chosen.kind).toBe("catalog");
+  fireEvent.click(screen.getByRole("button",{name:"상세 수정·예측"}));const [plan,device]=edit.mock.calls[0];expect(plan.stages).toHaveLength(4);
   cleanup();render(<BrewIQPage draft={plan.analysis} initialPlan={plan} initialDevice={device}/>);
   expect((screen.getByLabelText("원두량 (g)") as HTMLInputElement).value).toBe("25");
   fireEvent.click(screen.getByRole("button",{name:"단계 편집 열기"}));
@@ -63,7 +63,7 @@ describe("quick brew personal home",()=>{
   markQuickGuideBrewed("alice","guide-2",QUICK_CATALOG[0].key,localStorage,new Date("2026-12-05T00:00:00Z"));
   render(<QuickBrewHome user={user} repository={repo} repositoryLoading={false} repositoryError="" onNavigate={()=>{}} onPreview={()=>{}} onEdit={()=>{}} historyBaseUrl=""/>);
   expect(await screen.findByRole("button",{name:/구입한 원두 구매 2026-12-04/})).toBeTruthy();
-  fireEvent.click(within(screen.getByRole("group",{name:"원두 보기"})).getByRole("button",{name:"최근 추출",exact:true}));
+  fireEvent.click(within(screen.getByRole("group",{name:"원두 보기"})).getByRole("button",{name:"최근 추출"}));
   expect(screen.getByRole("button",{name:/기기 추출 확인 1회/})).toBeTruthy();expect(write).not.toHaveBeenCalled();
  });
 });
