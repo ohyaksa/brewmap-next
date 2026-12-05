@@ -1,3 +1,4 @@
+import {runtimeOwnerVerification} from "../../database/src/runtime-owner-verification.mjs";
 // Production candidate: dedicated read-only Motion endpoint, disabled by default.
 import {createCloudflareFirebaseAuth} from "./cloudflare-worker-auth.mjs";
 import {createFirestoreRestTransactionClient} from "../../database/src/firestore-rest-transaction-client.mjs";
@@ -35,7 +36,7 @@ export function createCommittedMotionReadWorker({validateDefinition,fetchImpl=gl
     const u=new URL(url);if(u.origin!==ORIGIN||!u.pathname.startsWith("/v1/projects/"+PROJECT+"/databases/")||u.pathname.endsWith(":commit"))fail("MOTION_READ_TARGET_FORBIDDEN");
     return fetchImpl(url,{...init,redirect:"error"});
    }});
-   const binding=createUserAccountActorBindingAdapter({transactionClient:client,writeMode:"disabled",locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},mappers:{
+   const binding=createUserAccountActorBindingAdapter({...runtimeOwnerVerification(env),transactionClient:client,writeMode:"disabled",locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},mappers:{
     userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
     actorMasterFromDocument:d=>({actorId:d.fields?.actor_id?.stringValue,actorType:d.fields?.actor_type?.stringValue,status:d.fields?.status?.stringValue}),mapActorBindingUpdate:()=>fail("MOTION_READ_ONLY")
    }});
