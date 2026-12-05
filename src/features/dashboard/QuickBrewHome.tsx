@@ -15,7 +15,7 @@ import {rankQuickRecommendations} from "./quickBri";
 import {bindPrivateReviewLinks} from "../recipes/privateRecommendationLinks";
 import type {AnalysisSource} from "../brewiq/analysisDraft";
 import "./quickBrew.css";
-type Props={user:User;repository:Slice1ScreenRepository|null;repositoryLoading:boolean;repositoryError:string;onNavigate:(page:string)=>void;onPreview:(p:MotionPreview,bean:QuickBean)=>void;onEdit:(p:PlanReview,d:EstimateDripper)=>void;historyBaseUrl?:string};
+type Props={user:User;repository:Slice1ScreenRepository|null;repositoryLoading:boolean;repositoryError:string;onNavigate:(page:string)=>void;onPreview:(p:MotionPreview,bean:QuickBean)=>void;onEdit:(p:PlanReview,d:EstimateDripper,reference?:TasteReference)=>void;historyBaseUrl?:string};
 type Tab="home"|"recentPurchase"|"frequent"|"recentBrew"|"all";
 export default function QuickBrewHome({user,repository,repositoryLoading,repositoryError,onNavigate,onPreview,onEdit,historyBaseUrl=import.meta.env.VITE_BREWMAP_HISTORY_API_URL??""}:Props){
  const uid=user.uid;
@@ -66,7 +66,7 @@ export default function QuickBrewHome({user,repository,repositoryLoading,reposit
  function update(patch:Partial<QuickParameters>){if(!p)return;setManualSource(null);setParams({...p,...patch});setParamsKey(key);setMessage("");}
  function device(v:EstimateDripper){persist({...settings,device:v});setParams(null);setSavedId("");setMessage("");}
  function remember(){if(!bean||!p||!result.value)return;const saved=persist({...settings,personal:[...settings.personal.filter(x=>x.key!==bean.key||x.device!==settings.device),{key:bean.key,device:settings.device,...p}].slice(-60)});setMessage(saved?"이 원두·드리퍼의 조건을 이 기기에 기억했습니다.":"현재 화면에만 적용했습니다.");}
- function launch(edit:boolean){if(!bean||!result.value)return;persist({...settings,lastKeys:[bean.key,...settings.lastKeys.filter(k=>k!==bean.key)].slice(0,30)});if(edit)onEdit(result.value.plan,settings.device);else if(preview)onPreview(preview,bean);}
+ function launch(edit:boolean){if(!bean||!result.value)return;persist({...settings,lastKeys:[bean.key,...settings.lastKeys.filter(k=>k!==bean.key)].slice(0,30)});if(edit)onEdit(result.value.plan,settings.device,tasteReference);else if(preview)onPreview(preview,bean);}
  function applySaved(){if(!p||!bean)return;try{const recipe=ownerData.recipes.find(r=>r.versions.at(-1)?.id===savedId),v=recipe?.versions.at(-1);if(!recipe||!v)throw Error("저장 버전을 먼저 선택하세요.");const next=savedQuickParameters(v,p);const link={beanKey:bean.key,device:settings.device,recipeId:recipe.id,versionId:v.id,versionNo:v.versionNo};const links=[...(settings.savedApplicability??[]).filter(l=>!(l.beanKey===link.beanKey&&l.device===link.device&&l.recipeId===link.recipeId)),link].slice(-100);const saved=persist({...settings,savedApplicability:links});setManualSource({kind:"saved_recipe",recipeId:recipe.id,recipeVersionId:v.id,versionNo:v.versionNo,name:recipe.name});setParams(next);setParamsKey(key);setMessage("저장 레시피의 비율·수온·전체시간·바이패스를 새 계획에 적용했습니다. 분쇄도·단계는 별도 참고 조건입니다. "+(saved?"이 원두·드리퍼에 적용 가능하다는 확인을 기기에 기억했습니다.":"현재 화면에만 적용 범위를 반영했습니다."));}catch(e){setMessage(e instanceof Error?e.message:"저장 레시피 적용 실패");}}
  async function loadHistoryBinding(file:File|undefined){setHistoryLinkError("");setHistoryBinding(null);if(!file||history.status!=="ready")return;try{if(file.size>512*1024)throw Error("SIZE");const rows=history.records;const value=bindPrivateReviewLinks(JSON.parse(await file.text()),rows);setHistoryBinding({uid,rows,value});}catch{setHistoryLinkError("연결 파일이 현재 계정의 검증된 과거 기록과 일치하지 않습니다.");}}
 
