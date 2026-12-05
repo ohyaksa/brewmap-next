@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import type {User} from "firebase/auth";
 import {firebaseAuth} from "../../firebase";
 const endpoint="https://brewmap-runtime.ohchanwuk.workers.dev/v1/diagnostics/read-only";
-const labels:Record<string,string>={NOT_CONFIGURED:"진단용 UID 또는 서버 인증 설정 미완료",DENIED:"진단 허용 계정 또는 접속 조건 불일치",AUTH_UNVERIFIED:"Firebase 사용자 인증 확인 실패",SERVICE_AUTH_UNVERIFIED:"서버 서비스 계정 인증 확인 실패",FIRESTORE_READ_UNVERIFIED:"Firestore 읽기 권한 또는 응답 확인 실패",UNAVAILABLE:"진단 서버 연결 실패"};
+const labels:Record<string,string>={NOT_CONFIGURED:"진단용 UID 또는 서버 인증 설정 미완료",DENIED:"진단 허용 계정 또는 접속 조건 불일치",AUTH_UNVERIFIED:"1단계: Firebase 토큰 검증 또는 인증 설정 확인 실패",ACCOUNT_LOOKUP_UNVERIFIED:"2단계: Firebase 사용자 조회 API 연결 실패",ACCOUNT_STATE_UNVERIFIED:"3단계: Firebase 사용자 상태 또는 로그인 유효성 확인 실패",SERVICE_AUTH_UNVERIFIED:"4단계: 서버 서비스 계정 인증 확인 실패",FIRESTORE_READ_UNVERIFIED:"5단계: Firestore 읽기 권한 또는 응답 확인 실패",UNAVAILABLE:"진단 서버 연결 실패"};
 export default function RuntimeDiagnosticPanel({user}:{user:User}){
  const [result,setResult]=useState(""),[busy,setBusy]=useState(false);
  const active=useRef<AbortController|null>(null);
