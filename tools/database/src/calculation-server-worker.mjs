@@ -1,3 +1,4 @@
+import {runtimeOwnerVerification} from "./runtime-owner-verification.mjs";
 // Candidate Cloudflare Worker route; intentionally not an activated entrypoint.
 import {createCloudflareFirebaseAuth} from "../../timer-authority/src/cloudflare-worker-auth.mjs";
 import {createCalculationServerService} from "./calculation-server-service.mjs";
@@ -45,7 +46,7 @@ export function createCalculationServerWorker({validateDefinition,recommendation
   }catch{return json(401,{status:"UNVERIFIED"},cors);}
   let input;try{input=await body(request);}catch(e){return json(e?.message==="CALC_HTTP_BODY_TOO_LARGE"?413:400,{status:"UNVERIFIED",error:"INVALID_REQUEST"},cors);}
   try{
-   const service=createService({projectId:PROJECT,enabled:true,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},getAccessToken:verified.getAccessToken,verifyCurrentUid:async()=>verified.uid,validateDefinition,recommendationReview,predictionReview,fetchImpl,now:()=>new Date(now())});
+   const service=createService({...runtimeOwnerVerification(env),projectId:PROJECT,enabled:true,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},getAccessToken:verified.getAccessToken,verifyCurrentUid:async()=>verified.uid,validateDefinition,recommendationReview,predictionReview,fetchImpl,now:()=>new Date(now())});
    const out=await service.calculate(input.request,{operationId:input.operationId,previousRequestId:input.previousRequestId});
    need(out?.status==="COMMITTED_SERVER_CANDIDATE"&&out.executionEligible===false&&out.result?.calculationResultRef?.request_id===out.admission?.request?.request_id,"CALC_HTTP_RESULT_UNVERIFIED");
    return json(200,{status:out.status,executionEligible:false,calculationResultRef:out.result.calculationResultRef,prediction:out.result.prediction,recommendation:out.result.recommendation},cors);
