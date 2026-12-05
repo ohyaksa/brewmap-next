@@ -93,6 +93,20 @@ try {
   await desktop.goto(baseUrl, { waitUntil: "networkidle" });
   await desktop.getByRole("heading", { name: "다시 만나서 반갑습니다." }).waitFor({ state: "visible" });
   await signInForBrowserSmoke(desktop);
+  // Signed-in home: select a reference bean, change only dose, start guide.
+  await desktop.getByRole("heading",{name:"오늘 어떤 커피를 내릴까요?"}).waitFor({state:"visible"});
+  await desktop.locator(".qb-bean").first().click();
+  await desktop.getByRole("button",{name:"25g",exact:true}).click();
+  await desktop.getByRole("button",{name:"추출 안내 시작",exact:true}).click();
+  const guide=desktop.getByLabel("빠른 추출 타이머");
+  await guide.waitFor({state:"visible"});
+  await guide.getByRole("button",{name:"안내 일시정지",exact:true}).click();
+  assert.ok(await guide.getByText(/1단계/).first().isVisible());
+  await guide.getByRole("button",{name:"홈으로",exact:true}).click();
+  await desktop.getByRole("heading",{name:"오늘 어떤 커피를 내릴까요?"}).waitFor({state:"visible"});
+  assert.equal(await desktop.getByRole("button",{name:"25g",exact:true}).getAttribute("aria-pressed"),"true");
+  assert.ok(await desktop.locator(".qb-selected").isVisible());
+  console.log("QUICK_BREW_HOME selection=PASS dose=PASS immediate_guide=PASS return_preferences=PASS");
   await desktop.getByRole("button", { name: "BrewMotion" }).click();
   const canvas = desktop.locator(".brewmotion-canvas-wrap canvas");
   await canvas.waitFor({ state: "visible" });
@@ -196,6 +210,13 @@ try {
   await mobile.goto(baseUrl, { waitUntil: "networkidle" });
   await mobile.getByRole("heading", { name: "다시 만나서 반갑습니다." }).waitFor({ state: "visible" });
   await signInForBrowserSmoke(mobile);
+  await mobile.getByRole("heading",{name:"오늘 어떤 커피를 내릴까요?"}).waitFor({state:"visible"});
+  await mobile.locator(".qb-bean").first().click();
+  const startButton=mobile.getByRole("button",{name:"추출 안내 시작",exact:true});
+  await startButton.scrollIntoViewIfNeeded();
+  const homeFit=await mobile.locator(".qb-home").evaluate(e=>({width:e.clientWidth,scroll:e.scrollWidth}));
+  assert.ok(homeFit.scroll<=homeFit.width+2,"Quick home must not overflow horizontally: "+JSON.stringify(homeFit));
+  assert.ok((await startButton.boundingBox()).height>=44);
   await mobile.getByRole("button", { name: "메뉴 열기" }).click();
   await mobile.getByRole("button", { name: "BrewMotion" }).click();
   const mobileCanvas = mobile.locator(".brewmotion-canvas-wrap canvas");
