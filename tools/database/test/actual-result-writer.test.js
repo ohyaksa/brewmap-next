@@ -4,6 +4,7 @@ import {readFileSync} from "node:fs";
 import {createSchemaDefinitionValidator} from "../src/schema-validator.js";
 import {createActualResultWriter,normalizeActualResult,compareActualToPrediction} from "../src/actual-result-writer.mjs";
 import {createActualResultWorker} from "../src/actual-result-worker.mjs";
+import {createOwnerLibrary} from "../src/owner-library-worker.mjs";
 import {createFirestoreRestTimerPersistence} from "../../timer-authority/src/firestore-rest-timer-persistence.mjs";
 import {createTimerAuthorityService} from "../../timer-authority/src/timer-authority-service.mjs";
 const prefix="projects/brewmap-next/databases/(default)/documents/",sid="session1",actor="actor1",uid="uid1",inputHash="a".repeat(64),path="brew_sessions/"+sid;
@@ -54,4 +55,13 @@ test("result Worker disabled by default before outbound requests",async()=>{
  let calls=0;const handle=createActualResultWorker({validateDefinition,fetchImpl:async()=>{calls++;throw Error("unexpected");}});
  const res=await handle(new Request("https://runtime.example/v1/brew-sessions/session1/results",{method:"POST"}),{FIREBASE_PROJECT_ID:"brewmap-next"});
  assert.equal(res.status,503);assert.equal(calls,0);
+});
+
+test("saved actual result is readable from another device through the verified owner library without changing stored data",async()=>{
+ const f=fixture();await f.timer.commitTransition({sessionId:sid,command:"START",operationId:"start1",expectedSequence:0});f.setClock(151000);
+ await f.timer.commitTransition({sessionId:sid,command:"STOP",operationId:"stop1",expectedSequence:1});await f.writer.save({sessionId:sid,inputHash,input});
+ const before=structuredClone(f.db);
+ const client={runTransaction:async work=>({result:await work({runQuery:async ({collectionId,structuredQuery})=>{assert.equal(collectionId,"brew_sessions");assert.equal(structuredQuery.where.fieldFilter.value.stringValue,actor);return [f.db.get(path)];},getDocument:async({documentPath})=>f.db.get(documentPath)??null,stageWrite:()=>assert.fail("read route must not write")})})};
+ const lib=createOwnerLibrary({client,uid,resolveOwner:async()=>({authUid:uid,ownerActorId:actor,lifecycleStatus:"ACTIVE",identityMappingVerified:true,actorOwnershipVerified:true,actorStatusVerified:true,oneToOneVerified:true}),validateDefinition});
+ const read=await lib.list("results");assert.equal(read.records.length,1);assert.equal(read.records[0].metrics.ey.value,19.6);assert.equal(read.records[0].metrics.tds.value,1.4);assert.equal(read.records[0].scores.sweetness,null);assert.equal(read.records[0].scores.overall_rating,4);assert.deepEqual(f.db,before);
 });

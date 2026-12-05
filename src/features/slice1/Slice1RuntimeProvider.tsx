@@ -1,3 +1,4 @@
+import {createProductionScreenRepository,productionScreenEnabled} from "./productionScreenRepository";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "../../auth/AuthProvider";
 import { firebaseAuth, firebaseDb, firebaseDemoEmulatorEnabled } from "../../firebase";
@@ -85,18 +86,26 @@ export function Slice1RuntimeProvider({children}:{children:ReactNode}) {
   let scopedPendingStore:Slice1PendingOperationStore|null=null;
   setRepositoryState(null);setRuntimeError(null);
   const db = firebaseDb;
-  if(!firebaseDemoEmulatorEnabled||!db||!authUid||!firebaseAuth){setLoadingOwnerUid(null);return;}
+  const production=!firebaseDemoEmulatorEnabled&&productionScreenEnabled();
+  if(!authUid||!firebaseAuth||(!production&&(!firebaseDemoEmulatorEnabled||!db))){setLoadingOwnerUid(null);return;}
   setLoadingOwnerUid(authUid);
   try {
-   scopedPendingStore=createFirebaseAuthScopedSlice1PendingOperationStore({auth:firebaseAuth});
+   scopedPendingStore=createFirebaseAuthScopedSlice1PendingOperationStore({auth:firebaseAuth,namespace:production?"production":"demo"});
   } catch (reason) {
    setLoadingOwnerUid(null);
    setRuntimeError({ownerUid:authUid,message:messageOf(reason)});
    return;
   }
+  if(production){
+   const current=firebaseAuth.currentUser;
+   if(!current||current.uid!==authUid){setLoadingOwnerUid(null);void scopedPendingStore?.close();return;}
+   const repository=createProductionScreenRepository(current);
+   void repository.listBeans().then(()=>{if(!active)return;setRepositoryState({ownerUid:authUid,value:repository,pendingStore:scopedPendingStore!});setLoadingOwnerUid(null);setRuntimeError(null);}).catch((reason:unknown)=>{void scopedPendingStore?.close();if(active){setLoadingOwnerUid(null);setRuntimeError({ownerUid:authUid,message:messageOf(reason)});}});
+   return ()=>{active=false;void scopedPendingStore?.close();};
+  }
   void import("../../../tools/slice1-firestore-demo/src/create-slice1-domain-runtime.mjs")
    .then(({createSlice1DomainRuntime})=>{
-    const domain=createSlice1DomainRuntime({db}).forAuthUid(authUid);
+    const domain=createSlice1DomainRuntime({db:db!}).forAuthUid(authUid);
     return domain.probe().then(()=>domain);
    })
    .then((domain)=>{if(!active){void scopedPendingStore?.close();return;}setRepositoryState({ownerUid:authUid,value:screenRepository(domain),pendingStore:scopedPendingStore!});setLoadingOwnerUid(null);setRuntimeError(null);})

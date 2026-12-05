@@ -1,6 +1,6 @@
 import {expect,it} from "vitest";
 import {webcrypto} from "node:crypto";
-import {createDeviceBackup,inspectDeviceBackup} from "./deviceBackup";
+import {createDeviceBackup,inspectDeviceBackup,previewDeviceRecovery,recoverMissingDeviceRecords} from "./deviceBackup";
 const cryptoPort=webcrypto.subtle as unknown as SubtleCrypto;
 function store(entries:Record<string,string>){return {length:Object.keys(entries).length,key:(i:number)=>Object.keys(entries)[i]??null,getItem:(k:string)=>Object.hasOwn(entries,k)?entries[k]:null};}
 const uid="test-user",root="brewmap.runtime.v1:test-user:",now=new Date("2026-12-06T00:00:00Z");
@@ -16,4 +16,22 @@ it("rejects corrupted checksum and unauthorized entries without touching storage
  const data=store({[root+"result:s1"]:"{}"}),pkg=await createDeviceBackup(uid,data,now,cryptoPort);
  pkg.payload.entries[0].raw="changed";await expect(inspectDeviceBackup(JSON.stringify(pkg),uid,data,cryptoPort)).rejects.toThrow("BACKUP_INVALID");
  pkg.payload.entries[0].category="journal" as never;await expect(inspectDeviceBackup(JSON.stringify(pkg),uid,data,cryptoPort)).rejects.toThrow("BACKUP_INVALID");
+});
+
+it("restores only validated missing records, preserves conflicts and supports replay",async()=>{
+ const prefix="brewmap.quick-preferences.v1:test-user:guide-confirmed:",valid=JSON.stringify({beanKey:"catalog:test",at:now.toISOString()});
+ const source=store({[prefix+"a"]:valid,[prefix+"b"]:valid,[prefix+"c"]:"{}",[root+"result:s1"]:"{}"});
+ const raw=JSON.stringify(await createDeviceBackup(uid,source,now,cryptoPort));
+ const target:Record<string,string>={[prefix+"b"]:"keep"};
+ const port={getItem:(k:string)=>target[k]??null,setItem:(k:string,v:string)=>{target[k]=v;}};
+ expect(await previewDeviceRecovery(raw,uid,port,cryptoPort)).toEqual({missing:1,identical:0,conflict:1,excluded:2});
+ const r=await recoverMissingDeviceRecords(raw,uid,port,()=>true,cryptoPort);expect(r.added).toBe(1);expect(r.conflict).toBe(1);expect(target).toEqual({[prefix+"a"]:valid,[prefix+"b"]:"keep"});
+ expect((await recoverMissingDeviceRecords(raw,uid,port,()=>true,cryptoPort)).added).toBe(0);
+ await expect(recoverMissingDeviceRecords(raw,uid,port,()=>false,cryptoPort)).rejects.toThrow("BACKUP_ACCOUNT_CHANGED");
+});
+it("reports incomplete recovery on storage failure without deleting earlier entries",async()=>{
+ const prefix="brewmap.quick-preferences.v1:test-user:guide-confirmed:",valid=JSON.stringify({beanKey:"catalog:test",at:now.toISOString()});
+ const raw=JSON.stringify(await createDeviceBackup(uid,store({[prefix+"a"]:valid,[prefix+"b"]:valid}),now,cryptoPort));
+ const target:Record<string,string>={};const port={getItem:(k:string)=>target[k]??null,setItem:(k:string,v:string)=>{if(k.endsWith("b"))throw Error("quota");target[k]=v;}};
+ const result=await recoverMissingDeviceRecords(raw,uid,port,()=>true,cryptoPort);expect(result).toMatchObject({added:1,failed:true,remaining:1});expect(target).toEqual({[prefix+"a"]:valid});
 });

@@ -1,0 +1,16 @@
+import {expect,it,vi} from "vitest";
+import type {User} from "firebase/auth";
+import {createProductionScreenRepository} from "./productionScreenRepository";
+const user={uid:"test",getIdToken:async()=>"synthetic"} as User;
+const recipe={name:"테스트",brewMethod:"Pour-over",doseG:"20",contactWaterG:"300",bypassWaterG:"",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"Encore",equipmentNote:""};
+it("preserves authenticated request IDs and existing fields, refuses cross-account response",async()=>{
+ let uid="test";const fetchImpl=vi.fn(async(_url:RequestInfo|URL,init?:RequestInit)=>{expect(init?.headers).toMatchObject({Authorization:"Bearer synthetic","Content-Type":"application/json"});expect(init?.redirect).toBe("error");expect(JSON.parse(String(init?.body))).toEqual({operationId:"r1",input:recipe,publishedAt:"2026-12-06T00:00:00Z",parentId:null});return Response.json({status:"VERIFIED",id:"parent1",form:{...recipe,id:"v1",versionNo:1,publishedAt:"2026-12-06T00:00:00Z"}});});
+ const repo=createProductionScreenRepository(user,{fetchImpl,currentUid:()=>uid});
+ expect((await repo.createRecipe(recipe,"r1","2026-12-06T00:00:00Z")).versions[0].doseG).toBe("20");
+ uid="other";await expect(repo.listBeans()).rejects.toThrow("로그인 계정");expect(fetchImpl).toHaveBeenCalledTimes(1);
+});
+it("reads bounded pages and never claims partial data when a cursor repeats",async()=>{
+ const fetchImpl=vi.fn(async()=>Response.json({status:"VERIFIED",records:[],nextCursor:"same"}));
+ const repo=createProductionScreenRepository(user,{fetchImpl,currentUid:()=>user.uid});
+ await expect(repo.listBeans()).rejects.toThrow("페이지 반복");expect(fetchImpl).toHaveBeenCalledTimes(2);
+});

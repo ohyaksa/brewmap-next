@@ -145,3 +145,7 @@
 .bean-dripper-detail .source-recipe-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:920px){.bean-dripper-filters{grid-template-columns:repeat(3,minmax(0,1fr))}.bean-dripper-layout{grid-template-columns:1fr}.bean-dripper-list{max-height:380px}}
 @media(max-width:560px){.bean-dripper-filters{grid-template-columns:1fr 1fr;gap:8px}.bean-dripper-filters label:first-child{grid-column:1/-1}.bean-dripper-summary{gap:5px}.bean-dripper-summary strong{margin-left:0}.bean-dripper-detail{padding:12px}}
+
+/* Release usability: separate personal records, research and admin operations. */
+.bm-brewlog-group{border:1px solid #e5e0d7;border-radius:12px;margin:12px 0;padding:0 12px;background:#fffefa;min-width:0}.bm-brewlog-group>summary{font-size:14px;font-weight:700;min-height:44px;padding:12px 2px;cursor:pointer;line-height:1.5}.bm-brewlog-group>.data-panel{margin:8px 0 12px;padding:12px;min-width:0}.bm-owner-library .recipe-metrics{overflow-wrap:anywhere}.bm-owner-library .recipe-metrics strong small{display:block;font-size:11px;font-weight:400;margin-top:3px}.bm-owner-library summary{overflow-wrap:anywhere}.bm-brewlog-group button,.bm-owner-library button{min-height:44px}.bm-brewlog-group summary:focus-visible{outline:2px solid #657b53;outline-offset:2px}
+@media(max-width:560px){.bm-brewlog-group{padding:0 8px}.bm-brewlog-group>.data-panel{padding:10px}.bm-owner-library .recipe-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}

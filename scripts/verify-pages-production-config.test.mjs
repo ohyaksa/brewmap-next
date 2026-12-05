@@ -36,3 +36,10 @@ test("optional operational endpoint flags default off; exact designated destinat
  assert.equal(run("--env",{VITE_BREWMAP_RUNTIME_UI_ENABLED:"true",VITE_BREWMAP_RUNTIME_API_URL:runtime}).status,0);
  for(const overrides of [{VITE_BREWMAP_BOOTSTRAP_URL:bootstrap+"?x=1"},{VITE_BREWMAP_BOOTSTRAP_URL:"https://unreviewed.example/v1/bootstrap/existing-google"},{VITE_BREWMAP_RUNTIME_UI_ENABLED:"TRUE"},{VITE_BREWMAP_RUNTIME_UI_ENABLED:"true"},{VITE_BREWMAP_RUNTIME_UI_ENABLED:"true",VITE_BREWMAP_RUNTIME_API_URL:"https://unreviewed.example"},{VITE_BREWMAP_RUNTIME_UI_ENABLED:"false",VITE_BREWMAP_RUNTIME_API_URL:runtime}])assert.notEqual(run("--env",overrides).status,0);
 });
+
+test("production library screen cannot be enabled without the verified runtime endpoint",()=>{
+ const runtime="https://brewmap-runtime.ohchanwuk.workers.dev";
+ assert.notEqual(run("--env",{VITE_BREWMAP_LIBRARY_SCREEN_ENABLED:"true"}).status,0);
+ assert.notEqual(run("--env",{VITE_BREWMAP_LIBRARY_SCREEN_ENABLED:"yes"}).status,0);
+ assert.equal(run("--env",{VITE_BREWMAP_LIBRARY_SCREEN_ENABLED:"true",VITE_BREWMAP_RUNTIME_UI_ENABLED:"true",VITE_BREWMAP_RUNTIME_API_URL:runtime}).status,0);
+});

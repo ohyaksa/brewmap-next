@@ -1,3 +1,4 @@
+import {productionScreenEnabled} from "../slice1/productionScreenRepository";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { validateManualRecipeInput, validateRecipeInput, type RecipeInput } from "./recipeValidation";
 import type { RecipeView, RecipeVersionView, Slice1ScreenRepository } from "../slice1/slice1Types";
@@ -256,11 +257,11 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
    if(intent.parentId){
     const version:RecipeVersionView=await repository.appendRecipeVersion(intent.parentId,intent.input,intent.operationId,intent.publishedAt);
     setRecipes((current)=>current.map((recipe)=>recipe.id===intent.parentId
-      ?{...recipe,versions:[...recipe.versions,version]}
+      ?{...recipe,versions:recipe.versions.some(v=>v.id===version.id)?recipe.versions:[...recipe.versions,version]}
       :recipe));
    }else{
     const recipe=await repository.createRecipe(intent.input,intent.operationId,intent.publishedAt);
-    setRecipes((current)=>[...current,recipe]);setSelectedId(recipe.id);
+    setRecipes((current)=>current.some(r=>r.id===recipe.id)?current:[...current,recipe]);setSelectedId(recipe.id);
    }
    await pendingStore.remove(intent.operationId,intent.requestFingerprint);
    setPendingRecords((current)=>current.filter((row)=>row.operationId!==intent.operationId));
@@ -311,8 +312,8 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
 
  return <div className="recipes-workspace">
   <div className="preview-notice">
-   <strong>{repository?"Demo Emulator · Firestore 저장 연결":"저장 차단 · 승인된 저장소 연결 대기"}</strong>
-   <span>{repository?"레시피와 불변 버전이 Demo Firestore에 저장됩니다. 다시 접속하면 버전 이력을 다시 불러옵니다.":"일반 배포 환경의 Production 저장 어댑터는 아직 연결·승인되지 않았습니다. Manual Recipe 검증만 미리보기로 사용할 수 있으며 저장은 차단됩니다."}</span>
+   <strong>{repository?(productionScreenEnabled()?"운영 Firestore 연결 · 본인 레시피":"Demo Emulator · Firestore 저장 연결"):"저장 차단 · 승인된 저장소 연결 대기"}</strong>
+   <span>{repository?(productionScreenEnabled()?"현재 양식으로 저장한 레시피와 불변 버전 이력을 조회합니다. 다른 이전 레시피는 위 서버 조회 영역에서 확인합니다.":"레시피와 불변 버전이 Demo Firestore에 저장됩니다. 다시 접속하면 버전 이력을 다시 불러옵니다."):"일반 배포 환경의 Production 저장 어댑터는 아직 연결·승인되지 않았습니다. Manual Recipe 검증만 미리보기로 사용할 수 있으며 저장은 차단됩니다."}</span>
   </div>
   {(repositoryLoading||loading)&&<p className="form-guidance" role="status">레시피 데이터를 불러오는 중입니다.</p>}
   {(repositoryError||loadError)&&<p className="form-error" role="alert">{repositoryError||loadError}</p>}

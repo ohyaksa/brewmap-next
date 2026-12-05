@@ -107,6 +107,7 @@ jobs:
           VITE_BREWMAP_BOOTSTRAP_URL: ${{ vars.BM_NEXT_BOOTSTRAP_URL }}
           VITE_BREWMAP_RUNTIME_UI_ENABLED: ${{ vars.BM_NEXT_RUNTIME_UI_ENABLED || 'false' }}
           VITE_BREWMAP_RUNTIME_API_URL: ${{ vars.BM_NEXT_RUNTIME_API_URL }}
+          VITE_BREWMAP_LIBRARY_SCREEN_ENABLED: ${{ vars.BM_NEXT_LIBRARY_SCREEN_ENABLED || 'false' }}
         run: |
           set -eu
           node scripts/verify-pages-production-config.mjs --env
