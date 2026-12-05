@@ -6,11 +6,12 @@ import {createPersonalPourReference} from "../brewiq/pourPlanPreview";
 import {estimatePourReview,type EstimateDripper} from "../brewiq/pourResearchEstimate";
 import type {BeanMasterView,PurchaseRecordView,RecipeVersionView} from "../slice1/slice1Types";
 import type {HistoryRecord} from "../brewlog/BrewLogPage";
-import {normalizeAnalysisMethod} from "../brewiq/analysisDraft";
+import {normalizeAnalysisMethod,type AnalysisSource} from "../brewiq/analysisDraft";
+import type {SavedApplicability} from "./quickBri";
 
 export type QuickBean=Readonly<{key:string;label:string;kind:"catalog"|"purchase"|"registered"|"history";profileId?:string;purchaseDate?:string;brewDate?:string;brewCount?:number;localBrewDate?:string;localBrewCount?:number}>;
 export type QuickGrinder="standard_d"|"encore_original"|"feima_600n";
-export type QuickSettings=Readonly<{device:EstimateDripper;grinder:QuickGrinder;dose:string;favoriteKeys:readonly string[];lastKeys:readonly string[];personal:readonly PersonalPlan[]}>;
+export type QuickSettings=Readonly<{device:EstimateDripper;grinder:QuickGrinder;dose:string;favoriteKeys:readonly string[];lastKeys:readonly string[];personal:readonly PersonalPlan[];savedApplicability?:readonly SavedApplicability[]}>;
 export type PersonalPlan=Readonly<{key:string;device:EstimateDripper;ratio:number;temp:number;time:number;d:number;bypass:number}>;
 export const QUICK_DEVICES=[{id:"bluebottle",name:"Blue Bottle"},{id:"hario",name:"Hario V60"},{id:"kalita",name:"Kalita Wave"}] as const;
 export const QUICK_GRINDERS=[{id:"standard_d",name:"BrewMap 표준 D"},{id:"encore_original",name:"Baratza Encore Original"},{id:"feima_600n",name:"FEIMA 600N"}] as const;
@@ -42,7 +43,7 @@ export function readQuickSettings(uid:string,storage:Pick<Storage,"getItem">):Qu
  const x=JSON.parse(raw);
  if(!x||!validDevice(x.device)||!validGrinder(x.grinder)||typeof x.dose!=="string"||!range(decimal(x.dose),5,40)||!Array.isArray(x.personal))throw Error("PREFERENCES_INVALID");
  const personal=x.personal.filter(validPersonal).slice(0,60);
- return {device:x.device,grinder:x.grinder,dose:x.dose,favoriteKeys:keys(x.favoriteKeys),lastKeys:keys(x.lastKeys),personal};
+ return {device:x.device,grinder:x.grinder,dose:x.dose,favoriteKeys:keys(x.favoriteKeys),lastKeys:keys(x.lastKeys),personal,savedApplicability:Array.isArray(x.savedApplicability)?x.savedApplicability.filter((v:unknown)=>{if(!v||typeof v!=="object")return false;const q=v as SavedApplicability;return [q.beanKey,q.recipeId,q.versionId].every(k=>typeof k==="string"&&k.length>0&&k.length<=512)&&validDevice(q.device)&&Number.isSafeInteger(q.versionNo)&&q.versionNo>0;}).slice(0,100):[]};
 }
 export function nativeGrind(d:number,grinder:QuickGrinder):string|null{
  if(!Number.isInteger(d)||d<10||d>20)return null;
@@ -65,14 +66,14 @@ export function savedQuickParameters(v:RecipeVersionView,base:QuickParameters):Q
  if(dose===null||dose<=0||water===null||!range(water/dose,10,20)||!range(temp,80,100)||!range(time,140,600)||!range(bypass,0,500))throw Error("비율·수온·140초 이상 시간·바이패스가 명시된 저장 레시피를 선택해 주세요.");
  return {ratio:water/dose,temp,time,bypass,d:base.d};
 }
-export function buildQuickPlan(bean:QuickBean,settings:QuickSettings,parameters:QuickParameters):{plan:PlanReview;prediction:NonNullable<ReturnType<typeof estimatePourReview>>;native:string;basis:string}{
+export function buildQuickPlan(bean:QuickBean,settings:QuickSettings,parameters:QuickParameters,sourceOverride?:AnalysisSource):{plan:PlanReview;prediction:NonNullable<ReturnType<typeof estimatePourReview>>;native:string;basis:string}{
  const dose=decimal(settings.dose),p=parameters;
  if(!range(dose,5,40)||Math.abs(dose*10-Math.round(dose*10))>1e-7||!validDevice(settings.device)||!validGrinder(settings.grinder)||!range(p.ratio,10,20)||!range(p.temp,80,100)||!range(p.time,140,600)||!range(p.bypass,0,500))throw Error("원두량 5~40g (0.1g 단위), 비율 10~20, 수온 80~100°C 및 추출시간 140~600초를 확인하세요.");
  const native=nativeGrind(p.d,settings.grinder);if(native===null)throw Error("선택한 그라인더에서 D 눈금 환산이 지원되지 않습니다. 표준 D 또는 다른 눈금을 선택하세요.");
  const water=Math.round(dose*p.ratio*10)/10;
  const preset=createPersonalPourReference(String(dose),String(water),String(p.time),"POUR_OVER");
  const ref=quickDefaults(bean,settings);
- const plan=buildFullPlanReview({values:{brewMethod:"POUR_OVER",doseG:String(dose),contactWaterG:String(water),waterTempC:String(p.temp),brewTimeSeconds:String(p.time),bypassWaterG:String(p.bypass),grinderSetting:native,grinderScale:settings.grinder,equipmentNote:settings.device},source:ref.candidateId?{kind:"catalog_reference",candidateId:"derived:"+ref.candidateId,name:bean.label+" · 빠른 추출 참고"}:{kind:"manual"},grinderChoice:settings.grinder,stages:preset.stages});
+ const plan=buildFullPlanReview({values:{brewMethod:"POUR_OVER",doseG:String(dose),contactWaterG:String(water),waterTempC:String(p.temp),brewTimeSeconds:String(p.time),bypassWaterG:String(p.bypass),grinderSetting:native,grinderScale:settings.grinder,equipmentNote:settings.device},source:sourceOverride??(ref.candidateId?{kind:"catalog_reference",candidateId:"derived:"+ref.candidateId,name:bean.label+" · 빠른 추출 참고"}:{kind:"manual"}),grinderChoice:settings.grinder,stages:preset.stages});
  if(plan.stages.some(s=>s.addedG/s.pourS>20))throw Error("주입 속도 20g/s 초과: 상세 레시피에서 단계별 시간을 조정하세요.");
  const prediction=estimatePourReview(plan,settings.device);if(!prediction)throw Error("현재 조건의 예상값을 계산할 수 없습니다.");
  return {plan,prediction,native,basis:ref.basis};
