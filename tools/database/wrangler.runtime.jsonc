@@ -8,6 +8,7 @@
   "preview_urls": false,
   "vars": {
     "FIREBASE_PROJECT_ID": "brewmap-next",
+    "BM_IDENTITY_V2_REVIEWED": "false",
     "BREWMAP_ALLOWED_ORIGIN": "https://ohyaksa.github.io",
     "BM_MASTER_READ_ENABLED": "false",
     "BM_MASTER_ROLE_REVIEWED": "false",
