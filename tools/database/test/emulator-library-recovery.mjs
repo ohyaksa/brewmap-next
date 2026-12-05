@@ -1,0 +1,132 @@
+// Test-only rehearsal: native Firestore values and paths preserved through the
+// existing JSON backup package. No production target or credentials accepted.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {readFileSync} from "node:fs";
+import {mkdtemp,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import Ajv2020 from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
+import {createFirestoreRestTransactionClient} from "../src/firestore-rest-transaction-client.mjs";
+import {createOwnerLibrary} from "../src/owner-library-worker.mjs";
+import {createUserAccountActorBindingAdapter} from "../src/user-account-actor-binding.mjs";
+import {deriveCandidateOwnerId} from "../src/identity-credential-policy-v2.mjs";
+import {createBackupPackage,verifyBackupPackage,writeBackupPackageFile,readBackupPackageFile,restoreBackupDryRun} from "../src/backup-package.js";
+const PROJECT="demo-brewmap-next",ROOT="projects/"+PROJECT+"/databases/(default)/documents/",LOGICAL="projects/brewmap-next/databases/(default)/documents/";
+const allowed=["actors","identity_crosswalks","user_accounts","bean_masters","coffee_lots","vendors","vendor_products","purchase_records","recipes","recipe_versions"];
+const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
+const need=x=>assert.ok(x);
+const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
+const ajv=new Ajv2020({strict:false,allErrors:true,multipleOfPrecision:8});addFormats(ajv);ajv.addSchema(schema);
+const validate=(name,value)=>ajv.getSchema(schema.$id+(name==="Recipe"?"#/properties/collections/properties/recipes/items":name==="RecipeVersion"?"#/properties/collections/properties/recipe_versions/items":"#/$defs/"+name))?.(value)===true;
+function origin(name){const url=new URL("http://"+process.env[name]);need(url.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(url.hostname)&&url.port&&url.pathname==="/"&&!url.search&&!url.hash&&!url.username&&!url.password);return url.origin;}
+const S=stringValue=>({stringValue});
+const key=Uint8Array.from({length:32},(_,i)=>i);
+const date="2026-12-06T00:00:00.000Z";
+const recipe={name:"Synthetic recipe",brewMethod:"Pour-over",doseG:"20",contactWaterG:"300",bypassWaterG:"",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"Encore",equipmentNote:"Synthetic only"};
+const bean={name:"Synthetic bean",country:"Kenya",region:"",farm:"",producer:"",varieties:"SL28",process:"washed",altitude:"1800~2000m"};
+test("real Emulator owner library roundtrip, scoped native backup and create-only recovery",{timeout:120000},async()=>{
+ const firestore=origin("FIRESTORE_EMULATOR_HOST"),auth=origin("FIREBASE_AUTH_EMULATOR_HOST"),accounts=[];
+ const api=firestore+"/v1/"+ROOT;
+ const names=["library_test_"+randomUUID(),"library_test_"+randomUUID()];
+ const parent=n=>"library_emulator_runs/"+n;
+ const paths=new Set();
+ const client=createFirestoreRestTransactionClient({projectId:PROJECT,apiRoot:firestore+"/v1",getAccessToken:async()=>"owner",maxAttempts:1,fetchImpl:(url,init)=>{
+  const u=new URL(url);need(u.origin===firestore&&u.pathname.startsWith("/v1/projects/"+PROJECT+"/databases/(default)/documents"));
+  return fetch(url,{...init,redirect:"error"});
+ }});
+ function path(n,p){need(names.includes(n));const [c,i,...extra]=p.split("/");need(!extra.length&&allowed.includes(c)&&id(i));return parent(n)+"/"+p;}
+ async function authRequest(action,body){const r=await fetch(auth+"/identitytoolkit.googleapis.com/v1/accounts:"+action+"?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body),redirect:"error"});need(r.ok);return r.json();}
+ async function signup(n,canonical,actor){
+  const a=await authRequest("signUp",{email:randomUUID()+"@brewmap.local",password:"Synthetic-only-123!",returnSecureToken:true});accounts.push(a.idToken);
+  const uid=a.localId,owner=deriveCandidateOwnerId({loginId:canonical,keyBytes:key});
+  for(const [p,fields] of [
+   ["identity_crosswalks/"+uid,{auth_uid:S(uid),owner_user_id:S(owner),provisioning_request_id:S("prv_"+randomUUID()),created_at:{timestampValue:date}}],
+   ["user_accounts/"+owner,{owner_user_id:S(owner),canonical_user_id:S(canonical),auth_uid:S(uid),account_lifecycle_status:S("ACTIVE"),actor_id:S(actor)}],
+   ["actors/"+actor,{actor_id:S(actor),actor_type:S("person"),display_name:S("Synthetic"),status:S("active"),created_at:S(date)}]
+  ]){
+   const physical=path(n,p);paths.add(physical);
+   const r=await fetch(api+physical,{method:"PATCH",headers:{authorization:"Bearer owner","content-type":"application/json"},body:JSON.stringify({fields}),redirect:"error"});need(r.ok);
+  }
+  return {...a,uid,owner,actor};
+ }
+ // Test seam translates only explicit paths to the isolated emulator namespace.
+ // No production endpoint is contacted; the library implementation itself is unchanged.
+ function port(n){
+  const prefix=ROOT+parent(n)+"/";
+  const logical=d=>{if(d===null)return null;need(d.name.startsWith(prefix));const p=d.name.slice(prefix.length);path(n,p);return {...d,name:LOGICAL+p};};
+  return {runTransaction:work=>client.runTransaction(tx=>work({
+   getDocument:async({documentPath})=>logical(await tx.getDocument({documentPath:path(n,documentPath)})),
+   runQuery:async({collectionId,structuredQuery})=>{
+    need(allowed.includes(collectionId)&&structuredQuery?.from?.length===1&&structuredQuery.from[0].collectionId===collectionId);
+    const q=structuredClone(structuredQuery);
+    for(const v of q.startAt?.values??[])if(v.referenceValue){need(v.referenceValue.startsWith(LOGICAL));v.referenceValue=ROOT+path(n,v.referenceValue.slice(LOGICAL.length));}
+    return (await tx.runQuery({parentDocumentPath:parent(n),collectionId,structuredQuery:q})).map(logical);
+   },
+   stageWrite:w=>{need(w.update.name.startsWith(LOGICAL));const p=path(n,w.update.name.slice(LOGICAL.length));paths.add(p);tx.stageWrite({...w,update:{...w.update,name:ROOT+p}});}
+  }))};
+ }
+ async function library(n,a){
+  const lookup=await authRequest("lookup",{idToken:a.idToken});need(lookup.users?.length===1&&lookup.users[0].localId===a.uid);
+  const transactionClient=port(n),binding=createUserAccountActorBindingAdapter({transactionClient,writeMode:"disabled",verifyCandidateV2Identity:({canonicalUserId,ownerUserId})=>deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes:key})===ownerUserId,locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:S(actorId)}}}})},mappers:{
+   userAccountFromDocument:d=>({ownerUserId:d.fields.owner_user_id.stringValue,canonicalUserId:d.fields.canonical_user_id.stringValue,authUid:d.fields.auth_uid.stringValue,actorId:d.fields.actor_id.stringValue,lifecycleStatus:d.fields.account_lifecycle_status.stringValue}),
+   actorMasterFromDocument:d=>({actorId:d.fields.actor_id.stringValue,actorType:d.fields.actor_type.stringValue,status:d.fields.status.stringValue}),mapActorBindingUpdate:()=>{throw Error("NO_IDENTITY_WRITES");}
+  }});
+  return createOwnerLibrary({client:transactionClient,uid:a.uid,resolveOwner:args=>binding.resolveOwnerActorInTransaction(args),validateDefinition:validate,now:()=>Date.parse(date)});
+ }
+ async function snapshot(n){
+  return (await client.runTransaction(async tx=>{
+   const rows={};
+   for(const c of allowed){const docs=await tx.runQuery({parentDocumentPath:parent(n),collectionId:c});rows[c]=docs.map(d=>{
+    const prefix=ROOT+parent(n)+"/";need(d.name.startsWith(prefix));const relativePath=d.name.slice(prefix.length);path(n,relativePath);
+    return {relativePath,fields:d.fields};
+   }).sort((a,b)=>a.relativePath.localeCompare(b.relativePath));}
+   return rows;
+  })).result;
+ }
+ const scratch=await mkdtemp(join(tmpdir(),"bm-library-recovery-"));
+ try{
+  const [source,target]=names;
+  const a=await signup(source,"연구용","actor_a"),b=await signup(source,"다른계정","actor_b");
+  const first=await library(source,a),other=await library(source,b);
+  const saved=await first.createBean({operationId:"b1",input:bean});
+  const input={beanId:saved.id,coffeeLotId:null,date:"2026-12-05",quantity:.25,unit:"kg",seller:"Synthetic vendor",product:"Synthetic coffee",amount:"12000",currency:"KRW",roastDate:"2026-12-01",bestBefore:"2027-01-01",memo:"Preserve raw input"};
+  const p=await first.createPurchase({operationId:"p1",input});
+  const r=await first.saveRecipe({operationId:"r1",input:recipe,publishedAt:date});
+  const v2=await first.saveRecipe({operationId:"r2",parentId:r.id,input:{...recipe,doseG:"25"},publishedAt:date});
+  assert.equal(v2.form.versionNo,2);assert.equal((await first.createPurchase({operationId:"p1",input})).replayed,true);
+  assert.deepEqual((await first.list("purchases")).records[0].form,p.form);
+  assert.deepEqual((await first.list("recipes")).records[0].form.versions.map(v=>v.doseG),["20","25"]);
+  assert.equal((await other.list("beans")).records.length,0);
+  await assert.rejects(other.createPurchase({operationId:"foreign",input}));
+  await assert.rejects(other.saveRecipe({operationId:"foreign",parentId:r.id,input:recipe,publishedAt:date}));
+  const rows=await snapshot(source),backup=createBackupPackage({recordsByCollection:rows,schemaVersion:"RC4-native-test-only",createdAt:date});
+  const filePath=join(scratch,"synthetic-library.json");await writeBackupPackageFile({backupPackage:backup,filePath});
+  const loaded=(await readBackupPackageFile({filePath})).backupPackage;assert.equal(verifyBackupPackage(loaded).valid,true);
+  const report=restoreBackupDryRun({backupPackage:loaded,validateRecord:({collection,record})=>{
+   const row=rows[collection]?.find(x=>x.relativePath===record.relativePath);
+   try{assert.deepEqual(row,record);return [];}catch{return [{code:"TEST_SNAPSHOT_MISMATCH"}];}
+  }});assert.equal(report.rejectedRecordCount,0);assert.equal(report.writeCount,0);
+  const restore=()=>client.runTransaction(async tx=>{
+   const pending=[];
+   for(const [c,rs] of Object.entries(loaded.payload.records_by_collection))for(const row of rs){
+    need(row.relativePath.startsWith(c+"/"));const p=path(target,row.relativePath),old=await tx.getDocument({documentPath:p});need(old===null);pending.push({p,fields:row.fields});
+   }
+   for(const {p,fields} of pending){paths.add(p);tx.stageWrite({update:{name:ROOT+p,fields},currentDocument:{exists:false}});}
+  });
+  await restore();assert.deepEqual(await snapshot(target),rows);
+  assert.deepEqual(await snapshot(source),rows);await assert.rejects(restore());
+  // Reuse the same actual Auth Emulator user and verify restored ownership and form content.
+  const recovered=await library(target,a);
+  assert.deepEqual((await recovered.list("recipes")).records[0].form.versions.map(v=>v.doseG),["20","25"]);
+  assert.deepEqual((await recovered.list("purchases")).records[0].form,p.form);
+  assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
+  console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
+ }finally{
+  for(const p of paths){const res=await fetch(api+p,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(res.ok||res.status===404);}
+  for(const token of accounts)await authRequest("delete",{idToken:token}).catch(()=>{});
+  await rm(scratch,{recursive:true,force:true});
+ }
+});
