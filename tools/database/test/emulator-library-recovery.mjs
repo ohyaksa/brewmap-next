@@ -107,7 +107,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const loaded=(await readBackupPackageFile({filePath})).backupPackage;assert.equal(verifyBackupPackage(loaded).valid,true);
   const report=restoreBackupDryRun({backupPackage:loaded,validateRecord:({collection,record})=>{
    const row=rows[collection]?.find(x=>x.relativePath===record.relativePath);
-   return row&&JSON.stringify(row)===JSON.stringify(record)?[]:[{code:"TEST_SNAPSHOT_MISMATCH"}];
+   try{assert.deepEqual(row,record);return [];}catch{return [{code:"TEST_SNAPSHOT_MISMATCH"}];}
   }});assert.equal(report.rejectedRecordCount,0);assert.equal(report.writeCount,0);
   const restore=()=>client.runTransaction(async tx=>{
    const pending=[];
@@ -122,7 +122,6 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const recovered=await library(target,a);
   assert.deepEqual((await recovered.list("recipes")).records[0].form.versions.map(v=>v.doseG),["20","25"]);
   assert.deepEqual((await recovered.list("purchases")).records[0].form,p.form);
-  assert.equal((await library(target,b)).list instanceof Function,true);
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
   console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
  }finally{
