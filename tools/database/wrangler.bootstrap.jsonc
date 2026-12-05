@@ -1,0 +1,17 @@
+{
+  // Standalone operator-only service. No production deployment or enabling from CI.
+  "name": "brewmap-first-account-bootstrap",
+  "main": "src/first-account-bootstrap-worker.mjs",
+  "compatibility_date": "2026-12-03",
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "FIREBASE_PROJECT_ID": "brewmap-next",
+    "BREWMAP_ALLOWED_ORIGIN": "https://ohyaksa.github.io",
+    "BM_BOOTSTRAP_ENABLED": "false",
+    "BM_BOOTSTRAP_CONTRACT_REVIEWED": "false",
+    "BM_BOOTSTRAP_IAM_REVIEWED": "false",
+    "BM_BOOTSTRAP_KEY_RECOVERY_REVIEWED": "false"
+  }
+}
