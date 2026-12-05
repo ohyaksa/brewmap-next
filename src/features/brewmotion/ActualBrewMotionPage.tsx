@@ -1,8 +1,9 @@
+import TemporalResearchGraphs from "../brewiq/TemporalResearchGraphs";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {firebaseAuth} from "../../firebase";
 import {useAuth} from "../../auth/AuthProvider";
 import {publicRuntimeModule,runtimeBase,scopedJournal,type StartReceipt} from "./actualBrewRuntime";
-import {projectConfirmedRendererFrame} from "../brewiq/commonInputEngineReview";
+import {projectConfirmedRendererFrame,projectConfirmedResearch} from "../brewiq/commonInputEngineReview";
 import {emptyActualInput,reviewActualInput,ACTUAL_SCORE_KEYS,type ActualInput} from "./actualResultDraft";
 import {saveActualResultDraft,submitActualResult,type ResultReceipt} from "./actualResultClient";
 import "./brewmotion.css";
@@ -79,7 +80,10 @@ export default function ActualBrewMotionPage({start,onReturn}:{start:StartReceip
  const status=projection?.verification==="SERVER_CONFIRMED"?projection.status:"UNVERIFIED",stopped=status==="STOPPED";
  const resultLocked=busy||resultPending||resultReceipt!==null;
  const fields=[["doseG","실제 원두량 (g)"],["contactWaterG","실제 접촉수량 (g)"],["bypassWaterG","실제 바이패스 (g)"],["beverageG","최종 음료 중량 (g)"],["tdsPercent","최종 음료 실측 TDS (%)"]] as const;
- return <section className="brewmotion-page"><div className="data-panel"><h2>실제 추출 · 서버 확인</h2><p>Session {start.receipt.sessionId}</p><div className="brewmotion-canvas-wrap"><canvas ref={canvas} aria-label="서버 확인 BrewMotion 3D"/></div><p>서버 상태: {status} · {projection?.elapsedMs==null?"미확인":(projection.elapsedMs/1000).toFixed(1)+"초"}</p><p className="form-guidance">3D는 계획 시각화이며 실측 주입이 아닙니다. 서버 시간은 5초 간격으로 갱신합니다.</p>
+ const currentRuntime=runtime.current;
+ const confirmedResearch=ready&&currentRuntime&&projection?projectConfirmedResearch(currentRuntime.records.session,currentRuntime.records.prediction,projection):null;
+ const review=confirmedResearch&&currentRuntime?currentRuntime.records.prediction.predicted_outputs.temporal_research:null;
+ return <section className="brewmotion-page"><div className="data-panel"><h2>실제 추출 · 서버 확인</h2><p>Session {start.receipt.sessionId}</p><div className="brewmotion-canvas-wrap"><canvas ref={canvas} aria-label="서버 확인 BrewMotion 3D"/></div><p>서버 상태: {status} · {projection?.elapsedMs==null?"미확인":(projection.elapsedMs/1000).toFixed(1)+"초"}</p><p className="form-guidance">3D는 계획 시각화이며 실측 주입이 아닙니다. 서버 시간은 5초 간격으로 갱신합니다.</p>{review&&confirmedResearch&&<details><summary>B 타입 누적 맛 및 유속 그래프 (서버 확인 시간)</summary><TemporalResearchGraphs review={review} elapsedS={confirmedResearch.planElapsedS}/></details>}
  <div className="form-actions">{pending?<button disabled={!ready||busy} onClick={()=>void command("recover")}>이전 Timer 명령 복구</button>:<>{status==="IDLE"&&<button disabled={!ready||busy} onClick={()=>void command("start")}>실제 추출 시작</button>}{status==="RUNNING"&&<button disabled={!ready||busy} onClick={()=>void command("pause")}>일시정지</button>}{status==="PAUSED"&&<button disabled={!ready||busy} onClick={()=>void command("resume")}>재개</button>}{["RUNNING","PAUSED"].includes(status)&&<button disabled={!ready||busy} onClick={()=>void command("stop")}>추출 종료</button>}</>}<button disabled={!ready||busy} onClick={()=>void command("refresh")}>서버 상태 확인</button><button disabled={busy} onClick={onReturn}>BrewIQ로 돌아가기</button></div>
  {error&&<p role="alert">{error}</p>}
  {stopped&&!pending&&ready&&auth&&uid&&runtime.current&&<ActualStageEditor key={uid+":"+start.receipt.sessionId} auth={auth} uid={uid} start={start} events={runtime.current.records.session.plan_snapshot.pour_events}/>}
