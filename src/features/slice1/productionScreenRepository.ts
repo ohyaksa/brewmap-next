@@ -1,7 +1,7 @@
 import type {User} from "firebase/auth";
 import type {BeanMasterView,PurchaseRecordView,CoffeeLotView,RecipeView,RecipeVersionView,Slice1ScreenRepository} from "./slice1Types";
 import {firebaseAuth} from "../../firebase";
-import {validateRecipeInput,type RecipeInput} from "../recipes/recipeValidation";
+import {validateRecipeInput} from "../recipes/recipeValidation";
 const ENDPOINT="https://brewmap-runtime.ohchanwuk.workers.dev";
 export const productionScreenEnabled=()=>import.meta.env.VITE_BREWMAP_RUNTIME_UI_ENABLED==="true"&&import.meta.env.VITE_BREWMAP_RUNTIME_API_URL===ENDPOINT&&import.meta.env.VITE_BREWMAP_LIBRARY_SCREEN_ENABLED==="true";
 const id=(v:unknown):v is string=>typeof v==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(v);
