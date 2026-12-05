@@ -3,7 +3,8 @@
 import type {PlanReview} from "./fullPlanReview";
 import type {estimatePourReview} from "./pourResearchEstimate";
 import {CLEVER_MODEL,type predictCleverScenario} from "./cleverScenarioModel";
-export const TEMPORAL_MODEL_ID="BM-TEMPORAL-SCENARIO-0.3.0";
+export const LEGACY_TEMPORAL_MODEL_ID="BM-TEMPORAL-SCENARIO-0.3.0";
+export const TEMPORAL_MODEL_ID="BM-TEMPORAL-SCENARIO-0.4.0";
 type Taste=Readonly<{acidity:number;sweetness:number;bitterness:number}>;
 export type TemporalPoint=Readonly<{seconds:number;targetWaterG:number|null;cupMassG:number;deltaCupG:number;cupFlowGPerS:number;taste:Taste|null}>;
 export type TemporalReview=Readonly<{modelId:string;method:"POUR_OVER"|"CLEVER";durationS:number;contactWaterG:number;endpoint:Readonly<{modelId:string;eyPercent:number;tdsFinalPercent:number|null;tdsBeforeBypassPercent:number;beverageFinalG:number|null}>;points:readonly TemporalPoint[];tasteBasis:string;notes:readonly string[];executionEligible:false}>;
@@ -25,13 +26,19 @@ export function pourTemporalReview(plan:PlanReview,estimate:NonNullable<ReturnTy
  const duration=a.brewTimeSeconds,lastPour=plan.stages.at(-1)!.pourEndS;
  // Five-second lag assumption, capped so completed water schedule can reach the endpoint.
  const lag=Math.min(5,Math.max(0,duration-lastPour));
- const grid=times(duration,plan.stages.flatMap(s=>[s.startS,s.pourEndS,s.endS,s.startS+lag,s.pourEndS+lag]));
+ // Distribute available discharge over a short finite delay, ending within the
+ // planned time. This is an uncalibrated display drainage scenario, not measured flow.
+ const tail=Math.min(12,Math.max(0,duration-lastPour-lag));
+ const taps=tail>0?[0,.25,.5,.75,1].map(x=>({delay:lag+x*tail,weight:[.28,.25,.22,.15,.10][Math.round(x*4)]})): [{delay:lag,weight:1}];
+ const grid=times(duration,plan.stages.flatMap(s=>[s.startS,s.pourEndS,s.endS,s.startS+lag,s.pourEndS+lag,s.pourEndS+lag+tail]));
  if(!grid.length)return null;
  const deficit=a.contactWaterG-estimate.beverageBeforeBypassG;
  const waterAt=(t:number)=>plan.stages.reduce((sum,s)=>sum+s.addedG*clamp((t-s.startS)/s.pourS),0);
  const points:TemporalPoint[]=[];
  for(const t of grid){
-  const mass=t===duration?estimate.beverageBeforeBypassG:Math.min(estimate.beverageBeforeBypassG,Math.max(0,waterAt(t-lag)-deficit));
+  const available=(delay:number)=>Math.max(0,Math.min(estimate.beverageBeforeBypassG,waterAt(t-delay)-deficit));
+  const predicted=taps.reduce((sum,tap)=>sum+tap.weight*available(tap.delay),0);
+  const mass=t===duration?estimate.beverageBeforeBypassG:Math.max(points.at(-1)?.cupMassG??0,Math.min(estimate.beverageBeforeBypassG,predicted));
   const prev=points.at(-1);let taste:Taste|null=null;
   if(prev&&mass>prev.cupMassG){
    // Illustrative decreasing concentration/masking trend by fraction recovery; not chemical mass or validated scores.
@@ -41,7 +48,7 @@ export function pourTemporalReview(plan:PlanReview,estimate:NonNullable<ReturnTy
   }
   points.push(point(t,mass,prev,taste,Math.min(a.contactWaterG,waterAt(t))));
  }
- return Object.freeze({modelId:TEMPORAL_MODEL_ID,method:"POUR_OVER",durationS:duration,contactWaterG:a.contactWaterG,endpoint:Object.freeze({modelId:estimate.modelId,eyPercent:estimate.eyPercent,tdsFinalPercent:estimate.tdsFinalPercent,tdsBeforeBypassPercent:estimate.tdsBeforeBypassPercent,beverageFinalG:estimate.beverageFinalG}),points:Object.freeze(points),tasteBasis:"구간 배출액의 상대 맛 경향 (0~100, 관능 점수 아님)",notes:Object.freeze(["수량: 계획 누적 주입 − BGC 순 질량 차이, 초기 충전 및 최대 5초 지연을 가정한 단순 시나리오. 실제 배수·막힘·D5/D15는 예측하지 않습니다.","맛: 배출 구간 기준, 초기 산미·쓴맛 강도 감소와 단맛 인상 변화 가설. 0~100 계수는 예시 가정이며 논문의 실측 계수가 아닙니다.","첫 모델값 이전은 미산출, 중간 빈 구간은 보간하며 마지막 이후는 표시용 추세를 유지합니다. 구간 배출액 자체의 맛은 미산출입니다. 바이패스는 추출액 그래프에서 제외. 시간 미배정 구간은 추가 주입을 가정하지 않습니다."]),executionEligible:false});
+ return Object.freeze({modelId:TEMPORAL_MODEL_ID,method:"POUR_OVER",durationS:duration,contactWaterG:a.contactWaterG,endpoint:Object.freeze({modelId:estimate.modelId,eyPercent:estimate.eyPercent,tdsFinalPercent:estimate.tdsFinalPercent,tdsBeforeBypassPercent:estimate.tdsBeforeBypassPercent,beverageFinalG:estimate.beverageFinalG}),points:Object.freeze(points),tasteBasis:"구간 배출액의 상대 맛 경향 (0~100, 관능 점수 아님)",notes:Object.freeze(["수량: 계획 누적 주입 − BGC 순 질량 차이, 초기 충전, 최대 5초 지연 및 최대 12초 분산 배수의 단순 시나리오. 실제 배수·막힘·D5/D15는 예측하지 않습니다.","맛: 배출 구간 기준, 초기 산미·쓴맛 강도 감소와 단맛 인상 변화 가설. 0~100 계수는 예시 가정이며 논문의 실측 계수가 아닙니다.","첫 모델값 이전은 미산출, 중간 빈 구간은 보간하며 마지막 이후는 표시용 추세를 유지합니다. 구간 배출액 자체의 맛은 미산출입니다. 바이패스는 추출액 그래프에서 제외. 시간 미배정 구간은 추가 주입을 가정하지 않습니다."]),executionEligible:false});
 }
 export function cleverTemporalReview(result:ReturnType<typeof predictCleverScenario>):TemporalReview{
  const {input:x,central:c}=result,duration=x.immersionS+x.drawdownS;
