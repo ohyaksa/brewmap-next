@@ -1,4 +1,5 @@
 import RegisteredProductsPanel,{isProductFlowPending} from "./RegisteredProductsPanel";
+import {purchaseMetrics} from "./purchaseMetrics";
 import {estimateBeanStock,stockLabel,type StockFilter} from "./beanStock";
 import {findReportedCandidates,filterRegisteredBeans,beanFieldSuggestions,hasReportedIdentityCandidate,type SuggestionField} from "./beanIdentity";
 import {productionScreenEnabled} from "../slice1/productionScreenRepository";
@@ -411,7 +412,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
             <button className="primary-action" disabled={!repository||!pendingStore||!pendingStoreReady||pendingPurchaseRecords.length>0&&!pendingPurchaseIntent||productPending.length>0&&!pendingPurchaseIntent||saving||repositoryLoading||!purchaseDataReady}>{saving?"저장 중…":"구매 이력 저장"}</button>
           </form>
           <div className="record-list"><div className="list-heading">구매 기록 <span>{records.length}</span></div>
-            {records.map((record)=><article className="purchase-row" key={record.id}><div><strong>{record.product||"구매 상품"}</strong><small>{record.date} · {record.seller||"판매처 미입력"}{record.roastDate?" · 로스팅 "+record.roastDate:""}{record.bestBefore?" · 권장기한 "+record.bestBefore:""}{record.memo?" · "+record.memo:""}</small>{record.coffeeLotId&&<small>LOT 연결: {record.coffeeLotId}</small>}</div><div className="purchase-value">{record.quantity} {record.unit}{record.amount!==""&&<small>{Number(record.amount).toLocaleString()} {record.currency}</small>}</div></article>)}
+            {records.map((record)=>{const metrics=purchaseMetrics(record);return <article className="purchase-row" key={record.id}><div><strong>{record.product||"구매 상품"}</strong><small>{record.date} · {record.seller||"판매처 미입력"}{record.roastDate?" · 로스팅 "+record.roastDate:""}{record.bestBefore?" · 권장기한 "+record.bestBefore:""}{record.memo?" · "+record.memo:""}</small>{record.coffeeLotId&&<small>LOT 연결: {record.coffeeLotId}</small>}{metrics.roastDays!==null&&<small>로스팅 후 {metrics.roastDays}일</small>}{metrics.purchaseDays!==null&&<small>구매 후 {metrics.purchaseDays}일</small>}{metrics.bestBeforeDays!==null&&<small>{metrics.bestBeforeDays>=0?"권장기한까지 "+metrics.bestBeforeDays+"일":"권장기한 "+Math.abs(metrics.bestBeforeDays)+"일 경과"}</small>}</div><div className="purchase-value">{record.quantity} {record.unit}{record.amount!==""&&<small>{Number(record.amount).toLocaleString()} {record.currency}</small>}{metrics.pricePer100!==null&&<small>100g당 {metrics.pricePer100.toLocaleString("ko-KR",{maximumFractionDigits:2})} {record.currency}</small>}</div></article>})}
           </div>
         </>}
       </section>

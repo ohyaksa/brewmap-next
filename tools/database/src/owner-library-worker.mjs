@@ -1,5 +1,5 @@
 import {purchaseForm,purchaseRecords,purchaseFormView,recipeForm,recipeRecords,recipeFormView} from "./owner-library-form-mapping.mjs";
-import {productRegistrationForm,productRegistrationRecords,firstProfileId,selectedPurchaseForm,selectedPurchaseRecord,selectedPurchaseFormView,selectedPurchaseFormat,profileAppendForm,appendProfileRecord,newSelectedRoast,assertSelectedRoast} from "./owner-library-product-mapping.mjs";
+import {productRegistrationForm,productRegistrationRecords,firstProfileId,selectedPurchaseForm,selectedPurchaseRecord,selectedPurchaseFormView,selectedPurchaseFormat,profileAppendForm,appendProfileRecord,newSelectedRoast,assertSelectedRoast,productProfileDetailsView} from "./owner-library-product-mapping.mjs";
 // Production library adapter. The trusted Firebase UID and existing Actor
 // resolver are mandatory. No alternate collection or owner from the browser.
 import {createCloudflareFirebaseAuth} from "../../timer-authority/src/cloudflare-worker-auth.mjs";
@@ -66,7 +66,8 @@ export function lotRegistrationForm(input){
  const keys=["beanId","code","harvestYear","harvestPeriod","producerLotRef","processingLotRef","process"];
  need(exact(input,keys)&&id(input.beanId));
  for(const k of keys.filter(k=>k!=="beanId"))need(typeof input[k]==="string"&&input[k]===input[k].trim()&&input[k].length<=200);
- need(input.code||input.producerLotRef||input.processingLotRef);
+ need([input.code,input.producerLotRef,input.processingLotRef].some(reportedFact));
+ need([input.code,input.producerLotRef,input.processingLotRef].every(v=>!v||reportedFact(v)));
  need(!input.harvestYear||/^\d{4}$/.test(input.harvestYear)&&Number(input.harvestYear)>=1900&&Number(input.harvestYear)<=2100);
  return input;
 }
@@ -117,7 +118,13 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
      if(catalog&&r.bean_id){const b=await get(tx,"bean_masters",r.bean_id,"bean_id","BeanMaster");need(b?.access_scope==="catalog"&&b.owner_actor_id===null);}
      const profile=catalog?await catalogProfile(tx,r):await privateProfile(tx,r,actor);
      need(!profile||scoped(profile,actor)&&profile.vendor_product_id===key&&(catalog?profile.access_scope==="catalog"&&profile.profile_status==="published":profile.profile_status!=="withdrawn"));
-     records.push({id:key,label:r.product_name,accessScope:r.access_scope,beanId:r.bean_id??null,lotId:r.coffee_lot_id??null,vendorId:r.vendor_id,vendorName:vendor.vendor_name,profileVersionId:profile?.vendor_product_profile_version_id??null,profileVersionNo:profile?.version??null,sku:r.seller_sku??null,packageWeightG:observed(r.package_weight_g).value,roastLevel:observed(r.roast_level).value,originGrade:observed(profile?.origin_grade_label).value,cuppingNotes:typeof profile?.cupping_notes?.effective?.value==="string"?profile.cupping_notes.effective.value:null});
+     const evidenceRefs=profile?.source_evidence_refs??[],evidence=[];
+     // Private user-supplied evidence only; never expose an unrelated owner or unscoped legacy source.
+     if(!catalog)for(const eid of evidenceRefs.slice(0,3)){
+      if(!id(eid))continue;
+      try{const ev=await get(tx,"source_evidence",eid,"evidence_id","SourceEvidence");if(ev?.access_scope==="private"&&ev.owner_actor_id===actor&&ev.evidence_scope==="vendor_product_profile")evidence.push({id:eid,url:typeof ev.url==="string"?ev.url.slice(0,2048):"",excerpt:typeof ev.captured_text==="string"?ev.captured_text.slice(0,2000):"",verificationStatus:ev.verification_status});}catch{/* inaccessible or invalid evidence is not displayed */}
+     }
+     records.push({id:key,label:r.product_name,profileStatus:profile?.profile_status??null,profileDetails:productProfileDetailsView(profile),evidence,evidenceCount:evidenceRefs.length,accessScope:r.access_scope,beanId:r.bean_id??null,lotId:r.coffee_lot_id??null,vendorId:r.vendor_id,vendorName:vendor.vendor_name,profileVersionId:profile?.vendor_product_profile_version_id??null,profileVersionNo:profile?.version??null,sku:r.seller_sku??null,packageWeightG:observed(r.package_weight_g).value,roastLevel:observed(r.roast_level).value,originGrade:observed(profile?.origin_grade_label).value,cuppingNotes:typeof profile?.cupping_notes?.effective?.value==="string"?profile.cupping_notes.effective.value:null});
     }
     else if(kind==="lots"){need(r.access_scope==="private"&&id(r.bean_id));records.push({id:key,label:r.lot_code??"LOT",beanId:r.bean_id,code:r.lot_code??r.producer_lot_ref??r.processing_lot_ref??"",harvestYear:observed(r.harvest_year),harvestPeriod:observed(r.harvest_period),process:observed(r.process)});}
     else if(kind==="inventoryPurchases"){

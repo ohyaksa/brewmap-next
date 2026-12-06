@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState,type FormEvent,type RefObject} from "react";
 import type {Slice1ScreenRepository,ProductLibraryView,ProductRegistrationInput,SelectedPurchaseInput,RegisteredProduct,CoffeeLotView,ProductProfileDetails,PurchaseRoastInput} from "../slice1/slice1Types";
 import type {Slice1PendingOperationRequest,Slice1PendingOperationRecord,Slice1PendingOperationStore} from "../slice1/slice1-pending-operation-store";
+import {purchaseMetrics} from "./purchaseMetrics";
 import {getLocalDateInputValue,validatePurchase} from "./beanValidation";
 type Request=Extract<Slice1PendingOperationRequest,{kind:"product.create"|"product.profile.append"|"lot.create"|"purchase.selected.create"}>;
 type Pending=Slice1PendingOperationRecord&{request:Request};
@@ -34,14 +35,15 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
  useEffect(()=>{epoch.current++;return ()=>{epoch.current++;};},[repository,pendingStore]);
  const q=query.normalize("NFKC").trim().toLowerCase();
  const matches=library?.products.filter(p=>p.beanId!==null&&(p.beanId===beanId||!!q&&!!onSelectBean&&availableBeanIds?.includes(p.beanId))&&[p.name,p.vendorName,p.originGrade,p.roastLevel,p.sku??""].join(" ").normalize("NFKC").toLowerCase().includes(q)).slice(0,50)??[];
- const current=selected&&library?.products.some(p=>p.id===selected.id&&p.beanId===beanId)?selected:null;
+ const current=selected?library?.products.find(p=>p.id===selected.id&&p.beanId===beanId)??null:null;
  const canCreate=!!library?.productWriteEnabled&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!beanId;
  const canCreateLot=!!library?.lotWriteEnabled&&!!repository.createLot&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!beanId&&detailsReady;
  const canEditProfile=!!library?.profileWriteEnabled&&!!repository.appendProductProfile&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!current?.profileVersionId&&current.accessScope==="private";
  const roastChoices=library?.roasts?.filter(r=>r.beanId===beanId&&r.productId===current?.id&&r.lotId===(current?.lotId??(purchase.lotId||null)))??[];
  const canBuy=!!library?.selectedPurchaseWriteEnabled&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!current&&detailsReady&&(!current.lotId||confirmLot);
  const total=current?.packageWeightG!=null&&!directTotal?Number(purchase.count)*current.packageWeightG:Number(purchase.total);
- const pricePer100=purchase.price.trim()&&/^\d+(?:\.\d+)?$/.test(purchase.price.trim())&&Number.isFinite(Number(purchase.price))&&Number(purchase.price)>=0&&Number.isFinite(total)&&total>0?Number(purchase.price)*100/total:null;
+ const derived=purchaseMetrics({date:purchase.date,quantity:total,unit:"g",amount:purchase.price,roastDate:purchase.roastDate,bestBefore:purchase.bestBefore});
+ const pricePer100=derived.pricePer100;
  const patch=(k:keyof ReturnType<typeof blank>,v:string)=>setForm(f=>({...f,[k]:v}));
  const patchPurchase=(k:keyof ReturnType<typeof blankPurchase>,v:string)=>setPurchase(f=>({...f,[k]:v}));
  async function send(req:Request,existing?:Pending){
@@ -157,6 +159,7 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
   </form>}
   {current&&!editingProfile&&<form className="entry-form" onSubmit={buy}>
    <strong>구매 상품: {current.name}</strong><small>{current.vendorName} · {current.roastLevel||"배전도 미확인"}</small>{current.cuppingNotes&&<small>등록 컵노트: {current.cuppingNotes}</small>}
+   {current.profileVersionId&&<details><summary>등록된 판매자 상세정보 · 출처</summary><div className="entry-form"><small>프로필 v{current.profileVersionNo??"?"} · {current.profileStatus==="published"?"게시된 프로필":current.profileStatus==="pending_review"?"검토 대기":"상태 미확인"} (동일 원두의 확인 근거와는 별개)</small>{detailLabels.map(([k,label])=>{const v=current.profileDetails?.[k];return v?<p key={k}><strong>{label}: </strong>{v.value}{v.unit?" "+v.unit:""} <small>원문 상태: {v.sourceStatus??"미확인"} · 적용 상태: {v.effectiveStatus??"미확인"}</small></p>:null;})}{current.evidence?.map(ev=><p key={ev.id}><strong>저장된 근거 · {ev.verificationStatus}</strong><small>{ev.url}</small><small>{ev.excerpt}</small></p>)}{(current.evidenceCount??0)>(current.evidence?.length??0)&&<small>전체 근거 {current.evidenceCount}건 중 일부는 조회되지 않았습니다.</small>}<small>등록 자료를 독립적으로 확인했다는 뜻은 아닙니다.</small></div></details>}
    <label>실제 구매일<input type="date" value={purchase.date} onChange={e=>patchPurchase("date",e.target.value)}/></label>
    {current.packageWeightG!==null&&<label><input type="checkbox" checked={directTotal} onChange={e=>setDirectTotal(e.target.checked)}/> 총 구매 중량 직접 입력</label>}
    {current.packageWeightG!==null&&!directTotal?<><label>구매 포장 개수<input inputMode="numeric" value={purchase.count} onChange={e=>patchPurchase("count",e.target.value)}/></label><strong>총 구매 중량: {Number.isFinite(total)?total:0}g</strong></>:<label>총 구매 중량(g) · 필수<input inputMode="decimal" value={purchase.total} onChange={e=>patchPurchase("total",e.target.value)}/></label>}
@@ -164,6 +167,7 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
    <div className="form-grid two"><label>실제 구매 가격<input inputMode="decimal" value={purchase.price} onChange={e=>patchPurchase("price",e.target.value)}/></label><label>통화<select value={purchase.currency} onChange={e=>patchPurchase("currency",e.target.value)}>{["KRW","USD","EUR","JPY"].map(v=><option key={v}>{v}</option>)}</select></label></div>
    {pricePer100!==null&&Number.isFinite(pricePer100)&&<small>100g당 구매 가격: {pricePer100.toLocaleString("ko-KR",{maximumFractionDigits:2})} {purchase.currency} (입력값 기준)</small>}
    <div className="form-grid two"><label>로스팅 날짜<input type="date" value={purchase.roastDate} onChange={e=>patchPurchase("roastDate",e.target.value)}/></label><label>소비 권장기한<input type="date" value={purchase.bestBefore} onChange={e=>patchPurchase("bestBefore",e.target.value)}/></label></div>
+   {derived.purchaseDays!==null&&<small>구매 후 {derived.purchaseDays}일</small>}{derived.roastDays!==null&&<small>로스팅 후 {derived.roastDays}일</small>}{derived.bestBeforeDays!==null&&<small>{derived.bestBeforeDays>=0?"권장기한까지 "+derived.bestBeforeDays+"일":"권장기한 "+Math.abs(derived.bestBeforeDays)+"일 경과"}</small>}
    {library.roastWriteEnabled&&<details><summary>실제 로스팅 배치 연결 (선택)</summary><div className="entry-form">{library.roastError?<p role="alert">배치 목록 조회 실패 · 배치 연결 없이 구매 가능</p>:<><label>로스팅 배치<select value={roastForm.mode} onChange={e=>setRoastForm({...blankRoast(),mode:e.target.value})}><option value="none">연결 안 함 / 날짜만 기록</option><option value="existing">기존 실제 배치 선택</option><option value="new">새 실제 배치 등록</option></select></label>
     {roastForm.mode==="existing"&&<label>기존 배치 선택<select value={roastForm.id} onChange={e=>{const r=roastChoices.find(x=>x.id===e.target.value);setRoastForm(v=>({...v,id:e.target.value}));if(r)patchPurchase("roastDate",r.roastDate);}}><option value="">선택</option>{roastChoices.map(r=><option key={r.id} value={r.id}>{r.roasterName} · {r.roastDate} · {r.batchCode||"코드 미확인"}</option>)}</select></label>}
     {roastForm.mode==="new"&&([["roasterName","실제 로스터 · 필수"],["roastLevel","실제 배전도 · 필수"],["batchCode","로스팅 배치 번호"]] as const).map(([k,label])=><label key={k}>{label}<input maxLength={200} value={roastForm[k]} onChange={e=>setRoastForm(v=>({...v,[k]:e.target.value}))}/></label>)}

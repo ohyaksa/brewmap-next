@@ -1,5 +1,5 @@
 import type {User} from "firebase/auth";
-import type {BeanMasterView,PurchaseRecordView,CoffeeLotView,RecipeView,RecipeVersionView,Slice1ScreenRepository,RegisteredProduct,RegisteredVendor,RoastBatchView} from "./slice1Types";
+import type {BeanMasterView,PurchaseRecordView,CoffeeLotView,RecipeView,RecipeVersionView,Slice1ScreenRepository,RegisteredProduct,RegisteredVendor,RoastBatchView,SellerProfileFieldView,SellerEvidenceView} from "./slice1Types";
 import {firebaseAuth} from "../../firebase";
 import {validateRecipeInput} from "../recipes/recipeValidation";
 const ENDPOINT="https://brewmap-runtime.ohchanwuk.workers.dev";
@@ -78,7 +78,10 @@ export function createProductionScreenRepository(user:User,{fetchImpl=globalThis
    const vendors:RegisteredVendor[]=vendorRows.map(r=>{if(!id(r.id)||typeof r.label!=="string")throw Error("판매처 목록 오류");return {id:r.id,name:r.label};});
    const products:RegisteredProduct[]=[...rows,...catalogResult.rows].map(r=>{
     if(!id(r.id)||typeof r.label!=="string"||!(r.beanId===null||id(r.beanId))||!(r.lotId===null||id(r.lotId))||!id(r.vendorId)||typeof r.vendorName!=="string"||!(r.profileVersionId===null||id(r.profileVersionId)))throw Error("상품 목록 오류");
-    return {id:r.id,name:r.label,beanId:r.beanId,lotId:r.lotId,vendorId:r.vendorId,vendorName:r.vendorName,profileVersionId:r.profileVersionId,packageWeightG:typeof r.packageWeightG==="number"&&Number.isFinite(r.packageWeightG)&&r.packageWeightG>0?r.packageWeightG:null,roastLevel:text(r.roastLevel),originGrade:text(r.originGrade),cuppingNotes:text(r.cuppingNotes),accessScope:r.accessScope==="catalog"?"catalog":"private",profileVersionNo:typeof r.profileVersionNo==="number"&&Number.isSafeInteger(r.profileVersionNo)&&r.profileVersionNo>0?r.profileVersionNo:null,sku:text(r.sku)};
+    const profileDetails:Record<string,SellerProfileFieldView>={};
+    if(plain(r.profileDetails))for(const [k,v] of Object.entries(r.profileDetails)){if(plain(v)&&typeof v.value==="string"&&v.value.length<=2000&&(v.sourceStatus===null||typeof v.sourceStatus==="string")&&(v.effectiveStatus===null||typeof v.effectiveStatus==="string")&&(v.unit===null||typeof v.unit==="string"))Object.defineProperty(profileDetails,k,{value:{value:v.value,sourceStatus:v.sourceStatus,effectiveStatus:v.effectiveStatus,unit:v.unit},enumerable:true});}
+    const evidence:SellerEvidenceView[]=Array.isArray(r.evidence)?r.evidence.filter(v=>plain(v)&&id(v.id)&&typeof v.url==="string"&&typeof v.excerpt==="string"&&typeof v.verificationStatus==="string").slice(0,3).map(v=>({id:v.id,url:v.url,excerpt:v.excerpt,verificationStatus:v.verificationStatus})):[];
+    return {id:r.id,name:r.label,profileStatus:typeof r.profileStatus==="string"?r.profileStatus:null,profileDetails,evidence,evidenceCount:typeof r.evidenceCount==="number"&&Number.isSafeInteger(r.evidenceCount)&&r.evidenceCount>=0?r.evidenceCount:0,beanId:r.beanId,lotId:r.lotId,vendorId:r.vendorId,vendorName:r.vendorName,profileVersionId:r.profileVersionId,packageWeightG:typeof r.packageWeightG==="number"&&Number.isFinite(r.packageWeightG)&&r.packageWeightG>0?r.packageWeightG:null,roastLevel:text(r.roastLevel),originGrade:text(r.originGrade),cuppingNotes:text(r.cuppingNotes),accessScope:r.accessScope==="catalog"?"catalog":"private",profileVersionNo:typeof r.profileVersionNo==="number"&&Number.isSafeInteger(r.profileVersionNo)&&r.profileVersionNo>0?r.profileVersionNo:null,sku:text(r.sku)};
    });
    const capabilities=flags as {productWriteEnabled:boolean;selectedPurchaseWriteEnabled:boolean;profileWriteEnabled:boolean;lotWriteEnabled:boolean;roastWriteEnabled:boolean};
    let roasts:RoastBatchView[]=[],roastError=false;

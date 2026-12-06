@@ -122,3 +122,17 @@ export function appendProfileRecord({owner,previous,input,createdAt}){
  need(changes.some(k=>canonicalJson(next[k])!==canonicalJson(previous[k]??null)));
  return next;
 }
+
+/** Read-only, bounded projection of recorded seller fields. No verification promotion. */
+export function productProfileDetailsView(profile){
+ if(!profile)return {};
+ const result={};
+ for(const key of detailKeys){
+  const field=sensoryKeys.includes(key)?profile.vendor_sensory_scores?.[key]:profile[profileDetailMap[key]];
+  const v=field?.effective?.value;
+  if(typeof v!=="string"&&!(typeof v==="number"&&Number.isFinite(v)))continue;
+  if(typeof v==="string"&&!v.trim())continue;
+  result[key]={value:String(v).slice(0,2000),sourceStatus:typeof field?.source?.status==="string"?field.source.status:null,effectiveStatus:typeof field?.effective?.status==="string"?field.effective.status:null,unit:typeof field?.effective?.unit==="string"?field.effective.unit:null};
+ }
+ return result;
+}

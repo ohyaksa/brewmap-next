@@ -254,3 +254,16 @@ test("complete identical reported BeanMaster candidates never auto-merge or writ
  const a=await f.lib.createBean({operationId:"partial1",input:partial}),b=await f.lib.createBean({operationId:"partial2",input:partial});assert.notEqual(a.id,b.id);
  f.setActor("actor_b");const foreign=await f.lib.createBean({operationId:"full4",input:full});assert.notEqual(foreign.id,first.id);assert.equal((await f.lib.list("beans")).records.length,1);
 });
+
+test("profile read preserves source status and private evidence without exposing foreign evidence",async()=>{
+ const f=memoryLibrary(),b=await f.lib.createBean({operationId:"profile-read-bean",input});
+ const reg={beanId:b.id,vendorId:null,vendorName:"V",productName:"AA",sku:"",packageWeightG:200,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Citrus",details:{cuppingScore:"85/100",acidity:"4/5"},source:{url:"https://example.invalid/product",capturedText:"Reported seller text"}};
+ const p=await f.lib.createProduct({operationId:"profile-read-product",input:reg});
+ const view=(await f.lib.list("products")).records[0];
+ assert.equal(view.profileStatus,"pending_review");assert.equal(view.profileDetails.acidity.value,"4/5");assert.equal(view.profileDetails.acidity.sourceStatus,"user_entered");
+ assert.equal(view.evidenceCount,1);assert.equal(view.evidence[0].excerpt,reg.source.capturedText);assert.equal(view.evidence[0].verificationStatus,"user_reported_unverified");
+ const profile=f.db.get("vendor_product_profile_versions/"+p.profileVersionId);const evidenceId=profile.fields.source_evidence_refs.arrayValue.values[0].stringValue;
+ f.db.get("source_evidence/"+evidenceId).fields.owner_actor_id.stringValue="actor_b";
+ const restricted=(await f.lib.list("products")).records[0];assert.equal(restricted.evidenceCount,1);assert.deepEqual(restricted.evidence,[]);
+ await assert.rejects(f.lib.createLot({operationId:"unknown-lot",input:{beanId:b.id,code:"미확인",harvestYear:"",harvestPeriod:"",producerLotRef:"",processingLotRef:"",process:""}}));
+});
