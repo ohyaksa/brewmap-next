@@ -1,32 +1,34 @@
 import {useEffect,useRef,useState,type FormEvent,type RefObject} from "react";
-import type {Slice1ScreenRepository,ProductLibraryView,ProductRegistrationInput,SelectedPurchaseInput,RegisteredProduct} from "../slice1/slice1Types";
+import type {Slice1ScreenRepository,ProductLibraryView,ProductRegistrationInput,SelectedPurchaseInput,RegisteredProduct,CoffeeLotView} from "../slice1/slice1Types";
 import type {Slice1PendingOperationRequest,Slice1PendingOperationRecord,Slice1PendingOperationStore} from "../slice1/slice1-pending-operation-store";
 import {getLocalDateInputValue,validatePurchase} from "./beanValidation";
 type Request=Extract<Slice1PendingOperationRequest,{kind:"product.create"|"purchase.selected.create"}>;
 type Pending=Slice1PendingOperationRecord&{request:Request};
 export const isProductFlowPending=(r:Slice1PendingOperationRecord):r is Pending=>r.request.kind==="product.create"||r.request.kind==="purchase.selected.create";
 const blank=()=>({vendorId:"",vendorName:"",productName:"",sku:"",packageWeightG:"",roastLevel:"",originGrade:"",cuppingNotes:""});
-const blankPurchase=()=>({date:getLocalDateInputValue(),count:"1",total:"",price:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""});
-type Props={repository:Slice1ScreenRepository;pendingStore:Slice1PendingOperationStore|null;pendingReady:boolean;beanId:string;beanName:string;busy:boolean;saveLock:RefObject<boolean>;onBusy:(v:boolean)=>void;pending:readonly Pending[];onPending:(rows:Pending[])=>void;oldPending:boolean;onPurchaseSaved:()=>void};
-export default function RegisteredProductsPanel({repository,pendingStore,pendingReady,beanId,beanName,busy,saveLock,onBusy,pending,onPending,oldPending,onPurchaseSaved}:Props){
- const [library,setLibrary]=useState<ProductLibraryView|null>(null);
+const blankPurchase=()=>({date:getLocalDateInputValue(),count:"1",total:"",lotId:"",price:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""});
+type Props={repository:Slice1ScreenRepository;pendingStore:Slice1PendingOperationStore|null;pendingReady:boolean;beanId:string;beanName:string;lots:readonly CoffeeLotView[];detailsReady:boolean;busy:boolean;saveLock:RefObject<boolean>;onBusy:(v:boolean)=>void;pending:readonly Pending[];onPending:(rows:Pending[])=>void;oldPending:boolean;onPurchaseSaved:()=>void};
+export default function RegisteredProductsPanel({repository,pendingStore,pendingReady,beanId,beanName,lots,detailsReady,busy,saveLock,onBusy,pending,onPending,oldPending,onPurchaseSaved}:Props){
+ const [loadedLibrary,setLoadedLibrary]=useState<{repository:Slice1ScreenRepository;data:ProductLibraryView}|null>(null);
+ const library=loadedLibrary?.repository===repository?loadedLibrary.data:null;
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState(""),[refresh,setRefresh]=useState(0);
+ const [directTotal,setDirectTotal]=useState(false),[confirmLot,setConfirmLot]=useState(false);
  const [query,setQuery]=useState(""),[showForm,setShowForm]=useState(false),[form,setForm]=useState(blank),[selected,setSelected]=useState<RegisteredProduct|null>(null),[purchase,setPurchase]=useState(blankPurchase);
  const context=useRef({repository,pendingStore});context.current={repository,pendingStore};
  const epoch=useRef(0);
  useEffect(()=>{
-  let alive=true;setLibrary(null);setSelected(null);setLoading(true);setError("");setNotice("");setForm(blank());setPurchase(blankPurchase());
+  let alive=true;setLoadedLibrary(null);setSelected(null);setLoading(true);setError("");setNotice("");setForm(blank());setPurchase(blankPurchase());
   if(!repository.listProductLibrary){setLoading(false);return;}
-  repository.listProductLibrary().then(v=>{if(alive){setLibrary(v);setLoading(false);}}).catch(()=>{if(alive){setLoading(false);setError("새 상품 등록 서버가 준비되지 않았거나 목록 조회에 실패했습니다. 기존 등록 기능은 유지됩니다.");}});
+  repository.listProductLibrary().then(v=>{if(alive){setLoadedLibrary({repository,data:v});setLoading(false);}}).catch(()=>{if(alive){setLoading(false);setError("새 상품 등록 서버가 준비되지 않았거나 목록 조회에 실패했습니다. 기존 등록 기능은 유지됩니다.");}});
   return ()=>{alive=false;};
  },[repository,refresh]);
- useEffect(()=>{setSelected(null);setPurchase(blankPurchase());setForm(blank());setQuery("");setShowForm(false);},[beanId]);
+ useEffect(()=>{setSelected(null);setPurchase(blankPurchase());setForm(blank());setQuery("");setShowForm(false);setDirectTotal(false);setConfirmLot(false);},[beanId]);
  useEffect(()=>{epoch.current++;return ()=>{epoch.current++;};},[repository,pendingStore]);
  const matches=library?.products.filter(p=>p.beanId===beanId&&[p.name,p.vendorName,p.originGrade,p.roastLevel].join(" ").toLowerCase().includes(query.trim().toLowerCase()))??[];
  const current=selected&&library?.products.some(p=>p.id===selected.id&&p.beanId===beanId)?selected:null;
  const canCreate=!!library?.productWriteEnabled&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!beanId;
- const canBuy=!!library?.selectedPurchaseWriteEnabled&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!current;
- const total=current?.packageWeightG!=null?Number(purchase.count)*current.packageWeightG:Number(purchase.total);
+ const canBuy=!!library?.selectedPurchaseWriteEnabled&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!current&&detailsReady&&(!current.lotId||confirmLot);
+ const total=current?.packageWeightG!=null&&!directTotal?Number(purchase.count)*current.packageWeightG:Number(purchase.total);
  const patch=(k:keyof ReturnType<typeof blank>,v:string)=>setForm(f=>({...f,[k]:v}));
  const patchPurchase=(k:keyof ReturnType<typeof blankPurchase>,v:string)=>setPurchase(f=>({...f,[k]:v}));
  async function send(req:Request,existing?:Pending){
@@ -39,6 +41,12 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
   let record=existing;
   try{
    if(!record){
+    const unresolved=await pendingStore.listRecoverable();
+    if(!still())return;
+    const related=unresolved.filter(isProductFlowPending);
+    if(related.length||unresolved.some(r=>r.request.kind==="bean.create"||r.request.kind==="purchase.create")){
+     onPending(related);setError("미확정 요청이 있습니다. 먼저 저장 결과를 확인하세요.");return;
+    }
     const prepared=await pendingStore.prepare(crypto.randomUUID(),req);
     if(!isProductFlowPending(prepared.record))throw Error("저장 요청 형식 오류");
     record=prepared.record;
@@ -57,9 +65,9 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
   }catch(e){
    if(still()){
     setError(e instanceof Error?e.message:"저장 결과를 확인하지 못했습니다. 같은 요청을 다시 확인해 주세요.");
-    try{onPending((await pendingStore.listRecoverable()).filter(isProductFlowPending));}catch{if(record)onPending([...pending.filter(x=>x.operationId!==record!.operationId),record]);}
+    try{const rows=await pendingStore.listRecoverable();if(still())onPending(rows.filter(isProductFlowPending));}catch{if(still()&&record)onPending([...pending.filter(x=>x.operationId!==record!.operationId),record]);}
    }
-  }finally{saveLock.current=false;if(still())onBusy(false);}
+  }finally{saveLock.current=false;onBusy(false);}
  }
  function register(e:FormEvent){
   e.preventDefault();if(!canCreate)return;
@@ -70,14 +78,17 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
  }
  function buy(e:FormEvent){
   e.preventDefault();if(!canBuy||!current)return;
-  const count=current.packageWeightG!==null?Number(purchase.count):null;
+  const count=current.packageWeightG!==null&&!directTotal?Number(purchase.count):null;
   if(count!==null&&(!Number.isSafeInteger(count)||count<=0)){setError("포장 개수를 양의 정수로 입력하세요.");return;}
   const validation=validatePurchase({date:purchase.date,quantity:String(total),amount:purchase.price,currency:purchase.currency,roastDate:purchase.roastDate,bestBefore:purchase.bestBefore});
   if(validation||!Number.isFinite(total)||total<=0||total>1000000){setError(validation||"총 구매 중량을 확인하세요.");return;}
-  const input:SelectedPurchaseInput={vendorProductId:current.id,profileVersionId:current.profileVersionId,packageCount:count,purchase:{beanId,coffeeLotId:current.lotId,date:purchase.date,quantity:total,unit:"g",seller:current.vendorName,product:current.name,amount:purchase.price,currency:purchase.currency,roastDate:purchase.roastDate,bestBefore:purchase.bestBefore,memo:purchase.memo}};
+  const lotId=current.lotId??(purchase.lotId||null);
+  if(!current.lotId&&lotId&&!lots.some(l=>l.id===lotId&&l.beanId===beanId)){setError("현재 원두의 실제 LOT를 선택하세요.");return;}
+  if((purchase.roastDate&&purchase.roastDate>purchase.date)||purchase.price.trim()&&!/^\d+(?:\.\d+)?$/.test(purchase.price.trim())){setError("구매 가격과 로스팅 날짜를 확인하세요.");return;}
+  const input:SelectedPurchaseInput={vendorProductId:current.id,profileVersionId:current.profileVersionId,packageCount:count,purchase:{beanId,coffeeLotId:lotId,date:purchase.date,quantity:total,unit:"g",seller:current.vendorName,product:current.name,amount:purchase.price,currency:purchase.currency,roastDate:purchase.roastDate,bestBefore:purchase.bestBefore,memo:purchase.memo}};
   void send({kind:"purchase.selected.create",input,createdAt:new Date().toISOString()});
  }
- return <section className="data-panel">
+ return <section className="registered-products">
   <div className="panel-heading"><div><p className="eyebrow">REGISTERED PRODUCTS</p><h2>사전등록 상품 · 재구매</h2></div></div>
   <p className="form-guidance">{beanName||"원두를 선택하세요."} · 상품 정보만 미리 등록하거나 기존 상품을 선택하여 구매합니다.</p>
   {loading&&<p role="status">상품 목록 조회 중</p>}{error&&<p className="form-error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
@@ -85,7 +96,7 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
   {pending.length>0&&<div className="form-guidance" role="status"><strong>미확정 상품·구매 요청 {pending.length}건</strong>{pending.map(r=><div key={r.operationId} className="pending-operation-row"><span>{r.request.kind==="product.create"?r.request.input.productName:r.request.input.purchase.product}</span><button type="button" className="secondary-action" disabled={busy||!pendingReady||!(r.request.kind==="product.create"?library?.productWriteEnabled:library?.selectedPurchaseWriteEnabled)} onClick={()=>void send(r.request,r)}>같은 요청 다시 확인</button></div>)}</div>}
   {library&&<><p className="form-guidance">{library.productWriteEnabled&&library.selectedPurchaseWriteEnabled?"서버 저장 기능 확인됨":"일부 신규 저장 기능이 비활성 상태입니다. 승인된 서버 설정이 필요합니다."}</p>
   <label>등록 상품 검색<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="상품명·판매처·등급"/></label>
-  <div className="record-list">{matches.map(p=><button className={"bean-row "+(current?.id===p.id?"selected":"")} type="button" key={p.id} disabled={busy||!!pending.length} onClick={()=>{setSelected(p);setPurchase(blankPurchase());setShowForm(false);}}><span><strong>{p.name}</strong><small>{[p.vendorName,p.originGrade,p.roastLevel,p.packageWeightG===null?"규격 미확인":p.packageWeightG+"g"].filter(Boolean).join(" · ")}</small></span><span>선택</span></button>)}{matches.length===0&&<p className="empty-state">이 원두의 등록 상품이 없습니다.</p>}</div>
+  <div className="record-list">{matches.map(p=><button className={"bean-row "+(current?.id===p.id?"selected":"")} type="button" key={p.id} disabled={busy||!!pending.length} onClick={()=>{setSelected(p);setPurchase(blankPurchase());setShowForm(false);setDirectTotal(false);setConfirmLot(false);}}><span><strong>{p.name}</strong><small>{[p.vendorName,p.originGrade,p.roastLevel,p.packageWeightG===null?"규격 미확인":p.packageWeightG+"g"].filter(Boolean).join(" · ")}</small></span><span>선택</span></button>)}{matches.length===0&&<p className="empty-state">이 원두의 등록 상품이 없습니다.</p>}</div>
   <button type="button" className="secondary-action" disabled={!canCreate} onClick={()=>{setShowForm(!showForm);setSelected(null);}}>{showForm?"상품 등록 접기":"구매 없이 상품 사전등록"}</button>
   {showForm&&<form className="entry-form" onSubmit={register}>
    <label>기존 판매처 선택<select value={form.vendorId} onChange={e=>{const v=library.vendors.find(x=>x.id===e.target.value);setForm(f=>({...f,vendorId:v?.id??"",vendorName:v?.name??""}));}}><option value="">새 판매처</option>{library.vendors.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
@@ -99,7 +110,9 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
   {current&&<form className="entry-form" onSubmit={buy}>
    <strong>구매 상품: {current.name}</strong><small>{current.vendorName} · {current.roastLevel||"배전도 미확인"}</small>{current.cuppingNotes&&<small>등록 컵노트: {current.cuppingNotes}</small>}
    <label>실제 구매일<input type="date" value={purchase.date} onChange={e=>patchPurchase("date",e.target.value)}/></label>
-   {current.packageWeightG!==null?<><label>구매 포장 개수<input inputMode="numeric" value={purchase.count} onChange={e=>patchPurchase("count",e.target.value)}/></label><strong>총 구매 중량: {Number.isFinite(total)?total:0}g</strong></>:<label>총 구매 중량(g) · 필수<input inputMode="decimal" value={purchase.total} onChange={e=>patchPurchase("total",e.target.value)}/></label>}
+   {current.packageWeightG!==null&&<label><input type="checkbox" checked={directTotal} onChange={e=>setDirectTotal(e.target.checked)}/> 총 구매 중량 직접 입력</label>}
+   {current.packageWeightG!==null&&!directTotal?<><label>구매 포장 개수<input inputMode="numeric" value={purchase.count} onChange={e=>patchPurchase("count",e.target.value)}/></label><strong>총 구매 중량: {Number.isFinite(total)?total:0}g</strong></>:<label>총 구매 중량(g) · 필수<input inputMode="decimal" value={purchase.total} onChange={e=>patchPurchase("total",e.target.value)}/></label>}
+   {current.lotId?<label><input type="checkbox" checked={confirmLot} onChange={e=>setConfirmLot(e.target.checked)}/> 실제 구매한 원두가 이 상품의 연결 LOT와 동일함을 확인했습니다 ({current.lotId})</label>:<label>실제 생산 LOT<select value={purchase.lotId} onChange={e=>patchPurchase("lotId",e.target.value)}><option value="">미확인 / 연결 안 함</option>{lots.filter(l=>l.beanId===beanId).map(l=><option key={l.id} value={l.id}>{l.code||l.id}</option>)}</select></label>}
    <div className="form-grid two"><label>실제 구매 가격<input inputMode="decimal" value={purchase.price} onChange={e=>patchPurchase("price",e.target.value)}/></label><label>통화<select value={purchase.currency} onChange={e=>patchPurchase("currency",e.target.value)}>{["KRW","USD","EUR","JPY"].map(v=><option key={v}>{v}</option>)}</select></label></div>
    <div className="form-grid two"><label>로스팅 날짜<input type="date" value={purchase.roastDate} onChange={e=>patchPurchase("roastDate",e.target.value)}/></label><label>소비 권장기한<input type="date" value={purchase.bestBefore} onChange={e=>patchPurchase("bestBefore",e.target.value)}/></label></div>
    <label>구매 메모<textarea value={purchase.memo} onChange={e=>patchPurchase("memo",e.target.value)} maxLength={2000}/></label>

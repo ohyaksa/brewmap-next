@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+import {afterEach,describe,it,expect,vi} from "vitest";
+import {cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
+import {useRef,useState} from "react";
+import RegisteredProductsPanel,{isProductFlowPending} from "./RegisteredProductsPanel";
+import type {Slice1PendingOperationRecord,Slice1PendingOperationStore} from "../slice1/slice1-pending-operation-store";
+import type {ProductLibraryView,RegisteredProduct,Slice1ScreenRepository,SelectedPurchaseInput} from "../slice1/slice1Types";
+afterEach(cleanup);
+const product:RegisteredProduct={id:"p1",name:"케냐 AA",beanId:"b1",lotId:null,vendorId:"v1",vendorName:"커피",profileVersionId:"profile1",packageWeightG:200,roastLevel:"중배전",originGrade:"AA",cuppingNotes:"시트러스"};
+function setup({enabled=true,lost=false,lotId=null as string|null}={}){
+ const records=new Map<string,Slice1PendingOperationRecord>();
+ const store:Slice1PendingOperationStore={
+  async prepare(operationId,request){const record:Slice1PendingOperationRecord={recordVersion:1,operationId,request,requestFingerprint:"sha256:test",state:"PREPARED",createdAtMs:1,lastAttemptAtMs:null};records.set(operationId,record);return {status:"CREATED",record};},
+  async markSubmitted(operationId){const old=records.get(operationId)!;const next={...old,state:"SUBMITTED" as const,lastAttemptAtMs:2};records.set(operationId,next);return next;},
+  async listRecoverable(){return [...records.values()];},async remove(id){records.delete(id);},async discardPrepared(){throw Error("not used");},async close(){}
+ };
+ const library:ProductLibraryView={products:[{...product,lotId}],vendors:[{id:"v1",name:"커피"}],productWriteEnabled:enabled,selectedPurchaseWriteEnabled:enabled};
+ const buy=vi.fn(async(input:SelectedPurchaseInput,_id:string)=>({...input.purchase,id:"purchase1"}));
+ if(lost)buy.mockRejectedValueOnce(Error("응답 유실"));
+ const register=vi.fn(async()=>({id:"new-product",profileVersionId:"new-profile"}));
+ const repo={listProductLibrary:vi.fn(async()=>library),createProduct:register,createSelectedPurchase:buy} as unknown as Slice1ScreenRepository;
+ const onPurchaseSaved=vi.fn();
+ function Harness(){
+  const lock=useRef(false),[busy,setBusy]=useState(false);
+  const [pending,setPending]=useState<ReturnType<typeof filterPending>>([]);
+  return <RegisteredProductsPanel repository={repo} pendingStore={store} pendingReady={true} beanId="b1" beanName="케냐" lots={[]} detailsReady={true} busy={busy} saveLock={lock} onBusy={setBusy} pending={pending} onPending={setPending} oldPending={false} onPurchaseSaved={onPurchaseSaved}/>;
+ }
+ const filterPending=(r:readonly Slice1PendingOperationRecord[])=>r.filter(isProductFlowPending);
+ render(<Harness/>);
+ return {register,buy,records,onPurchaseSaved};
+}
+describe("registered product UI flow",()=>{
+ it("does not create a pending write when server capability is disabled",async()=>{
+  const f=setup({enabled:false});await screen.findByRole("button",{name:/케냐 AA/});
+  expect(screen.getByRole("button",{name:"구매 없이 상품 사전등록"})).toHaveProperty("disabled",true);
+  fireEvent.click(screen.getByRole("button",{name:/케냐 AA/}));expect(screen.getByRole("button",{name:"선택 상품 구매 저장"})).toHaveProperty("disabled",true);
+  expect(f.records.size).toBe(0);expect(f.buy).not.toHaveBeenCalled();
+ });
+ it("pre-registers only the product with selected vendor and does not create purchase",async()=>{
+  const f=setup();await screen.findByRole("button",{name:/케냐 AA/});
+  fireEvent.click(screen.getByRole("button",{name:"구매 없이 상품 사전등록"}));
+  fireEvent.change(screen.getByLabelText("기존 판매처 선택"),{target:{value:"v1"}});
+  fireEvent.change(screen.getByLabelText("상품명 · 필수"),{target:{value:"케냐 AB"}});
+  fireEvent.change(screen.getByLabelText("포장 중량(g)"),{target:{value:"500"}});
+  fireEvent.click(screen.getByRole("button",{name:"상품 정보만 저장"}));
+  await waitFor(()=>expect(f.register).toHaveBeenCalledWith(expect.objectContaining({vendorId:"v1",vendorName:"커피",productName:"케냐 AB",packageWeightG:500}),expect.any(String)));
+  await waitFor(()=>expect(f.records.size).toBe(0));expect(f.buy).not.toHaveBeenCalled();
+ });
+ it("uses actual selected references, quantity and exact pending operation on lost-response retry",async()=>{
+  const f=setup({lost:true});fireEvent.click(await screen.findByRole("button",{name:/케냐 AA/}));
+  fireEvent.change(screen.getByLabelText("구매 포장 개수"),{target:{value:"2"}});
+  expect(screen.getByText("총 구매 중량: 400g")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"선택 상품 구매 저장"}));
+  await screen.findByRole("button",{name:"같은 요청 다시 확인"});
+  expect(f.records.size).toBe(1);
+  const first=f.buy.mock.calls[0];expect(first[0]).toMatchObject({vendorProductId:"p1",profileVersionId:"profile1",packageCount:2,purchase:{quantity:400,unit:"g",seller:"커피",product:"케냐 AA",coffeeLotId:null}});
+  await waitFor(()=>expect(screen.getByRole("button",{name:"같은 요청 다시 확인"})).toHaveProperty("disabled",false));
+  fireEvent.click(screen.getByRole("button",{name:"같은 요청 다시 확인"}));await waitFor(()=>expect(f.buy).toHaveBeenCalledTimes(2));
+  expect(f.buy.mock.calls[1]).toEqual(first);await waitFor(()=>expect(f.records.size).toBe(0));expect(f.onPurchaseSaved).toHaveBeenCalledTimes(1);
+ });
+ it("requires confirmation of product-bound lot and supports actual total without inferred count",async()=>{
+  const f=setup({lotId:"lot1"});fireEvent.click(await screen.findByRole("button",{name:/케냐 AA/}));
+  expect(screen.getByRole("button",{name:"선택 상품 구매 저장"})).toHaveProperty("disabled",true);
+  fireEvent.click(screen.getByLabelText(/실제 구매한 원두가/));fireEvent.click(screen.getByLabelText("총 구매 중량 직접 입력"));
+  fireEvent.change(screen.getByLabelText("총 구매 중량(g) · 필수"),{target:{value:"190"}});
+  fireEvent.click(screen.getByRole("button",{name:"선택 상품 구매 저장"}));
+  await waitFor(()=>expect(f.buy).toHaveBeenCalledWith(expect.objectContaining({packageCount:null,purchase:expect.objectContaining({quantity:190,coffeeLotId:"lot1"})}),expect.any(String)));
+ });
+});

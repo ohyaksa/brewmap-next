@@ -15,7 +15,7 @@ import {createUserAccountActorBindingAdapter} from "../src/user-account-actor-bi
 import {deriveCandidateOwnerId} from "../src/identity-credential-policy-v2.mjs";
 import {createBackupPackage,verifyBackupPackage,writeBackupPackageFile,readBackupPackageFile,restoreBackupDryRun} from "../src/backup-package.js";
 const PROJECT="demo-brewmap-next",ROOT="projects/"+PROJECT+"/databases/(default)/documents/",LOGICAL="projects/brewmap-next/databases/(default)/documents/";
-const allowed=["actors","identity_crosswalks","user_accounts","bean_masters","coffee_lots","vendors","vendor_products","purchase_records","recipes","recipe_versions"];
+const allowed=["actors","identity_crosswalks","user_accounts","bean_masters","coffee_lots","vendors","vendor_products","vendor_product_profile_versions","purchase_records","recipes","recipe_versions"];
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const need=x=>assert.ok(x);
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
@@ -98,6 +98,17 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const v2=await first.saveRecipe({operationId:"r2",parentId:r.id,input:{...recipe,doseG:"25"},publishedAt:date});
   assert.equal(v2.form.versionNo,2);assert.equal((await first.createPurchase({operationId:"p1",input})).replayed,true);
   assert.deepEqual((await first.list("purchases")).records[0].form,p.form);
+  const registered=await first.createProduct({operationId:"product1",input:{beanId:saved.id,vendorId:null,vendorName:"Pre-registered vendor",productName:"Synthetic AA",sku:"PRE-AA",packageWeightG:200,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Citrus"}});
+  assert.equal((await first.list("purchases")).records.length,1);
+  const product=(await first.list("products")).records.find(x=>x.id===registered.id);assert.ok(product);assert.equal(product.profileVersionId,registered.profileVersionId);
+  const selectedInput={vendorProductId:registered.id,profileVersionId:registered.profileVersionId,packageCount:2,purchase:{...input,quantity:400,unit:"g",seller:product.vendorName,product:product.label}};
+  const selectedPurchase=await first.createSelectedPurchase({operationId:"selected-p1",input:selectedInput});
+  const selectedAgain=await first.createSelectedPurchase({operationId:"selected-p2",input:selectedInput});assert.notEqual(selectedPurchase.id,selectedAgain.id);
+  assert.equal((await first.createSelectedPurchase({operationId:"selected-p1",input:selectedInput})).replayed,true);
+  assert.equal((await first.list("products")).records.length,2);
+  assert.equal((await first.list("vendors")).records.length,2);
+  assert.equal((await first.list("purchases")).records.length,3);
+  await assert.rejects(other.createSelectedPurchase({operationId:"selected-foreign",input:selectedInput}));
   assert.deepEqual((await first.list("recipes")).records[0].form.versions.map(v=>v.doseG),["20","25"]);
   assert.equal((await other.list("beans")).records.length,0);
   await assert.rejects(other.createPurchase({operationId:"foreign",input}));
@@ -121,9 +132,15 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   // Reuse the same actual Auth Emulator user and verify restored ownership and form content.
   const recovered=await library(target,a);
   assert.deepEqual((await recovered.list("recipes")).records[0].form.versions.map(v=>v.doseG),["20","25"]);
-  assert.deepEqual((await recovered.list("purchases")).records[0].form,p.form);
+  const recoveredPurchases=(await recovered.list("purchases")).records;
+  assert.equal(recoveredPurchases.length,3);
+  assert.deepEqual(recoveredPurchases.find(x=>x.id===p.id).form,p.form);
+  assert.deepEqual(recoveredPurchases.find(x=>x.id===selectedPurchase.id).form,selectedPurchase.form);
+  assert.equal((await recovered.list("products")).records.find(x=>x.id===registered.id).profileVersionId,registered.profileVersionId);
+  assert.equal((await recovered.createSelectedPurchase({operationId:"selected-p1",input:selectedInput})).replayed,true);
+  assert.deepEqual(await snapshot(target),rows);
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
-  console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
+  console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
  }finally{
   for(const p of paths){const res=await fetch(api+p,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(res.ok||res.status===404);}
   for(const token of accounts)await authRequest("delete",{idToken:token}).catch(()=>{});
