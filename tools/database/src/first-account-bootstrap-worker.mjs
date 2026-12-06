@@ -71,7 +71,6 @@ export function createFirstAccountBootstrap({fetchImpl=globalThis.fetch,createAu
     try{
      const response=await fetchImpl(url,{...init,redirect:"error"});
      if(!response.ok&&!failedPhase)failedPhase=stage;
-     if(stage==="TRANSACTION_ROLLBACK"&&!failedPhase)phase=stage;
      return response;
     }catch(error){if(!failedPhase)failedPhase=stage;throw error;}
    }});
@@ -87,7 +86,7 @@ export function createFirstAccountBootstrap({fetchImpl=globalThis.fetch,createAu
    return json(200,{status:result.status,actorProofRequired:true},cors);
   }catch(error){
    // Only a verified matching Google principal reaches this branch.
-   return json(409,{status:"REGISTRATION_UNVERIFIED_RETRY_SAME_REQUEST",phase:failedPhase??phase,reason:safeFailure(error)},cors);
+   return json(409,{status:"REGISTRATION_UNVERIFIED_RETRY_SAME_REQUEST",phase:error?.message==="IDENTITY_CONFLICT"?"DUPLICATE_QUERY":failedPhase??phase,reason:safeFailure(error)},cors);
   }
  };
 }

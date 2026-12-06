@@ -32,17 +32,22 @@ test("only fixed server intent can reach transaction; no private IDs returned",a
 const preflightReq=()=>new Request("https://example.invalid/v1/bootstrap/preflight",{method:"POST",headers:{origin,authorization:"Bearer test.token"}});
 const readConfig={...config,BM_BOOTSTRAP_ENABLED:"false",BM_BOOTSTRAP_PREFLIGHT_ENABLED:"true"};
 function actualCoreFixture({failAt="",oauthFailure=false,conflict=false}={}){
- const calls=[],writes=[];
+ const calls=[],writes=[],records=new Map();
  const handler=createFirstAccountBootstrap({now,createAuth:()=>({verifyFirebaseIdToken:async()=>({uid,claims:{auth_time,firebase:{sign_in_provider:"google.com"}}}),getFirestoreAccessToken:async()=>{if(oauthFailure)throw Object.assign(new Error("secret sentinel"),{code:"FIRESTORE_OAUTH_TOKEN_REQUEST_FAILED"});return "synthetic";}}),
  fetchImpl:async(url,init)=>{
   if(url.startsWith("https://identitytoolkit.googleapis.com/"))return Response.json({users:[{localId:uid,validSince:String(auth_time-1),providerUserInfo:[{providerId:"google.com"}]}]});
   const stage=url.split(":").at(-1),body=JSON.parse(init.body);calls.push(stage);
   if(stage===failAt)return Response.json({error:{status:"PERMISSION_DENIED",message:"secret sentinel"}},{status:403});
   if(stage==="beginTransaction")return Response.json({transaction:"synthetic-tx"});
-  if(stage==="batchGet")return Response.json([{missing:body.documents[0]}]);
-  if(stage==="runQuery")return Response.json(conflict&&body.structuredQuery.where.fieldFilter.field.fieldPath==="canonical_user_id"?[{document:{name:"projects/brewmap-next/databases/(default)/documents/user_accounts/other",fields:{canonical_user_id:{stringValue:canonicalUserId}}}}]:[{}]);
+  if(stage==="batchGet")return Response.json([records.has(body.documents[0])?{found:records.get(body.documents[0])}:{missing:body.documents[0]}]);
+  if(stage==="runQuery"){
+   const filter=body.structuredQuery.where.fieldFilter,collection=body.structuredQuery.from[0].collectionId;
+   if(conflict&&filter.field.fieldPath==="canonical_user_id")return Response.json([{document:{name:"projects/brewmap-next/databases/(default)/documents/user_accounts/other",fields:{canonical_user_id:{stringValue:canonicalUserId}}}}]);
+   const matches=[...records.values()].filter(d=>d.name.split("/").at(-2)===collection&&d.fields[filter.field.fieldPath]?.stringValue===filter.value.stringValue);
+   return Response.json(matches.length?matches.map(document=>({document})):[{}]);
+  }
   if(stage==="rollback")return Response.json({});
-  if(stage==="commit"){writes.push(...body.writes);return Response.json({writeResults:[]});}
+  if(stage==="commit"){writes.push(...body.writes);for(const w of body.writes)records.set(w.update.name,w.update);return Response.json({writeResults:[]});}
   throw Error("unexpected");
  }});
  return {handler,calls,writes};
@@ -74,4 +79,23 @@ test("failures expose fixed stages and codes only to matching principal, never u
 });
 test("preflight conflicting identity fails closed with no writes",async()=>{
  const f=actualCoreFixture({conflict:true}),res=await f.handler(preflightReq(),readConfig);assert.equal(res.status,409);assert.equal((await res.json()).reason,"IDENTITY_CONFLICT");assert.deepEqual(f.writes,[]);
+});
+
+test("preflight recognizes exact existing registration and never commits or replaces it",async()=>{
+ const f=actualCoreFixture();
+ assert.equal((await f.handler(req(),config)).status,200);
+ assert.equal(f.writes.length,3);
+ f.calls.length=0;
+ const res=await f.handler(preflightReq(),readConfig);
+ assert.equal(res.status,200);assert.deepEqual(await res.json(),{status:"PREFLIGHT_EXISTING",writePerformed:false,actorProofRequired:true});
+ assert.equal(f.writes.length,3);assert.ok(!f.calls.includes("commit"));assert.equal(f.calls.at(-1),"rollback");
+ const replay=await f.handler(req(),config);assert.deepEqual(await replay.json(),{status:"REPLAY",actorProofRequired:true});assert.equal(f.writes.length,3);
+});
+test("preflight rejects unauthorized origin, missing token, wrong principal and client-supplied body",async()=>{
+ const f=fixture({verified:{uid:"other",claims:{auth_time,firebase:{sign_in_provider:"google.com"}}}});
+ const url="https://example.invalid/v1/bootstrap/preflight";
+ for(const [options,status] of [[{headers:{origin:"https://other.invalid",authorization:"Bearer test.token"}},403],[{headers:{origin}},401],[{headers:{origin,authorization:"Bearer test.token"},body:"{}"},400],[{headers:{origin,authorization:"Bearer test.token"}},403]]){
+  const res=await f.handler(new Request(url,{method:"POST",...options}),readConfig);assert.equal(res.status,status);assert.ok(!Object.hasOwn(await res.json(),"phase"));
+ }
+ assert.equal(f.writes,0);
 });
