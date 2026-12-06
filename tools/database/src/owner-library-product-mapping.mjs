@@ -52,13 +52,32 @@ export function productRegistrationRecords({owner,operationId,input,createdAt}){
  return {vendor,product,profile,source,evidence};
 }
 export function selectedPurchaseForm(input){
- need(exact(input,["vendorProductId","profileVersionId","packageCount","purchase"]));
+ need(exact(input,["vendorProductId","profileVersionId","packageCount","purchase"])||exact(input,["vendorProductId","profileVersionId","packageCount","purchase","roast"]));
  need(id(input.vendorProductId)&&(input.profileVersionId===null||id(input.profileVersionId)));
  need(input.packageCount===null||Number.isSafeInteger(input.packageCount)&&input.packageCount>0);
  const f=purchaseForm(input.purchase);need(input.purchase.seller.trim()&&input.purchase.product.trim());
+ if(Object.hasOwn(input,"roast")){
+  const r=input.roast;need(input.purchase.roastDate&&input.purchase.roastDate<=input.purchase.date);
+  if(r?.mode==="existing")need(exact(r,["mode","id"])&&id(r.id));
+  else{need(exact(r,["mode","roasterName","roastLevel","batchCode"])&&r.mode==="new");for(const k of ["roasterName","roastLevel","batchCode"])need(typeof r[k]==="string"&&r[k]===r[k].trim()&&r[k].length<=200);need(r.roasterName&&r.roastLevel);}
+ }
  return f;
 }
-export function selectedPurchaseRecord({owner,operationId,input,createdAt,vendor,product,profile}){
+// Existing isolated purchase-review writer uses these private owner/product/bean/LOT fields.
+export function newSelectedRoast({owner,purchaseId,input,createdAt}){
+ selectedPurchaseForm(input);need(id(owner)&&id(purchaseId)&&purchaseId.startsWith("BM-PUR-")&&input.roast?.mode==="new");
+ const i=input.purchase,r=input.roast;
+ return {roast_batch_id:"BM-ROAST-"+purchaseId.slice(7),coffee_lot_id:i.coffeeLotId,roaster_name:r.roasterName,roast_date:i.roastDate,roast_level:reported(r.roastLevel),roast_batch_code:r.batchCode||null,batch_status:"user_reported_review",created_at:createdAt,source_evidence_refs:[],access_scope:"private",owner_actor_id:owner,bean_id:i.beanId,vendor_product_id:input.vendorProductId};
+}
+export function assertSelectedRoast({owner,purchaseId,input,roastBatch}){
+ if(!Object.hasOwn(input,"roast")){need(roastBatch===null);return null;}
+ const i=input.purchase,r=input.roast;
+ const expected=r.mode==="existing"?r.id:"BM-ROAST-"+purchaseId.slice(7);
+ need(roastBatch?.roast_batch_id===expected&&roastBatch.access_scope==="private"&&roastBatch.owner_actor_id===owner&&roastBatch.bean_id===i.beanId&&roastBatch.vendor_product_id===input.vendorProductId&&(roastBatch.coffee_lot_id??null)===i.coffeeLotId&&roastBatch.roast_date===i.roastDate&&roastBatch.roast_date<=i.date);
+ if(r.mode==="new")need(roastBatch.roaster_name===r.roasterName&&roastBatch.roast_level?.effective?.value===r.roastLevel&&(roastBatch.roast_batch_code??null)===(r.batchCode||null));
+ return expected;
+}
+export function selectedPurchaseRecord({owner,operationId,input,createdAt,vendor,product,profile,roastBatch=null}){
  const f=selectedPurchaseForm(input),i=input.purchase;
  need(vendor&&product&&product.vendor_product_id===input.vendorProductId&&product.vendor_id===vendor.vendor_id&&product.bean_id===i.beanId);
  need(vendor.vendor_name===i.seller.trim()&&product.product_name===i.product.trim());
@@ -67,14 +86,15 @@ export function selectedPurchaseRecord({owner,operationId,input,createdAt,vendor
  if(input.packageCount!==null&&p!=null)need(typeof p==="number"&&Number.isFinite(p)&&p>0&&Math.abs(f.weightG-p*input.packageCount)<=1e-8);
  // Keep v1 purchase raw payload intact as a legacy-compatible display view.
  const r=purchaseRecords({owner,operationId,input:i,createdAt}).purchase;
- return {...r,vendor_id:vendor.vendor_id,vendor_product_id:product.vendor_product_id,vendor_product_profile_version_id:input.profileVersionId,
+ return {...r,vendor_id:vendor.vendor_id,vendor_product_id:product.vendor_product_id,vendor_product_profile_version_id:input.profileVersionId,roast_batch_id:assertSelectedRoast({owner,purchaseId:r.purchase_record_id,input,roastBatch}),
  quantity:input.packageCount===null?r.quantity:reported(input.packageCount,"count"),request_hash:hash(input),
  user_reported_form:{format:selectedPurchaseFormat,input:{...input,purchase:{...i}}}};
 }
-export function selectedPurchaseFormView(record,vendor,product){
+export function selectedPurchaseFormView(record,vendor,product,roastBatch=null){
  const f=record.user_reported_form;need(f?.format===selectedPurchaseFormat);
  const input=f.input,p=selectedPurchaseForm(input),i=input.purchase;
  need(record.request_hash===hash(input)&&record.vendor_product_id===input.vendorProductId&&record.vendor_product_profile_version_id===input.profileVersionId&&record.vendor_id===vendor?.vendor_id&&product?.vendor_product_id===record.vendor_product_id&&product?.vendor_id===record.vendor_id&&product?.bean_id===record.bean_id&&record.bean_id===i.beanId&&record.coffee_lot_id===i.coffeeLotId&&record.purchase_date===i.date&&record.purchased_weight_g?.effective?.value===p.weightG&&record.purchase_price?.effective?.value===p.amount&&record.quantity?.effective?.value===input.packageCount&&record.currency===i.currency);
+ need((record.roast_batch_id??null)===assertSelectedRoast({owner:record.purchaser_actor_id,purchaseId:record.purchase_record_id,input,roastBatch}));
  // Current vendor/product labels may be corrected later. The verified v2 raw form and hash preserve the labels at purchase time.
  return {...i,id:record.purchase_record_id};
 }

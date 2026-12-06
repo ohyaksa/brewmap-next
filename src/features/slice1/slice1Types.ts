@@ -8,8 +8,10 @@ export type RegisteredProduct={id:string;name:string;beanId:string|null;lotId:st
 export type ProductProfileDetails=Partial<Record<"productNameEn"|"qualityGrade"|"sellerRoastGroup"|"originGradeCriteria"|"sellerOrigin"|"sellerAltitude"|"sellerVariety"|"sellerProcess"|"growingSeason"|"roastPoint"|"roastStrategy"|"cuppingScore"|"flavorTags"|"tagline"|"description"|"acidity"|"sweetness"|"bitterness"|"body"|"aroma"|"balance",string>>;
 export type ProductRegistrationInput={beanId:string;vendorId:string|null;vendorName:string;productName:string;sku:string;packageWeightG:number|null;roastLevel:string;originGrade:string;cuppingNotes:string;details?:ProductProfileDetails;source?:{url:string;capturedText:string}};
 export type ProductProfileAppendInput={productId:string;expectedProfileId:string;cuppingNotes:string;details:ProductProfileDetails};
-export type SelectedPurchaseInput={vendorProductId:string;profileVersionId:string|null;packageCount:number|null;purchase:Omit<PurchaseRecordView,"id">};
-export type ProductLibraryView={products:RegisteredProduct[];vendors:RegisteredVendor[];productWriteEnabled:boolean;selectedPurchaseWriteEnabled:boolean;profileWriteEnabled?:boolean;lotWriteEnabled?:boolean;catalogError?:boolean};
+export type RoastBatchView={id:string;beanId:string;productId:string;lotId:string|null;roasterName:string;roastDate:string;roastLevel:string;batchCode:string};
+export type PurchaseRoastInput={mode:"existing";id:string}|{mode:"new";roasterName:string;roastLevel:string;batchCode:string};
+export type SelectedPurchaseInput={vendorProductId:string;profileVersionId:string|null;packageCount:number|null;purchase:Omit<PurchaseRecordView,"id">;roast?:PurchaseRoastInput};
+export type ProductLibraryView={products:RegisteredProduct[];vendors:RegisteredVendor[];productWriteEnabled:boolean;selectedPurchaseWriteEnabled:boolean;profileWriteEnabled?:boolean;lotWriteEnabled?:boolean;roastWriteEnabled?:boolean;roasts?:RoastBatchView[];roastError?:boolean;catalogError?:boolean};
 export type RecipeVersionView = Readonly<RecipeInput> & { readonly id:string; readonly versionNo:number; readonly publishedAt:string };
 export type RecipeView = { readonly id:string; readonly name:string; readonly versions:readonly RecipeVersionView[] };
 export interface Slice1ScreenRepository {

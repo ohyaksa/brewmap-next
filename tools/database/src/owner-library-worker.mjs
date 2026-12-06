@@ -1,5 +1,5 @@
 import {purchaseForm,purchaseRecords,purchaseFormView,recipeForm,recipeRecords,recipeFormView} from "./owner-library-form-mapping.mjs";
-import {productRegistrationForm,productRegistrationRecords,firstProfileId,selectedPurchaseForm,selectedPurchaseRecord,selectedPurchaseFormView,selectedPurchaseFormat,profileAppendForm,appendProfileRecord} from "./owner-library-product-mapping.mjs";
+import {productRegistrationForm,productRegistrationRecords,firstProfileId,selectedPurchaseForm,selectedPurchaseRecord,selectedPurchaseFormView,selectedPurchaseFormat,profileAppendForm,appendProfileRecord,newSelectedRoast,assertSelectedRoast} from "./owner-library-product-mapping.mjs";
 // Production library adapter. The trusted Firebase UID and existing Actor
 // resolver are mandatory. No alternate collection or owner from the browser.
 import {createCloudflareFirebaseAuth} from "../../timer-authority/src/cloudflare-worker-auth.mjs";
@@ -11,7 +11,7 @@ import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {createHash} from "node:crypto";
 const PROJECT="brewmap-next",ROOT="projects/"+PROJECT+"/databases/(default)/documents/",ORIGIN="https://ohyaksa.github.io";
 const FLAGS=["BM_LIBRARY_ENABLED","BM_LIBRARY_ROOT_MAPPING_REVIEWED","BM_LIBRARY_IAM_REVIEWED","BM_LIBRARY_RECOVERY_REVIEWED"];
-const kinds={catalogBeans:["bean_masters","bean_id","BeanMaster","owner_actor_id"],catalogProducts:["vendor_products","vendor_product_id","VendorProduct","owner_actor_id"],products:["vendor_products","vendor_product_id","VendorProduct","owner_actor_id"],vendors:["vendors","vendor_id","Vendor","owner_actor_id"],beans:["bean_masters","bean_id","BeanMaster","owner_actor_id"],purchases:["purchase_records","purchase_record_id","PurchaseRecord","purchaser_actor_id"],recipes:["recipes","recipe_id","Recipe","owner_actor_id"],lots:["coffee_lots","coffee_lot_id","CoffeeLot","owner_actor_id"],results:["brew_sessions","brew_session_id","BrewSession","owner_actor_id"]};
+const kinds={roasts:["roast_batches","roast_batch_id","RoastBatch","owner_actor_id"],catalogBeans:["bean_masters","bean_id","BeanMaster","owner_actor_id"],catalogProducts:["vendor_products","vendor_product_id","VendorProduct","owner_actor_id"],products:["vendor_products","vendor_product_id","VendorProduct","owner_actor_id"],vendors:["vendors","vendor_id","Vendor","owner_actor_id"],beans:["bean_masters","bean_id","BeanMaster","owner_actor_id"],purchases:["purchase_records","purchase_record_id","PurchaseRecord","purchaser_actor_id"],recipes:["recipes","recipe_id","Recipe","owner_actor_id"],lots:["coffee_lots","coffee_lot_id","CoffeeLot","owner_actor_id"],results:["brew_sessions","brew_session_id","BrewSession","owner_actor_id"]};
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const need=(x,c="LIBRARY_INVALID")=>{if(!x)throw Error(c);};
 const hash=x=>createHash("sha256").update(canonicalJson(x),"utf8").digest("hex");
@@ -118,12 +118,20 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
      records.push({id:key,label:r.product_name,accessScope:r.access_scope,beanId:r.bean_id??null,lotId:r.coffee_lot_id??null,vendorId:r.vendor_id,vendorName:vendor.vendor_name,profileVersionId:profile?.vendor_product_profile_version_id??null,profileVersionNo:profile?.version??null,sku:r.seller_sku??null,packageWeightG:observed(r.package_weight_g).value,roastLevel:observed(r.roast_level).value,originGrade:observed(profile?.origin_grade_label).value,cuppingNotes:typeof profile?.cupping_notes?.effective?.value==="string"?profile.cupping_notes.effective.value:null});
     }
     else if(kind==="lots"){need(r.access_scope==="private"&&id(r.bean_id));records.push({id:key,label:r.lot_code??"LOT",beanId:r.bean_id,code:r.lot_code??r.producer_lot_ref??r.processing_lot_ref??"",harvestYear:observed(r.harvest_year),harvestPeriod:observed(r.harvest_period),process:observed(r.process)});}
+    else if(kind==="roasts"){
+     need(r.access_scope==="private"&&id(r.bean_id)&&id(r.vendor_product_id));
+     const product=await get(tx,"vendor_products",r.vendor_product_id,"vendor_product_id","VendorProduct");need(scoped(product,actor)&&product.bean_id===r.bean_id);
+     const bean=await get(tx,"bean_masters",r.bean_id,"bean_id","BeanMaster");need(scoped(bean,actor));
+     const lot=r.coffee_lot_id?await get(tx,"coffee_lots",r.coffee_lot_id,"coffee_lot_id","CoffeeLot"):null;need(!r.coffee_lot_id||scoped(lot,actor)&&lot.bean_id===r.bean_id);
+     records.push({id:key,beanId:r.bean_id,productId:r.vendor_product_id,lotId:r.coffee_lot_id??null,roasterName:r.roaster_name,roastDate:r.roast_date,roastLevel:observed(r.roast_level).value,batchCode:r.roast_batch_code??""});
+    }
     else if(kind==="purchases"){
      // Do not return seller/product records across a private owner boundary.
      const vendor=await get(tx,"vendors",r.vendor_id,"vendor_id","Vendor");
      const product=r.vendor_product_id?await get(tx,"vendor_products",r.vendor_product_id,"vendor_product_id","VendorProduct"):null;
      need(scoped(vendor,actor)&&(!r.vendor_product_id||scoped(product,actor)&&product.vendor_id===r.vendor_id&&product.bean_id===(r.bean_id??null)));
-     records.push({id:key,label:product?.product_name??vendor.vendor_name,beanId:r.bean_id??null,lotId:r.coffee_lot_id??null,date:r.purchase_date??null,seller:vendor.vendor_name,weight:observed(r.purchased_weight_g),price:observed(r.purchase_price),quantity:observed(r.quantity),form:r.user_reported_form?.format===selectedPurchaseFormat?selectedPurchaseFormView(r,vendor,product):purchaseFormView(r,vendor,product)});
+     const roast=r.user_reported_form?.format===selectedPurchaseFormat&&r.roast_batch_id?await get(tx,"roast_batches",r.roast_batch_id,"roast_batch_id","RoastBatch"):null;
+     records.push({id:key,label:product?.product_name??vendor.vendor_name,beanId:r.bean_id??null,lotId:r.coffee_lot_id??null,date:r.purchase_date??null,seller:vendor.vendor_name,weight:observed(r.purchased_weight_g),price:observed(r.purchase_price),quantity:observed(r.quantity),form:r.user_reported_form?.format===selectedPurchaseFormat?selectedPurchaseFormView(r,vendor,product,roast):purchaseFormView(r,vendor,product)});
     }else if(kind==="recipes"){
      need(r.access_scope==="private");
      const v=await get(tx,"recipe_versions",r.current_version_id,"recipe_version_id","RecipeVersion");
@@ -269,7 +277,8 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
     need(old.purchaser_actor_id===actor&&old.user_reported_form?.format===selectedPurchaseFormat&&old.request_hash===hash(input)&&canonicalJson(old.user_reported_form.input)===canonicalJson(input),"LIBRARY_CONFLICT");
     const oldVendor=await get(tx,"vendors",old.vendor_id,"vendor_id","Vendor"),oldProduct=await get(tx,"vendor_products",old.vendor_product_id,"vendor_product_id","VendorProduct");
     need(scoped(oldVendor,actor)&&scoped(oldProduct,actor));
-    return {id:old.purchase_record_id,replayed:true,form:selectedPurchaseFormView(old,oldVendor,oldProduct)};
+    const oldRoast=old.roast_batch_id?await get(tx,"roast_batches",old.roast_batch_id,"roast_batch_id","RoastBatch"):null;
+    return {id:old.purchase_record_id,replayed:true,form:selectedPurchaseFormView(old,oldVendor,oldProduct,oldRoast)};
    }
    const bean=await get(tx,"bean_masters",i.beanId,"bean_id","BeanMaster");need(scoped(bean,actor));
    const product=await get(tx,"vendor_products",input.vendorProductId,"vendor_product_id","VendorProduct");need(scoped(product,actor)&&product.bean_id===i.beanId);
@@ -281,12 +290,21 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
    const profile=input.profileVersionId===null?null:input.profileVersionId===first?.vendor_product_profile_version_id?first:await get(tx,"vendor_product_profile_versions",input.profileVersionId,"vendor_product_profile_version_id","VendorProductProfileVersion");
    need((!first||input.profileVersionId!==null)&&(!input.profileVersionId||scoped(profile,actor)&&profile.vendor_product_id===product.vendor_product_id&&profile.profile_status!=="withdrawn"&&(product.access_scope!=="catalog"||profile.access_scope==="catalog"&&profile.profile_status==="published")));
    if(product.access_scope==="catalog")need(vendor.access_scope==="catalog"&&bean.access_scope==="catalog");
-   const r=selectedPurchaseRecord({owner:actor,operationId,input,createdAt,vendor,product,profile});
+   let roast=null;
+   if(input.roast?.mode==="existing")roast=await get(tx,"roast_batches",input.roast.id,"roast_batch_id","RoastBatch");
+   else if(input.roast?.mode==="new"){
+    roast=newSelectedRoast({owner:actor,purchaseId:key,input,createdAt});
+    need(await get(tx,"roast_batches",roast.roast_batch_id,"roast_batch_id","RoastBatch")===null,"LIBRARY_CONFLICT");
+    need(validateDefinition("RoastBatch",roast));
+   }
+   assertSelectedRoast({owner:actor,purchaseId:key,input,roastBatch:roast});
+   const r=selectedPurchaseRecord({owner:actor,operationId,input,createdAt,vendor,product,profile,roastBatch:roast});
    need(r.purchase_record_id===key);
    const refs=new Map([["vendors/"+vendor.vendor_id,vendor],["vendor_products/"+product.vendor_product_id,product],["coffee_lots/"+i.coffeeLotId,lot],["vendor_product_profile_versions/"+input.profileVersionId,profile]]);
    need(validateDefinition("PurchaseRecord",r)&&validateNewRecordRc3("purchase_records",r,{ownerActorId:actor,resolve:(c,key)=>refs.get(c+"/"+key)}).length===0);
+   if(input.roast?.mode==="new")tx.stageWrite({update:{name:ROOT+"roast_batches/"+roast.roast_batch_id,fields:fields(roast,encode)},currentDocument:{exists:false}});
    tx.stageWrite({update:{name:ROOT+"purchase_records/"+r.purchase_record_id,fields:fields(r,encode)},currentDocument:{exists:false}});
-   return {id:r.purchase_record_id,replayed:false,form:selectedPurchaseFormView(r,vendor,product)};
+   return {id:r.purchase_record_id,replayed:false,form:selectedPurchaseFormView(r,vendor,product,roast)};
   })).result;
  }
  async function saveRecipe({operationId,input,publishedAt,parentId=null}){
@@ -349,6 +367,7 @@ export function createOwnerLibraryWorker({validateDefinition,fetchImpl=globalThi
    }
    else{kind=url.searchParams.get("kind");cursor=url.searchParams.get("cursor");need(Object.hasOwn(kinds,kind??"")&&(cursor===null||id(cursor))&&[...url.searchParams.keys()].every(k=>["kind","cursor"].includes(k))&&url.searchParams.getAll("kind").length===1&&url.searchParams.getAll("cursor").length<=1);}
   }catch{return json(400,{status:"UNVERIFIED",error:"INVALID_REQUEST"},cors);}
+  if((create==="selected_purchase"&&Object.hasOwn(body.input,"roast")||!create&&kind==="roasts")&&env.BM_LIBRARY_ROAST_WRITE_ENABLED!=="true")return json(503,{status:"DISABLED"},cors);
   try{
    const client=createClient({projectId:PROJECT,maxAttempts:1,getAccessToken:auth.getFirestoreAccessToken,fetchImpl:(u,init)=>{
     const x=new URL(u);need(x.origin==="https://firestore.googleapis.com"&&x.pathname.startsWith("/v1/"+ROOT.slice(0,-1))&&(create?/:(beginTransaction|batchGet|runQuery|rollback|commit)$/:/:(beginTransaction|batchGet|runQuery|rollback)$/).test(x.pathname));
@@ -359,7 +378,7 @@ export function createOwnerLibraryWorker({validateDefinition,fetchImpl=globalThi
     actorMasterFromDocument:d=>({actorId:d.fields?.actor_id?.stringValue,actorType:d.fields?.actor_type?.stringValue,status:d.fields?.status?.stringValue}),mapActorBindingUpdate:()=>{throw Error("LIBRARY_IDENTITY_WRITE_FORBIDDEN");}
    }});
    const lib=createLibrary({client,uid,resolveOwner:args=>binding.resolveOwnerActorInTransaction(args),validateDefinition,now});
-   return json(200,{status:"VERIFIED",...(!create&&kind==="products"?{productCapabilities:{productWriteEnabled:env.BM_LIBRARY_PRODUCT_WRITE_ENABLED==="true",profileWriteEnabled:env.BM_LIBRARY_PROFILE_WRITE_ENABLED==="true",lotWriteEnabled:env.BM_LIBRARY_LOT_WRITE_ENABLED==="true",selectedPurchaseWriteEnabled:env.BM_LIBRARY_SELECTED_PURCHASE_WRITE_ENABLED==="true"}}:{}),...(create==="bean"?await lib.createBean(body):create==="purchase"?await lib.createPurchase(body):create==="recipe"?await lib.saveRecipe(body):create==="product"?await lib.createProduct(body):create==="selected_purchase"?await lib.createSelectedPurchase(body):create==="profile"?await lib.appendProductProfile(body):create==="lot"?await lib.createLot(body):await lib.list(kind,cursor))},cors);
+   return json(200,{status:"VERIFIED",...(!create&&kind==="products"?{productCapabilities:{productWriteEnabled:env.BM_LIBRARY_PRODUCT_WRITE_ENABLED==="true",profileWriteEnabled:env.BM_LIBRARY_PROFILE_WRITE_ENABLED==="true",lotWriteEnabled:env.BM_LIBRARY_LOT_WRITE_ENABLED==="true",roastWriteEnabled:env.BM_LIBRARY_ROAST_WRITE_ENABLED==="true",selectedPurchaseWriteEnabled:env.BM_LIBRARY_SELECTED_PURCHASE_WRITE_ENABLED==="true"}}:{}),...(create==="bean"?await lib.createBean(body):create==="purchase"?await lib.createPurchase(body):create==="recipe"?await lib.saveRecipe(body):create==="product"?await lib.createProduct(body):create==="selected_purchase"?await lib.createSelectedPurchase(body):create==="profile"?await lib.appendProductProfile(body):create==="lot"?await lib.createLot(body):await lib.list(kind,cursor))},cors);
   }catch(e){return json(e?.message==="LIBRARY_CONFLICT"?409:503,{status:"UNVERIFIED"},cors);}
  };
 }

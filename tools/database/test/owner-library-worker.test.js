@@ -210,3 +210,26 @@ test("exact fully specified SKU variant returns duplicate candidate without auto
  const variant=await f.lib.createProduct({operationId:"sku-3",input:{...reg,vendorId:vendor.id,packageWeightG:500}});
  assert.notEqual(variant.id,first.id);assert.equal(f.batches.length,n+1);
 });
+
+test("roast batch write is atomic with purchase, explicit owner/lot/product/date linkage and no inferred batch",async()=>{
+ const f=memoryLibrary(),b=await f.lib.createBean({operationId:"roast-bean",input});
+ const reg={beanId:b.id,vendorId:null,vendorName:"V",productName:"AA",sku:"",packageWeightG:200,roastLevel:"medium",originGrade:"AA",cuppingNotes:""};
+ const p=await f.lib.createProduct({operationId:"roast-product",input:reg});
+ const purchase={beanId:b.id,coffeeLotId:null,date:"2026-12-06",quantity:200,unit:"g",seller:"V",product:"AA",amount:"",currency:"KRW",roastDate:"2026-12-01",bestBefore:"",memo:""};
+ const base={vendorProductId:p.id,profileVersionId:p.profileVersionId,packageCount:1,purchase};
+ const noBatch=await f.lib.createSelectedPurchase({operationId:"raw-date",input:base});assert.equal(f.batches.at(-1).length,1);
+ assert.equal(f.db.get("purchase_records/"+noBatch.id).fields.roast_batch_id.nullValue,null);
+ const withBatch={...base,roast:{mode:"new",roasterName:"Actual roaster",roastLevel:"medium",batchCode:"RB-1"}};
+ const first=await f.lib.createSelectedPurchase({operationId:"new-roast",input:withBatch});assert.equal(f.batches.at(-1).length,2);
+ const roastId=f.db.get("purchase_records/"+first.id).fields.roast_batch_id.stringValue;
+ assert.equal((await f.lib.list("roasts")).records[0].id,roastId);
+ const n=f.batches.length;assert.equal((await f.lib.createSelectedPurchase({operationId:"new-roast",input:withBatch})).replayed,true);assert.equal(f.batches.length,n);
+ await assert.rejects(f.lib.createSelectedPurchase({operationId:"new-roast",input:{...withBatch,roast:{...withBatch.roast,batchCode:"different"}}}),/LIBRARY_CONFLICT/);
+ const reused=await f.lib.createSelectedPurchase({operationId:"reuse-roast",input:{...base,roast:{mode:"existing",id:roastId}}});assert.equal(f.batches.at(-1).length,1);
+ assert.equal(f.db.get("purchase_records/"+reused.id).fields.roast_batch_id.stringValue,roastId);
+ const before=f.batches.length;
+ await assert.rejects(f.lib.createSelectedPurchase({operationId:"wrong-date",input:{...base,purchase:{...purchase,roastDate:"2026-12-02"},roast:{mode:"existing",id:roastId}}}));
+ await assert.rejects(f.lib.createSelectedPurchase({operationId:"no-level",input:{...withBatch,roast:{...withBatch.roast,roastLevel:""}}}));
+ assert.equal((await f.lib.list("purchases")).records.length,3);
+ f.setActor("actor_b");assert.equal((await f.lib.list("roasts")).records.length,0);await assert.rejects(f.lib.createSelectedPurchase({operationId:"foreign-roast",input:{...base,roast:{mode:"existing",id:roastId}}}));assert.equal(f.batches.length,before);
+});
