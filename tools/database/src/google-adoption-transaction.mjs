@@ -21,7 +21,7 @@ export function createGoogleAdoptionTransaction({client,projectId,parent="",keyB
   return docs;
  }
  // Caller must supply trusted verified principal and server operator intent, never browser input.
- async function adopt({principal,adminIntent}={}){
+ async function execute({principal,adminIntent}={},readOnly=false){
   if(principal?.signInProvider!=="google.com"||principal.liveAccountVerified!==true||principal.disabled!==false||adminIntent?.authorized!==true||adminIntent.uid!==principal.uid)fail("PRINCIPAL_UNVERIFIED");
   const uid=assertFirebaseAuthUidDocumentId(principal.uid),canonical=normalizeNewLoginId(adminIntent.canonicalUserId);
   const owner=deriveCandidateOwnerId({loginId:canonical,keyBytes}),requestId=assertProvisioningRequestId(adminIntent.requestId);
@@ -34,6 +34,7 @@ export function createGoogleAdoptionTransaction({client,projectId,parent="",keyB
    const common={auth_uid:s(uid),owner_user_id:s(owner)};
    if([cross,account,receipt].every(x=>x===null)){
     if(byCanonical.length||byUid.length||byOwner.length)fail("IDENTITY_CONFLICT");
+    if(readOnly)return {status:"READY",ownerUserId:owner,actorProofRequired:true};
     const time=t(now().toISOString());
     const records=[
       {...common,provisioning_request_id:s(requestId),created_at:time},
@@ -57,5 +58,5 @@ export function createGoogleAdoptionTransaction({client,projectId,parent="",keyB
   const p=paths(assertFirebaseAuthUidDocumentId(uid),owner,assertProvisioningRequestId(requestId));
   return (await client.runTransaction(async tx=>{const records=[];for(const path of p)records.push(await read(tx,path));return records;})).result;
  }
- return Object.freeze({adopt,inspect});
+ return Object.freeze({adopt:input=>execute(input),preflight:input=>execute(input,true),inspect});
 }

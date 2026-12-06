@@ -10,6 +10,7 @@
     "FIREBASE_PROJECT_ID": "brewmap-next",
     "BREWMAP_ALLOWED_ORIGIN": "https://ohyaksa.github.io",
     "BM_BOOTSTRAP_ENABLED": "false",
+    "BM_BOOTSTRAP_PREFLIGHT_ENABLED": "false",
     "BM_BOOTSTRAP_CONTRACT_REVIEWED": "false",
     "BM_BOOTSTRAP_IAM_REVIEWED": "false",
     "BM_BOOTSTRAP_KEY_RECOVERY_REVIEWED": "false"
