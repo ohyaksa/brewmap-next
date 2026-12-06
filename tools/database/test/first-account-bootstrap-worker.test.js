@@ -40,7 +40,7 @@ function actualCoreFixture({failAt="",oauthFailure=false,conflict=false}={}){
   if(stage===failAt)return Response.json({error:{status:"PERMISSION_DENIED",message:"secret sentinel"}},{status:403});
   if(stage==="beginTransaction")return Response.json({transaction:"synthetic-tx"});
   if(stage==="batchGet")return Response.json([{missing:body.documents[0]}]);
-  if(stage==="runQuery")return Response.json(conflict?[{document:{name:"projects/brewmap-next/databases/(default)/documents/user_accounts/other",fields:{canonical_user_id:{stringValue:canonicalUserId}}}}]:[{}]);
+  if(stage==="runQuery")return Response.json(conflict&&body.structuredQuery.where.fieldFilter.field.fieldPath==="canonical_user_id"?[{document:{name:"projects/brewmap-next/databases/(default)/documents/user_accounts/other",fields:{canonical_user_id:{stringValue:canonicalUserId}}}}]:[{}]);
   if(stage==="rollback")return Response.json({});
   if(stage==="commit"){writes.push(...body.writes);return Response.json({writeResults:[]});}
   throw Error("unexpected");
