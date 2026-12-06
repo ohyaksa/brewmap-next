@@ -59,3 +59,14 @@ describe("full extraction planning review",()=>{
   fireEvent.click(screen.getByRole("button",{name:"1단계 삭제"}));expect(screen.queryByText("검증한 추출 계획 (비저장)")).toBeNull();
  });
 });
+
+import {redistributeStageWater} from "./fullPlanReview";
+it("explicit stage redistribution preserves source, timing and exact water total",()=>{
+ const source=[{amountG:"40",pourS:"10",waitS:"10"},{amountG:"86.7",pourS:"15",waitS:"25"},{amountG:"86.6",pourS:"15",waitS:"25"},{amountG:"86.7",pourS:"15",waitS:"25"}];
+ const next=redistributeStageWater(source,"350.1");
+ expect(reviewStages(next,350.1,150,"POUR_OVER").stages.at(-1)?.cumulativeG).toBe(350.1);
+ expect(next.map(({pourS,waitS})=>[pourS,waitS])).toEqual(source.map(({pourS,waitS})=>[pourS,waitS]));
+ expect(source[0].amountG).toBe("40");
+ expect(()=>redistributeStageWater(source,"0.1")).toThrow();
+ expect(()=>redistributeStageWater(source,"350.12")).toThrow();
+});

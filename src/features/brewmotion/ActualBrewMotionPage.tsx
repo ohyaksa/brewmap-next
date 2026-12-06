@@ -12,7 +12,7 @@ type Projection={sessionId:string;status:string;verification:string;elapsedMs:nu
 type Runtime={sessionId:string;records:{session:Parameters<typeof projectConfirmedRendererFrame>[0];prediction:Parameters<typeof projectConfirmedRendererFrame>[1]};getProjection:()=>Projection|null;reconcile:()=>Promise<{status:string}>;command:(type:string,op:string)=>Promise<{status:string}>;dispose:()=>void};
 type Timer={recover:()=>Promise<boolean>;hasPending:()=>Promise<boolean>};
 const scoreLabels=["산미","단맛","쓴맛","바디","밸런스","종합 평가"];
-export default function ActualBrewMotionPage({start,onReturn}:{start:StartReceipt;onReturn:()=>void}){
+export default function ActualBrewMotionPage({start,onReturn,onSafeToLeave}:{start:StartReceipt;onReturn:()=>void;onSafeToLeave?:(safe:boolean)=>void}){
  const {user}=useAuth(),uid=user?.uid??null,auth=firebaseAuth,base=runtimeBase();
  const canvas=useRef<HTMLCanvasElement|null>(null),runtime=useRef<Runtime|null>(null),timer=useRef<Timer|null>(null),lock=useRef(false),active=useRef(false);
  const [projection,setProjection]=useState<Projection|null>(null),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[pending,setPending]=useState(false);
@@ -79,6 +79,7 @@ export default function ActualBrewMotionPage({start,onReturn}:{start:StartReceip
  }
  const status=projection?.verification==="SERVER_CONFIRMED"?projection.status:"UNVERIFIED",stopped=status==="STOPPED";
  const resultLocked=busy||resultPending||resultReceipt!==null;
+ useEffect(()=>{onSafeToLeave?.(stopped&&ready&&!busy&&!pending&&!resultPending&&resultReceipt!==null);return()=>onSafeToLeave?.(false);},[stopped,ready,busy,pending,resultPending,resultReceipt,onSafeToLeave]);
  const fields=[["doseG","실제 원두량 (g)"],["contactWaterG","실제 접촉수량 (g)"],["bypassWaterG","실제 바이패스 (g)"],["beverageG","최종 음료 중량 (g)"],["tdsPercent","최종 음료 실측 TDS (%)"]] as const;
  const currentRuntime=runtime.current;
  const confirmedResearch=ready&&currentRuntime&&projection?projectConfirmedResearch(currentRuntime.records.session,currentRuntime.records.prediction,projection):null;

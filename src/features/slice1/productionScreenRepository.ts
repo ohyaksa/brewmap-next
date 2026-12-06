@@ -56,6 +56,7 @@ export function createProductionScreenRepository(user:User,{fetchImpl=globalThis
   listBeans:async()=> (await list("beans")).map(bean),
   createBean:async(input,operationId)=>{const r=await request("/v1/library/beans",{operationId,input});if(!id(r.id))throw Error("원두 등록 응답 오류");return {...input,id:r.id,name:input.name.trim()};},
   listLots:async(beanId):Promise<CoffeeLotView[]>=> (await list("lots")).filter(r=>r.beanId===beanId).map(r=>({id:String(r.id),beanId,code:text(r.code),harvestYear:val(r.harvestYear),cropSeason:"",variety:"",process:val(r.process)})),
+  listAllPurchases:async()=> (await list("purchases")).filter(r=>r.form!==null).map(r=>purchase(r.form)),
   listPurchases:async(beanId)=> (await list("purchases")).filter(r=>r.beanId===beanId&&r.form!==null).map(r=>purchase(r.form)),
   createPurchase:async(input,operationId)=>{const r=await request("/v1/library/purchases",{operationId,input:{...input,coffeeLotId:input.coffeeLotId??null}});const saved=purchase(r.form);requireValue(saved.id===r.id&&saved.beanId===input.beanId);return saved;},
   listRecipes:async()=> (await list("recipes")).filter(r=>r.form!==null).map(r=>recipe(r.form)),

@@ -14,3 +14,10 @@ it("reads bounded pages and never claims partial data when a cursor repeats",asy
  const repo=createProductionScreenRepository(user,{fetchImpl,currentUid:()=>user.uid});
  await expect(repo.listBeans()).rejects.toThrow("페이지 반복");expect(fetchImpl).toHaveBeenCalledTimes(2);
 });
+
+it("reads owner purchases once without per-bean query and preserves original purchase forms",async()=>{
+ const form={id:"p1",beanId:"b1",coffeeLotId:null,date:"2026-12-06",quantity:200,unit:"g",seller:"test",product:"test",amount:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""};
+ const fetchImpl=vi.fn(async(url:RequestInfo|URL)=>{expect(String(url)).toContain("/v1/library?kind=purchases");return Response.json({status:"VERIFIED",records:[{id:"p1",beanId:"b1",form}],nextCursor:null});});
+ const repo=createProductionScreenRepository(user,{fetchImpl,currentUid:()=>user.uid});
+ expect(await repo.listAllPurchases!()).toEqual([form]);expect(fetchImpl).toHaveBeenCalledTimes(1);
+});
