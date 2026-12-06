@@ -92,3 +92,34 @@ test("manual recipe versions are immutable, exact retry returns prior version, w
  f.setActor("actor_b");await assert.rejects(f.lib.saveRecipe({operationId:"r3",parentId:a.id,input:recipeInput,publishedAt}),/LIBRARY_CONFLICT/);
  assert.equal(f.batches.length,n);
 });
+
+test("pre-register product without purchase; selected purchase reuses all masters, preserves profile and exact retry",async()=>{
+ const f=memoryLibrary(),bean=await f.lib.createBean({operationId:"bean",input});
+ const reg={beanId:bean.id,vendorId:null,vendorName:"판매자",productName:"케냐 AA",sku:"SKU1",packageWeightG:200,roastLevel:"중배전",originGrade:"AA",cuppingNotes:"시트러스"};
+ const pr=await f.lib.createProduct({operationId:"reg",input:reg});
+ assert.equal(f.batches.at(-1).length,3);assert.equal([...f.db.keys()].filter(k=>k.startsWith("purchase_records/")).length,0);
+ const products=await f.lib.list("products");const item=products.records[0];assert.equal(item.id,pr.id);assert.equal(item.profileVersionId,pr.profileVersionId);assert.equal(item.packageWeightG,200);assert.equal(item.originGrade,"AA");
+ const n=f.batches.length;assert.equal((await f.lib.createProduct({operationId:"reg",input:reg})).replayed,true);assert.equal(f.batches.length,n);
+ await assert.rejects(f.lib.createProduct({operationId:"reg",input:{...reg,productName:"changed"}}),/LIBRARY_CONFLICT/);
+ const p={beanId:bean.id,coffeeLotId:null,date:"2026-12-06",quantity:400,unit:"g",seller:"판매자",product:"케냐 AA",amount:"20000",currency:"KRW",roastDate:"",bestBefore:"",memo:"selected"};
+ const selected={vendorProductId:pr.id,profileVersionId:pr.profileVersionId,packageCount:2,purchase:p};
+ const a=await f.lib.createSelectedPurchase({operationId:"p1",input:selected});assert.equal(f.batches.at(-1).length,1);
+ assert.deepEqual(a.form,{...p,id:a.id});assert.equal(f.db.get("purchase_records/"+a.id).fields.vendor_product_id.stringValue,pr.id);
+ assert.equal(f.db.get("purchase_records/"+a.id).fields.vendor_product_profile_version_id.stringValue,pr.profileVersionId);
+ assert.equal(f.db.get("purchase_records/"+a.id).fields.quantity.mapValue.fields.effective.mapValue.fields.value.integerValue,"2");
+ const b=await f.lib.createSelectedPurchase({operationId:"p2",input:selected});assert.notEqual(b.id,a.id);assert.equal(f.batches.at(-1).length,1);
+ assert.equal([...f.db.keys()].filter(k=>k.startsWith("vendor_products/")).length,1);assert.equal([...f.db.keys()].filter(k=>k.startsWith("vendors/")).length,1);
+ const done=f.batches.length;assert.equal((await f.lib.createSelectedPurchase({operationId:"p1",input:selected})).replayed,true);assert.equal(f.batches.length,done);
+ await assert.rejects(f.lib.createSelectedPurchase({operationId:"p1",input:{...selected,purchase:{...p,memo:"changed"}}}),/LIBRARY_CONFLICT/);
+ await assert.rejects(f.lib.createSelectedPurchase({operationId:"p3",input:{...selected,packageCount:1}}));
+ await assert.rejects(f.lib.createSelectedPurchase({operationId:"p4",input:{...selected,profileVersionId:null}}));
+ assert.equal((await f.lib.list("purchases")).records.length,2);
+ f.setActor("actor_b");await assert.rejects(f.lib.createSelectedPurchase({operationId:"p5",input:selected}));assert.equal(f.batches.length,done);
+});
+test("second product can explicitly reuse a verified existing private vendor without changing original masters",async()=>{
+ const f=memoryLibrary(),bean=await f.lib.createBean({operationId:"bean",input});
+ const reg={beanId:bean.id,vendorId:null,vendorName:"판매자",productName:"G1",sku:"",packageWeightG:null,roastLevel:"",originGrade:"G1",cuppingNotes:""};
+ const first=await f.lib.createProduct({operationId:"a",input:reg});const vendor=(await f.lib.list("vendors")).records[0];
+ const second=await f.lib.createProduct({operationId:"b",input:{...reg,vendorId:vendor.id,productName:"G2",originGrade:"G2"}});
+ assert.notEqual(first.id,second.id);assert.equal(f.batches.at(-1).length,2);assert.equal((await f.lib.list("vendors")).records.length,1);
+});

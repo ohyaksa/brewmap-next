@@ -4,7 +4,7 @@ import addFormats from "ajv-formats";
 import standalone from "ajv/dist/standalone/index.js";
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
 const ajv=new Ajv2020({strict:false,allErrors:true,multipleOfPrecision:8,code:{source:true}});addFormats(ajv);ajv.addSchema(schema);
-const names=["BrewSession","BrewIQCalculationRequest","BrewIQCalculationInputSnapshot","BrewIQCalculationRun","RecommendationSnapshot","PredictionSnapshot","ExtractionMeasurement","TastingEvaluation","HistoricalBrewRecord","BeanMaster","CoffeeLot","PurchaseRecord","Vendor","VendorProduct"];
+const names=["BrewSession","BrewIQCalculationRequest","BrewIQCalculationInputSnapshot","BrewIQCalculationRun","RecommendationSnapshot","PredictionSnapshot","ExtractionMeasurement","TastingEvaluation","HistoricalBrewRecord","BeanMaster","CoffeeLot","PurchaseRecord","Vendor","VendorProduct","VendorProductProfileVersion"];
 const refs=Object.fromEntries(names.map(n=>[n,schema.$id+"#/$defs/"+n]));
 refs.Recipe=schema.$id+"#/properties/collections/properties/recipes/items";
 refs.RecipeVersion=schema.$id+"#/properties/collections/properties/recipe_versions/items";

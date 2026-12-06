@@ -6,7 +6,7 @@ const aliases:Record<string,string>={
  "yirgacheffe":"예가체프","예르가체프":"예가체프","guji":"구지","washed":"워시드","natural":"내추럴","honey":"허니"
 };
 const missing=new Set(["","unknown","미확인","미상","not stated","n/a"]);
-const value=(v:string)=>{const n=normalized(v);return missing.has(n)?"":aliases[n]??n;};
+const value=(v:string)=>{const n=normalized(v);return missing.has(n)?"":(Object.hasOwn(aliases,n)?aliases[n]:n);};
 const setValue=(v:string)=>[...new Set(v.split(/[,;，]/).map(value).filter(Boolean))].sort().join("|");
 export const identityFields=["country","region","farm","producer","varieties","process"] as const;
 type IdentityField=typeof identityFields[number];
