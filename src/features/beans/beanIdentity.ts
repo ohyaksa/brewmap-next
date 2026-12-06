@@ -32,9 +32,41 @@ export function findReportedCandidates(input:BeanInput,beans:readonly BeanMaster
  return beans.filter(b=>{
   const n=normalized(b.name);
   return (!!q&&!!n&&(n.includes(q)||q.includes(n)))||!!country&&value(b.country)===country;
- }).map(b=>compareReportedBean(input,b)).sort((a,b)=>a.level-b.level||b.matched.length-a.matched.length||a.bean.name.localeCompare(b.bean.name,"ko")).slice(0,10);
+ }).map(b=>compareReportedBean(input,b)).sort((a,b)=>Number(normalized(b.bean.name)===q)-Number(normalized(a.bean.name)===q)||a.level-b.level||b.matched.length-a.matched.length||a.bean.name.localeCompare(b.bean.name,"ko")).slice(0,10);
 }
 export function filterRegisteredBeans(beans:readonly BeanMasterView[],query:string):BeanMasterView[]{
  const q=normalized(query);if(!q)return [...beans];
  return beans.filter(b=>[b.name,b.country,b.region,b.subregion??"",b.farm,b.producer,b.cooperative??"",b.mill??"",b.species??"",b.varieties,b.process].some(v=>normalized(v).includes(q)||value(v)===value(q)));
+}
+
+/** Existing DB labels only. A suggestion is not a new source or an identity decision. */
+export type SuggestionField="country"|"region"|"subregion"|"farm"|"producer"|"cooperative"|"mill"|"species"|"varieties"|"process"|"altitude";
+export type BeanSuggestion={value:string;count:number};
+const parentFields:Record<SuggestionField,readonly SuggestionField[]>={
+ country:[],region:["country"],subregion:["country","region"],
+ farm:["country","region","subregion"],producer:["country","region","subregion","farm"],
+ cooperative:["country","region","subregion"],mill:["country","region","subregion","cooperative"],
+ species:["country"],varieties:["country","region","subregion","farm","species"],
+ process:["country","region","subregion","farm"],altitude:["country","region","subregion","farm"]
+};
+export function beanFieldSuggestions(input:BeanInput,beans:readonly BeanMasterView[],field:SuggestionField):BeanSuggestion[]{
+ const parents=parentFields[field];
+ if(field!=="country"&&!value(input.country))return [];
+ if(field==="subregion"&&!value(input.region))return [];
+ const counts=new Map<string,BeanSuggestion>();
+ for(const bean of beans){
+  if(!parents.every(k=>!value(input[k]??"")||value(input[k]??"")===value(bean[k]??"")))continue;
+  const raw=(bean[field]??"").trim(),key=value(raw);
+  if(!key)continue;
+  const seen=counts.get(key);if(seen)seen.count++;else counts.set(key,{value:raw,count:1});
+ }
+ return [...counts.values()].sort((a,b)=>b.count-a.count||a.value.localeCompare(b.value,"ko")).slice(0,12);
+}
+export function hasReportedIdentityCandidate(input:BeanInput,beans:readonly BeanMasterView[]){
+ const q=normalized(input.name);
+ // Check all records, not just the ten rendered candidates.
+ return beans.some(b=>{
+  const c=compareReportedBean(input,b);
+  return c.level===2||c.level===3&&!!q&&normalized(b.name)===q;
+ });
 }

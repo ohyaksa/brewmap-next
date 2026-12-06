@@ -1,6 +1,6 @@
 import RegisteredProductsPanel,{isProductFlowPending} from "./RegisteredProductsPanel";
 import {estimateBeanStock,stockLabel,type StockFilter} from "./beanStock";
-import {findReportedCandidates,filterRegisteredBeans} from "./beanIdentity";
+import {findReportedCandidates,filterRegisteredBeans,beanFieldSuggestions,hasReportedIdentityCandidate,type SuggestionField} from "./beanIdentity";
 import {productionScreenEnabled} from "../slice1/productionScreenRepository";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { getLocalDateInputValue, validateExistingLotSelection, validatePurchase } from "./beanValidation";
@@ -54,6 +54,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
   const [purchaseRefresh,setPurchaseRefresh]=useState(0);
   const [stockRefresh,setStockRefresh]=useState(0);
   const [separateBeanConfirmation,setSeparateBeanConfirmation]=useState("");
+  const [activeSuggestion,setActiveSuggestion]=useState<SuggestionField|null>(null);
   const [discardConfirmId,setDiscardConfirmId]=useState("");
 
   const beanDataReady=Boolean(repository&&loadedRepository===repository&&!dataLoading);
@@ -190,7 +191,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
     if(pendingBeanRecords.length>0&&!beanIntent.current){setBeanError("먼저 미확정 원두 저장 요청 중 하나를 복원해 처리해 주세요.");return;}
     if(!beanDataReady||repositoryLoading){setBeanError("원두 최초 조회가 끝난 뒤 저장할 수 있습니다.");return;}
     const fingerprint=JSON.stringify(bean);
-    const similar=findReportedCandidates(bean,allBeans).some(c=>c.level===2||c.level===3&&c.bean.name.normalize("NFKC").trim().toLowerCase()===bean.name.normalize("NFKC").trim().toLowerCase());
+    const similar=hasReportedIdentityCandidate(bean,allBeans);
     if(!beanIntent.current&&similar&&separateBeanConfirmation!==fingerprint){setBeanError("기존 원두 후보를 확인하고 별도 원두 등록을 선택하세요.");return;}
     if(beanIntent.current&&beanIntent.current.fingerprint!==fingerprint){
       setBeanError("이전 저장 요청의 결과가 아직 확인되지 않았습니다. 원래 입력으로 복원한 뒤 동일 요청을 재시도해 주세요.");
@@ -294,11 +295,16 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
   const candidates=beanDataReady?findReportedCandidates(bean,allBeans):[];
   const inventory=stockData?.repository===repository?stockData.data:null;
   const stockFor=(id:string)=>estimateBeanStock(id,inventory);
-  const needsSeparateConfirmation=candidates.some(c=>c.level===2||c.level===3&&c.bean.name.normalize("NFKC").trim().toLowerCase()===bean.name.normalize("NFKC").trim().toLowerCase());
+  const needsSeparateConfirmation=beanDataReady&&hasReportedIdentityCandidate(bean,allBeans);
   const visibleBeans=filterRegisteredBeans(allBeans,beanQuery).filter(b=>stockFilter==="all"||stockFor(b.id).state===stockFilter);
-  const field=(label:string,key:keyof BeanInput,placeholder="")=>(
-    <label>{label}<input value={bean[key]??""} onChange={(event)=>setBean((current)=>({...current,[key]:event.target.value}))} placeholder={placeholder}/></label>
-  );
+  const field=(label:string,key:keyof BeanInput,placeholder="")=>{
+    const suggest=key!=="name"&&beanDataReady&&!pendingBeanIntent;
+    const options=suggest?beanFieldSuggestions(bean,allBeans,key as SuggestionField):[];
+    return <div className="bean-field"><label>{label}<input value={bean[key]??""} onFocus={()=>setActiveSuggestion(key==="name"?null:key as SuggestionField)} onChange={event=>{setBean(current=>({...current,[key]:event.target.value}));setActiveSuggestion(key==="name"?null:key as SuggestionField);}} placeholder={placeholder}/></label>
+      {suggest&&options.length>0&&<button type="button" className="secondary-action" disabled={saving} onClick={()=>setActiveSuggestion(v=>v===key?null:key as SuggestionField)}>{activeSuggestion===key?"추천 접기":"등록 DB 추천 "+options.length+"개"}</button>}
+      {suggest&&activeSuggestion===key&&options.length>0&&<div className="record-list"><small>기존 DB 표기 · 선택할 때만 입력</small>{options.map(option=><button key={option.value} type="button" className="secondary-action" disabled={saving} onClick={()=>{setBean(current=>({...current,[key]:option.value}));setActiveSuggestion(null);}}>{option.value} ({option.count})</button>)}</div>}
+    </div>;
+  };
 
   return <div className="beans-workspace">
     <div className="preview-notice">
@@ -320,13 +326,13 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
             {row.state==="PREPARED"?(discardConfirmId===row.operationId?<><span>서버 전송 전 요청임을 확인했습니다. 이 입력 요청을 폐기할까요?</span><button type="button" className="secondary-action" disabled={saving} onClick={()=>void discardPreparedPending(row)}>확인 후 폐기</button><button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId("")}>취소</button></>:<button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId(row.operationId)}>요청 폐기</button>):<span>서버 전송 단계 · 폐기 불가</span>}
           </div>)}
         </div>}
-        <p className="form-guidance">구매 전 원두 정보만 등록할 수 있습니다. 구매 기록은 별도로 저장됩니다.</p>
+        <p className="form-guidance">구매 전 원두 정보만 등록할 수 있습니다. 구매 기록은 별도로 저장됩니다. 국가·지역을 입력하면 해당 범위의 기존 DB 값이 추천됩니다. 자동 확정하거나 기존 입력을 지우지 않습니다.</p>
         <form className="entry-form" onSubmit={addBean}>
           {field("원두명 · 필수","name","예: 에티오피아 구지")}
           <div className="form-grid two">{field("국가","country")}{field("지역","region")}</div>
           <div className="form-grid two">{field("농장","farm")}{field("생산자","producer")}</div>
           {field("품종 · 쉼표로 구분","varieties","74110, 74112")}
-          {repository?.listCatalogBeans&&catalogRepo===repository&&<details><summary>원두 상세 생산 정보 (선택)</summary><div className="form-grid two">{field("세부 산지","subregion")}{field("협동조합","cooperative")}{field("가공소","mill")}{field("커피 종","species","예: 아라비카")}</div></details>}
+          {repository?.listCatalogBeans&&<details><summary>원두 상세 생산 정보 (선택)</summary><div className="form-grid two">{field("세부 산지","subregion")}{field("협동조합","cooperative")}{field("가공소","mill")}{field("커피 종","species","예: 아라비카")}</div></details>}
           <div className="form-grid two">{field("재배 고도 (m)","altitude","예: 1800–2200")}{field("가공방식","process","워시드")}</div>
           {candidates.length>0&&!pendingBeanIntent&&<div className="record-list"><strong>기존 원두 비교 후보</strong><p className="form-guidance">현재 조회한 개인 및 카탈로그 원두 기준입니다. 출처 정보가 없는 후보는 동일 원두로 확정하지 않습니다.</p>{candidates.map(c=><div key={c.bean.id} className="bean-row"><span><strong>{c.bean.name}</strong><small>Level {c.level} · {c.level===2?"동일 가능":c.level===3?"유사/미확인":"입력값 차이"}</small><small>일치 {c.matched.length} · 차이 {c.conflicts.length} · 미확인 {c.unknown.length}</small></span><button type="button" className="secondary-action" disabled={saving||pendingPurchaseIntent||c.level===4} onClick={()=>{setSelected(c.bean.id);setSelectedLotId("");setPurchaseError("");setLotSelectionError("");}}>기존 원두 선택</button></div>)}</div>}
           {needsSeparateConfirmation&&!pendingBeanIntent&&<label><input type="checkbox" checked={separateBeanConfirmation===JSON.stringify(bean)} onChange={e=>setSeparateBeanConfirmation(e.target.checked?JSON.stringify(bean):"")}/> 기존 후보를 확인했으며 별도 원두로 등록합니다.</label>}

@@ -99,3 +99,15 @@ describe("new lot/profile/roast forms",()=>{
   await waitFor(()=>expect(f.buy).toHaveBeenCalledWith(expect.objectContaining({roast:{mode:"new",roasterName:"실제 로스터",roastLevel:"중배전",batchCode:"RB-01"}}),expect.any(String)));
  });
 });
+
+describe("purchase price calculation",()=>{
+ it("shows 100g unit price only with actual price and weight, not an invented price",async()=>{
+  const f=setup();fireEvent.click(await screen.findByRole("button",{name:/케냐 AA/}));
+  expect(screen.queryByText(/100g당 구매 가격:/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("실제 구매 가격"),{target:{value:"12000"}});
+  expect(screen.getByText("100g당 구매 가격: 6,000 KRW (입력값 기준)")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("구매 포장 개수"),{target:{value:"2"}});
+  expect(screen.getByText("100g당 구매 가격: 3,000 KRW (입력값 기준)")).toBeTruthy();
+  expect(f.buy).not.toHaveBeenCalled();
+ });
+});

@@ -333,3 +333,30 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     expect(screen.queryByRole("button", { name: /Ethiopia Guji/ })).toBeNull();
   });
 });
+
+describe("local DB assisted registration",()=>{
+ it("suggests country and region from existing records only and requires explicit choice",async()=>{
+  const repo=makeRepository({listBeans:vi.fn(async()=>[bean,{...bean,id:"other",country:"Kenya",region:"Nyeri"}])});
+  render(<BeansPage repository={repo} pendingStore={pendingStore} repositoryLoading={false} repositoryError=""/>);
+  await waitFor(()=>expect(screen.getByRole("button",{name:"원두 마스터 저장"})).toHaveProperty("disabled",false));
+  const country=screen.getByLabelText("국가");
+  fireEvent.focus(country);
+  expect(country).toHaveProperty("value","");
+  fireEvent.click(screen.getByRole("button",{name:"Ethiopia (1)"}));
+  expect(country).toHaveProperty("value","Ethiopia");
+  const region=screen.getByLabelText("지역");fireEvent.focus(region);
+  expect(screen.queryByRole("button",{name:"Nyeri (1)"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Guji (1)"}));
+  expect(region).toHaveProperty("value","Guji");
+  expect(repo.createBean).not.toHaveBeenCalled();
+ });
+ it("requires candidate confirmation before independent same-name registration",async()=>{
+  const repo=makeRepository({listBeans:vi.fn(async()=>[bean])});
+  render(<BeansPage repository={repo} pendingStore={pendingStore} repositoryLoading={false} repositoryError=""/>);
+  await waitFor(()=>expect(screen.getByRole("button",{name:"원두 마스터 저장"})).toHaveProperty("disabled",false));
+  fireEvent.change(screen.getByLabelText(/원두명/),{target:{value:bean.name}});
+  fireEvent.click(screen.getByRole("button",{name:"원두 마스터 저장"}));expect(repo.createBean).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText("기존 후보를 확인했으며 별도 원두로 등록합니다."));
+  fireEvent.click(screen.getByRole("button",{name:"원두 마스터 저장"}));await waitFor(()=>expect(repo.createBean).toHaveBeenCalledTimes(1));
+ });
+});
