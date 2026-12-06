@@ -28,3 +28,50 @@ test("only fixed server intent can reach transaction; no private IDs returned",a
   assert.equal(f.writes,1);assert.deepEqual(f.seen.adminIntent,{uid,canonicalUserId,requestId,authorized:true});
  }
 });
+
+const preflightReq=()=>new Request("https://example.invalid/v1/bootstrap/preflight",{method:"POST",headers:{origin,authorization:"Bearer test.token"}});
+const readConfig={...config,BM_BOOTSTRAP_ENABLED:"false",BM_BOOTSTRAP_PREFLIGHT_ENABLED:"true"};
+function actualCoreFixture({failAt="",oauthFailure=false,conflict=false}={}){
+ const calls=[],writes=[];
+ const handler=createFirstAccountBootstrap({now,createAuth:()=>({verifyFirebaseIdToken:async()=>({uid,claims:{auth_time,firebase:{sign_in_provider:"google.com"}}}),getFirestoreAccessToken:async()=>{if(oauthFailure)throw Object.assign(new Error("secret sentinel"),{code:"FIRESTORE_OAUTH_TOKEN_REQUEST_FAILED"});return "synthetic";}}),
+ fetchImpl:async(url,init)=>{
+  if(url.startsWith("https://identitytoolkit.googleapis.com/"))return Response.json({users:[{localId:uid,validSince:String(auth_time-1),providerUserInfo:[{providerId:"google.com"}]}]});
+  const stage=url.split(":").at(-1),body=JSON.parse(init.body);calls.push(stage);
+  if(stage===failAt)return Response.json({error:{status:"PERMISSION_DENIED",message:"secret sentinel"}},{status:403});
+  if(stage==="beginTransaction")return Response.json({transaction:"synthetic-tx"});
+  if(stage==="batchGet")return Response.json([{missing:body.documents[0]}]);
+  if(stage==="runQuery")return Response.json(conflict?[{document:{name:"projects/brewmap-next/databases/(default)/documents/user_accounts/other",fields:{canonical_user_id:{stringValue:canonicalUserId}}}}]:[{}]);
+  if(stage==="rollback")return Response.json({});
+  if(stage==="commit"){writes.push(...body.writes);return Response.json({writeResults:[]});}
+  throw Error("unexpected");
+ }});
+ return {handler,calls,writes};
+}
+test("preflight requires independent explicit enable and registration disabled",async()=>{
+ const f=actualCoreFixture();
+ for(const c of [config,{...readConfig,BM_BOOTSTRAP_PREFLIGHT_ENABLED:"false"},{...readConfig,BM_BOOTSTRAP_ENABLED:"true"},{...readConfig,BM_BOOTSTRAP_IAM_REVIEWED:"false"}])assert.equal((await f.handler(preflightReq(),c)).status,503);
+ assert.equal((await f.handler(req(),readConfig)).status,503);
+ assert.equal((await f.handler(req(),{...config,BM_BOOTSTRAP_PREFLIGHT_ENABLED:"true"})).status,503);
+ assert.deepEqual(f.calls,[]);
+});
+test("preflight exercises all point reads and duplicate queries then rolls back without writes",async()=>{
+ const f=actualCoreFixture(),res=await f.handler(preflightReq(),readConfig);
+ assert.equal(res.status,200);assert.deepEqual(await res.json(),{status:"PREFLIGHT_READY",writePerformed:false,actorProofRequired:true});
+ assert.deepEqual(f.calls,["beginTransaction","batchGet","batchGet","batchGet","runQuery","runQuery","runQuery","rollback"]);assert.deepEqual(f.writes,[]);
+});
+test("registration still uses three create-only writes",async()=>{
+ const f=actualCoreFixture(),res=await f.handler(req(),config);assert.equal(res.status,200);assert.deepEqual(await res.json(),{status:"CREATED",actorProofRequired:true});
+ assert.equal(f.writes.length,3);assert.ok(f.writes.every(w=>w.currentDocument.exists===false));assert.equal(f.writes[1].update.fields.actor_id.nullValue,null);
+});
+test("failures expose fixed stages and codes only to matching principal, never upstream content",async()=>{
+ for(const [stage,phase] of [["beginTransaction","TRANSACTION_BEGIN"],["batchGet","DOCUMENT_READ"],["runQuery","DUPLICATE_QUERY"],["commit","TRANSACTION_COMMIT"],["rollback","TRANSACTION_ROLLBACK"]]){
+  const f=actualCoreFixture({failAt:stage}),res=await f.handler(stage==="rollback"?preflightReq():req(),stage==="rollback"?readConfig:config);
+  assert.equal(res.status,409);assert.deepEqual(await res.json(),{status:"REGISTRATION_UNVERIFIED_RETRY_SAME_REQUEST",phase,reason:"FIRESTORE_ACCESS_DENIED"});assert.deepEqual(f.writes,[]);
+ }
+ const f=actualCoreFixture({oauthFailure:true}),res=await f.handler(preflightReq(),readConfig);
+ assert.equal(res.status,409);assert.deepEqual(await res.json(),{status:"REGISTRATION_UNVERIFIED_RETRY_SAME_REQUEST",phase:"SERVICE_ACCOUNT_OAUTH",reason:"FIRESTORE_OAUTH_TOKEN_REQUEST_FAILED"});
+ const denied=await f.handler(new Request("https://example.invalid/v1/bootstrap/preflight",{method:"POST",headers:{origin,authorization:"Bearer invalid"},body:"{}"}),readConfig);assert.equal(denied.status,400);
+});
+test("preflight conflicting identity fails closed with no writes",async()=>{
+ const f=actualCoreFixture({conflict:true}),res=await f.handler(preflightReq(),readConfig);assert.equal(res.status,409);assert.equal((await res.json()).reason,"IDENTITY_CONFLICT");assert.deepEqual(f.writes,[]);
+});
