@@ -1,0 +1,62 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createGoogleAdoptionTransaction} from "../src/google-adoption-transaction.mjs";
+import {createUserAccountActorBindingAdapter} from "../src/user-account-actor-binding.mjs";
+const projectId="brewmap-next",root="projects/"+projectId+"/databases/(default)/documents/";
+const uid="synthetic_auth_uid",canonicalUserId="testuser",requestId="prv_12345678-1234-4123-8123-123456789abc";
+const keyBytes=Uint8Array.from({length:32},(_,i)=>i);
+const input={principal:{uid,signInProvider:"google.com",liveAccountVerified:true,disabled:false},adminIntent:{uid,canonicalUserId,requestId,authorized:true}};
+const s=stringValue=>({stringValue});
+function fixture(){
+ const documents=new Map(),commits=[];
+ const client={async runTransaction(work){
+  const pending=[];
+  const tx={
+   async getDocument({documentPath}){return structuredClone(documents.get(root+documentPath)??null);},
+   async runQuery({collectionId,structuredQuery}){
+    const filter=structuredQuery.where.fieldFilter;
+    return structuredClone([...documents.values()].filter(d=>d.name.slice(root.length).split("/").length===2&&d.name.slice(root.length).split("/")[0]===collectionId&&d.fields[filter.field.fieldPath]?.stringValue===filter.value.stringValue));
+   },
+   stageWrite(w){pending.push(structuredClone(w));}
+  };
+  const result=await work(tx);
+  for(const w of pending){assert.equal(w.currentDocument?.exists,false);assert.ok(!documents.has(w.update.name));}
+  for(const w of pending)documents.set(w.update.name,w.update);
+  if(pending.length)commits.push(pending);
+  return {result,commit:pending.length?{}:null};
+ }};
+ const adoption=createGoogleAdoptionTransaction({client,projectId,keyBytes,now:()=>new Date("2026-12-06T00:00:00Z")});
+ const binding=createUserAccountActorBindingAdapter({transactionClient:client,writeMode:"disabled",getAuthenticatedUid:async()=>uid,
+  locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:s(actorId)}}}})},
+  mappers:{userAccountFromDocument:d=>({ownerUserId:d.fields.owner_user_id?.stringValue,canonicalUserId:d.fields.canonical_user_id?.stringValue,authUid:d.fields.auth_uid?.stringValue,actorId:d.fields.actor_id?.stringValue??null,lifecycleStatus:d.fields.account_lifecycle_status?.stringValue}),actorMasterFromDocument:d=>({actorId:d.fields.actor_id?.stringValue,actorType:d.fields.actor_type?.stringValue,status:d.fields.status?.stringValue}),mapActorBindingUpdate:()=>{throw Error("UNEXPECTED_WRITE");}}
+ });
+ return {documents,commits,client,adoption,binding};
+}
+test("fresh Google registration proves identity only, never ownership or Actor creation",async()=>{
+ const f=fixture(),created=await f.adoption.adopt(input);
+ assert.equal(created.status,"CREATED");assert.equal(f.documents.size,3);assert.equal(f.commits.length,1);
+ const identity=(await f.client.runTransaction(tx=>f.binding.resolveIdentityMappingInTransaction({tx,authUid:uid}))).result;
+ assert.equal(identity.identityMappingVerified,true);assert.equal(identity.actorIdCandidate,null);
+ await assert.rejects(f.binding.resolveByAuthenticatedUid({authUid:uid}),/USER_ACCOUNT_ACTOR_BINDING_MISSING/);
+ await assert.rejects(f.binding.ensureAndBindLocalActor({localActorId:"local_synthetic",displayName:"Synthetic"}),/LOCAL_ACTOR_CLOUD_CREATE_DISABLED/);
+ await assert.rejects(f.binding.bindActorToUserAccount({ownerUserId:created.ownerUserId,actorId:"local_synthetic"}),/USER_ACCOUNT_ACTOR_WRITE_DISABLED/);
+ const preflight=await f.adoption.preflight(input);assert.equal(preflight.status,"REPLAY");assert.equal(preflight.committed,false);
+ assert.equal((await f.adoption.adopt(input)).status,"REPLAY");
+ assert.equal(f.documents.size,3);assert.equal(f.commits.length,1);
+});
+test("Actor resolution rejects missing, inactive and duplicate bindings; only exact active unique person passes",async()=>{
+ const f=fixture(),r=await f.adoption.adopt(input),account=f.documents.get(root+"user_accounts/"+r.ownerUserId);
+ const actor="local_synthetic";account.fields.actor_id=s(actor);
+ await assert.rejects(f.binding.resolveByAuthenticatedUid({authUid:uid}),/ACTOR_MASTER_NOT_FOUND/);
+ const actorDoc={name:root+"actors/"+actor,fields:{actor_id:s(actor),actor_type:s("person"),status:s("inactive")}};
+ f.documents.set(actorDoc.name,actorDoc);
+ await assert.rejects(f.binding.resolveByAuthenticatedUid({authUid:uid}),/ACTOR_STATUS_UNVERIFIED/);
+ actorDoc.fields.status=s("active");
+ const other=structuredClone(account),otherId="usr1_"+Buffer.alloc(32,9).toString("base64url");other.name=root+"user_accounts/"+otherId;other.fields.owner_user_id=s(otherId);
+ f.documents.set(other.name,other);
+ await assert.rejects(f.binding.resolveByAuthenticatedUid({authUid:uid}),/USER_ACCOUNT_ACTOR_BINDING_NOT_UNIQUE/);
+ f.documents.delete(other.name);
+ const result=(await f.binding.resolveByAuthenticatedUid({authUid:uid})).result;
+ assert.equal(result.ownerActorId,actor);assert.equal(result.oneToOneVerified,true);assert.equal(result.actorOwnershipVerified,true);
+ assert.equal(f.commits.length,1);
+});
