@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { previewExtractionMassBalance } from "./brewiqRuntime";
 import type {AnalysisDraft} from "./analysisDraft";
 import CleverPredictionReview from "./CleverPredictionReview";
@@ -53,6 +53,8 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
  const resultRef=useRef<HTMLElement>(null),formRef=useRef<HTMLFormElement>(null);
  const [researchOpen,setResearchOpen]=useState(false);
  const [showSlider,setShowSlider]=useState(false);
+ const scrollResult=useRef(false);
+ useEffect(()=>{if(result&&scrollResult.current){scrollResult.current=false;resultRef.current?.scrollIntoView?.({block:"start",behavior:"auto"});}},[result]);
 
  function invalidate(){setResult(null);setCalculatedPlan(null);setError("");}
  function changePlan(){setBeverageMassG("");setTdsPercent("");invalidate();}
@@ -72,7 +74,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
     measuredBeverageMassG:optionalMeasurement(beverageMassG),
     measuredTdsPercent:optionalMeasurement(tdsPercent)
    });
-   setCalculatedPlan(reviewed);setResult(next);setError("");
+   scrollResult.current=true;setCalculatedPlan(reviewed);setResult(next);setError("");
   }catch(reason){
    setResult(null);setCalculatedPlan(null);
    setError(reason instanceof Error?reason.message:"분석을 계산하지 못했습니다.");
@@ -91,7 +93,8 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
   {reference&&<details className="iq-card iq-help"><summary>추천 출처 및 새 분석 조건</summary><p>추천 시 BRI {reference.bri.toFixed(1)} · 유사도 {reference.similarity.toFixed(1)}% · {reference.rankingPolicy}</p><p>원본: {reference.originalDoseG}g / {reference.originalWater.value===null?"물량 미기록":reference.originalWater.value+" "+(reference.originalWater.unit??"단위 미확인")} ({reference.originalWater.basis})</p><p>원본 또는 사용자 확인 적용 범위: {reference.originalBeanScope==="general_applicable"?"일반 적용 참고":reference.originalComponents.map(c=>c.beanKey+" "+c.ratioBp/100+"%").join(" / ")}</p><p>새 분석 원두 구성: {reference.selectedComponents.map(c=>preferredComponentLabel(c.beanKey)+" "+c.ratioBp/100+"%").join(" / ")}</p><p>장비 계열: {reference.deviceFamily} · 실제 모델 미확정</p><p>{reference.originalConditionsNote}</p><p className="form-guidance">새 조건으로 분석합니다. 원본 추천점수는 당시 검색의 근거이며 수정 후 품질을 보장하지 않습니다. 이전 실측·평가·단계는 복사하지 않습니다.</p></details>}
   <section className="iq-main">
    <form ref={formRef} className="entry-form iq-form" onSubmit={calculate}>
-    <div className="iq-heading"><h2>추출 조건 및 예측</h2><button type="button" className="iq-small-action" aria-pressed={researchOpen} onClick={()=>setResearchOpen(v=>!v)}>{researchOpen?"기본 추출":"상세 연구"}</button></div>
+    <div className="iq-mode" role="group" aria-label="BrewIQ 화면 모드"><button type="button" className="secondary-action" aria-pressed={!researchOpen} onClick={()=>setResearchOpen(false)}>기본 추출</button><button type="button" className="secondary-action" aria-pressed={researchOpen} onClick={()=>setResearchOpen(true)}>상세 연구</button></div><h2>추출 조건 및 예측</h2>
+    {draft&&draft.source.kind!=="manual"&&<div className="iq-compact-source">원본 참고: {draft.source.kind==="saved_recipe"?draft.source.name:draft.source.kind==="catalog_reference"?draft.source.name:draft.source.reference.name}{initialTasteReference?.label?" · "+initialTasteReference.label:""}</div>}
     {brewMethod==="POUR_OVER"&&(!draft||draft.source.kind==="manual")&&<ManualBlendReview dose={doseG} onChange={x=>{setManualComposition(x);changePlan();}}/>}
     <section className="iq-card iq-core">
     <div className="iq-input-grid">
@@ -118,7 +121,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
    <div className="panel-heading"><div><p className="eyebrow">CALCULATION RESULT</p><h2>분석 결과</h2></div><span className="count-pill">계산 완료</span></div>
    <p className="iq-muted">분석 입력: {calculatedDraft.doseG}g / 접촉수 {calculatedDraft.contactWaterG}g · 원본 레시피 변경 없음</p>{reference&&(calculatedDraft.doseG!==draft?.doseG||calculatedDraft.contactWaterG!==draft?.contactWaterG)&&<p className="form-guidance">추천 전달 후 변경된 조건의 재분석입니다. 이전 BRI를 새 조건의 평가점수로 사용하지 않습니다.</p>}
    {prediction?.status==="CALIBRATED_ESTIMATE"?<p>검증 모델 {prediction.modelId} · EY 예측 {prediction.eyPercent.toFixed(2)}%</p>:null}
-   {research?<><label className="bm-roast-choice">배전도 참고 시나리오<select value={roast} onChange={e=>setRoast(e.target.value as TasteRoast)}>{TASTE_ROASTS.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label><QuickPredictionOverview prediction={research} temporal={temporal} reference={tasteReference} detailed/></>:prediction?.status!=="CALIBRATED_ESTIMATE"?<p>예측 불가: {brewMethod==="POUR_OVER"?"예측용 드리퍼 및 유효한 조건을 확인해 주세요.":"현재 이 추출 방식의 연구 모델이 연결되지 않았습니다."}</p>:null}
+   {research?<><label className="bm-roast-choice">배전도 참고 시나리오<select value={roast} onChange={e=>setRoast(e.target.value as TasteRoast)}>{TASTE_ROASTS.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label><QuickPredictionOverview prediction={research} temporal={temporal} reference={tasteReference} detailed expandResearch={researchOpen}/></>:prediction?.status!=="CALIBRATED_ESTIMATE"?<p>예측 불가: {brewMethod==="POUR_OVER"?"예측용 드리퍼 및 유효한 조건을 확인해 주세요.":"현재 이 추출 방식의 연구 모델이 연결되지 않았습니다."}</p>:null}
    <div className="recipe-metrics">
     <div><small>물/원두 비율</small><strong>{result.massBalance.waterRatioGPerG.toFixed(3)} : 1</strong></div>
     <div><small>물 투입량</small><strong>{result.massBalance.waterInputG} g</strong></div>
