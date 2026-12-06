@@ -36,6 +36,7 @@ export function createProductionScreenRepository(user:User,{fetchImpl=globalThis
   try{
    const response=await fetchImpl(ENDPOINT+path,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+token,...(body===undefined?{}:{"Content-Type":"application/json"})},...(body===undefined?{}:{body:JSON.stringify(body)}),credentials:"omit",cache:"no-store",redirect:"error",signal:abort.signal});
    const r=await response.json();check();
+   if(path==="/v1/library/product-profiles"&&response.status===409&&r.status==="REJECTED_NO_WRITE"&&r.error==="PROFILE_SLOT_CONFLICT"&&plain(body)&&plain(body.input)&&r.operationId===body.operationId&&r.expectedProfileId===body.input.expectedProfileId)throw Object.assign(Error("다른 기기에서 이미 새 상품 프로필 버전을 등록했습니다. 최신 버전을 확인하세요."),{code:"PROFILE_SLOT_CONFLICT_NO_WRITE"});
    if(!response.ok||r.status!=="VERIFIED")throw Error(response.status===409?"기존 저장 요청과 내용이 다릅니다. 원래 입력으로 다시 확인하세요.":"운영 저장소 연결 또는 권한을 확인하세요. 저장 요청은 복구 목록에 유지됩니다.");
    return r;
   }finally{clearTimeout(timer);}

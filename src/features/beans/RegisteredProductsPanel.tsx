@@ -79,6 +79,9 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
    else{setForm(blank());setShowForm(false);setEditingProfile(false);setUpdatedNotes("");setUpdatedDetails({});setRefresh(x=>x+1);if(duplicate)setNotice("동일 상품 후보가 있어 신규 저장하지 않았습니다. 기존 상품을 직접 선택하세요.");}
   }catch(e){
    if(still()){
+    if(record?.request.kind==="product.profile.append"&&e instanceof Error&&(e as Error&{code?:string}).code==="PROFILE_SLOT_CONFLICT_NO_WRITE"){
+     try{await pendingStore.remove(record.operationId,record.requestFingerprint);if(still()){onPending(pending.filter(x=>x.operationId!==record!.operationId));setEditingProfile(false);setRefresh(x=>x+1);setNotice("다른 기기에서 새 버전을 저장했습니다. 최신 프로필을 다시 선택하세요.");}return;}catch{/* retain recovery if the local removal fails */}
+    }
     setError(e instanceof Error?e.message:"저장 결과를 확인하지 못했습니다. 같은 요청을 다시 확인해 주세요.");
     try{const rows=await pendingStore.listRecoverable();if(still())onPending(rows.filter(isProductFlowPending));}catch{if(still()&&record)onPending([...pending.filter(x=>x.operationId!==record!.operationId),record]);}
    }

@@ -116,6 +116,14 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.equal((await first.appendProductProfile({operationId:"profile-two",input:profileInput})).replayed,true);
   const registeredVendor=(await first.list("vendors")).records.find(v=>v.label==="Pre-registered vendor");assert.ok(registeredVendor);
   const duplicate=await first.createProduct({operationId:"duplicate-product",input:{beanId:saved.id,vendorId:registeredVendor.id,vendorName:registeredVendor.label,productName:"Synthetic AA",sku:"PRE-AA",packageWeightG:200,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Different notes"}});assert.equal(duplicate.duplicateCandidate,true);
+  // Concurrent independent operations: transaction query or commit contention must prevent duplicate exact LOT candidates.
+  const concurrentLot={...lotInput,code:"LOT-CONCURRENT"};
+  const operations=["concurrent-lot-a","concurrent-lot-b"];
+  const raced=await Promise.allSettled(operations.map(operationId=>first.createLot({operationId,input:concurrentLot})));
+  const resolved=[];
+  for(let i=0;i<raced.length;i++){const result=raced[i];if(result.status==="fulfilled")resolved.push(result.value);else{assert.equal(result.reason?.code,"FIRESTORE_TRANSACTION_ABORTED");resolved.push(await first.createLot({operationId:operations[i],input:concurrentLot}));}}
+  assert.equal(new Set(resolved.map(x=>x.id)).size,1);assert.equal(resolved.filter(x=>x.duplicateCandidate).length,1);
+  const concurrentLots=(await first.list("lots")).records.filter(x=>x.code==="LOT-CONCURRENT");assert.equal(concurrentLots.length,1);
   const roastInput={...selectedInput,profileVersionId:appended.profileVersionId,purchase:{...selectedInput.purchase,coffeeLotId:lot.id},roast:{mode:"new",roasterName:"Actual roaster",roastLevel:"medium",batchCode:"RB-1"}};
   const roastPurchase=await first.createSelectedPurchase({operationId:"roast-p1",input:roastInput});
   const roast=(await first.list("roasts")).records[0];assert.ok(roast);assert.equal(roast.lotId,lot.id);
@@ -173,12 +181,12 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.equal((await recovered.list("products")).records.find(x=>x.id===registered.id).profileVersionId,appended.profileVersionId);
   assert.deepEqual(recoveredPurchases.find(x=>x.id===roastPurchase.id).form,roastPurchase.form);
   assert.equal((await recovered.list("roasts")).records[0].id,roast.id);
-  assert.equal((await recovered.list("lots")).records[0].id,lot.id);
+  assert.ok((await recovered.list("lots")).records.some(x=>x.id===lot.id));
   assert.equal((await recovered.createSelectedPurchase({operationId:"roast-p1",input:roastInput})).replayed,true);
   assert.equal((await recovered.createSelectedPurchase({operationId:"selected-p1",input:selectedInput})).replayed,true);
   assert.deepEqual(await snapshot(target),rows);
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
-  console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
+  console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
  }finally{
   for(const p of paths){const res=await fetch(api+p,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(res.ok||res.status===404);}
   for(const token of accounts)await authRequest("delete",{idToken:token}).catch(()=>{});

@@ -273,7 +273,8 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
    const candidate=appendProfileRecord({owner:actor,previous,input,createdAt:new Date(now()).toISOString()});
    const existing=await get(tx,"vendor_product_profile_versions",candidate.vendor_product_profile_version_id,"vendor_product_profile_version_id","VendorProductProfileVersion");
    if(existing){
-    need(existing.owner_actor_id===actor&&canonicalJson(existing)===canonicalJson({...candidate,created_at:existing.created_at}),"LIBRARY_CONFLICT");
+    need(existing.owner_actor_id===actor&&existing.access_scope==="private"&&existing.vendor_product_id===product.vendor_product_id,"LIBRARY_CONFLICT");
+    need(canonicalJson(existing)===canonicalJson({...candidate,created_at:existing.created_at}),"LIBRARY_CONFLICT_PROFILE_SLOT");
     return {id:product.vendor_product_id,profileVersionId:existing.vendor_product_profile_version_id,version:existing.version,replayed:true};
    }
    const latest=await privateProfile(tx,product,actor);
@@ -395,6 +396,6 @@ export function createOwnerLibraryWorker({validateDefinition,fetchImpl=globalThi
    }});
    const lib=createLibrary({client,uid,resolveOwner:args=>binding.resolveOwnerActorInTransaction(args),validateDefinition,now});
    return json(200,{status:"VERIFIED",...(!create&&kind==="products"?{productCapabilities:{productWriteEnabled:env.BM_LIBRARY_PRODUCT_WRITE_ENABLED==="true",profileWriteEnabled:env.BM_LIBRARY_PROFILE_WRITE_ENABLED==="true",lotWriteEnabled:env.BM_LIBRARY_LOT_WRITE_ENABLED==="true",roastWriteEnabled:env.BM_LIBRARY_ROAST_WRITE_ENABLED==="true",selectedPurchaseWriteEnabled:env.BM_LIBRARY_SELECTED_PURCHASE_WRITE_ENABLED==="true"}}:{}),...(create==="bean"?await lib.createBean(body):create==="purchase"?await lib.createPurchase(body):create==="recipe"?await lib.saveRecipe(body):create==="product"?await lib.createProduct(body):create==="selected_purchase"?await lib.createSelectedPurchase(body):create==="profile"?await lib.appendProductProfile(body):create==="lot"?await lib.createLot(body):await lib.list(kind,cursor))},cors);
-  }catch(e){return json(e?.message==="LIBRARY_CONFLICT"?409:503,{status:"UNVERIFIED"},cors);}
+  }catch(e){if(create==="profile"&&e?.message==="LIBRARY_CONFLICT_PROFILE_SLOT")return json(409,{status:"REJECTED_NO_WRITE",error:"PROFILE_SLOT_CONFLICT",operationId:body.operationId,expectedProfileId:body.input.expectedProfileId},cors);return json(e?.message==="LIBRARY_CONFLICT"?409:503,{status:"UNVERIFIED"},cors);}
  };
 }
