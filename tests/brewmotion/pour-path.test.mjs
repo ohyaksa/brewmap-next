@@ -51,3 +51,20 @@ test("server liquid level follows volume geometry and remains bounded",()=>{
   checkMesh(buildServerLiquid(400,12,true,0.4));
   assert.equal(buildServerLiquid(0).vertexCount,0);
 });
+
+test("kettle underside has an opaque downward-facing cap at the rim in resting and pouring poses",()=>{
+ for(const isPouring of [false,true]){
+  const spout=[0.1,2,0.05],flowNorm=.7,tilt=isPouring?.14+.06*flowNorm:.04;
+  const center=[spout[0]+.68,spout[1]+.24+tilt*.2-.18-.015,spout[2]+.16];
+  const m=buildGooseneckKettle(spout,{isPouring,flowNorm}),close=(a,b)=>Math.abs(a-b)<1e-5;
+  let count=0;
+  for(let i=0;i<m.data.length;i+=30){
+   const tri=[i,i+10,i+20].map(k=>Array.from(m.data.slice(k,k+10)));
+   if(!tri.every(v=>close(v[1],center[1])&&close(v[4],-1)&&close(v[9],1)))continue;
+   assert.equal(tri.filter(v=>close(v[0],center[0])&&close(v[2],center[2])).length,1);
+   for(const v of tri.filter(v=>!close(v[0],center[0])||!close(v[2],center[2])))assert.ok(close(Math.hypot(v[0]-center[0],v[2]-center[2]),.235));
+   count++;
+  }
+  assert.equal(count,22);
+ }
+});
