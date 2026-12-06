@@ -1,10 +1,11 @@
 import type { RecipeInput } from "../recipes/recipeValidation";
-export type BeanMasterView = { id:string; name:string; country:string; region:string; farm:string; producer:string; varieties:string; process:string; altitude:string };
+export type BeanMasterView = { id:string; name:string; country:string; region:string; farm:string; producer:string; varieties:string; process:string; altitude:string; subregion?:string; cooperative?:string; mill?:string; species?:string };
 export type CoffeeLotView = { id:string; beanId:string; code:string; harvestYear:string; cropSeason:string; variety:string; process:string };
 export type PurchaseRecordView = { id:string; beanId:string; coffeeLotId?:string|null; date:string; quantity:number; unit:string; seller:string; product:string; amount:string; currency:string; roastDate:string; bestBefore:string; memo:string };
 export type RegisteredVendor={id:string;name:string};
 export type RegisteredProduct={id:string;name:string;beanId:string|null;lotId:string|null;vendorId:string;vendorName:string;profileVersionId:string|null;packageWeightG:number|null;roastLevel:string;originGrade:string;cuppingNotes:string;accessScope?:"catalog"|"private"};
-export type ProductRegistrationInput={beanId:string;vendorId:string|null;vendorName:string;productName:string;sku:string;packageWeightG:number|null;roastLevel:string;originGrade:string;cuppingNotes:string};
+export type ProductProfileDetails=Partial<Record<"productNameEn"|"qualityGrade"|"sellerRoastGroup"|"originGradeCriteria"|"sellerOrigin"|"sellerAltitude"|"sellerVariety"|"sellerProcess"|"growingSeason"|"roastPoint"|"roastStrategy"|"cuppingScore"|"flavorTags"|"tagline"|"description"|"acidity"|"sweetness"|"bitterness"|"body"|"aroma"|"balance",string>>;
+export type ProductRegistrationInput={beanId:string;vendorId:string|null;vendorName:string;productName:string;sku:string;packageWeightG:number|null;roastLevel:string;originGrade:string;cuppingNotes:string;details?:ProductProfileDetails;source?:{url:string;capturedText:string}};
 export type SelectedPurchaseInput={vendorProductId:string;profileVersionId:string|null;packageCount:number|null;purchase:Omit<PurchaseRecordView,"id">};
 export type ProductLibraryView={products:RegisteredProduct[];vendors:RegisteredVendor[];productWriteEnabled:boolean;selectedPurchaseWriteEnabled:boolean;catalogError?:boolean};
 export type RecipeVersionView = Readonly<RecipeInput> & { readonly id:string; readonly versionNo:number; readonly publishedAt:string };

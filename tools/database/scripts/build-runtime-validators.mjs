@@ -6,6 +6,8 @@ const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Sche
 const ajv=new Ajv2020({strict:false,allErrors:true,multipleOfPrecision:8,code:{source:true}});addFormats(ajv);ajv.addSchema(schema);
 const names=["BrewSession","BrewIQCalculationRequest","BrewIQCalculationInputSnapshot","BrewIQCalculationRun","RecommendationSnapshot","PredictionSnapshot","ExtractionMeasurement","TastingEvaluation","HistoricalBrewRecord","BeanMaster","CoffeeLot","PurchaseRecord","Vendor","VendorProduct","VendorProductProfileVersion"];
 const refs=Object.fromEntries(names.map(n=>[n,schema.$id+"#/$defs/"+n]));
+refs.Source=schema.$id+"#/properties/collections/properties/sources/items";
+refs.SourceEvidence=schema.$id+"#/properties/collections/properties/source_evidence/items";
 refs.Recipe=schema.$id+"#/properties/collections/properties/recipes/items";
 refs.RecipeVersion=schema.$id+"#/properties/collections/properties/recipe_versions/items";
 for(const ref of Object.values(refs))if(!ajv.getSchema(ref))throw Error("Schema missing: "+ref);

@@ -1,10 +1,11 @@
 import {useEffect,useRef,useState,type FormEvent,type RefObject} from "react";
-import type {Slice1ScreenRepository,ProductLibraryView,ProductRegistrationInput,SelectedPurchaseInput,RegisteredProduct,CoffeeLotView} from "../slice1/slice1Types";
+import type {Slice1ScreenRepository,ProductLibraryView,ProductRegistrationInput,SelectedPurchaseInput,RegisteredProduct,CoffeeLotView,ProductProfileDetails} from "../slice1/slice1Types";
 import type {Slice1PendingOperationRequest,Slice1PendingOperationRecord,Slice1PendingOperationStore} from "../slice1/slice1-pending-operation-store";
 import {getLocalDateInputValue,validatePurchase} from "./beanValidation";
 type Request=Extract<Slice1PendingOperationRequest,{kind:"product.create"|"purchase.selected.create"}>;
 type Pending=Slice1PendingOperationRecord&{request:Request};
 export const isProductFlowPending=(r:Slice1PendingOperationRecord):r is Pending=>r.request.kind==="product.create"||r.request.kind==="purchase.selected.create";
+const detailLabels=[["productNameEn","영문 상품명"],["qualityGrade","판매자 품질 등급"],["sellerRoastGroup","판매처 배전 분류"],["originGradeCriteria","원산지 등급 기준"],["sellerOrigin","판매처 산지 표기"],["sellerAltitude","판매처 재배 고도"],["sellerVariety","판매처 품종"],["sellerProcess","판매처 가공방식"],["growingSeason","수확 시기 표기"],["roastPoint","로스팅 포인트"],["roastStrategy","로스팅 전략"],["cuppingScore","커핑 점수 (원문 척도)"],["flavorTags","향미 태그 원문"],["tagline","상품 소개"],["description","산지·가공 상세 설명"],["acidity","산미 (판매자 원문 척도)"],["sweetness","단맛 (판매자 원문 척도)"],["bitterness","쓴맛 (판매자 원문 척도)"],["body","바디 (판매자 원문 척도)"],["aroma","아로마 (판매자 원문 척도)"],["balance","밸런스 (판매자 원문 척도)"]] as const;
 const blank=()=>({vendorId:"",vendorName:"",productName:"",sku:"",packageWeightG:"",roastLevel:"",originGrade:"",cuppingNotes:""});
 const blankPurchase=()=>({date:getLocalDateInputValue(),count:"1",total:"",lotId:"",price:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""});
 type Props={repository:Slice1ScreenRepository;pendingStore:Slice1PendingOperationStore|null;pendingReady:boolean;beanId:string;beanName:string;lots:readonly CoffeeLotView[];detailsReady:boolean;busy:boolean;saveLock:RefObject<boolean>;onBusy:(v:boolean)=>void;pending:readonly Pending[];onPending:(rows:Pending[])=>void;oldPending:boolean;onPurchaseSaved:()=>void};
@@ -12,17 +13,18 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
  const [loadedLibrary,setLoadedLibrary]=useState<{repository:Slice1ScreenRepository;data:ProductLibraryView}|null>(null);
  const library=loadedLibrary?.repository===repository?loadedLibrary.data:null;
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState(""),[refresh,setRefresh]=useState(0);
+ const [profileDetails,setProfileDetails]=useState<ProductProfileDetails>({}),[sourceUrl,setSourceUrl]=useState(""),[sourceExcerpt,setSourceExcerpt]=useState("");
  const [directTotal,setDirectTotal]=useState(false),[confirmLot,setConfirmLot]=useState(false);
  const [query,setQuery]=useState(""),[showForm,setShowForm]=useState(false),[form,setForm]=useState(blank),[selected,setSelected]=useState<RegisteredProduct|null>(null),[purchase,setPurchase]=useState(blankPurchase);
  const context=useRef({repository,pendingStore});context.current={repository,pendingStore};
  const epoch=useRef(0);
  useEffect(()=>{
-  let alive=true;setLoadedLibrary(null);setSelected(null);setLoading(true);setError("");setNotice("");setForm(blank());setPurchase(blankPurchase());
+  let alive=true;setLoadedLibrary(null);setSelected(null);setLoading(true);setError("");setNotice("");setForm(blank());setPurchase(blankPurchase());setProfileDetails({});setSourceUrl("");setSourceExcerpt("");
   if(!repository.listProductLibrary){setLoading(false);return;}
   repository.listProductLibrary().then(v=>{if(alive){setLoadedLibrary({repository,data:v});setLoading(false);}}).catch(()=>{if(alive){setLoading(false);setError("새 상품 등록 서버가 준비되지 않았거나 목록 조회에 실패했습니다. 기존 등록 기능은 유지됩니다.");}});
   return ()=>{alive=false;};
  },[repository,refresh]);
- useEffect(()=>{setSelected(null);setPurchase(blankPurchase());setForm(blank());setQuery("");setShowForm(false);setDirectTotal(false);setConfirmLot(false);},[beanId]);
+ useEffect(()=>{setSelected(null);setPurchase(blankPurchase());setForm(blank());setQuery("");setShowForm(false);setDirectTotal(false);setConfirmLot(false);setProfileDetails({});setSourceUrl("");setSourceExcerpt("");},[beanId]);
  useEffect(()=>{epoch.current++;return ()=>{epoch.current++;};},[repository,pendingStore]);
  const matches=library?.products.filter(p=>p.beanId===beanId&&[p.name,p.vendorName,p.originGrade,p.roastLevel].join(" ").toLowerCase().includes(query.trim().toLowerCase()))??[];
  const current=selected&&library?.products.some(p=>p.id===selected.id&&p.beanId===beanId)?selected:null;
@@ -73,7 +75,12 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
   e.preventDefault();if(!canCreate)return;
   const weight=form.packageWeightG.trim()===""?null:Number(form.packageWeightG);
   if(!form.vendorName.trim()||!form.productName.trim()||weight!==null&&(!Number.isFinite(weight)||weight<=0||weight>1000000)){setError("판매처·상품명 및 포장 중량을 확인하세요.");return;}
-  const input:ProductRegistrationInput={beanId,vendorId:form.vendorId||null,vendorName:form.vendorName.trim(),productName:form.productName.trim(),sku:form.sku.trim(),packageWeightG:weight,roastLevel:form.roastLevel.trim(),originGrade:form.originGrade.trim(),cuppingNotes:form.cuppingNotes.trim()};
+  const details=Object.fromEntries(Object.entries(profileDetails).map(([k,v])=>[k,v?.trim()??""]).filter(([,v])=>v)) as ProductProfileDetails;
+  const url=sourceUrl.trim(),capturedText=sourceExcerpt.trim();
+  if(!!url!==!!capturedText){setError("상품 URL과 확인한 원문 발췌를 함께 입력하세요.");return;}
+  if(url){try{const u=new URL(url);if(!["https:","http:"].includes(u.protocol)||u.username||u.password)throw Error();}catch{setError("상품 URL을 확인하세요.");return;}}
+  const input:ProductRegistrationInput={beanId,vendorId:form.vendorId||null,vendorName:form.vendorName.trim(),productName:form.productName.trim(),sku:form.sku.trim(),packageWeightG:weight,roastLevel:form.roastLevel.trim(),originGrade:form.originGrade.trim(),cuppingNotes:form.cuppingNotes.trim(),...(Object.keys(details).length?{details}:{}),...(url?{source:{url,capturedText}}:{})};
+  if(new TextEncoder().encode(JSON.stringify({operationId:"x".repeat(36),input})).length>8192){setError("상세 정보가 너무 깁니다. 원문을 줄인 뒤 등록하세요.");return;}
   void send({kind:"product.create",input,createdAt:new Date().toISOString()});
  }
  function buy(e:FormEvent){
@@ -105,6 +112,8 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
    <div className="form-grid two"><label>포장 중량(g)<input inputMode="decimal" value={form.packageWeightG} onChange={e=>patch("packageWeightG",e.target.value)}/></label><label>배전도<input value={form.roastLevel} onChange={e=>patch("roastLevel",e.target.value)} maxLength={200}/></label></div>
    <div className="form-grid two"><label>상품 코드<input value={form.sku} onChange={e=>patch("sku",e.target.value)} maxLength={200}/></label><label>원산지 등급<input value={form.originGrade} onChange={e=>patch("originGrade",e.target.value)} maxLength={200}/></label></div>
    <label>판매자 컵노트<textarea value={form.cuppingNotes} onChange={e=>patch("cuppingNotes",e.target.value)} maxLength={2000}/></label>
+   <details><summary>상품 상세정보 · 판매자 자료 (선택)</summary><div className="entry-form">{detailLabels.map(([k,label])=><label key={k}>{label}<input value={profileDetails[k]??""} onChange={e=>setProfileDetails(v=>({...v,[k]:e.target.value}))} maxLength={k==="description"?2000:500}/></label>)}</div></details>
+   <details><summary>상품 URL 및 원문 근거 (선택)</summary><div className="entry-form"><label>상품 URL<input type="url" value={sourceUrl} onChange={e=>setSourceUrl(e.target.value)} maxLength={2048}/></label><label>확인한 원문 발췌<textarea value={sourceExcerpt} onChange={e=>setSourceExcerpt(e.target.value)} maxLength={2000}/></label><p className="form-guidance">URL을 자동 검색하지 않으며 입력된 원문을 미검증 사용자 자료로 저장합니다.</p></div></details>
    <p className="form-guidance">사용자 입력으로 보존하며 출처 확인 전에는 확정 정보로 처리하지 않습니다.</p><button className="primary-action" disabled={!canCreate}>상품 정보만 저장</button>
   </form>}
   {current&&<form className="entry-form" onSubmit={buy}>

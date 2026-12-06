@@ -8,19 +8,19 @@ const aliases:Record<string,string>={
 const missing=new Set(["","unknown","미확인","미상","not stated","n/a"]);
 const value=(v:string)=>{const n=normalized(v);return missing.has(n)?"":(Object.hasOwn(aliases,n)?aliases[n]:n);};
 const setValue=(v:string)=>[...new Set(v.split(/[,;，]/).map(value).filter(Boolean))].sort().join("|");
-export const identityFields=["country","region","farm","producer","varieties","process"] as const;
+export const identityFields=["country","region","subregion","farm","producer","cooperative","mill","species","varieties","process"] as const;
 type IdentityField=typeof identityFields[number];
 export type BeanCandidate={bean:BeanMasterView;level:2|3|4;matched:IdentityField[];conflicts:IdentityField[];unknown:IdentityField[]};
 function comparable(k:IdentityField,v:string){return k==="varieties"||k==="process"?setValue(v):value(v);}
 export function compareReportedBean(input:BeanInput,bean:BeanMasterView):BeanCandidate{
  const matched:IdentityField[]=[],conflicts:IdentityField[]=[],unknown:IdentityField[]=[];
  for(const k of identityFields){
-  const a=comparable(k,input[k]),b=comparable(k,bean[k]);
+  const a=comparable(k,input[k]??""),b=comparable(k,bean[k]??"");
   if(!a||!b){unknown.push(k);continue;}
   if(a===b){matched.push(k);continue;}
   // Free-text regional/farm/producer labels may be hierarchical or aliases.
   // Report only unambiguous differences in these user-reported scalar fields.
-  if(k==="country"||k==="process"||k==="varieties")conflicts.push(k);else unknown.push(k);
+  if(k==="country"||k==="process"||k==="varieties"||k==="species")conflicts.push(k);else unknown.push(k);
  }
  // The v1 view lacks evidence/species/subregion. It cannot certify Level 1.
  const level=conflicts.length?4:matched.includes("country")&&matched.includes("process")&&matched.some(k=>k==="farm"||k==="producer"||k==="varieties")?2:3;
@@ -36,5 +36,5 @@ export function findReportedCandidates(input:BeanInput,beans:readonly BeanMaster
 }
 export function filterRegisteredBeans(beans:readonly BeanMasterView[],query:string):BeanMasterView[]{
  const q=normalized(query);if(!q)return [...beans];
- return beans.filter(b=>[b.name,b.country,b.region,b.farm,b.producer,b.varieties,b.process].some(v=>normalized(v).includes(q)||value(v)===value(q)));
+ return beans.filter(b=>[b.name,b.country,b.region,b.subregion??"",b.farm,b.producer,b.cooperative??"",b.mill??"",b.species??"",b.varieties,b.process].some(v=>normalized(v).includes(q)||value(v)===value(q)));
 }

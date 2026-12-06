@@ -52,12 +52,13 @@ const observed=v=>({value:scalar(v?.effective?.value),status:v?.effective?.statu
 const measured=v=>({value:typeof v?.value==="number"&&Number.isFinite(v.value)?v.value:null,status:v?.status??null,unit:v?.unit??null});
 const scoped=(v,actor)=>v&&((v.access_scope==="catalog"&&v.owner_actor_id===null)||(v.access_scope==="private"&&v.owner_actor_id===actor));
 const recordKeys=["name","country","region","farm","producer","varieties","process","altitude"];
+const optionalBeanKeys=["subregion","cooperative","mill","species"];
 export function mapPrivateBean({owner,operationId,input,createdAt}){
- need(id(owner)&&id(operationId)&&exact(input,recordKeys)&&recordKeys.every(k=>typeof input[k]==="string"&&input[k].length<=200)&&input.name.trim().length>0&&typeof createdAt==="string"&&Number.isFinite(Date.parse(createdAt)));
+ need(id(owner)&&id(operationId)&&input&&typeof input==="object"&&!Array.isArray(input)&&recordKeys.every(k=>Object.hasOwn(input,k))&&Object.keys(input).every(k=>[...recordKeys,...optionalBeanKeys].includes(k)&&typeof input[k]==="string"&&input[k].length<=200)&&input.name.trim().length>0&&typeof createdAt==="string"&&Number.isFinite(Date.parse(createdAt)));
  const raw=input;
  // Preserve free-text altitude as a reported raw string, not an inferred number.
- const origin=Object.fromEntries([["country","country"],["region","region"],["farm","farm"],["producer","producer"],["altitude","altitude_m"]].filter(([k])=>raw[k].trim()).map(([k,d])=>[d,fv(raw[k])]));
- return {bean_id:"BM-BEAN-"+hash([owner,operationId]),canonical_name:raw.name.trim(),origin,variety:raw.varieties.trim()?[fv(raw.varieties)]:[],process:raw.process.trim()?[fv(raw.process)]:[],verification_status:"user_reported_unverified",source_evidence_refs:[],created_at:createdAt,status:"active",access_scope:"private",owner_actor_id:owner};
+ const origin=Object.fromEntries([["country","country"],["region","region"],["farm","farm"],["producer","producer"],["altitude","altitude_m"],["subregion","subregion"],["cooperative","cooperative"],["mill","mill"]].filter(([k])=>raw[k]?.trim()).map(([k,d])=>[d,fv(raw[k])]));
+ return {bean_id:"BM-BEAN-"+hash([owner,operationId]),canonical_name:raw.name.trim(),origin,...(raw.species?.trim()?{species:fv(raw.species)}:{}),variety:raw.varieties.trim()?[fv(raw.varieties)]:[],process:raw.process.trim()?[fv(raw.process)]:[],verification_status:"user_reported_unverified",source_evidence_refs:[],created_at:createdAt,status:"active",access_scope:"private",owner_actor_id:owner};
 }
 export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,now=()=>Date.now()}){
  need(typeof client?.runTransaction==="function"&&typeof resolveOwner==="function"&&typeof validateDefinition==="function");
@@ -81,7 +82,7 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
    const records=[];let last=null;
    for(const d of docs.slice(0,20)){
     const key=d.name?.split("/").at(-1);const r=document(d,col,key,keyField,def,validateDefinition);need(catalog?r.access_scope==="catalog"&&r.owner_actor_id===null:r[ownerField]===actor,"LIBRARY_OWNER_MISMATCH");last=key;
-    if(kind==="beans"||kind==="catalogBeans"){need(r.access_scope===(catalog?"catalog":"private"));records.push({id:key,label:r.canonical_name,country:observed(r.origin?.country),region:observed(r.origin?.region),farm:observed(r.origin?.farm),producer:observed(r.origin?.producer),altitude:observed(r.origin?.altitude_m),varieties:(r.variety??[]).map(observed),process:(r.process??[]).map(observed)});}
+    if(kind==="beans"||kind==="catalogBeans"){need(r.access_scope===(catalog?"catalog":"private"));records.push({id:key,label:r.canonical_name,country:observed(r.origin?.country),region:observed(r.origin?.region),farm:observed(r.origin?.farm),producer:observed(r.origin?.producer),subregion:observed(r.origin?.subregion),cooperative:observed(r.origin?.cooperative),mill:observed(r.origin?.mill),species:observed(r.species),altitude:observed(r.origin?.altitude_m),varieties:(r.variety??[]).map(observed),process:(r.process??[]).map(observed)});}
     else if(kind==="vendors"){need(r.access_scope==="private");records.push({id:key,label:r.vendor_name});}
     else if(kind==="products"||kind==="catalogProducts"){
      need(r.access_scope===(catalog?"catalog":"private"));const vendor=await get(tx,"vendors",r.vendor_id,"vendor_id","Vendor");need(scoped(vendor,actor)&&(!catalog||vendor.access_scope==="catalog"));
@@ -168,14 +169,17 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
    const vendor=await get(tx,"vendors",r.product.vendor_id,"vendor_id","Vendor");
    const product=await get(tx,"vendor_products",r.product.vendor_product_id,"vendor_product_id","VendorProduct");
    const profile=await get(tx,"vendor_product_profile_versions",r.profile.vendor_product_profile_version_id,"vendor_product_profile_version_id","VendorProductProfileVersion");
+   const source=r.source?await get(tx,"sources",r.source.source_id,"source_id","Source"):null;
+   const evidence=r.evidence?await get(tx,"source_evidence",r.evidence.evidence_id,"evidence_id","SourceEvidence"):null;
    const equal=(old,candidate)=>old&&canonicalJson(old)===canonicalJson({...candidate,created_at:old.created_at});
+   const equalEvidence=(!r.source&&!source&&!r.evidence&&!evidence)||(r.source&&source&&r.evidence&&evidence&&canonicalJson(source)===canonicalJson(r.source)&&canonicalJson(evidence)===canonicalJson(r.evidence)&&scoped(source,actor)&&scoped(evidence,actor));
    if(input.vendorId!==null)need(scoped(vendor,actor)&&vendor.vendor_name===input.vendorName.trim());
    if(product||profile){
-    need(equal(product,r.product)&&equal(profile,r.profile)&&scoped(product,actor)&&scoped(profile,actor)&&scoped(vendor,actor)&&(!r.vendor||equal(vendor,r.vendor)),"LIBRARY_CONFLICT");
+    need(equalEvidence&&equal(product,r.product)&&equal(profile,r.profile)&&scoped(product,actor)&&scoped(profile,actor)&&scoped(vendor,actor)&&(!r.vendor||equal(vendor,r.vendor)),"LIBRARY_CONFLICT");
     return {id:product.vendor_product_id,profileVersionId:profile.vendor_product_profile_version_id,replayed:true};
    }
-   need(!r.vendor||!vendor,"LIBRARY_CONFLICT");
-   const batch=[...(r.vendor?[["vendors","Vendor",r.vendor.vendor_id,r.vendor]]:[]),["vendor_products","VendorProduct",r.product.vendor_product_id,r.product],["vendor_product_profile_versions","VendorProductProfileVersion",r.profile.vendor_product_profile_version_id,r.profile]];
+   need((!r.vendor||!vendor)&&!source&&!evidence,"LIBRARY_CONFLICT");
+   const batch=[...(r.source?[["sources","Source",r.source.source_id,r.source],["source_evidence","SourceEvidence",r.evidence.evidence_id,r.evidence]]:[]),...(r.vendor?[["vendors","Vendor",r.vendor.vendor_id,r.vendor]]:[]),["vendor_products","VendorProduct",r.product.vendor_product_id,r.product],["vendor_product_profile_versions","VendorProductProfileVersion",r.profile.vendor_product_profile_version_id,r.profile]];
    for(const [col,def,key,v] of batch)need(validateDefinition(def,v)&&validateNewRecordRc3(col,v,{ownerActorId:actor}).length===0);
    for(const [col,def,key,v] of batch)tx.stageWrite({update:{name:ROOT+col+"/"+key,fields:fields(v,encode)},currentDocument:{exists:false}});
    return {id:r.product.vendor_product_id,profileVersionId:r.profile.vendor_product_profile_version_id,replayed:false};

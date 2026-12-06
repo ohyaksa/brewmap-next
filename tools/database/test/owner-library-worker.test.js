@@ -6,7 +6,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
 const ajv=new Ajv2020({strict:false,allErrors:true,multipleOfPrecision:8});addFormats(ajv);ajv.addSchema(schema);
-const validateDefinition=(name,value)=>ajv.getSchema(schema.$id+(name==="Recipe"?"#/properties/collections/properties/recipes/items":name==="RecipeVersion"?"#/properties/collections/properties/recipe_versions/items":"#/$defs/"+name))?.(value)===true;
+const validateDefinition=(name,value)=>ajv.getSchema(schema.$id+(name==="Source"?"#/properties/collections/properties/sources/items":name==="SourceEvidence"?"#/properties/collections/properties/source_evidence/items":name==="Recipe"?"#/properties/collections/properties/recipes/items":name==="RecipeVersion"?"#/properties/collections/properties/recipe_versions/items":"#/$defs/"+name))?.(value)===true;
 const root="projects/brewmap-next/databases/(default)/documents/",owner="actor_a",uid="uid_a",now=()=>Date.parse("2026-12-06T00:00:00Z");
 const proof={authUid:uid,ownerActorId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,actorOwnershipVerified:true,actorStatusVerified:true,oneToOneVerified:true};
 const input={name:"테스트 원두",country:"케냐",region:"",farm:"",producer:"",varieties:"SL28",process:"워시드",altitude:"1800~2000m"};
@@ -142,4 +142,21 @@ test("catalog list exposes only catalog records and latest published profile; pu
  await assert.rejects(f.lib.createSelectedPurchase({operationId:"foreign-profile",input:{...inputV2,profileVersionId:"foreign"}}));
  await assert.rejects(f.lib.createSelectedPurchase({operationId:"no-profile",input:{...inputV2,profileVersionId:null}}));
  assert.equal(f.batches.length,1);
+});
+
+test("extended reported bean and product profile map to RC4, preserve source excerpt and reject changed retry",async()=>{
+ const f=memoryLibrary(),bean=await f.lib.createBean({operationId:"extended-bean",input:{...input,subregion:"Nyeri",cooperative:"Example co-op",mill:"Example mill",species:"Arabica"}});
+ const b=f.db.get("bean_masters/"+bean.id);assert.equal(b.fields.origin.mapValue.fields.subregion.mapValue.fields.source.mapValue.fields.value.stringValue,"Nyeri");
+ assert.equal(b.fields.species.mapValue.fields.effective.mapValue.fields.value.stringValue,"Arabica");
+ const reg={beanId:bean.id,vendorId:null,vendorName:"Example vendor",productName:"Example coffee",sku:"X",packageWeightG:200,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Citrus",details:{productNameEn:"Example coffee",cuppingScore:"85/100",acidity:"4/5",sweetness:"3/5",qualityGrade:"premium",description:"Reported description"},source:{url:"https://example.invalid/product",capturedText:"Seller reported citrus and AA"}};
+ const p=await f.lib.createProduct({operationId:"extended-product",input:reg});
+ const profile=f.db.get("vendor_product_profile_versions/"+p.profileVersionId).fields;
+ assert.equal(profile.vendor_cupping_score.mapValue.fields.source.mapValue.fields.raw_text.stringValue,"85/100");
+ assert.equal(profile.vendor_sensory_scores.mapValue.fields.acidity.mapValue.fields.effective.mapValue.fields.value.stringValue,"4/5");
+ assert.equal(f.batches.at(-1).length,5);assert.equal((await f.lib.list("purchases")).records.length,0);
+ const evidence=[...f.db].find(([k])=>k.startsWith("source_evidence/"))[1].fields;assert.equal(evidence.captured_text.stringValue,reg.source.capturedText);assert.equal(evidence.verification_status.stringValue,"user_reported_unverified");
+ const n=f.batches.length;assert.equal((await f.lib.createProduct({operationId:"extended-product",input:reg})).replayed,true);
+ await assert.rejects(f.lib.createProduct({operationId:"extended-product",input:{...reg,source:{...reg.source,capturedText:"changed"}}}),/LIBRARY_CONFLICT/);
+ await assert.rejects(f.lib.createProduct({operationId:"bad-url",input:{...reg,source:{url:"file:///private",capturedText:"x"}}}));
+ assert.equal(f.batches.length,n);
 });

@@ -10,9 +10,23 @@ const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).
 const reported=(v,unit=null)=>({source:{value:v,status:"user_entered",unit,raw_text:String(v),evidence_refs:[]},effective:{value:v,status:"user_override",unit,policy_id:null}});
 const scope=(owner,createdAt)=>({access_scope:"private",owner_actor_id:owner,created_at:createdAt,source_evidence_refs:[]});
 export const firstProfileId=productId=>"BM-PPV-"+hash([productId,1]);
+const profileDetailMap=Object.freeze({"productNameEn":"product_name_en","qualityGrade":"seller_quality_grade","sellerRoastGroup":"seller_roast_group","originGradeCriteria":"origin_grade_criteria_summary","sellerOrigin":"seller_origin_label","sellerAltitude":"seller_altitude_m","sellerVariety":"seller_variety_label","sellerProcess":"seller_process_label","growingSeason":"growing_season_label","roastPoint":"seller_roast_point","roastStrategy":"seller_roast_strategy","cuppingScore":"vendor_cupping_score","flavorTags":"flavor_tags_raw","tagline":"tagline","description":"origin_processing_description"});
+const sensoryKeys=["acidity","sweetness","bitterness","body","aroma","balance"];
+const detailKeys=[...Object.keys(profileDetailMap),...sensoryKeys];
+function checkDetails(details){
+ need(details&&typeof details==="object"&&!Array.isArray(details)&&Object.keys(details).length>0&&Object.keys(details).every(k=>detailKeys.includes(k)));
+ for(const [k,v] of Object.entries(details))need(typeof v==="string"&&v===v.trim()&&v.length>0&&v.length<=(k==="description"?2000:500));
+}
+function checkSource(source){
+ need(exact(source,["url","capturedText"])&&typeof source.url==="string"&&source.url.length<=2048&&source.url===source.url.trim()&&typeof source.capturedText==="string"&&source.capturedText===source.capturedText.trim()&&source.capturedText.length>0&&source.capturedText.length<=2000);
+ let url;try{url=new URL(source.url);}catch{throw Error("LIBRARY_INVALID");}
+ need(["http:","https:"].includes(url.protocol)&&!url.username&&!url.password);
+}
 export function productRegistrationForm(input){
  const keys=["beanId","vendorId","vendorName","productName","sku","packageWeightG","roastLevel","originGrade","cuppingNotes"];
- need(exact(input,keys)&&id(input.beanId)&&(input.vendorId===null||id(input.vendorId)));
+ need(input&&typeof input==="object"&&!Array.isArray(input)&&keys.every(k=>Object.hasOwn(input,k))&&Object.keys(input).every(k=>keys.includes(k)||k==="details"||k==="source")&&id(input.beanId)&&(input.vendorId===null||id(input.vendorId)));
+ if(Object.hasOwn(input,"details"))checkDetails(input.details);
+ if(Object.hasOwn(input,"source"))checkSource(input.source);
  for(const k of ["vendorName","productName","sku","roastLevel","originGrade","cuppingNotes"])need(typeof input[k]==="string"&&input[k]===input[k].trim()&&input[k].length<=(k==="cuppingNotes"?2000:200));
  need(input.vendorName.trim()&&input.productName.trim());
  need(input.packageWeightG===null||typeof input.packageWeightG==="number"&&Number.isFinite(input.packageWeightG)&&input.packageWeightG>0&&input.packageWeightG<=1000000);
@@ -23,8 +37,18 @@ export function productRegistrationRecords({owner,operationId,input,createdAt}){
  need(i.vendorId!=="BM-VENDOR-PRE-"+suffix);
  const vendor=i.vendorId===null?{vendor_id:vendorId,vendor_name:i.vendorName.trim(),status:"user_reported_review",...scope(owner,createdAt)}:null;
  const product={vendor_product_id:productId,vendor_id:vendorId,product_name:i.productName.trim(),bean_id:i.beanId,coffee_lot_id:null,product_status:"user_reported_review",...scope(owner,createdAt),...(i.sku.trim()?{seller_sku:i.sku.trim()}:{}),...(i.packageWeightG!==null?{package_weight_g:reported(i.packageWeightG,"g")}:{}),...(i.roastLevel.trim()?{roast_level:reported(i.roastLevel.trim())}:{})};
- const profile={vendor_product_profile_version_id:firstProfileId(productId),vendor_product_id:productId,version:1,profile_status:"pending_review",...scope(owner,createdAt),...(i.originGrade.trim()?{origin_grade_label:reported(i.originGrade.trim())}:{}),...(i.cuppingNotes.trim()?{cupping_notes:reported(i.cuppingNotes.trim())}:{})};
- return {vendor,product,profile};
+ const details=i.details??{},extra=Object.fromEntries(Object.entries(profileDetailMap).filter(([k])=>Object.hasOwn(details,k)).map(([k,v])=>[v,reported(details[k])]));
+ const sensory=Object.fromEntries(sensoryKeys.filter(k=>Object.hasOwn(details,k)).map(k=>[k,reported(details[k])]));
+ const profile={...extra,...(Object.keys(sensory).length?{vendor_sensory_scores:sensory}:{}),vendor_product_profile_version_id:firstProfileId(productId),vendor_product_id:productId,version:1,profile_status:"pending_review",...scope(owner,createdAt),...(i.originGrade.trim()?{origin_grade_label:reported(i.originGrade.trim())}:{}),...(i.cuppingNotes.trim()?{cupping_notes:reported(i.cuppingNotes.trim())}:{})};
+ let source=null,evidence=null;
+ if(i.source){
+  const sourceId="BM-SOURCE-PRE-"+suffix,evidenceId="BM-EVIDENCE-PRE-"+suffix;
+  source={source_id:sourceId,publisher:i.vendorName,title:i.productName,url:i.source.url,source_type:"user_reported_product_url",source_directness:"user_supplied_excerpt",source_grade:"S5",access_scope:"private",owner_actor_id:owner};
+  evidence={evidence_id:evidenceId,source_id:sourceId,evidence_scope:"vendor_product_profile",captured_text:i.source.capturedText,verification_status:"user_reported_unverified",source_grade:"S5",url:i.source.url,access_scope:"private",owner_actor_id:owner};
+  product.source_evidence_refs=[evidenceId];profile.source_evidence_refs=[evidenceId];
+  // The excerpt is not independently verified; link only as reported evidence.
+ }
+ return {vendor,product,profile,source,evidence};
 }
 export function selectedPurchaseForm(input){
  need(exact(input,["vendorProductId","profileVersionId","packageCount","purchase"]));

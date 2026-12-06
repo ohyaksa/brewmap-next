@@ -6,7 +6,7 @@ import { getLocalDateInputValue, validateExistingLotSelection, validatePurchase 
 import type { Slice1ScreenRepository } from "../slice1/slice1Types";
 import type { Slice1PendingOperationRecord, Slice1PendingOperationStore } from "../slice1/slice1-pending-operation-store";
 
-type Bean = { id:string; name:string; country:string; region:string; farm:string; producer:string; varieties:string; process:string; altitude:string };
+type Bean = { id:string; name:string; country:string; region:string; farm:string; producer:string; varieties:string; process:string; altitude:string; subregion?:string; cooperative?:string; mill?:string; species?:string };
 type CoffeeLot = { id:string; beanId:string; code:string; harvestYear:string; cropSeason:string; variety:string; process:string };
 type Purchase = { id:string; beanId:string; coffeeLotId?:string|null; date:string; quantity:number; unit:string; seller:string; product:string; amount:string; currency:string; roastDate:string; bestBefore:string; memo:string };
 type BeanPendingRecord = Slice1PendingOperationRecord & { request:Extract<Slice1PendingOperationRecord["request"],{kind:"bean.create"}> };
@@ -279,7 +279,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
   const candidates=beanDataReady?findReportedCandidates(bean,allBeans):[];
   const visibleBeans=filterRegisteredBeans(allBeans,beanQuery);
   const field=(label:string,key:keyof BeanInput,placeholder="")=>(
-    <label>{label}<input value={bean[key]} onChange={(event)=>setBean((current)=>({...current,[key]:event.target.value}))} placeholder={placeholder}/></label>
+    <label>{label}<input value={bean[key]??""} onChange={(event)=>setBean((current)=>({...current,[key]:event.target.value}))} placeholder={placeholder}/></label>
   );
 
   return <div className="beans-workspace">
@@ -308,6 +308,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
           <div className="form-grid two">{field("국가","country")}{field("지역","region")}</div>
           <div className="form-grid two">{field("농장","farm")}{field("생산자","producer")}</div>
           {field("품종 · 쉼표로 구분","varieties","74110, 74112")}
+          {repository?.listCatalogBeans&&catalogRepo===repository&&<details><summary>원두 상세 생산 정보 (선택)</summary><div className="form-grid two">{field("세부 산지","subregion")}{field("협동조합","cooperative")}{field("가공소","mill")}{field("커피 종","species","예: 아라비카")}</div></details>}
           <div className="form-grid two">{field("재배 고도 (m)","altitude","예: 1800–2200")}{field("가공방식","process","워시드")}</div>
           {candidates.length>0&&!pendingBeanIntent&&<div className="record-list"><strong>기존 원두 비교 후보</strong><p className="form-guidance">현재 조회한 개인 및 카탈로그 원두 기준입니다. 출처 정보가 없는 후보는 동일 원두로 확정하지 않습니다.</p>{candidates.map(c=><div key={c.bean.id} className="bean-row"><span><strong>{c.bean.name}</strong><small>Level {c.level} · {c.level===2?"동일 가능":c.level===3?"유사/미확인":"입력값 차이"}</small><small>일치 {c.matched.length} · 차이 {c.conflicts.length} · 미확인 {c.unknown.length}</small></span><button type="button" className="secondary-action" disabled={saving||pendingPurchaseIntent||c.level===4} onClick={()=>{setSelected(c.bean.id);setSelectedLotId("");setPurchaseError("");setLotSelectionError("");}}>기존 원두 선택</button></div>)}</div>}
           {pendingBeanIntent&&<p className="form-guidance" role="status">이전 저장 요청의 결과를 확인 중입니다. 원래 입력과 요청 ID를 그대로 사용합니다.</p>}{beanError&&<p className="form-error" role="alert">{beanError}</p>}

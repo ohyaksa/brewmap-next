@@ -15,12 +15,12 @@ import {createUserAccountActorBindingAdapter} from "../src/user-account-actor-bi
 import {deriveCandidateOwnerId} from "../src/identity-credential-policy-v2.mjs";
 import {createBackupPackage,verifyBackupPackage,writeBackupPackageFile,readBackupPackageFile,restoreBackupDryRun} from "../src/backup-package.js";
 const PROJECT="demo-brewmap-next",ROOT="projects/"+PROJECT+"/databases/(default)/documents/",LOGICAL="projects/brewmap-next/databases/(default)/documents/";
-const allowed=["actors","identity_crosswalks","user_accounts","bean_masters","coffee_lots","vendors","vendor_products","vendor_product_profile_versions","purchase_records","recipes","recipe_versions"];
+const allowed=["actors","identity_crosswalks","user_accounts","bean_masters","coffee_lots","vendors","vendor_products","vendor_product_profile_versions","sources","source_evidence","purchase_records","recipes","recipe_versions"];
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const need=x=>assert.ok(x);
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
 const ajv=new Ajv2020({strict:false,allErrors:true,multipleOfPrecision:8});addFormats(ajv);ajv.addSchema(schema);
-const validate=(name,value)=>ajv.getSchema(schema.$id+(name==="Recipe"?"#/properties/collections/properties/recipes/items":name==="RecipeVersion"?"#/properties/collections/properties/recipe_versions/items":"#/$defs/"+name))?.(value)===true;
+const validate=(name,value)=>ajv.getSchema(schema.$id+(name==="Source"?"#/properties/collections/properties/sources/items":name==="SourceEvidence"?"#/properties/collections/properties/source_evidence/items":name==="Recipe"?"#/properties/collections/properties/recipes/items":name==="RecipeVersion"?"#/properties/collections/properties/recipe_versions/items":"#/$defs/"+name))?.(value)===true;
 function origin(name){const url=new URL("http://"+process.env[name]);need(url.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(url.hostname)&&url.port&&url.pathname==="/"&&!url.search&&!url.hash&&!url.username&&!url.password);return url.origin;}
 const S=stringValue=>({stringValue});
 const key=Uint8Array.from({length:32},(_,i)=>i);
@@ -98,7 +98,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const v2=await first.saveRecipe({operationId:"r2",parentId:r.id,input:{...recipe,doseG:"25"},publishedAt:date});
   assert.equal(v2.form.versionNo,2);assert.equal((await first.createPurchase({operationId:"p1",input})).replayed,true);
   assert.deepEqual((await first.list("purchases")).records[0].form,p.form);
-  const registered=await first.createProduct({operationId:"product1",input:{beanId:saved.id,vendorId:null,vendorName:"Pre-registered vendor",productName:"Synthetic AA",sku:"PRE-AA",packageWeightG:200,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Citrus"}});
+  const registered=await first.createProduct({operationId:"product1",input:{beanId:saved.id,vendorId:null,vendorName:"Pre-registered vendor",productName:"Synthetic AA",sku:"PRE-AA",packageWeightG:200,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Citrus",details:{cuppingScore:"85/100",acidity:"4/5"},source:{url:"https://example.invalid/product",capturedText:"Synthetic excerpt"}}});
   assert.equal((await first.list("purchases")).records.length,1);
   const product=(await first.list("products")).records.find(x=>x.id===registered.id);assert.ok(product);assert.equal(product.profileVersionId,registered.profileVersionId);
   const selectedInput={vendorProductId:registered.id,profileVersionId:registered.profileVersionId,packageCount:2,purchase:{...input,quantity:400,unit:"g",seller:product.vendorName,product:product.label}};

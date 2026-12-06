@@ -26,7 +26,7 @@ function recipe(v:unknown):RecipeView{
 }
 function bean(r:Record<string,unknown>):BeanMasterView{
  if(!id(r.id)||typeof r.label!=="string")throw Error("원두 기록 확인 실패");
- return {id:r.id,name:r.label,country:val(r.country),region:val(r.region),farm:val(r.farm),producer:val(r.producer),varieties:Array.isArray(r.varieties)?r.varieties.map(val).filter(Boolean).join(", "):"",process:Array.isArray(r.process)?r.process.map(val).filter(Boolean).join(", "):"",altitude:val(r.altitude)};
+ return {id:r.id,name:r.label,country:val(r.country),region:val(r.region),farm:val(r.farm),producer:val(r.producer),varieties:Array.isArray(r.varieties)?r.varieties.map(val).filter(Boolean).join(", "):"",process:Array.isArray(r.process)?r.process.map(val).filter(Boolean).join(", "):"",altitude:val(r.altitude),...(val(r.subregion)?{subregion:val(r.subregion)}:{}),...(val(r.cooperative)?{cooperative:val(r.cooperative)}:{}),...(val(r.mill)?{mill:val(r.mill)}:{}),...(val(r.species)?{species:val(r.species)}:{})};
 }
 export function createProductionScreenRepository(user:User,{fetchImpl=globalThis.fetch,currentUid=()=>firebaseAuth?.currentUser?.uid??null}: {fetchImpl?:typeof fetch;currentUid?:()=>string|null}={}):Slice1ScreenRepository {
  const check=()=>{if(currentUid()!==user.uid)throw Error("로그인 계정이 변경되었습니다.");};
