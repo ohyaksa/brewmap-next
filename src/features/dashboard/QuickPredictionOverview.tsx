@@ -18,7 +18,7 @@ export function goldenCupCoordinates(ey:number,tds:number|null){
  return {xmin,xmax,ymin,ymax,x,y,point:{x:x(ey),y:y(tds)},band:{x:x(18),y:y(1.35),width:x(22)-x(18),height:y(1.15)-y(1.35)}};
 }
 
-export default function QuickPredictionOverview({prediction:p,temporal,reference,detailed=false}:{prediction:Prediction;temporal:TemporalReview|null;reference?:TasteReference;detailed?:boolean}){
+export default function QuickPredictionOverview({prediction:p,temporal,reference,detailed=false,expandResearch=false}:{prediction:Prediction;temporal:TemporalReview|null;reference?:TasteReference;detailed?:boolean;expandResearch?:boolean}){
  const id=useId();
  const chart=goldenCupCoordinates(p.eyPercent,p.tdsFinalPercent);
  // Refuse a mismatched time series instead of displaying another plan's values.
@@ -35,7 +35,7 @@ export default function QuickPredictionOverview({prediction:p,temporal,reference
   <p className="qb-golden-label"><strong>Golden Cup · {verdict}</strong><small>EY 18~22% / TDS 1.15~1.35% 참고 범위 · 맛의 우열 판정 아님</small></p>
   <PredictionTasteSummary review={review} reference={reference}/>
   <PredictionEvidencePanel prediction={p}/>
-  <details><summary>예측 그래프 및 계산 근거</summary>
+  <details open={expandResearch||undefined}><summary>예측 그래프 및 계산 근거</summary>
    {chart?<svg role="img" aria-labelledby={id} viewBox="0 0 320 184" className="qb-golden-chart">
     <title id={id}>최종 TDS와 EY 예상점 및 전통 Golden Cup 참고 범위</title>
     {[chart.xmin,18,20,22,chart.xmax].filter((v,i,a)=>a.indexOf(v)===i).map(v=><g key={v}><line x1={chart.x(v)} x2={chart.x(v)} y1="25" y2="153" stroke="currentColor" opacity=".12"/><text x={chart.x(v)} y="166" textAnchor="middle" fontSize="10" fill="currentColor">{v}</text></g>)}
