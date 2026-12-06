@@ -1,5 +1,5 @@
 import type {User} from "firebase/auth";
-import type {BeanMasterView,PurchaseRecordView,CoffeeLotView,RecipeView,RecipeVersionView,Slice1ScreenRepository} from "./slice1Types";
+import type {BeanMasterView,PurchaseRecordView,CoffeeLotView,RecipeView,RecipeVersionView,Slice1ScreenRepository,RegisteredProduct,RegisteredVendor} from "./slice1Types";
 import {firebaseAuth} from "../../firebase";
 import {validateRecipeInput} from "../recipes/recipeValidation";
 const ENDPOINT="https://brewmap-runtime.ohchanwuk.workers.dev";
@@ -40,11 +40,11 @@ export function createProductionScreenRepository(user:User,{fetchImpl=globalThis
    return r;
   }finally{clearTimeout(timer);}
  }
- async function list(kind:string){
+ async function list(kind:string,onPage?:(page:Record<string,unknown>)=>void){
   const records:Record<string,unknown>[]=[];const seen=new Set<string>(),cursors=new Set<string>();let cursor:string|null=null;
   for(let page=0;page<100;page++){
    const q=new URLSearchParams({kind});if(cursor)q.set("cursor",cursor);
-   const r=await request("/v1/library?"+q);
+   const r=await request("/v1/library?"+q);onPage?.(r);
    if(!Array.isArray(r.records)||r.records.length>20||!(r.nextCursor===null||id(r.nextCursor)))throw Error("운영 목록 형식 오류");
    for(const v of r.records){if(!plain(v)||!id(v.id)||seen.has(v.id))throw Error("운영 목록 중복 또는 형식 오류");seen.add(v.id);records.push(v);}
    if(r.nextCursor===null)return records;
@@ -59,6 +59,24 @@ export function createProductionScreenRepository(user:User,{fetchImpl=globalThis
   listAllPurchases:async()=> (await list("purchases")).filter(r=>r.form!==null).map(r=>purchase(r.form)),
   listPurchases:async(beanId)=> (await list("purchases")).filter(r=>r.beanId===beanId&&r.form!==null).map(r=>purchase(r.form)),
   createPurchase:async(input,operationId)=>{const r=await request("/v1/library/purchases",{operationId,input:{...input,coffeeLotId:input.coffeeLotId??null}});const saved=purchase(r.form);requireValue(saved.id===r.id&&saved.beanId===input.beanId);return saved;},
+  listProductLibrary:async()=>{
+   let flags:{productWriteEnabled:boolean;selectedPurchaseWriteEnabled:boolean}|null=null;
+   const [rows,vendorRows]=await Promise.all([list("products",page=>{
+    const c=page.productCapabilities;if(!plain(c)||typeof c.productWriteEnabled!=="boolean"||typeof c.selectedPurchaseWriteEnabled!=="boolean")throw Error("상품 등록 서버 기능 확인 실패");
+    const next={productWriteEnabled:c.productWriteEnabled,selectedPurchaseWriteEnabled:c.selectedPurchaseWriteEnabled};
+    if(flags&&(flags.productWriteEnabled!==next.productWriteEnabled||flags.selectedPurchaseWriteEnabled!==next.selectedPurchaseWriteEnabled))throw Error("상품 등록 서버 설정이 변경되었습니다.");
+    flags=next;
+   }),list("vendors")]);
+   if(!flags)throw Error("상품 등록 서버 기능 확인 실패");
+   const vendors:RegisteredVendor[]=vendorRows.map(r=>{if(!id(r.id)||typeof r.label!=="string")throw Error("판매처 목록 오류");return {id:r.id,name:r.label};});
+   const products:RegisteredProduct[]=rows.map(r=>{
+    if(!id(r.id)||typeof r.label!=="string"||!(r.beanId===null||id(r.beanId))||!(r.lotId===null||id(r.lotId))||!id(r.vendorId)||typeof r.vendorName!=="string"||!(r.profileVersionId===null||id(r.profileVersionId)))throw Error("상품 목록 오류");
+    return {id:r.id,name:r.label,beanId:r.beanId,lotId:r.lotId,vendorId:r.vendorId,vendorName:r.vendorName,profileVersionId:r.profileVersionId,packageWeightG:typeof r.packageWeightG==="number"&&Number.isFinite(r.packageWeightG)&&r.packageWeightG>0?r.packageWeightG:null,roastLevel:text(r.roastLevel),originGrade:text(r.originGrade),cuppingNotes:text(r.cuppingNotes)};
+   });
+   return {products,vendors,...(flags as {productWriteEnabled:boolean;selectedPurchaseWriteEnabled:boolean})};
+  },
+  createProduct:async(input,operationId)=>{const r=await request("/v1/library/products",{operationId,input});if(!id(r.id)||!id(r.profileVersionId))throw Error("상품 등록 응답 오류");return {id:r.id,profileVersionId:r.profileVersionId};},
+  createSelectedPurchase:async(input,operationId)=>{const r=await request("/v1/library/selected-purchases",{operationId,input});const saved=purchase(r.form);requireValue(saved.id===r.id&&saved.beanId===input.purchase.beanId);return saved;},
   listRecipes:async()=> (await list("recipes")).filter(r=>r.form!==null).map(r=>recipe(r.form)),
   createRecipe:async(input,operationId,publishedAt)=>{const r=await request("/v1/library/recipes",{operationId,input,publishedAt,parentId:null});const v=version(r.form);if(!id(r.id)||v.versionNo!==1)throw Error("레시피 등록 응답 오류");return {id:r.id,name:v.name,versions:[v]};},
   appendRecipeVersion:async(parentId,input,operationId,publishedAt)=>{const r=await request("/v1/library/recipes",{operationId,input,publishedAt,parentId});requireValue(r.id===parentId);return version(r.form);}

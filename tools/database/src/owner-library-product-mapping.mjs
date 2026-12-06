@@ -13,13 +13,14 @@ export const firstProfileId=productId=>"BM-PPV-"+hash([productId,1]);
 export function productRegistrationForm(input){
  const keys=["beanId","vendorId","vendorName","productName","sku","packageWeightG","roastLevel","originGrade","cuppingNotes"];
  need(exact(input,keys)&&id(input.beanId)&&(input.vendorId===null||id(input.vendorId)));
- for(const k of ["vendorName","productName","sku","roastLevel","originGrade","cuppingNotes"])need(typeof input[k]==="string"&&input[k].length<=(k==="cuppingNotes"?2000:200));
+ for(const k of ["vendorName","productName","sku","roastLevel","originGrade","cuppingNotes"])need(typeof input[k]==="string"&&input[k]===input[k].trim()&&input[k].length<=(k==="cuppingNotes"?2000:200));
  need(input.vendorName.trim()&&input.productName.trim());
  need(input.packageWeightG===null||typeof input.packageWeightG==="number"&&Number.isFinite(input.packageWeightG)&&input.packageWeightG>0&&input.packageWeightG<=1000000);
  return input;
 }
 export function productRegistrationRecords({owner,operationId,input,createdAt}){
  need(id(owner)&&id(operationId));const i=productRegistrationForm(input),suffix=hash([owner,operationId]),vendorId=i.vendorId??"BM-VENDOR-PRE-"+suffix,productId="BM-PRODUCT-PRE-"+suffix;
+ need(i.vendorId!=="BM-VENDOR-PRE-"+suffix);
  const vendor=i.vendorId===null?{vendor_id:vendorId,vendor_name:i.vendorName.trim(),status:"user_reported_review",...scope(owner,createdAt)}:null;
  const product={vendor_product_id:productId,vendor_id:vendorId,product_name:i.productName.trim(),bean_id:i.beanId,coffee_lot_id:null,product_status:"user_reported_review",...scope(owner,createdAt),...(i.sku.trim()?{seller_sku:i.sku.trim()}:{}),...(i.packageWeightG!==null?{package_weight_g:reported(i.packageWeightG,"g")}:{}),...(i.roastLevel.trim()?{roast_level:reported(i.roastLevel.trim())}:{})};
  const profile={vendor_product_profile_version_id:firstProfileId(productId),vendor_product_id:productId,version:1,profile_status:"pending_review",...scope(owner,createdAt),...(i.originGrade.trim()?{origin_grade_label:reported(i.originGrade.trim())}:{}),...(i.cuppingNotes.trim()?{cupping_notes:reported(i.cuppingNotes.trim())}:{})};

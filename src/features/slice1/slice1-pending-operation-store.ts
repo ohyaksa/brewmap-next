@@ -1,4 +1,4 @@
-import type { BeanMasterView, PurchaseRecordView } from "./slice1Types";
+import type { BeanMasterView, PurchaseRecordView, ProductRegistrationInput, SelectedPurchaseInput } from "./slice1Types";
 import type { RecipeInput } from "../recipes/recipeValidation";
 
 const STORE_VERSION = 1;
@@ -8,6 +8,8 @@ const OBJECT_STORE = "pending_operations";
 export type Slice1PendingOperationRequest =
   | { kind: "bean.create"; input: Omit<BeanMasterView, "id">; createdAt: string }
   | { kind: "purchase.create"; input: Omit<PurchaseRecordView, "id">; createdAt: string }
+  | { kind: "product.create"; input: ProductRegistrationInput; createdAt: string }
+  | { kind: "purchase.selected.create"; input: SelectedPurchaseInput; createdAt: string }
   | { kind: "recipe.create"; input: RecipeInput; publishedAt: string }
   | { kind: "recipe.version.append"; parentId: string; input: RecipeInput; publishedAt: string };
 
@@ -132,7 +134,7 @@ function assertCurrentAuthUid(authUid: string, getAuthenticatedUid: () => string
 
 function assertRequest(request: unknown): asserts request is Slice1PendingOperationRequest {
   if (!isPlainObject(request) ||
-      !["bean.create", "purchase.create", "recipe.create", "recipe.version.append"].includes(String(request.kind))) {
+      !["bean.create", "purchase.create", "product.create", "purchase.selected.create", "recipe.create", "recipe.version.append"].includes(String(request.kind))) {
     throw fail("SLICE1_PENDING_REQUEST_INVALID");
   }
   const forbidden = new Set([
@@ -148,7 +150,7 @@ function assertRequest(request: unknown): asserts request is Slice1PendingOperat
     }
   };
   visit(request);
-  const timestamp = request.kind === "bean.create" || request.kind === "purchase.create"
+  const timestamp = request.kind === "bean.create" || request.kind === "purchase.create" || request.kind === "product.create" || request.kind === "purchase.selected.create"
     ? request.createdAt
     : request.publishedAt;
   if (typeof timestamp !== "string" || !Number.isFinite(Date.parse(timestamp))) {
