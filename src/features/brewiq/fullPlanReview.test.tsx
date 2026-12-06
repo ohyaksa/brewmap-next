@@ -42,7 +42,7 @@ describe("full extraction planning review",()=>{
   render(<BrewIQPage/>);fireEvent.click(screen.getByRole("button",{name:"1:14"}));expect((screen.getByLabelText("접촉수량 (g)") as HTMLInputElement).value).toBe("210");
   fireEvent.change(screen.getByLabelText("원두량 (g)"),{target:{value:"20"}});expect((screen.getByLabelText("접촉수량 (g)") as HTMLInputElement).value).toBe("210");expect(screen.getByText("물/원두 비율 1 : 10.50")).toBeTruthy();
   fireEvent.click(screen.getByRole("button",{name:"표준 D14 직접 적용"}));expect(screen.getByText(/표준입자도: D14 \(raw D 14\)/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button",{name:"질량수지 분석"}));expect(screen.getByText("10.500 : 1")).toBeTruthy();expect(screen.getByText("검증한 추출 계획 (비저장)")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"추출 예측 계산"}));expect(screen.getByText("10.500 : 1")).toBeTruthy();expect(screen.getByText("검증한 추출 계획 (비저장)")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("수온 (°C)"),{target:{value:"94"}});expect(screen.queryByText("검증한 추출 계획 (비저장)")).toBeNull();
  });
  it("UI accepts user-entered stages only, blocks mismatched water, and clears measured inputs on edits",()=>{
@@ -53,9 +53,9 @@ describe("full extraction planning review",()=>{
   fireEvent.change(screen.getByLabelText("1단계 주입량 (g)"),{target:{value:"290"}});
   fireEvent.change(screen.getByLabelText("1단계 붓기 (초)"),{target:{value:"100"}});
   fireEvent.change(screen.getByLabelText("1단계 대기 (초)"),{target:{value:"20"}});
-  fireEvent.click(screen.getByRole("button",{name:"질량수지 분석"}));expect(screen.getByRole("alert").textContent).toContain("합계");
+  fireEvent.click(screen.getByRole("button",{name:"추출 예측 계산"}));expect(screen.getByRole("alert").textContent).toContain("합계");
   fireEvent.change(screen.getByLabelText("1단계 주입량 (g)"),{target:{value:"300"}});
-  fireEvent.click(screen.getByRole("button",{name:"질량수지 분석"}));expect(screen.getByText("검증한 추출 계획 (비저장)")).toBeTruthy();expect(screen.getByText("0~100초 붓기 300g · 100~120초 대기 · 누적 300g")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"추출 예측 계산"}));expect(screen.getByText("검증한 추출 계획 (비저장)")).toBeTruthy();expect(screen.getByText("0~100초 붓기 300g · 100~120초 대기 · 누적 300g")).toBeTruthy();
   fireEvent.click(screen.getByRole("button",{name:"1단계 삭제"}));expect(screen.queryByText("검증한 추출 계획 (비저장)")).toBeNull();
  });
 });
@@ -69,4 +69,22 @@ it("explicit stage redistribution preserves source, timing and exact water total
  expect(source[0].amountG).toBe("40");
  expect(()=>redistributeStageWater(source,"0.1")).toThrow();
  expect(()=>redistributeStageWater(source,"350.12")).toThrow();
+});
+
+it("compact base keeps two-column field groups and stage editing preserves values across modes",()=>{
+ render(<BrewIQPage/>);
+ expect(screen.queryByLabelText("접촉수량 슬라이더 (g)")).toBeNull();
+ expect(screen.getByRole("button",{name:"기본 추출",exact:true}).getAttribute("aria-pressed")).toBe("true");
+ fireEvent.change(screen.getByLabelText("원두량 (g)"),{target:{value:"25"}});
+ fireEvent.click(screen.getByRole("button",{name:"1:16"}));
+ expect((screen.getByLabelText("접촉수량 (g)") as HTMLInputElement).value).toBe("400");
+ fireEvent.click(screen.getByRole("button",{name:"개인 4단계 참고 계획 적용"}));
+ expect(screen.getByRole("table",{name:"단계별 추출 조건"})).toBeTruthy();
+ expect((screen.getByLabelText("1단계 주입량 (g)") as HTMLInputElement).value).toBe("50");
+ fireEvent.click(screen.getByRole("button",{name:"단계 편집 접기"}));
+ expect(screen.queryByLabelText("1단계 주입량 (g)")).toBeNull();
+ fireEvent.click(screen.getByRole("button",{name:"상세 연구",exact:true}));
+ fireEvent.click(screen.getByRole("button",{name:"기본 추출",exact:true}));
+ fireEvent.click(screen.getByRole("button",{name:"단계 편집 열기"}));
+ expect((screen.getByLabelText("1단계 주입량 (g)") as HTMLInputElement).value).toBe("50");
 });
