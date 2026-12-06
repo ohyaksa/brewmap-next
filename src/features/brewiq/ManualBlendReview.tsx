@@ -17,7 +17,7 @@ export default function ManualBlendReview({dose,onChange,referenceLabel}:{dose:s
  const filtered=(selected:string,excluded:string[])=>choices.filter(x=>x.key===selected||(!excluded.includes(x.key)&&(!search.trim()||x.label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))));
  return <section className="iq-card iq-beans">
   <div className="iq-heading"><h3>원두 구성</h3><button type="button" className="iq-small-action" aria-expanded={editing} onClick={()=>setEditing(x=>!x)}>{editing?"접기":enabled?"변경":"선택"}</button></div>
-  {enabled&&current.valid?<div className="iq-bean-summary">{current.components.map(x=><div key={x.beanKey}><span>{choices.find(b=>b.key===x.beanKey)?.label??x.beanKey}</span><strong>{x.ratioBp/100}%</strong><small>{rows.find(r=>r.beanKey===x.beanKey)?.plannedDoseG.toFixed(1)??"—"}g</small></div>)}</div>:<p className="iq-muted">{enabled?"원두 구성 확인 필요" :referenceLabel?referenceLabel+" · 원두 참고, 배합 미확정":"일반 원두 모델 · 카탈로그 원두 선택 가능"}</p>}
+  {enabled&&current.valid?<div className="iq-bean-summary">{current.components.map(x=><div key={x.beanKey}><span>{choices.find(b=>b.key===x.beanKey)?.label??x.beanKey}</span><strong>{x.ratioBp/100}%</strong><small>{rows.find(r=>r.beanKey===x.beanKey)?.plannedDoseG.toFixed(3)??"—"}g</small></div>)}</div>:<p className="iq-muted">{enabled?"원두 구성 확인 필요" :referenceLabel?referenceLabel+" · 원두 참고, 배합 미확정":"일반 원두 모델 · 카탈로그 원두 선택 가능"}</p>}
   {enabled&&!current.valid&&<p role="alert">원두 중복 또는 배합비를 확인해 주세요.</p>}
   {editing&&<div className="iq-bean-editor">
    <button type="button" className="iq-toggle" aria-pressed={enabled} onClick={()=>{setEnabled(!enabled);onChange(!enabled?current:null);}}>원두 구성 직접 선택 <span>{enabled?"ON":"OFF"}</span></button>
