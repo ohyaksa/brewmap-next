@@ -113,6 +113,23 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.equal((await other.list("beans")).records.length,0);
   await assert.rejects(other.createPurchase({operationId:"foreign",input}));
   await assert.rejects(other.saveRecipe({operationId:"foreign",parentId:r.id,input:recipe,publishedAt:date}));
+  // Catalog documents are synthetic, scoped to the same isolated Emulator namespace.
+  const catBean={bean_id:"cat-bean",canonical_name:"Synthetic catalog bean",verification_status:"source_confirmed",source_evidence_refs:[],created_at:date,access_scope:"catalog",owner_actor_id:null};
+  const catVendor={vendor_id:"cat-vendor",vendor_name:"Synthetic catalog vendor",status:"active",created_at:date,access_scope:"catalog",owner_actor_id:null};
+  const catProduct={vendor_product_id:"cat-product",vendor_id:catVendor.vendor_id,product_name:"Synthetic catalog product",bean_id:catBean.bean_id,coffee_lot_id:null,product_status:"active",created_at:date,access_scope:"catalog",owner_actor_id:null};
+  const catProfile={vendor_product_profile_version_id:"cat-profile",vendor_product_id:catProduct.vendor_product_id,version:1,profile_status:"published",created_at:date,source_evidence_refs:[],access_scope:"catalog",owner_actor_id:null};
+  const encode=v=>v===null?{nullValue:null}:typeof v==="string"?S(v):typeof v==="number"?{integerValue:String(v)}:Array.isArray(v)?{arrayValue:{values:v.map(encode)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};
+  await port(source).runTransaction(async tx=>{
+   const entries=[["bean_masters",catBean.bean_id,catBean,"BeanMaster"],["vendors",catVendor.vendor_id,catVendor,"Vendor"],["vendor_products",catProduct.vendor_product_id,catProduct,"VendorProduct"],["vendor_product_profile_versions",catProfile.vendor_product_profile_version_id,catProfile,"VendorProductProfileVersion"]];
+   for(const [c,id,r,def] of entries){need(validate(def,r));need(await tx.getDocument({documentPath:c+"/"+id})===null);}
+   for(const [c,id,r] of entries)tx.stageWrite({update:{name:LOGICAL+c+"/"+id,fields:encode(r).mapValue.fields},currentDocument:{exists:false}});
+  });
+  assert.equal((await other.list("catalogBeans")).records[0].id,catBean.bean_id);
+  const cp=(await first.list("catalogProducts")).records[0];assert.equal(cp.profileVersionId,catProfile.vendor_product_profile_version_id);
+  const catalogInput={vendorProductId:catProduct.vendor_product_id,profileVersionId:catProfile.vendor_product_profile_version_id,packageCount:null,purchase:{...input,beanId:catBean.bean_id,seller:catVendor.vendor_name,product:catProduct.product_name}};
+  const catalogPurchase=await first.createSelectedPurchase({operationId:"catalog-purchase",input:catalogInput});
+  assert.equal((await other.list("purchases")).records.length,0);
+  assert.equal((await first.list("catalogProducts")).records[0].id,catProduct.vendor_product_id);
   const rows=await snapshot(source),backup=createBackupPackage({recordsByCollection:rows,schemaVersion:"RC4-native-test-only",createdAt:date});
   const filePath=join(scratch,"synthetic-library.json");await writeBackupPackageFile({backupPackage:backup,filePath});
   const loaded=(await readBackupPackageFile({filePath})).backupPackage;assert.equal(verifyBackupPackage(loaded).valid,true);
@@ -133,14 +150,16 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const recovered=await library(target,a);
   assert.deepEqual((await recovered.list("recipes")).records[0].form.versions.map(v=>v.doseG),["20","25"]);
   const recoveredPurchases=(await recovered.list("purchases")).records;
-  assert.equal(recoveredPurchases.length,3);
+  assert.equal(recoveredPurchases.length,4);
   assert.deepEqual(recoveredPurchases.find(x=>x.id===p.id).form,p.form);
   assert.deepEqual(recoveredPurchases.find(x=>x.id===selectedPurchase.id).form,selectedPurchase.form);
+  assert.deepEqual(recoveredPurchases.find(x=>x.id===catalogPurchase.id).form,catalogPurchase.form);
+  assert.equal((await recovered.list("catalogProducts")).records[0].profileVersionId,catProfile.vendor_product_profile_version_id);
   assert.equal((await recovered.list("products")).records.find(x=>x.id===registered.id).profileVersionId,registered.profileVersionId);
   assert.equal((await recovered.createSelectedPurchase({operationId:"selected-p1",input:selectedInput})).replayed,true);
   assert.deepEqual(await snapshot(target),rows);
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
-  console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
+  console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
  }finally{
   for(const p of paths){const res=await fetch(api+p,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(res.ok||res.status===404);}
   for(const token of accounts)await authRequest("delete",{idToken:token}).catch(()=>{});

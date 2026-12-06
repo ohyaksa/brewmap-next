@@ -188,7 +188,15 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
  async function createSelectedPurchase({operationId,input}){
   selectedPurchaseForm(input);need(id(operationId));
   return (await client.runTransaction(async tx=>{
-   const actor=await owner(tx),i=input.purchase;
+   const actor=await owner(tx),i=input.purchase,createdAt=new Date(now()).toISOString();
+   const key=purchaseRecords({owner:actor,operationId,input:i,createdAt}).purchase.purchase_record_id;
+   const old=await get(tx,"purchase_records",key,"purchase_record_id","PurchaseRecord");
+   if(old){
+    need(old.purchaser_actor_id===actor&&old.user_reported_form?.format===selectedPurchaseFormat&&old.request_hash===hash(input)&&canonicalJson(old.user_reported_form.input)===canonicalJson(input),"LIBRARY_CONFLICT");
+    const oldVendor=await get(tx,"vendors",old.vendor_id,"vendor_id","Vendor"),oldProduct=await get(tx,"vendor_products",old.vendor_product_id,"vendor_product_id","VendorProduct");
+    need(scoped(oldVendor,actor)&&scoped(oldProduct,actor));
+    return {id:old.purchase_record_id,replayed:true,form:selectedPurchaseFormView(old,oldVendor,oldProduct)};
+   }
    const bean=await get(tx,"bean_masters",i.beanId,"bean_id","BeanMaster");need(scoped(bean,actor));
    const product=await get(tx,"vendor_products",input.vendorProductId,"vendor_product_id","VendorProduct");need(scoped(product,actor)&&product.bean_id===i.beanId);
    const vendor=await get(tx,"vendors",product.vendor_id,"vendor_id","Vendor");need(scoped(vendor,actor));
@@ -199,9 +207,8 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
    const profile=input.profileVersionId===null?null:input.profileVersionId===first?.vendor_product_profile_version_id?first:await get(tx,"vendor_product_profile_versions",input.profileVersionId,"vendor_product_profile_version_id","VendorProductProfileVersion");
    need((!first||input.profileVersionId!==null)&&(!input.profileVersionId||scoped(profile,actor)&&profile.vendor_product_id===product.vendor_product_id&&profile.profile_status!=="withdrawn"&&(product.access_scope!=="catalog"||profile.access_scope==="catalog"&&profile.profile_status==="published")));
    if(product.access_scope==="catalog")need(vendor.access_scope==="catalog"&&bean.access_scope==="catalog");
-   const r=selectedPurchaseRecord({owner:actor,operationId,input,createdAt:new Date(now()).toISOString(),vendor,product,profile});
-   const old=await get(tx,"purchase_records",r.purchase_record_id,"purchase_record_id","PurchaseRecord");
-   if(old){need(old.purchaser_actor_id===actor&&canonicalJson(old)===canonicalJson({...r,created_at:old.created_at}),"LIBRARY_CONFLICT");return {id:old.purchase_record_id,replayed:true,form:selectedPurchaseFormView(old,vendor,product)};}
+   const r=selectedPurchaseRecord({owner:actor,operationId,input,createdAt,vendor,product,profile});
+   need(r.purchase_record_id===key);
    const refs=new Map([["vendors/"+vendor.vendor_id,vendor],["vendor_products/"+product.vendor_product_id,product],["coffee_lots/"+i.coffeeLotId,lot],["vendor_product_profile_versions/"+input.profileVersionId,profile]]);
    need(validateDefinition("PurchaseRecord",r)&&validateNewRecordRc3("purchase_records",r,{ownerActorId:actor,resolve:(c,key)=>refs.get(c+"/"+key)}).length===0);
    tx.stageWrite({update:{name:ROOT+"purchase_records/"+r.purchase_record_id,fields:fields(r,encode)},currentDocument:{exists:false}});

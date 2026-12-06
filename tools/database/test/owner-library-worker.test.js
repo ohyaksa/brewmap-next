@@ -142,6 +142,11 @@ test("catalog list exposes only catalog records and latest published profile; pu
  await assert.rejects(f.lib.createSelectedPurchase({operationId:"foreign-profile",input:{...inputV2,profileVersionId:"foreign"}}));
  await assert.rejects(f.lib.createSelectedPurchase({operationId:"no-profile",input:{...inputV2,profileVersionId:null}}));
  assert.equal(f.batches.length,1);
+ // Catalog corrections and withdrawals must not erase historical purchases or break exact replay.
+ const vendorDoc=f.db.get("vendors/"+v.vendor_id),productDoc=f.db.get("vendor_products/"+p.vendor_product_id),profileDoc=f.db.get("vendor_product_profile_versions/pub2");
+ vendorDoc.fields.vendor_name.stringValue="Corrected vendor";productDoc.fields.product_name.stringValue="Corrected product";profileDoc.fields.profile_status.stringValue="withdrawn";
+ const historical=(await f.lib.list("purchases")).records[0];assert.equal(historical.form.seller,v.vendor_name);assert.equal(historical.form.product,p.product_name);
+ assert.equal((await f.lib.createSelectedPurchase({operationId:"catalog-purchase",input:inputV2})).replayed,true);assert.equal(f.batches.length,1);
 });
 
 test("extended reported bean and product profile map to RC4, preserve source excerpt and reject changed retry",async()=>{
