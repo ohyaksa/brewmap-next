@@ -75,4 +75,5 @@ jobs:
           path: |
             /tmp/brewmap-react-brewmotion-desktop.png
             /tmp/brewmap-react-brewmotion-mobile.png
+            /tmp/brewmap-react-brewiq-mobile.png
           if-no-files-found: warn

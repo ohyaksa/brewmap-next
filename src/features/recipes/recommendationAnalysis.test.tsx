@@ -72,8 +72,8 @@ describe("recommendation-to-BrewIQ handoff",()=>{
  it("BrewIQ displays source, starts without actual measurements, and invalidates after change",()=>{
   const d=buildRecommendationAnalysis(ref(),{doseG:"20",contactWaterG:"300",confirmed:true,transferMode:"confirmed_search"});render(<BrewIQPage draft={d}/>);
   expect(screen.getByText("추천 출처 및 새 분석 조건")).toBeTruthy();expect((screen.getByLabelText("추출액 중량 (g) · 실측 선택") as HTMLInputElement).value).toBe("");
-  fireEvent.click(screen.getByRole("button",{name:"질량수지 분석"}));expect(screen.getByText("15.000 : 1")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("접촉수량 (g)"),{target:{value:"320"}});expect(screen.queryByText("15.000 : 1")).toBeNull();fireEvent.click(screen.getByRole("button",{name:"질량수지 분석"}));expect(screen.getByText("16.000 : 1")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("TDS (%) · 굴절계 실측 선택"),{target:{value:"1.4"}});fireEvent.click(screen.getByRole("button",{name:"질량수지 분석"}));expect(screen.getByRole("alert").textContent).toContain("바이패스가 미확정");
+  fireEvent.click(screen.getByRole("button",{name:"추출 예측 계산"}));expect(screen.getByText("15.000 : 1")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("접촉수량 (g)"),{target:{value:"320"}});expect(screen.queryByText("15.000 : 1")).toBeNull();fireEvent.click(screen.getByRole("button",{name:"추출 예측 계산"}));expect(screen.getByText("16.000 : 1")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("TDS (%) · 굴절계 실측 선택"),{target:{value:"1.4"}});fireEvent.click(screen.getByRole("button",{name:"추출 예측 계산"}));expect(screen.getByRole("alert").textContent).toContain("바이패스가 미확정");
  });
 });

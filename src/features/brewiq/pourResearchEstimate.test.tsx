@@ -30,7 +30,7 @@ describe("uncalibrated pour research estimate",()=>{
   render(<BrewIQPage/>);
   fireEvent.change(screen.getByLabelText("예측용 드리퍼"),{target:{value:"bluebottle"}});
   fireEvent.change(screen.getByLabelText("바이패스 물량 (g)"),{target:{value:"0"}});
-  fireEvent.click(screen.getByRole("button",{name:"질량수지 분석"}));
+  fireEvent.click(screen.getByRole("button",{name:"추출 예측 계산"}));
   expect(screen.getByText(/미보정 추정값 · 19.6% 기준 가정/)).toBeTruthy();expect(screen.getByText("예상 최종 TDS")).toBeTruthy();expect(screen.getByText("실측 TDS/EY 자료가 입력되지 않았습니다.")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("접촉수량 (g)"),{target:{value:"250"}});
   expect(screen.queryByText("예상 최종 TDS")).toBeNull();

@@ -1,0 +1,70 @@
+/* BrewIQ mobile-first workspace. Scoped: other pages retain their layout. */
+.iq-workspace{display:grid;gap:8px;min-width:0;max-width:980px;margin:auto;color:#343a32}
+.iq-workspace *{box-sizing:border-box;min-width:0}
+.iq-workspace .preview-notice{padding:7px 10px;gap:2px;line-height:1.3;font-size:11px}
+.iq-workspace .preview-notice strong{font-size:12px}
+.iq-form{display:grid;gap:8px;scroll-margin-top:66px}
+.iq-card{background:#fffefa;border:1px solid #e4e1d7;border-radius:10px;padding:10px;display:grid;gap:7px;min-width:0}
+.iq-heading{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.iq-workspace h2,.iq-workspace h3,.iq-workspace h4{margin:0;font-family:inherit;line-height:1.35}
+.iq-workspace h2{font-size:17px}.iq-workspace h3{font-size:14px}.iq-workspace h4{font-size:13px}
+.iq-workspace p{margin:0;line-height:1.45;overflow-wrap:anywhere}
+.iq-muted,.iq-workspace .form-guidance{font-size:11px;color:#6c7167}
+.iq-input-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 8px}
+.iq-workspace label,.iq-workspace .entry-form label{display:grid;gap:3px;font-size:11px;font-weight:600;color:#656b60;line-height:1.25}
+.iq-workspace input:not([type=range]):not([type=checkbox]):not([type=radio]),.iq-workspace select{width:100%;min-height:40px;height:40px;padding:6px 8px;font-size:16px;line-height:1.15;background:#fff;border:1px solid #dedfd6;border-radius:7px;color:#343a32}
+.iq-workspace input[type=range]{padding:0;min-height:36px;accent-color:#53654a}
+.iq-workspace button{white-space:normal;line-height:1.25}
+.iq-small-action,.iq-toggle,.iq-delete{border:1px solid #cdd2c6;background:#f0f2ec;border-radius:7px;color:#354536;font-weight:600;font-size:12px;padding:6px 9px;cursor:pointer;min-height:36px}
+.iq-workspace .secondary-action,.iq-workspace .primary-action{min-height:40px;padding:7px 10px;font-size:12px}
+.iq-workspace .iq-small-action[aria-pressed=true],.iq-workspace .iq-toggle[aria-pressed=true],.iq-ratio-buttons [aria-pressed=true]{background:#354536;color:#fff}
+.iq-ratios{display:grid;gap:6px}
+.iq-ratio-buttons{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+.iq-ratio-buttons button.secondary-action{padding:5px 1px;font-size:12px;min-height:36px}
+.iq-help{font-size:12px;line-height:1.5;color:#626b60;display:block}
+.iq-help>summary{padding:5px 0;cursor:pointer;font-weight:600}
+.iq-help[open]>summary{margin-bottom:6px}
+.iq-help>p,.iq-help>div{margin-top:6px}
+.iq-bean-summary{display:grid;gap:5px}
+.iq-bean-summary>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:7px;font-size:13px}
+.iq-bean-summary span,.iq-bean-fields small{overflow-wrap:anywhere;white-space:normal}
+.iq-bean-summary small{color:#6c7167;font-size:11px}
+.iq-bean-editor,.iq-bean-fields{display:grid;gap:8px}
+.iq-toggle{display:flex;justify-content:space-between;align-items:center}
+.iq-blend-row{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:6px}
+.iq-blend-row>label:only-child{grid-column:1/-1}
+.iq-stage-table{display:grid;gap:3px}
+.iq-stage-row{display:grid;grid-template-columns:34px repeat(3,minmax(0,1fr));gap:4px;align-items:center;text-align:center;font-size:13px}
+.iq-stage-row:has(>span:nth-child(5)){grid-template-columns:28px repeat(3,minmax(0,1fr)) 35px}
+.iq-stage-head{font-size:11px;color:#626b60;font-weight:600}
+.iq-stage-row>span{padding:3px 0}
+.iq-stage-row input{padding:4px!important;text-align:center}
+.iq-delete{width:100%;padding:0;color:#944a36;background:#fff4ee}
+.iq-action,.iq-result-actions{display:flex;gap:6px;align-items:center}
+.iq-action>button,.iq-result-actions>button{flex:1;min-height:44px!important}
+.iq-result .panel-heading{margin:0}
+.iq-result .eyebrow{display:none}
+.iq-result .recipe-metrics{gap:5px}
+.iq-result .qb-prediction-overview{padding:0;border:0;margin:0}
+.iq-result .qb-prediction-grid{gap:5px}
+.iq-result .bm-taste-summary{padding:7px;margin:0}
+.iq-result .bm-roast-choice{max-width:260px}
+.iq-workspace .iq-result .form-actions{margin:0}
+.iq-workspace .iq-result .form-actions>button{min-height:44px}
+.iq-workspace .iq-compact-source{font-size:12px;color:#5b6456;overflow-wrap:anywhere}
+.iq-workspace .iq-mode{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.iq-mode button[aria-pressed=true]{background:#354536;color:#fff}
+@media(max-width:640px){
+ .iq-workspace{gap:6px}
+ .iq-form{gap:6px}
+ .iq-card{padding:8px;gap:6px}
+ .iq-workspace .form-grid.two{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .iq-action{position:sticky;bottom:0;z-index:2;background:#faf9f5;padding:6px 0 max(6px,env(safe-area-inset-bottom,0px))}
+ .iq-form:has(input:focus,select:focus,textarea:focus) .iq-action{position:static}
+ .iq-result .recipe-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .iq-workspace .iq-small-action,.iq-workspace .iq-delete{min-height:40px}
+ .iq-workspace .iq-ratio-buttons button{min-height:40px}
+ .iq-result .recipe-metrics strong{font-size:13px}
+}
+@media(min-width:641px){.iq-input-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.iq-core .iq-input-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:350px){.iq-ratio-buttons{grid-template-columns:repeat(3,minmax(0,1fr))}}
