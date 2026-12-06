@@ -375,3 +375,38 @@ describe("server reported bean duplicate candidate handling",()=>{
   expect(repo.createPurchase).not.toHaveBeenCalled();
  });
 });
+
+describe("approved registered purchase flow and legacy compatibility",()=>{
+ const caps=(enabled:boolean)=>({products:[],vendors:[],productWriteEnabled:enabled,selectedPurchaseWriteEnabled:enabled});
+ const newRepo=(enabled:boolean)=>makeRepository({listBeans:vi.fn(async()=>[bean]),listProductLibrary:vi.fn(async()=>caps(enabled)),createProduct:vi.fn(),createSelectedPurchase:vi.fn()});
+ it("offers only registered product flow for a new purchase when both capabilities are ready",async()=>{
+  const repo=newRepo(true);render(<BeansPage repository={repo} pendingStore={pendingStore} repositoryLoading={false} repositoryError=""/>);
+  fireEvent.click(await screen.findByRole("button",{name:/Ethiopia Guji/}));
+  await screen.findByText(/신규 구매는 위 등록 상품 선택 방식/);
+  expect(screen.queryByRole("button",{name:"구매 이력 저장"})).toBeNull();
+  expect(screen.getByRole("button",{name:"구매 없이 상품 사전등록"})).toHaveProperty("disabled",false);
+  expect(repo.createPurchase).not.toHaveBeenCalled();
+ });
+ it("keeps unavailable server fallback but requires the four purchase facts",async()=>{
+  const repo=newRepo(false);render(<BeansPage repository={repo} pendingStore={pendingStore} repositoryLoading={false} repositoryError=""/>);
+  fireEvent.click(await screen.findByRole("button",{name:/Ethiopia Guji/}));
+  await waitFor(()=>expect(screen.getByRole("button",{name:"구매 이력 저장"})).toHaveProperty("disabled",false));
+  fireEvent.click(screen.getByRole("button",{name:"구매 이력 저장"}));
+  expect(await screen.findByText("새 구매는 상품명과 판매처명이 필수입니다.")).toBeTruthy();
+  expect(repo.createPurchase).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("판매처명 · 필수"),{target:{value:"판매처"}});
+  fireEvent.change(screen.getByLabelText("상품명 · 필수"),{target:{value:"상품"}});
+  fireEvent.click(screen.getByRole("button",{name:"구매 이력 저장"}));
+  await waitFor(()=>expect(repo.createPurchase).toHaveBeenCalledTimes(1));
+ });
+ it("recovers an old submitted purchase even after new capabilities are enabled",async()=>{
+  const request:Slice1PendingOperationRequest={kind:"purchase.create",createdAt:"2026-12-06T00:00:00Z",input:{beanId:bean.id,coffeeLotId:null,date:"2026-12-05",quantity:200,unit:"g",seller:"",product:"",amount:"",currency:"KRW",roastDate:"",bestBefore:"",memo:"legacy"}};
+  const prepared=await pendingStore.prepare("legacy-op",request);await pendingStore.markSubmitted("legacy-op",prepared.record.requestFingerprint);
+  const repo=newRepo(true);render(<BeansPage repository={repo} pendingStore={pendingStore} repositoryLoading={false} repositoryError=""/>);
+  fireEvent.click(await screen.findByRole("button",{name:/요청 복원: 2026-12-05/}));
+  await waitFor(()=>expect(screen.getByRole("button",{name:"구매 이력 저장"})).toHaveProperty("disabled",false));
+  fireEvent.click(screen.getByRole("button",{name:"구매 이력 저장"}));
+  await waitFor(()=>expect(repo.createPurchase).toHaveBeenCalledWith(expect.objectContaining({seller:"",product:"",memo:"legacy"}),"legacy-op",request.createdAt));
+  await waitFor(()=>expect(pendingRows.size).toBe(0));
+ });
+});

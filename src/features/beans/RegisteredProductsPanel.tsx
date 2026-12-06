@@ -10,8 +10,9 @@ const detailLabels=[["productNameEn","영문 상품명"],["qualityGrade","판매
 const blank=()=>({vendorId:"",vendorName:"",productName:"",sku:"",packageWeightG:"",roastLevel:"",originGrade:"",cuppingNotes:""});
 const blankRoast=()=>({mode:"none",id:"",roasterName:"",roastLevel:"",batchCode:""});
 const blankPurchase=()=>({date:getLocalDateInputValue(),count:"1",total:"",lotId:"",price:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""});
-type Props={repository:Slice1ScreenRepository;pendingStore:Slice1PendingOperationStore|null;pendingReady:boolean;beanId:string;beanName:string;availableBeanIds?:readonly string[];onSelectBean?:(id:string)=>boolean;lots:readonly CoffeeLotView[];detailsReady:boolean;busy:boolean;saveLock:RefObject<boolean>;onBusy:(v:boolean)=>void;pending:readonly Pending[];onPending:(rows:Pending[])=>void;oldPending:boolean;onPurchaseSaved:()=>void};
-export default function RegisteredProductsPanel({repository,pendingStore,pendingReady,beanId,beanName,availableBeanIds,onSelectBean,lots,detailsReady,busy,saveLock,onBusy,pending,onPending,oldPending,onPurchaseSaved}:Props){
+export type RegisteredPurchaseMode="checking"|"ready"|"unavailable";
+type Props={repository:Slice1ScreenRepository;pendingStore:Slice1PendingOperationStore|null;pendingReady:boolean;beanId:string;beanName:string;availableBeanIds?:readonly string[];onSelectBean?:(id:string)=>boolean;onFlowMode?:(mode:RegisteredPurchaseMode)=>void;lots:readonly CoffeeLotView[];detailsReady:boolean;busy:boolean;saveLock:RefObject<boolean>;onBusy:(v:boolean)=>void;pending:readonly Pending[];onPending:(rows:Pending[])=>void;oldPending:boolean;onPurchaseSaved:()=>void};
+export default function RegisteredProductsPanel({repository,pendingStore,pendingReady,beanId,beanName,availableBeanIds,onSelectBean,onFlowMode,lots,detailsReady,busy,saveLock,onBusy,pending,onPending,oldPending,onPurchaseSaved}:Props){
  const [loadedLibrary,setLoadedLibrary]=useState<{repository:Slice1ScreenRepository;data:ProductLibraryView}|null>(null);
  const library=loadedLibrary?.repository===repository?loadedLibrary.data:null;
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState(""),[refresh,setRefresh]=useState(0);
@@ -33,6 +34,8 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
  },[repository,refresh]);
  useEffect(()=>{const queued=queuedProduct.current;queuedProduct.current=null;setSelected(queued?.repository===repository&&queued.product.beanId===beanId?queued.product:null);setEditingProfile(false);setUpdatedNotes("");setUpdatedDetails({});setPurchase(blankPurchase());setRoastForm(blankRoast());setForm(blank());setQuery("");setShowForm(false);setShowLot(false);setLotForm({code:"",harvestYear:"",harvestPeriod:"",producerLotRef:"",processingLotRef:"",process:""});setDirectTotal(false);setConfirmLot(false);setProfileDetails({});setSourceUrl("");setSourceExcerpt("");},[beanId]);
  useEffect(()=>{epoch.current++;return ()=>{epoch.current++;};},[repository,pendingStore]);
+ const flowMode:RegisteredPurchaseMode=library?library.productWriteEnabled&&library.selectedPurchaseWriteEnabled&&!!repository.createProduct&&!!repository.createSelectedPurchase?"ready":"unavailable":loading?"checking":"unavailable";
+ useEffect(()=>{onFlowMode?.(flowMode);},[flowMode,onFlowMode]);
  const q=query.normalize("NFKC").trim().toLowerCase();
  const matches=library?.products.filter(p=>p.beanId!==null&&(p.beanId===beanId||!!q&&!!onSelectBean&&availableBeanIds?.includes(p.beanId))&&[p.name,p.vendorName,p.originGrade,p.roastLevel,p.sku??""].join(" ").normalize("NFKC").toLowerCase().includes(q)).slice(0,50)??[];
  const current=selected?library?.products.find(p=>p.id===selected.id&&p.beanId===beanId)??null:null;
