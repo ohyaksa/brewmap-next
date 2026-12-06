@@ -58,8 +58,8 @@ function memoryLibrary(){
  const client={async runTransaction(work){
   const writes=[];
   const tx={getDocument:async({documentPath})=>{assert.equal(writes.length,0);return structuredClone(db.get(documentPath)??null);},runQuery:async({collectionId,structuredQuery})=>{
-   assert.equal(writes.length,0);const filter=structuredQuery.where.fieldFilter,field=filter.field.fieldPath;
-   return [...db].filter(([k,v])=>k.startsWith(collectionId+"/")&&v.fields[field]?.stringValue===filter.value.stringValue).map(([,v])=>structuredClone(v));
+   assert.equal(writes.length,0);const filters=structuredQuery.where.compositeFilter?.filters.map(f=>f.fieldFilter)??[structuredQuery.where.fieldFilter];
+   return [...db].filter(([k,v])=>k.startsWith(collectionId+"/")&&filters.every(f=>v.fields[f.field.fieldPath]?.stringValue===f.value.stringValue)).map(([,v])=>structuredClone(v));
   },stageWrite:w=>writes.push(w)};
   const result=await work(tx);
   for(const w of writes){const key=w.update.name.slice(root.length),old=db.get(key);if(w.currentDocument.exists===false)assert.equal(old,undefined);else assert.equal(w.currentDocument.updateTime,old?.updateTime);}
@@ -122,4 +122,24 @@ test("second product can explicitly reuse a verified existing private vendor wit
  const first=await f.lib.createProduct({operationId:"a",input:reg});const vendor=(await f.lib.list("vendors")).records[0];
  const second=await f.lib.createProduct({operationId:"b",input:{...reg,vendorId:vendor.id,productName:"G2",originGrade:"G2"}});
  assert.notEqual(first.id,second.id);assert.equal(f.batches.at(-1).length,2);assert.equal((await f.lib.list("vendors")).records.length,1);
+});
+
+test("catalog list exposes only catalog records and latest published profile; purchase never changes catalog",async()=>{
+ const f=memoryLibrary(),createdAt=new Date(now()).toISOString();
+ const b={...mapPrivateBean({owner,operationId:"catalog-bean",input,createdAt}),bean_id:"catalog-bean",access_scope:"catalog",owner_actor_id:null};
+ const v={vendor_id:"catalog-vendor",vendor_name:"Catalog vendor",status:"active",created_at:createdAt,access_scope:"catalog",owner_actor_id:null};
+ const p={vendor_product_id:"catalog-product",vendor_id:v.vendor_id,product_name:"Catalog product",bean_id:b.bean_id,coffee_lot_id:null,product_status:"active",created_at:createdAt,access_scope:"catalog",owner_actor_id:null};
+ const profile=(id,version,status,scope="catalog",actor=null)=>({vendor_product_profile_version_id:id,vendor_product_id:p.vendor_product_id,version,profile_status:status,created_at:createdAt,source_evidence_refs:[],access_scope:scope,owner_actor_id:actor});
+ for(const [col,id,row] of [["bean_masters",b.bean_id,b],["vendors",v.vendor_id,v],["vendor_products",p.vendor_product_id,p],["vendor_product_profile_versions","pub1",profile("pub1",1,"published")],["vendor_product_profile_versions","pub2",profile("pub2",2,"published")],["vendor_product_profile_versions","draft3",profile("draft3",3,"pending_review")],["vendor_product_profile_versions","foreign",profile("foreign",4,"published","private","actor_b")]])f.db.set(col+"/"+id,{name:root+col+"/"+id,fields:encode(row).mapValue.fields});
+ assert.equal((await f.lib.list("beans")).records.length,0);assert.equal((await f.lib.list("catalogBeans")).records[0].id,b.bean_id);
+ const result=(await f.lib.list("catalogProducts")).records[0];assert.equal(result.profileVersionId,"pub2");assert.equal(result.accessScope,"catalog");
+ const prior=structuredClone([...f.db.entries()]);
+ const purchase={beanId:b.bean_id,coffeeLotId:null,date:"2026-12-06",quantity:200,unit:"g",seller:v.vendor_name,product:p.product_name,amount:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""};
+ const inputV2={vendorProductId:p.vendor_product_id,profileVersionId:"pub2",packageCount:null,purchase};
+ await f.lib.createSelectedPurchase({operationId:"catalog-purchase",input:inputV2});
+ assert.equal(f.batches.at(-1).length,1);
+ for(const [key,row] of prior)assert.deepEqual(f.db.get(key),row);
+ await assert.rejects(f.lib.createSelectedPurchase({operationId:"foreign-profile",input:{...inputV2,profileVersionId:"foreign"}}));
+ await assert.rejects(f.lib.createSelectedPurchase({operationId:"no-profile",input:{...inputV2,profileVersionId:null}}));
+ assert.equal(f.batches.length,1);
 });

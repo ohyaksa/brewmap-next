@@ -59,21 +59,22 @@ export function createProductionScreenRepository(user:User,{fetchImpl=globalThis
   listAllPurchases:async()=> (await list("purchases")).filter(r=>r.form!==null).map(r=>purchase(r.form)),
   listPurchases:async(beanId)=> (await list("purchases")).filter(r=>r.beanId===beanId&&r.form!==null).map(r=>purchase(r.form)),
   createPurchase:async(input,operationId)=>{const r=await request("/v1/library/purchases",{operationId,input:{...input,coffeeLotId:input.coffeeLotId??null}});const saved=purchase(r.form);requireValue(saved.id===r.id&&saved.beanId===input.beanId);return saved;},
+  listCatalogBeans:async()=> (await list("catalogBeans")).map(bean),
   listProductLibrary:async()=>{
    let flags:{productWriteEnabled:boolean;selectedPurchaseWriteEnabled:boolean}|null=null;
-   const [rows,vendorRows]=await Promise.all([list("products",page=>{
+   const [rows,vendorRows,catalogResult]=await Promise.all([list("products",page=>{
     const c=page.productCapabilities;if(!plain(c)||typeof c.productWriteEnabled!=="boolean"||typeof c.selectedPurchaseWriteEnabled!=="boolean")throw Error("상품 등록 서버 기능 확인 실패");
     const next={productWriteEnabled:c.productWriteEnabled,selectedPurchaseWriteEnabled:c.selectedPurchaseWriteEnabled};
     if(flags&&(flags.productWriteEnabled!==next.productWriteEnabled||flags.selectedPurchaseWriteEnabled!==next.selectedPurchaseWriteEnabled))throw Error("상품 등록 서버 설정이 변경되었습니다.");
     flags=next;
-   }),list("vendors")]);
+   }),list("vendors"),list("catalogProducts").then(rows=>({rows,error:false})).catch(()=>({rows:[] as Record<string,unknown>[],error:true}))]);
    if(!flags)throw Error("상품 등록 서버 기능 확인 실패");
    const vendors:RegisteredVendor[]=vendorRows.map(r=>{if(!id(r.id)||typeof r.label!=="string")throw Error("판매처 목록 오류");return {id:r.id,name:r.label};});
-   const products:RegisteredProduct[]=rows.map(r=>{
+   const products:RegisteredProduct[]=[...rows,...catalogResult.rows].map(r=>{
     if(!id(r.id)||typeof r.label!=="string"||!(r.beanId===null||id(r.beanId))||!(r.lotId===null||id(r.lotId))||!id(r.vendorId)||typeof r.vendorName!=="string"||!(r.profileVersionId===null||id(r.profileVersionId)))throw Error("상품 목록 오류");
-    return {id:r.id,name:r.label,beanId:r.beanId,lotId:r.lotId,vendorId:r.vendorId,vendorName:r.vendorName,profileVersionId:r.profileVersionId,packageWeightG:typeof r.packageWeightG==="number"&&Number.isFinite(r.packageWeightG)&&r.packageWeightG>0?r.packageWeightG:null,roastLevel:text(r.roastLevel),originGrade:text(r.originGrade),cuppingNotes:text(r.cuppingNotes)};
+    return {id:r.id,name:r.label,beanId:r.beanId,lotId:r.lotId,vendorId:r.vendorId,vendorName:r.vendorName,profileVersionId:r.profileVersionId,packageWeightG:typeof r.packageWeightG==="number"&&Number.isFinite(r.packageWeightG)&&r.packageWeightG>0?r.packageWeightG:null,roastLevel:text(r.roastLevel),originGrade:text(r.originGrade),cuppingNotes:text(r.cuppingNotes),accessScope:r.accessScope==="catalog"?"catalog":"private"};
    });
-   return {products,vendors,...(flags as {productWriteEnabled:boolean;selectedPurchaseWriteEnabled:boolean})};
+   return {products,vendors,catalogError:catalogResult.error,...(flags as {productWriteEnabled:boolean;selectedPurchaseWriteEnabled:boolean})};
   },
   createProduct:async(input,operationId)=>{const r=await request("/v1/library/products",{operationId,input});if(!id(r.id)||!id(r.profileVersionId))throw Error("상품 등록 응답 오류");return {id:r.id,profileVersionId:r.profileVersionId};},
   createSelectedPurchase:async(input,operationId)=>{const r=await request("/v1/library/selected-purchases",{operationId,input});const saved=purchase(r.form);requireValue(saved.id===r.id&&saved.beanId===input.purchase.beanId);return saved;},

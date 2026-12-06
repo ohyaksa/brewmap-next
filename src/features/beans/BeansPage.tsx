@@ -19,6 +19,9 @@ type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1Pendin
 export default function BeansPage({repository,pendingStore,repositoryLoading,repositoryError}:Props) {
   const [beans,setBeans]=useState<Bean[]>([]);
   const [beanQuery,setBeanQuery]=useState("");
+  const [catalogBeans,setCatalogBeans]=useState<Bean[]>([]);
+  const [catalogRepo,setCatalogRepo]=useState<Slice1ScreenRepository|null>(null);
+  const [catalogError,setCatalogError]=useState(false);
   const [lots,setLots]=useState<CoffeeLot[]>([]);
   const [purchases,setPurchases]=useState<Purchase[]>([]);
   const [selected,setSelected]=useState("");
@@ -49,7 +52,9 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
 
   const beanDataReady=Boolean(repository&&loadedRepository===repository&&!dataLoading);
   const purchaseDataReady=Boolean(repository&&selected&&loadedDetail&&loadedDetail.repository===repository&&loadedDetail.beanId===selected&&!detailDataLoading);
-  const active=beans.find((item)=>item.id===selected);
+  const visibleCatalog=catalogRepo===repository?catalogBeans:[];
+  const allBeans=[...beans,...visibleCatalog.filter(b=>!beans.some(x=>x.id===b.id))];
+  const active=allBeans.find((item)=>item.id===selected);
   const records=purchases.filter((item)=>item.beanId===selected);
   const beanLots=lots.filter((lot)=>lot.beanId===selected);
   const selectedLot=beanLots.find((lot)=>lot.id===selectedLotId);
@@ -69,6 +74,12 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
       setLoadError(error instanceof Error?error.message:"원두 목록을 불러오지 못했습니다.");
       setDataLoading(false);
     });
+    return ()=>{current=false;};
+  },[repository]);
+
+  useEffect(()=>{
+    let current=true;setCatalogRepo(null);setCatalogBeans([]);setCatalogError(false);
+    if(repository?.listCatalogBeans)repository.listCatalogBeans().then(rows=>{if(current){setCatalogBeans(rows);setCatalogRepo(repository);}}).catch(()=>{if(current)setCatalogError(true);});
     return ()=>{current=false;};
   },[repository]);
 
@@ -265,8 +276,8 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
     }finally{saveLock.current=false;setSaving(false);}
   }
 
-  const candidates=beanDataReady?findReportedCandidates(bean,beans):[];
-  const visibleBeans=filterRegisteredBeans(beans,beanQuery);
+  const candidates=beanDataReady?findReportedCandidates(bean,allBeans):[];
+  const visibleBeans=filterRegisteredBeans(allBeans,beanQuery);
   const field=(label:string,key:keyof BeanInput,placeholder="")=>(
     <label>{label}<input value={bean[key]} onChange={(event)=>setBean((current)=>({...current,[key]:event.target.value}))} placeholder={placeholder}/></label>
   );
@@ -298,18 +309,19 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
           <div className="form-grid two">{field("농장","farm")}{field("생산자","producer")}</div>
           {field("품종 · 쉼표로 구분","varieties","74110, 74112")}
           <div className="form-grid two">{field("재배 고도 (m)","altitude","예: 1800–2200")}{field("가공방식","process","워시드")}</div>
-          {candidates.length>0&&!pendingBeanIntent&&<div className="record-list"><strong>기존 원두 비교 후보</strong><p className="form-guidance">현재 조회한 내 원두 기준입니다. 출처 정보가 없는 후보는 동일 원두로 확정하지 않습니다.</p>{candidates.map(c=><div key={c.bean.id} className="bean-row"><span><strong>{c.bean.name}</strong><small>Level {c.level} · {c.level===2?"동일 가능":c.level===3?"유사/미확인":"입력값 차이"}</small><small>일치 {c.matched.length} · 차이 {c.conflicts.length} · 미확인 {c.unknown.length}</small></span><button type="button" className="secondary-action" disabled={saving||pendingPurchaseIntent||c.level===4} onClick={()=>{setSelected(c.bean.id);setSelectedLotId("");setPurchaseError("");setLotSelectionError("");}}>기존 원두 선택</button></div>)}</div>}
+          {candidates.length>0&&!pendingBeanIntent&&<div className="record-list"><strong>기존 원두 비교 후보</strong><p className="form-guidance">현재 조회한 개인 및 카탈로그 원두 기준입니다. 출처 정보가 없는 후보는 동일 원두로 확정하지 않습니다.</p>{candidates.map(c=><div key={c.bean.id} className="bean-row"><span><strong>{c.bean.name}</strong><small>Level {c.level} · {c.level===2?"동일 가능":c.level===3?"유사/미확인":"입력값 차이"}</small><small>일치 {c.matched.length} · 차이 {c.conflicts.length} · 미확인 {c.unknown.length}</small></span><button type="button" className="secondary-action" disabled={saving||pendingPurchaseIntent||c.level===4} onClick={()=>{setSelected(c.bean.id);setSelectedLotId("");setPurchaseError("");setLotSelectionError("");}}>기존 원두 선택</button></div>)}</div>}
           {pendingBeanIntent&&<p className="form-guidance" role="status">이전 저장 요청의 결과를 확인 중입니다. 원래 입력과 요청 ID를 그대로 사용합니다.</p>}{beanError&&<p className="form-error" role="alert">{beanError}</p>}
           {pendingBeanIntent&&beanIntent.current&&beanIntent.current.fingerprint!==JSON.stringify(bean)&&<button type="button" className="secondary-action" onClick={()=>{setBean({...beanIntent.current!.input});setBeanError("원래 저장 요청 입력을 복원했습니다. 같은 요청 ID로 다시 확인할 수 있습니다.");}}>이전 원두 요청 입력 복원</button>}
           <button className="primary-action" disabled={!repository||!pendingStore||!pendingStoreReady||pendingBeanRecords.length>0&&!pendingBeanIntent||productPending.length>0&&!pendingBeanIntent||saving||repositoryLoading||!beanDataReady}>{saving?"저장 중…":"원두 마스터 저장"}</button>
         </form>
         <div className="record-list">
-          <div className="list-heading">등록한 원두 <span>{beans.length}</span></div>
+          <div className="list-heading">등록한 원두 <span>{allBeans.length}</span></div>
+          {catalogError&&<p className="form-guidance">공용 카탈로그 목록을 조회하지 못했습니다. 개인 원두 등록·구매 기능은 계속 이용할 수 있습니다.</p>}
           <label>등록 원두 검색<input value={beanQuery} onChange={e=>setBeanQuery(e.target.value)} placeholder="원두명·국가·가공방식"/></label>
-          {beans.length>0&&visibleBeans.length===0&&<p className="empty-state">일치하는 원두가 없습니다.</p>}
-          {beans.length===0?<p className="empty-state">등록된 원두가 없습니다. 인증 및 소유자 확인 후 첫 원두를 등록해 보세요.</p>:
+          {allBeans.length>0&&visibleBeans.length===0&&<p className="empty-state">일치하는 원두가 없습니다.</p>}
+          {allBeans.length===0?<p className="empty-state">등록된 원두가 없습니다. 인증 및 소유자 확인 후 첫 원두를 등록해 보세요.</p>:
             visibleBeans.map((item)=><button type="button" key={item.id} disabled={pendingPurchaseIntent} className={"bean-row "+(selected===item.id?"selected":"")} onClick={()=>{setSelected(item.id);setSelectedLotId("");setPurchaseError("");setLotSelectionError("");}}>
-              <span><strong>{item.name}</strong><small>{[item.country,item.region,item.process].filter(Boolean).join(" · ")||"추가 정보 없음"}</small></span><span className="row-chevron">›</span>
+              <span><strong>{item.name}</strong><small>{[item.country,item.region,item.process].filter(Boolean).join(" · ")||"추가 정보 없음"}{visibleCatalog.some(b=>b.id===item.id)?" · 공용 카탈로그":""}</small></span><span className="row-chevron">›</span>
             </button>)}
         </div>
       </section>
