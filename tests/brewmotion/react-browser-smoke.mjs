@@ -167,7 +167,7 @@ try {
   await desktop.getByLabel("수온 (°C)",{exact:true}).fill("93");
   await desktop.getByRole("button",{name:"표준 D14 직접 적용"}).click();
   await desktop.getByRole("button",{name:"개인 4단계 참고 계획 적용"}).click();
-  await desktop.getByRole("button",{name:"질량수지 분석"}).click();
+  await desktop.getByRole("button",{name:"추출 예측 계산"}).click();
   await desktop.getByRole("button",{name:"3D 계획 미리보기"}).click();
   const motion=desktop.getByRole("region",{name:"3D 계획 미리보기"});
   await motion.waitFor({state:"visible"});
@@ -288,6 +288,28 @@ try {
   await dose.blur();
   assert.equal(await mobile.locator(".qb-start").evaluate(e=>getComputedStyle(e).position),"fixed");
   console.log("RELEASE_UI drawer_dismiss=PASS search_and_more=PASS dock_input_focus=PASS");
+  // Real mobile viewport: BrewIQ basic input, optional research, compact stage table.
+  await mobile.getByRole("button",{name:"상세 수정·예측",exact:true}).click();
+  const iq=mobile.locator(".iq-workspace");
+  await iq.waitFor({state:"visible"});
+  const grid=iq.locator(".iq-core .iq-input-grid");
+  assert.equal((await grid.evaluate(e=>getComputedStyle(e).gridTemplateColumns)).split(" ").length,2);
+  assert.ok(!(await iq.getByLabel("접촉수량 슬라이더 (g)").count()));
+  const fit=await iq.evaluate(e=>({width:e.clientWidth,scroll:e.scrollWidth,formHeight:e.querySelector(".iq-form").getBoundingClientRect().height}));
+  assert.ok(fit.scroll<=fit.width+2,"BrewIQ must not overflow horizontally: "+JSON.stringify(fit));
+  assert.ok(fit.formHeight<1500,"Compact basic form exceeded height budget: "+JSON.stringify(fit));
+  await iq.getByRole("button",{name:"단계 편집 열기"}).click();
+  const stage=iq.getByRole("table",{name:"단계별 추출 조건"});
+  assert.ok(await stage.isVisible());
+  const water=await iq.getByLabel("접촉수량 (g)",{exact:true}).inputValue();
+  await iq.getByRole("button",{name:"상세 연구",exact:true}).click();
+  await iq.getByRole("button",{name:"기본 추출",exact:true}).click();
+  assert.equal(await iq.getByLabel("접촉수량 (g)",{exact:true}).inputValue(),water);
+  await iq.getByRole("button",{name:"추출 예측 계산",exact:true}).click();
+  await iq.getByRole("heading",{name:"분석 결과",exact:true}).waitFor({state:"visible"});
+  await mobile.screenshot({path:"/tmp/brewmap-react-brewiq-mobile.png",fullPage:true});
+  console.log("BREWIQ_COMPACT mobile_two_columns=PASS stage_table=PASS mode_retention=PASS no_overflow=PASS basic_form_height="+fit.formHeight);
+
 
   await mobile.getByRole("button", { name: "메뉴 열기" }).click();
   await mobile.getByRole("button", { name: "BrewMotion" }).click();
