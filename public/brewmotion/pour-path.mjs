@@ -103,7 +103,12 @@ export function buildGooseneckKettle(spoutTip,{isPouring=false,flowNorm=0}={}) {
   const bodyBottom=[bx,by-0.18,bz],bodyTop=[bx-Math.sin(tilt)*0.34,by+0.18,bz],lidTop=[bodyTop[0],bodyTop[1]+0.022,bodyTop[2]];
   const tube=(a,b,r0,r1,col,n=10)=>tris.push(makeGuideTube(a,b,r0,r1,col,n));
   tube(bodyBottom,bodyTop,0.23,0.18,color("#293847"),22);
-  tube([bodyBottom[0],bodyBottom[1]-0.015,bodyBottom[2]],bodyBottom,0.235,0.23,color("#889eb2"),22);
+  const base=[bodyBottom[0],bodyBottom[1]-0.015,bodyBottom[2]],baseColor=color("#889eb2"),segments=22;
+  tube(base,bodyBottom,0.235,0.23,baseColor,segments);
+  // Close the underside using precisely the same ring basis as the vertical tube.
+  // Winding faces downward, including when the kettle is in pouring pose.
+  const basePoint=i=>[base[0]-0.235*Math.sin(i/segments*TAU),base[1],base[2]-0.235*Math.cos(i/segments*TAU)];
+  tris.push(trianglesToMeshData(Array.from({length:segments},(_,i)=>[base,basePoint(i+1),basePoint(i),baseColor])));
   tube(bodyTop,lidTop,0.175,0.15,color("#3b4f63"),22);
   tube(lidTop,[lidTop[0],lidTop[1]+0.042,lidTop[2]],0.028,0.036,color("#7c5032"),12);
   const p0=[bx-0.16,by-0.10,bz-0.03],p1=[bx-0.36,by-0.14,bz-0.08],p2=[spoutTip[0]+0.18,spoutTip[1]+0.13,spoutTip[2]+0.04],p3=spoutTip;

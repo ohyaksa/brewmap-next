@@ -110,10 +110,30 @@ try {
   assert.ok(await guide.getByRole("progressbar",{name:"계획 물량 진행"}).isVisible());
   assert.ok(await guide.getByRole("button",{name:"소리 꺼짐",exact:true}).isVisible());
   assert.ok(await guide.getByRole("button",{name:"음성 꺼짐",exact:true}).isVisible());
+  await guide.getByRole("button",{name:"추출 시작",exact:true}).waitFor({state:"visible"});
+  const scene=desktop.locator(".brewmotion-page");
+  assert.equal(await scene.locator("[data-preview-water]").innerText(),"0.0 g");
+  await desktop.waitForTimeout(1100);
+  assert.equal(await guide.locator(".bm-guide-time strong").innerText(),"0:00");
+  await guide.getByRole("button",{name:"추출 시작",exact:true}).click();
+  const countdown=desktop.getByRole("status",{name:"추출 시작 카운트다운"});
+  await countdown.waitFor({state:"visible"});
+  assert.equal(await countdown.locator("strong").innerText(),"10");
+  await desktop.waitForTimeout(1100);
+  assert.equal(await guide.locator(".bm-guide-time strong").innerText(),"0:00");
+  await countdown.getByRole("button",{name:"취소",exact:true}).click();
+  assert.equal(await countdown.count(),0);
+  await guide.getByRole("button",{name:"추출 시작",exact:true}).click();
+  await guide.getByRole("button",{name:"안내 일시정지",exact:true}).waitFor({state:"visible",timeout:15000});
+  await desktop.waitForFunction(()=>Number(document.querySelector("[data-preview-water]")?.textContent?.split(" ")[0])>0);
   await guide.getByRole("button",{name:"안내 일시정지",exact:true}).click();
+  console.log("PREPARATION_COUNTDOWN idle_on_entry=PASS ten_seconds=PASS cancel=PASS start_after_countdown=PASS");
   assert.ok(await guide.getByText(/1단계/).first().isVisible());
   await guide.getByRole("button",{name:"홈으로",exact:true}).click();
   await desktop.getByRole("heading",{name:"오늘 어떤 커피를 내릴까요?"}).waitFor({state:"visible"});
+  // The heading may render before the account-scoped preference hydration effect.
+  // Wait for the saved selection, then assert it; never change the dose here.
+  await desktop.waitForFunction(()=>Array.from(document.querySelectorAll(".qb-dose button")).some(b=>b.textContent?.trim()==="25g"&&b.getAttribute("aria-pressed")==="true")&&!!document.querySelector(".qb-selected"));
   assert.equal(await desktop.getByRole("button",{name:"25g",exact:true}).getAttribute("aria-pressed"),"true");
   assert.ok(await desktop.locator(".qb-selected").isVisible());
   console.log("QUICK_BREW_HOME selection=PASS dose=PASS immediate_guide=PASS return_preferences=PASS");
