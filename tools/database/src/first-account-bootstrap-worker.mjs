@@ -27,6 +27,26 @@ function parseKey(value){
  if(typeof value!=="string"||! /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value)||value.length!==43)throw Error("KEY");
  return Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")+"="),c=>c.charCodeAt(0));
 }
+// An incoming HTTP POST may represent zero bytes with a non-null stream.
+ // Never buffer or accept client payloads; reject even a single byte, and bound empty chunks.
+async function hasNoPayload(request){
+ if(request.body===null)return true;
+ const length=request.headers.get("content-length");
+ if(length!==null&&length!=="0")return false;
+ let reader;
+ try{
+  reader=request.body.getReader();
+  for(let i=0;i<4;i++){
+   const {done,value}=await reader.read();
+   if(done)return true;
+   if(value?.byteLength!==0)return false;
+  }
+  return false;
+ }catch{return false;}
+ finally{
+  if(reader){void reader.cancel().catch(()=>{});reader.releaseLock();}
+ }
+}
 export function createFirstAccountBootstrap({fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,createTransaction=createGoogleAdoptionTransaction,now=()=>Date.now()}={}){
  return async(request,env={})=>{
   const url=new URL(request.url);
@@ -43,7 +63,7 @@ export function createFirstAccountBootstrap({fetchImpl=globalThis.fetch,createAu
   let intent,keyBytes;
   try{intent=parseIntent(env);keyBytes=parseKey(env.BM_BOOTSTRAP_HMAC_KEY);}catch{return json(503,{status:"BOOTSTRAP_NOT_CONFIGURED"},cors);}
   // The browser cannot specify a UID, canonical ID, request ID or Actor.
-  if(request.body!==null)return json(400,{status:"BODY_NOT_ALLOWED"},cors);
+  if(!await hasNoPayload(request))return json(400,{status:"BODY_NOT_ALLOWED"},cors);
   const token=/^Bearer ([A-Za-z0-9._-]{1,16384})$/.exec(request.headers.get("authorization")??"")?.[1];
   if(!token)return json(401,{status:"DENIED"},cors);
   let auth,verified;

@@ -99,3 +99,16 @@ test("preflight rejects unauthorized origin, missing token, wrong principal and 
  }
  assert.equal(f.writes,0);
 });
+
+test("HTTP empty POST stream is accepted but any client bytes are rejected before authentication",async()=>{
+ const f=fixture();
+ const url="https://example.invalid/v1/bootstrap/existing-google";
+ const empty=new Request(url,{method:"POST",headers:{origin,authorization:"Bearer test.token","content-length":"0"},body:""});
+ assert.notEqual(empty.body,null);
+ assert.equal((await f.handler(empty,config)).status,200);assert.equal(f.writes,1);
+ for(const value of ["{}"," ","x"]){
+  const nonempty=new Request(url,{method:"POST",headers:{origin,authorization:"Bearer test.token","content-length":"0"},body:value});
+  assert.equal((await f.handler(nonempty,config)).status,400);
+ }
+ assert.equal(f.writes,1);assert.equal(f.authCalls,1);
+});
