@@ -1,9 +1,10 @@
 import RegisteredProductsPanel,{isProductFlowPending} from "./RegisteredProductsPanel";
+import {estimateBeanStock,stockLabel,type StockFilter} from "./beanStock";
 import {findReportedCandidates,filterRegisteredBeans} from "./beanIdentity";
 import {productionScreenEnabled} from "../slice1/productionScreenRepository";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { getLocalDateInputValue, validateExistingLotSelection, validatePurchase } from "./beanValidation";
-import type { Slice1ScreenRepository } from "../slice1/slice1Types";
+import type { Slice1ScreenRepository, InventoryInputs } from "../slice1/slice1Types";
 import type { Slice1PendingOperationRecord, Slice1PendingOperationStore } from "../slice1/slice1-pending-operation-store";
 
 type Bean = { id:string; name:string; country:string; region:string; farm:string; producer:string; varieties:string; process:string; altitude:string; subregion?:string; cooperative?:string; mill?:string; species?:string };
@@ -19,6 +20,9 @@ type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1Pendin
 export default function BeansPage({repository,pendingStore,repositoryLoading,repositoryError}:Props) {
   const [beans,setBeans]=useState<Bean[]>([]);
   const [beanQuery,setBeanQuery]=useState("");
+  const [stockFilter,setStockFilter]=useState<StockFilter>("all");
+  const [stockData,setStockData]=useState<{repository:Slice1ScreenRepository;data:InventoryInputs}|null>(null);
+  const [stockError,setStockError]=useState(false);
   const [catalogBeans,setCatalogBeans]=useState<Bean[]>([]);
   const [catalogRepo,setCatalogRepo]=useState<Slice1ScreenRepository|null>(null);
   const [catalogError,setCatalogError]=useState(false);
@@ -82,6 +86,12 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
     if(repository?.listCatalogBeans)repository.listCatalogBeans().then(rows=>{if(current){setCatalogBeans(rows);setCatalogRepo(repository);}}).catch(()=>{if(current)setCatalogError(true);});
     return ()=>{current=false;};
   },[repository]);
+
+  useEffect(()=>{
+    let current=true;setStockData(null);setStockError(false);setStockFilter("all");
+    if(repository?.listInventoryInputs)repository.listInventoryInputs().then(data=>{if(current)setStockData({repository,data});}).catch(()=>{if(current)setStockError(true);});
+    return ()=>{current=false;};
+  },[repository,purchaseRefresh]);
 
   useEffect(()=>{
     let current=true;
@@ -268,6 +278,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
       purchaseIntent.current=null;setPendingPurchaseIntent(false);
       setPendingPurchaseRecords((current)=>current.filter((row)=>row.operationId!==intent.operationId));
       setPurchases((current)=>current.some(x=>x.id===saved.id)?current:[...current,saved]);
+      setPurchaseRefresh(x=>x+1);
       setPurchase((current)=>({...current,seller:"",product:"",amount:"",roastDate:"",bestBefore:"",memo:""}));
       setPurchaseError("");
     }catch(error){
@@ -277,7 +288,9 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
   }
 
   const candidates=beanDataReady?findReportedCandidates(bean,allBeans):[];
-  const visibleBeans=filterRegisteredBeans(allBeans,beanQuery);
+  const inventory=stockData?.repository===repository?stockData.data:null;
+  const stockFor=(id:string)=>estimateBeanStock(id,inventory);
+  const visibleBeans=filterRegisteredBeans(allBeans,beanQuery).filter(b=>stockFilter==="all"||stockFor(b.id).state===stockFilter);
   const field=(label:string,key:keyof BeanInput,placeholder="")=>(
     <label>{label}<input value={bean[key]??""} onChange={(event)=>setBean((current)=>({...current,[key]:event.target.value}))} placeholder={placeholder}/></label>
   );
@@ -319,10 +332,12 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
           <div className="list-heading">등록한 원두 <span>{allBeans.length}</span></div>
           {catalogError&&<p className="form-guidance">공용 카탈로그 목록을 조회하지 못했습니다. 개인 원두 등록·구매 기능은 계속 이용할 수 있습니다.</p>}
           <label>등록 원두 검색<input value={beanQuery} onChange={e=>setBeanQuery(e.target.value)} placeholder="원두명·국가·가공방식"/></label>
+          {repository?.listInventoryInputs&&<><label>원두 보유 기록 분류<select value={stockFilter} onChange={e=>setStockFilter(e.target.value as StockFilter)} disabled={!inventory}><option value="all">전체</option><option value="estimated-positive">보유 추정</option><option value="unrecorded">연결된 구매 이력 없음</option><option value="estimated-empty">소진 추정</option><option value="unknown">미확인</option></select></label>
+          <p className="form-guidance">{stockError?"재고 자료 조회 실패 · 미확인으로 표시":!inventory?"재고 자료 조회 중":"기록된 구매량−연결된 실측 원두량. 폐기·분실·미기록 사용량은 반영하지 않으며 실제 재고와 다를 수 있습니다."}</p></>}
           {allBeans.length>0&&visibleBeans.length===0&&<p className="empty-state">일치하는 원두가 없습니다.</p>}
           {allBeans.length===0?<p className="empty-state">등록된 원두가 없습니다. 인증 및 소유자 확인 후 첫 원두를 등록해 보세요.</p>:
             visibleBeans.map((item)=><button type="button" key={item.id} disabled={pendingPurchaseIntent} className={"bean-row "+(selected===item.id?"selected":"")} onClick={()=>{setSelected(item.id);setSelectedLotId("");setPurchaseError("");setLotSelectionError("");}}>
-              <span><strong>{item.name}</strong><small>{[item.country,item.region,item.process].filter(Boolean).join(" · ")||"추가 정보 없음"}{visibleCatalog.some(b=>b.id===item.id)?" · 공용 카탈로그":""}</small></span><span className="row-chevron">›</span>
+              <span><strong>{item.name}</strong><small>{[item.country,item.region,item.process].filter(Boolean).join(" · ")||"추가 정보 없음"}{visibleCatalog.some(b=>b.id===item.id)?" · 공용 카탈로그":""}</small>{repository?.listInventoryInputs&&<small>{stockLabel(stockFor(item.id))}</small>}</span><span className="row-chevron">›</span>
             </button>)}
         </div>
       </section>

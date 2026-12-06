@@ -59,6 +59,11 @@ export function createProductionScreenRepository(user:User,{fetchImpl=globalThis
   listAllPurchases:async()=> (await list("purchases")).filter(r=>r.form!==null).map(r=>purchase(r.form)),
   listPurchases:async(beanId)=> (await list("purchases")).filter(r=>r.beanId===beanId&&r.form!==null).map(r=>purchase(r.form)),
   createPurchase:async(input,operationId)=>{const r=await request("/v1/library/purchases",{operationId,input:{...input,coffeeLotId:input.coffeeLotId??null}});const saved=purchase(r.form);requireValue(saved.id===r.id&&saved.beanId===input.beanId);return saved;},
+  listInventoryInputs:async()=>{
+   const [purchases,usage]=await Promise.all([list("inventoryPurchases"),list("inventoryUsage")]);
+   const positiveOrNull=(v:unknown):v is number|null=>v===null||typeof v==="number"&&Number.isFinite(v)&&v>0;
+   return {purchases:purchases.map(r=>{if(!id(r.id)||!(r.beanId===null||id(r.beanId))||typeof r.status!=="string"||!positiveOrNull(r.weightG))throw Error("재고 구매 자료 검증 실패");return {id:r.id,beanId:r.beanId,status:r.status,weightG:r.weightG};}),usage:usage.map(r=>{if(!id(r.id)||!(r.beanId===null||id(r.beanId))||!(r.purchaseId===null||id(r.purchaseId))||!positiveOrNull(r.doseG))throw Error("재고 추출 자료 검증 실패");return {id:r.id,beanId:r.beanId,purchaseId:r.purchaseId,doseG:r.doseG};})};
+  },
   listCatalogBeans:async()=> (await list("catalogBeans")).map(bean),
   listProductLibrary:async()=>{
    let flags:{productWriteEnabled:boolean;selectedPurchaseWriteEnabled:boolean;profileWriteEnabled:boolean;lotWriteEnabled:boolean;roastWriteEnabled:boolean}|null=null;

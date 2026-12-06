@@ -11,7 +11,7 @@ import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {createHash} from "node:crypto";
 const PROJECT="brewmap-next",ROOT="projects/"+PROJECT+"/databases/(default)/documents/",ORIGIN="https://ohyaksa.github.io";
 const FLAGS=["BM_LIBRARY_ENABLED","BM_LIBRARY_ROOT_MAPPING_REVIEWED","BM_LIBRARY_IAM_REVIEWED","BM_LIBRARY_RECOVERY_REVIEWED"];
-const kinds={roasts:["roast_batches","roast_batch_id","RoastBatch","owner_actor_id"],catalogBeans:["bean_masters","bean_id","BeanMaster","owner_actor_id"],catalogProducts:["vendor_products","vendor_product_id","VendorProduct","owner_actor_id"],products:["vendor_products","vendor_product_id","VendorProduct","owner_actor_id"],vendors:["vendors","vendor_id","Vendor","owner_actor_id"],beans:["bean_masters","bean_id","BeanMaster","owner_actor_id"],purchases:["purchase_records","purchase_record_id","PurchaseRecord","purchaser_actor_id"],recipes:["recipes","recipe_id","Recipe","owner_actor_id"],lots:["coffee_lots","coffee_lot_id","CoffeeLot","owner_actor_id"],results:["brew_sessions","brew_session_id","BrewSession","owner_actor_id"]};
+const kinds={inventoryPurchases:["purchase_records","purchase_record_id","PurchaseRecord","purchaser_actor_id"],inventoryUsage:["brew_sessions","brew_session_id","BrewSession","owner_actor_id"],roasts:["roast_batches","roast_batch_id","RoastBatch","owner_actor_id"],catalogBeans:["bean_masters","bean_id","BeanMaster","owner_actor_id"],catalogProducts:["vendor_products","vendor_product_id","VendorProduct","owner_actor_id"],products:["vendor_products","vendor_product_id","VendorProduct","owner_actor_id"],vendors:["vendors","vendor_id","Vendor","owner_actor_id"],beans:["bean_masters","bean_id","BeanMaster","owner_actor_id"],purchases:["purchase_records","purchase_record_id","PurchaseRecord","purchaser_actor_id"],recipes:["recipes","recipe_id","Recipe","owner_actor_id"],lots:["coffee_lots","coffee_lot_id","CoffeeLot","owner_actor_id"],results:["brew_sessions","brew_session_id","BrewSession","owner_actor_id"]};
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const need=(x,c="LIBRARY_INVALID")=>{if(!x)throw Error(c);};
 const hash=x=>createHash("sha256").update(canonicalJson(x),"utf8").digest("hex");
@@ -118,6 +118,22 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
      records.push({id:key,label:r.product_name,accessScope:r.access_scope,beanId:r.bean_id??null,lotId:r.coffee_lot_id??null,vendorId:r.vendor_id,vendorName:vendor.vendor_name,profileVersionId:profile?.vendor_product_profile_version_id??null,profileVersionNo:profile?.version??null,sku:r.seller_sku??null,packageWeightG:observed(r.package_weight_g).value,roastLevel:observed(r.roast_level).value,originGrade:observed(profile?.origin_grade_label).value,cuppingNotes:typeof profile?.cupping_notes?.effective?.value==="string"?profile.cupping_notes.effective.value:null});
     }
     else if(kind==="lots"){need(r.access_scope==="private"&&id(r.bean_id));records.push({id:key,label:r.lot_code??"LOT",beanId:r.bean_id,code:r.lot_code??r.producer_lot_ref??r.processing_lot_ref??"",harvestYear:observed(r.harvest_year),harvestPeriod:observed(r.harvest_period),process:observed(r.process)});}
+    else if(kind==="inventoryPurchases"){
+     const weight=r.purchased_weight_g?.effective;
+     records.push({id:key,beanId:r.bean_id??null,status:r.purchase_status,weightG:r.purchase_status==="user_recorded_review"&&weight?.unit==="g"&&typeof weight.value==="number"&&Number.isFinite(weight.value)&&weight.value>0?weight.value:null});
+    }
+    else if(kind==="inventoryUsage"){
+     // Never use planned or predicted dose for stock consumption.
+     if(r.session_status!=="committed")continue;
+     const measurementId="BM-MEAS-"+hash({owner:actor,sessionId:key});
+     const m=await get(tx,"extraction_measurements",measurementId,"measurement_id","ExtractionMeasurement");
+     need(!m||m.brew_session_id===key);
+     const dose=m?.measurements?.dose;
+     const measuredDose=dose?.status==="measured"&&dose.unit==="g"&&dose.basis==="actual_dry_dose"&&typeof dose.value==="number"&&Number.isFinite(dose.value)&&dose.value>0?dose.value:null;
+     const purchase=r.brew_type==="single"&&r.purchase_record_id?await get(tx,"purchase_records",r.purchase_record_id,"purchase_record_id","PurchaseRecord"):null;
+     const linked=!!(purchase&&purchase.purchaser_actor_id===actor&&id(r.bean_id)&&purchase.bean_id===r.bean_id);
+     records.push({id:key,beanId:r.brew_type==="single"&&id(r.bean_id)?r.bean_id:null,purchaseId:linked?purchase.purchase_record_id:null,doseG:linked?measuredDose:null});
+    }
     else if(kind==="roasts"){
      need(r.access_scope==="private"&&id(r.bean_id)&&id(r.vendor_product_id));
      const product=await get(tx,"vendor_products",r.vendor_product_id,"vendor_product_id","VendorProduct");need(scoped(product,actor)&&product.bean_id===r.bean_id);

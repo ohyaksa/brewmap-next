@@ -2,6 +2,9 @@ import type { RecipeInput } from "../recipes/recipeValidation";
 export type BeanMasterView = { id:string; name:string; country:string; region:string; farm:string; producer:string; varieties:string; process:string; altitude:string; subregion?:string; cooperative?:string; mill?:string; species?:string };
 export type CoffeeLotView = { id:string; beanId:string; code:string; harvestYear:string; cropSeason:string; variety:string; process:string };
 export type PurchaseRecordView = { id:string; beanId:string; coffeeLotId?:string|null; date:string; quantity:number; unit:string; seller:string; product:string; amount:string; currency:string; roastDate:string; bestBefore:string; memo:string };
+export type InventoryPurchase={id:string;beanId:string|null;status:string;weightG:number|null};
+export type InventoryUsage={id:string;beanId:string|null;purchaseId:string|null;doseG:number|null};
+export type InventoryInputs={purchases:InventoryPurchase[];usage:InventoryUsage[]};
 export type LotRegistrationInput={beanId:string;code:string;harvestYear:string;harvestPeriod:string;producerLotRef:string;processingLotRef:string;process:string};
 export type RegisteredVendor={id:string;name:string};
 export type RegisteredProduct={id:string;name:string;beanId:string|null;lotId:string|null;vendorId:string;vendorName:string;profileVersionId:string|null;packageWeightG:number|null;roastLevel:string;originGrade:string;cuppingNotes:string;accessScope?:"catalog"|"private";profileVersionNo?:number|null;sku?:string};
@@ -24,6 +27,7 @@ export interface Slice1ScreenRepository {
  createPurchase(input:Omit<PurchaseRecordView,"id">,operationId:string,createdAt:string):Promise<PurchaseRecordView>;
  /** New v2 flow is independently gated; legacy repository remains supported. */
  listCatalogBeans?():Promise<BeanMasterView[]>;
+ listInventoryInputs?():Promise<InventoryInputs>;
  listProductLibrary?():Promise<ProductLibraryView>;
  createLot?(input:LotRegistrationInput,operationId:string):Promise<{id:string;duplicateCandidate:boolean}>;
  createProduct?(input:ProductRegistrationInput,operationId:string):Promise<{id:string;profileVersionId:string;duplicateCandidate?:boolean}>;

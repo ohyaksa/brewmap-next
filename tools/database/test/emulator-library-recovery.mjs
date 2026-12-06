@@ -15,7 +15,7 @@ import {createUserAccountActorBindingAdapter} from "../src/user-account-actor-bi
 import {deriveCandidateOwnerId} from "../src/identity-credential-policy-v2.mjs";
 import {createBackupPackage,verifyBackupPackage,writeBackupPackageFile,readBackupPackageFile,restoreBackupDryRun} from "../src/backup-package.js";
 const PROJECT="demo-brewmap-next",ROOT="projects/"+PROJECT+"/databases/(default)/documents/",LOGICAL="projects/brewmap-next/databases/(default)/documents/";
-const allowed=["actors","identity_crosswalks","user_accounts","bean_masters","coffee_lots","vendors","vendor_products","vendor_product_profile_versions","sources","source_evidence","purchase_records","recipes","recipe_versions"];
+const allowed=["actors","identity_crosswalks","user_accounts","bean_masters","coffee_lots","vendors","vendor_products","vendor_product_profile_versions","sources","source_evidence","roast_batches","purchase_records","recipes","recipe_versions"];
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const need=x=>assert.ok(x);
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
@@ -108,6 +108,21 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.equal((await first.list("products")).records.length,2);
   assert.equal((await first.list("vendors")).records.length,2);
   assert.equal((await first.list("purchases")).records.length,3);
+  const lotInput={beanId:saved.id,code:"LOT-2026-1",harvestYear:"2026",harvestPeriod:"Oct-Dec",producerLotRef:"",processingLotRef:"",process:"washed"};
+  const lot=await first.createLot({operationId:"lot-one",input:lotInput});assert.equal(lot.duplicateCandidate,false);
+  assert.equal((await first.createLot({operationId:"lot-two",input:lotInput})).duplicateCandidate,true);
+  const profileInput={productId:registered.id,expectedProfileId:registered.profileVersionId,cuppingNotes:"Updated citrus",details:{acidity:"3/5"}};
+  const appended=await first.appendProductProfile({operationId:"profile-two",input:profileInput});assert.equal(appended.version,2);
+  assert.equal((await first.appendProductProfile({operationId:"profile-two",input:profileInput})).replayed,true);
+  const registeredVendor=(await first.list("vendors")).records.find(v=>v.label==="Pre-registered vendor");assert.ok(registeredVendor);
+  const duplicate=await first.createProduct({operationId:"duplicate-product",input:{beanId:saved.id,vendorId:registeredVendor.id,vendorName:registeredVendor.label,productName:"Synthetic AA",sku:"PRE-AA",packageWeightG:200,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Different notes"}});assert.equal(duplicate.duplicateCandidate,true);
+  const roastInput={...selectedInput,profileVersionId:appended.profileVersionId,purchase:{...selectedInput.purchase,coffeeLotId:lot.id},roast:{mode:"new",roasterName:"Actual roaster",roastLevel:"medium",batchCode:"RB-1"}};
+  const roastPurchase=await first.createSelectedPurchase({operationId:"roast-p1",input:roastInput});
+  const roast=(await first.list("roasts")).records[0];assert.ok(roast);assert.equal(roast.lotId,lot.id);
+  assert.equal((await first.createSelectedPurchase({operationId:"roast-p1",input:roastInput})).replayed,true);
+  const reused=await first.createSelectedPurchase({operationId:"roast-p2",input:{...roastInput,roast:{mode:"existing",id:roast.id}}});assert.notEqual(reused.id,roastPurchase.id);
+  assert.equal((await first.list("roasts")).records.length,1);assert.equal((await other.list("roasts")).records.length,0);
+  assert.equal((await first.list("inventoryPurchases")).records.length,5);assert.equal((await other.list("inventoryPurchases")).records.length,0);
   await assert.rejects(other.createSelectedPurchase({operationId:"selected-foreign",input:selectedInput}));
   assert.deepEqual((await first.list("recipes")).records[0].form.versions.map(v=>v.doseG),["20","25"]);
   assert.equal((await other.list("beans")).records.length,0);
@@ -150,16 +165,20 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const recovered=await library(target,a);
   assert.deepEqual((await recovered.list("recipes")).records[0].form.versions.map(v=>v.doseG),["20","25"]);
   const recoveredPurchases=(await recovered.list("purchases")).records;
-  assert.equal(recoveredPurchases.length,4);
+  assert.equal(recoveredPurchases.length,6);
   assert.deepEqual(recoveredPurchases.find(x=>x.id===p.id).form,p.form);
   assert.deepEqual(recoveredPurchases.find(x=>x.id===selectedPurchase.id).form,selectedPurchase.form);
   assert.deepEqual(recoveredPurchases.find(x=>x.id===catalogPurchase.id).form,catalogPurchase.form);
   assert.equal((await recovered.list("catalogProducts")).records[0].profileVersionId,catProfile.vendor_product_profile_version_id);
-  assert.equal((await recovered.list("products")).records.find(x=>x.id===registered.id).profileVersionId,registered.profileVersionId);
+  assert.equal((await recovered.list("products")).records.find(x=>x.id===registered.id).profileVersionId,appended.profileVersionId);
+  assert.deepEqual(recoveredPurchases.find(x=>x.id===roastPurchase.id).form,roastPurchase.form);
+  assert.equal((await recovered.list("roasts")).records[0].id,roast.id);
+  assert.equal((await recovered.list("lots")).records[0].id,lot.id);
+  assert.equal((await recovered.createSelectedPurchase({operationId:"roast-p1",input:roastInput})).replayed,true);
   assert.equal((await recovered.createSelectedPurchase({operationId:"selected-p1",input:selectedInput})).replayed,true);
   assert.deepEqual(await snapshot(target),rows);
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
-  console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
+  console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
  }finally{
   for(const p of paths){const res=await fetch(api+p,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(res.ok||res.status===404);}
   for(const token of accounts)await authRequest("delete",{idToken:token}).catch(()=>{});

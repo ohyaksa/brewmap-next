@@ -233,3 +233,12 @@ test("roast batch write is atomic with purchase, explicit owner/lot/product/date
  assert.equal((await f.lib.list("purchases")).records.length,3);
  f.setActor("actor_b");assert.equal((await f.lib.list("roasts")).records.length,0);await assert.rejects(f.lib.createSelectedPurchase({operationId:"foreign-roast",input:{...base,roast:{mode:"existing",id:roastId}}}));assert.equal(f.batches.length,before);
 });
+
+test("inventory purchase list includes all owned records, including form-independent record, but no foreign records",async()=>{
+ const f=memoryLibrary(),b=await f.lib.createBean({operationId:"inventory-bean",input});
+ const purchase={beanId:b.id,coffeeLotId:null,date:"2026-12-06",quantity:0.25,unit:"kg",seller:"V",product:"AA",amount:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""};
+ const saved=await f.lib.createPurchase({operationId:"inventory-purchase",input:purchase});
+ const row=f.db.get("purchase_records/"+saved.id);delete row.fields.user_reported_form;delete row.fields.request_hash;
+ assert.deepEqual((await f.lib.list("inventoryPurchases")).records,[{id:saved.id,beanId:b.id,status:"user_recorded_review",weightG:250}]);
+ f.setActor("actor_b");assert.deepEqual((await f.lib.list("inventoryPurchases")).records,[]);
+});
