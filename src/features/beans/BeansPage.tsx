@@ -1,20 +1,32 @@
+import RegisteredProductsPanel,{isProductFlowPending,type RegisteredPurchaseMode} from "./RegisteredProductsPanel";
+import {purchaseMetrics} from "./purchaseMetrics";
+import {estimateBeanStock,stockLabel,type StockFilter} from "./beanStock";
+import {findReportedCandidates,filterRegisteredBeans,beanFieldSuggestions,hasReportedIdentityCandidate,type SuggestionField} from "./beanIdentity";
 import {productionScreenEnabled} from "../slice1/productionScreenRepository";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { getLocalDateInputValue, validateExistingLotSelection, validatePurchase } from "./beanValidation";
-import type { Slice1ScreenRepository } from "../slice1/slice1Types";
+import type { Slice1ScreenRepository, InventoryInputs } from "../slice1/slice1Types";
 import type { Slice1PendingOperationRecord, Slice1PendingOperationStore } from "../slice1/slice1-pending-operation-store";
 
-type Bean = { id:string; name:string; country:string; region:string; farm:string; producer:string; varieties:string; process:string; altitude:string };
+type Bean = { id:string; name:string; country:string; region:string; farm:string; producer:string; varieties:string; process:string; altitude:string; subregion?:string; cooperative?:string; mill?:string; species?:string };
 type CoffeeLot = { id:string; beanId:string; code:string; harvestYear:string; cropSeason:string; variety:string; process:string };
 type Purchase = { id:string; beanId:string; coffeeLotId?:string|null; date:string; quantity:number; unit:string; seller:string; product:string; amount:string; currency:string; roastDate:string; bestBefore:string; memo:string };
 type BeanPendingRecord = Slice1PendingOperationRecord & { request:Extract<Slice1PendingOperationRecord["request"],{kind:"bean.create"}> };
 type PurchasePendingRecord = Slice1PendingOperationRecord & { request:Extract<Slice1PendingOperationRecord["request"],{kind:"purchase.create"}> };
+const filterProductPending=(rows:readonly Slice1PendingOperationRecord[])=>rows.filter(isProductFlowPending);
 type BeanInput = Omit<Bean,"id">;
 type PurchaseInput = Omit<Purchase,"id">;
 type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1PendingOperationStore|null; repositoryLoading:boolean; repositoryError:string };
 
 export default function BeansPage({repository,pendingStore,repositoryLoading,repositoryError}:Props) {
   const [beans,setBeans]=useState<Bean[]>([]);
+  const [beanQuery,setBeanQuery]=useState("");
+  const [stockFilter,setStockFilter]=useState<StockFilter>("all");
+  const [stockData,setStockData]=useState<{repository:Slice1ScreenRepository;data:InventoryInputs}|null>(null);
+  const [stockError,setStockError]=useState(false);
+  const [catalogBeans,setCatalogBeans]=useState<Bean[]>([]);
+  const [catalogRepo,setCatalogRepo]=useState<Slice1ScreenRepository|null>(null);
+  const [catalogError,setCatalogError]=useState(false);
   const [lots,setLots]=useState<CoffeeLot[]>([]);
   const [purchases,setPurchases]=useState<Purchase[]>([]);
   const [selected,setSelected]=useState("");
@@ -39,11 +51,21 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
   const [pendingStoreReady,setPendingStoreReady]=useState(false);
   const [pendingBeanRecords,setPendingBeanRecords]=useState<BeanPendingRecord[]>([]);
   const [pendingPurchaseRecords,setPendingPurchaseRecords]=useState<PurchasePendingRecord[]>([]);
+  const [productPending,setProductPending]=useState<ReturnType<typeof filterProductPending>>([]);
+  const [purchaseRefresh,setPurchaseRefresh]=useState(0);
+  const [flowState,setFlowState]=useState<{repository:Slice1ScreenRepository;mode:RegisteredPurchaseMode}|null>(null);
+  const flowMode:RegisteredPurchaseMode=repository?.listProductLibrary?(flowState?.repository===repository?flowState.mode:"checking"):"unavailable";
+  const onFlowMode=useCallback((mode:RegisteredPurchaseMode)=>{if(repository)setFlowState({repository,mode});},[repository]);
+  const [stockRefresh,setStockRefresh]=useState(0);
+  const [separateBeanConfirmation,setSeparateBeanConfirmation]=useState("");
+  const [activeSuggestion,setActiveSuggestion]=useState<SuggestionField|null>(null);
   const [discardConfirmId,setDiscardConfirmId]=useState("");
 
   const beanDataReady=Boolean(repository&&loadedRepository===repository&&!dataLoading);
   const purchaseDataReady=Boolean(repository&&selected&&loadedDetail&&loadedDetail.repository===repository&&loadedDetail.beanId===selected&&!detailDataLoading);
-  const active=beans.find((item)=>item.id===selected);
+  const visibleCatalog=catalogRepo===repository?catalogBeans:[];
+  const allBeans=[...beans,...visibleCatalog.filter(b=>!beans.some(x=>x.id===b.id))];
+  const active=allBeans.find((item)=>item.id===selected);
   const records=purchases.filter((item)=>item.beanId===selected);
   const beanLots=lots.filter((lot)=>lot.beanId===selected);
   const selectedLot=beanLots.find((lot)=>lot.id===selectedLotId);
@@ -67,6 +89,18 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
   },[repository]);
 
   useEffect(()=>{
+    let current=true;setCatalogRepo(null);setCatalogBeans([]);setCatalogError(false);
+    if(repository?.listCatalogBeans)repository.listCatalogBeans().then(rows=>{if(current){setCatalogBeans(rows);setCatalogRepo(repository);}}).catch(()=>{if(current)setCatalogError(true);});
+    return ()=>{current=false;};
+  },[repository]);
+
+  useEffect(()=>{
+    let current=true;setStockData(null);setStockError(false);setStockFilter("all");
+    if(repository?.listInventoryInputs)repository.listInventoryInputs().then(data=>{if(current)setStockData({repository,data});}).catch(()=>{if(current)setStockError(true);});
+    return ()=>{current=false;};
+  },[repository,purchaseRefresh,stockRefresh]);
+
+  useEffect(()=>{
     let current=true;
     if(!repository||!selected){setLots([]);setPurchases([]);setSelectedLotId("");setLoadedDetail(null);setDetailDataLoading(false);return;}
     setLoadedDetail(null);setDetailDataLoading(true);setLoadError("");
@@ -82,16 +116,17 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
       setDetailDataLoading(false);
     });
     return ()=>{current=false;};
-  },[repository,selected]);
+  },[repository,selected,purchaseRefresh]);
 
   useEffect(()=>{
     let current=true;
-    setPendingStoreReady(false);setPendingStoreError("");
-    if(!repository||!pendingStore){setPendingBeanRecords([]);setPendingPurchaseRecords([]);return;}
+    setPendingStoreReady(false);setPendingStoreError("");setProductPending([]);
+    if(!repository||!pendingStore){setPendingBeanRecords([]);setPendingPurchaseRecords([]);setProductPending([]);return;}
     pendingStore.listRecoverable().then((rows)=>{
       if(!current)return;
       setPendingBeanRecords(rows.filter((row)=>row.request.kind==="bean.create") as BeanPendingRecord[]);
       setPendingPurchaseRecords(rows.filter((row)=>row.request.kind==="purchase.create") as PurchasePendingRecord[]);
+      setProductPending(filterProductPending(rows));
       setPendingStoreReady(true);
     }).catch((error:unknown)=>{
       if(!current)return;
@@ -153,12 +188,15 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
   async function addBean(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     if(saveLock.current)return;
+    if(productPending.length&&!beanIntent.current){setBeanError("먼저 미확정 상품 또는 선택 구매 요청을 확인해 주세요.");return;}
     if(!bean.name.trim()){setBeanError("원두명은 필수입니다.");return;}
     if(!repository){setBeanError("인증 및 소유자 확인이 완료되어야 저장할 수 있습니다.");return;}
     if(!pendingStore||!pendingStoreReady){setBeanError("복구 저장소가 준비되지 않았습니다. 신규 저장을 차단했습니다.");return;}
     if(pendingBeanRecords.length>0&&!beanIntent.current){setBeanError("먼저 미확정 원두 저장 요청 중 하나를 복원해 처리해 주세요.");return;}
     if(!beanDataReady||repositoryLoading){setBeanError("원두 최초 조회가 끝난 뒤 저장할 수 있습니다.");return;}
     const fingerprint=JSON.stringify(bean);
+    const similar=hasReportedIdentityCandidate(bean,allBeans);
+    if(!beanIntent.current&&similar&&separateBeanConfirmation!==fingerprint){setBeanError("기존 원두 후보를 확인하고 별도 원두 등록을 선택하세요.");return;}
     if(beanIntent.current&&beanIntent.current.fingerprint!==fingerprint){
       setBeanError("이전 저장 요청의 결과가 아직 확인되지 않았습니다. 원래 입력으로 복원한 뒤 동일 요청을 재시도해 주세요.");
       return;
@@ -187,8 +225,17 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
       setPendingBeanRecords((current)=>current.filter((row)=>row.operationId!==intent.operationId));
       setBeans((current)=>current.some(x=>x.id===saved.id)?current:[...current,saved]);setSelected(saved.id);setSelectedLotId("");
       setBean({name:"",country:"",region:"",farm:"",producer:"",varieties:"",process:"",altitude:""});
-      setBeanError("");
+      setSeparateBeanConfirmation("");setBeanError("");
     }catch(error){
+      if(error instanceof Error&&(error as Error&{code?:string}).code==="BEAN_DUPLICATE_CANDIDATE_NO_WRITE"&&beanIntent.current){
+        const intent=beanIntent.current;
+        try{
+          await pendingStore.remove(intent.operationId,intent.requestFingerprint);
+          beanIntent.current=null;setPendingBeanIntent(false);setPendingBeanRecords(rows=>rows.filter(r=>r.operationId!==intent.operationId));setSeparateBeanConfirmation("");
+          try{setBeans(await repository.listBeans());}catch{/* keep prior verified list if refresh fails */}
+          setBeanError(error.message);return;
+        }catch{/* retain original pending if local recovery fails */}
+      }
       setPendingBeanIntent(Boolean(beanIntent.current));
       setBeanError(error instanceof Error?error.message:"원두 저장 결과를 확인하지 못했습니다. 동일 요청을 다시 시도해 주세요.");
     }finally{saveLock.current=false;setSaving(false);}
@@ -203,11 +250,16 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
   async function addPurchase(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     if(saveLock.current)return;
+    if(productPending.length&&!purchaseIntent.current){setPurchaseError("먼저 미확정 상품 또는 선택 구매 요청을 확인해 주세요.");return;}
     if(!active){setPurchaseError("먼저 원두를 선택해 주세요.");return;}
     if(!repository){setPurchaseError("인증 및 소유자 확인이 완료되어야 저장할 수 있습니다.");return;}
     if(!pendingStore||!pendingStoreReady){setPurchaseError("복구 저장소가 준비되지 않았습니다. 신규 저장을 차단했습니다.");return;}
     if(pendingPurchaseRecords.length>0&&!purchaseIntent.current){setPurchaseError("먼저 미확정 구매 저장 요청 중 하나를 복원해 처리해 주세요.");return;}
     if(!purchaseDataReady||repositoryLoading){setPurchaseError("선택한 원두의 LOT·구매 이력 조회가 끝난 뒤 저장할 수 있습니다.");return;}
+    if(!purchaseIntent.current&&repository.listProductLibrary){
+      if(flowMode!=="unavailable"){setPurchaseError("신규 구매는 등록 상품 선택 경로를 이용하세요.");return;}
+      if(!purchase.seller.trim()||!purchase.product.trim()){setPurchaseError("새 구매는 상품명과 판매처명이 필수입니다.");return;}
+    }
     const validationError=validatePurchase({
       date:purchase.date,quantity:purchase.quantity,amount:purchase.amount,currency:purchase.currency,
       roastDate:purchase.roastDate,bestBefore:purchase.bestBefore
@@ -248,6 +300,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
       purchaseIntent.current=null;setPendingPurchaseIntent(false);
       setPendingPurchaseRecords((current)=>current.filter((row)=>row.operationId!==intent.operationId));
       setPurchases((current)=>current.some(x=>x.id===saved.id)?current:[...current,saved]);
+      setStockRefresh(x=>x+1);
       setPurchase((current)=>({...current,seller:"",product:"",amount:"",roastDate:"",bestBefore:"",memo:""}));
       setPurchaseError("");
     }catch(error){
@@ -256,9 +309,19 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
     }finally{saveLock.current=false;setSaving(false);}
   }
 
-  const field=(label:string,key:keyof BeanInput,placeholder="")=>(
-    <label>{label}<input value={bean[key]} onChange={(event)=>setBean((current)=>({...current,[key]:event.target.value}))} placeholder={placeholder}/></label>
-  );
+  const candidates=beanDataReady?findReportedCandidates(bean,allBeans):[];
+  const inventory=stockData?.repository===repository?stockData.data:null;
+  const stockFor=(id:string)=>estimateBeanStock(id,inventory);
+  const needsSeparateConfirmation=beanDataReady&&hasReportedIdentityCandidate(bean,allBeans);
+  const visibleBeans=filterRegisteredBeans(allBeans,beanQuery).filter(b=>stockFilter==="all"||stockFor(b.id).state===stockFilter);
+  const field=(label:string,key:keyof BeanInput,placeholder="")=>{
+    const suggest=key!=="name"&&beanDataReady&&!pendingBeanIntent;
+    const options=suggest?beanFieldSuggestions(bean,allBeans,key as SuggestionField):[];
+    return <div className="bean-field"><label>{label}<input value={bean[key]??""} onFocus={()=>setActiveSuggestion(key==="name"?null:key as SuggestionField)} onChange={event=>{setBean(current=>({...current,[key]:event.target.value}));setActiveSuggestion(key==="name"?null:key as SuggestionField);}} placeholder={placeholder}/></label>
+      {suggest&&options.length>0&&<button type="button" className="secondary-action" disabled={saving} onClick={()=>setActiveSuggestion(v=>v===key?null:key as SuggestionField)}>{activeSuggestion===key?"추천 접기":"등록 DB 추천 "+options.length+"개"}</button>}
+      {suggest&&activeSuggestion===key&&options.length>0&&<div className="record-list"><small>기존 DB 표기 · 선택할 때만 입력</small>{options.map(option=><button key={option.value} type="button" className="secondary-action" disabled={saving} onClick={()=>{setBean(current=>({...current,[key]:option.value}));setActiveSuggestion(null);}}>{option.value} ({option.count})</button>)}</div>}
+    </div>;
+  };
 
   return <div className="beans-workspace">
     <div className="preview-notice">
@@ -280,21 +343,30 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
             {row.state==="PREPARED"?(discardConfirmId===row.operationId?<><span>서버 전송 전 요청임을 확인했습니다. 이 입력 요청을 폐기할까요?</span><button type="button" className="secondary-action" disabled={saving} onClick={()=>void discardPreparedPending(row)}>확인 후 폐기</button><button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId("")}>취소</button></>:<button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId(row.operationId)}>요청 폐기</button>):<span>서버 전송 단계 · 폐기 불가</span>}
           </div>)}
         </div>}
+        <p className="form-guidance">구매 전 원두 정보만 등록할 수 있습니다. 구매 기록은 별도로 저장됩니다. 국가·지역을 입력하면 해당 범위의 기존 DB 값이 추천됩니다. 자동 확정하거나 기존 입력을 지우지 않습니다.</p>
         <form className="entry-form" onSubmit={addBean}>
           {field("원두명 · 필수","name","예: 에티오피아 구지")}
           <div className="form-grid two">{field("국가","country")}{field("지역","region")}</div>
           <div className="form-grid two">{field("농장","farm")}{field("생산자","producer")}</div>
           {field("품종 · 쉼표로 구분","varieties","74110, 74112")}
+          {repository?.listCatalogBeans&&<details><summary>원두 상세 생산 정보 (선택)</summary><div className="form-grid two">{field("세부 산지","subregion")}{field("협동조합","cooperative")}{field("가공소","mill")}{field("커피 종","species","예: 아라비카")}</div></details>}
           <div className="form-grid two">{field("재배 고도 (m)","altitude","예: 1800–2200")}{field("가공방식","process","워시드")}</div>
+          {candidates.length>0&&!pendingBeanIntent&&<div className="record-list"><strong>기존 원두 비교 후보</strong><p className="form-guidance">현재 조회한 개인 및 카탈로그 원두 기준입니다. 출처 정보가 없는 후보는 동일 원두로 확정하지 않습니다.</p>{candidates.map(c=><div key={c.bean.id} className="bean-row"><span><strong>{c.bean.name}</strong><small>Level {c.level} · {c.level===2?"동일 가능":c.level===3?"유사/미확인":"입력값 차이"}</small><small>일치 {c.matched.length} · 차이 {c.conflicts.length} · 미확인 {c.unknown.length}</small></span><button type="button" className="secondary-action" disabled={saving||pendingPurchaseIntent||c.level===4} onClick={()=>{setSelected(c.bean.id);setSelectedLotId("");setPurchaseError("");setLotSelectionError("");}}>기존 원두 선택</button></div>)}</div>}
+          {needsSeparateConfirmation&&!pendingBeanIntent&&<label><input type="checkbox" checked={separateBeanConfirmation===JSON.stringify(bean)} onChange={e=>setSeparateBeanConfirmation(e.target.checked?JSON.stringify(bean):"")}/> 기존 후보를 확인했으며 별도 원두로 등록합니다.</label>}
           {pendingBeanIntent&&<p className="form-guidance" role="status">이전 저장 요청의 결과를 확인 중입니다. 원래 입력과 요청 ID를 그대로 사용합니다.</p>}{beanError&&<p className="form-error" role="alert">{beanError}</p>}
           {pendingBeanIntent&&beanIntent.current&&beanIntent.current.fingerprint!==JSON.stringify(bean)&&<button type="button" className="secondary-action" onClick={()=>{setBean({...beanIntent.current!.input});setBeanError("원래 저장 요청 입력을 복원했습니다. 같은 요청 ID로 다시 확인할 수 있습니다.");}}>이전 원두 요청 입력 복원</button>}
-          <button className="primary-action" disabled={!repository||!pendingStore||!pendingStoreReady||pendingBeanRecords.length>0&&!pendingBeanIntent||saving||repositoryLoading||!beanDataReady}>{saving?"저장 중…":"원두 마스터 저장"}</button>
+          <button className="primary-action" disabled={!repository||!pendingStore||!pendingStoreReady||pendingBeanRecords.length>0&&!pendingBeanIntent||productPending.length>0&&!pendingBeanIntent||saving||repositoryLoading||!beanDataReady}>{saving?"저장 중…":"원두 마스터 저장"}</button>
         </form>
         <div className="record-list">
-          <div className="list-heading">등록한 원두 <span>{beans.length}</span></div>
-          {beans.length===0?<p className="empty-state">등록된 원두가 없습니다. 인증 및 소유자 확인 후 첫 원두를 등록해 보세요.</p>:
-            beans.map((item)=><button type="button" key={item.id} disabled={pendingPurchaseIntent} className={"bean-row "+(selected===item.id?"selected":"")} onClick={()=>{setSelected(item.id);setSelectedLotId("");setPurchaseError("");setLotSelectionError("");}}>
-              <span><strong>{item.name}</strong><small>{[item.country,item.region,item.process].filter(Boolean).join(" · ")||"추가 정보 없음"}</small></span><span className="row-chevron">›</span>
+          <div className="list-heading">등록한 원두 <span>{allBeans.length}</span></div>
+          {catalogError&&<p className="form-guidance">공용 카탈로그 목록을 조회하지 못했습니다. 개인 원두 등록·구매 기능은 계속 이용할 수 있습니다.</p>}
+          <label>등록 원두 검색<input value={beanQuery} onChange={e=>setBeanQuery(e.target.value)} placeholder="원두명·국가·가공방식"/></label>
+          {repository?.listInventoryInputs&&<><label>원두 보유 기록 분류<select value={stockFilter} onChange={e=>setStockFilter(e.target.value as StockFilter)} disabled={!inventory}><option value="all">전체</option><option value="estimated-positive">보유 추정</option><option value="unrecorded">연결된 구매 이력 없음</option><option value="estimated-empty">소진 추정</option><option value="unknown">미확인</option></select></label>
+          <p className="form-guidance">{stockError?"재고 자료 조회 실패 · 미확인으로 표시":!inventory?"재고 자료 조회 중":"기록된 구매량−연결된 실측 원두량. 폐기·분실·미기록 사용량은 반영하지 않으며 실제 재고와 다를 수 있습니다."}</p></>}
+          {allBeans.length>0&&visibleBeans.length===0&&<p className="empty-state">일치하는 원두가 없습니다.</p>}
+          {allBeans.length===0?<p className="empty-state">등록된 원두가 없습니다. 인증 및 소유자 확인 후 첫 원두를 등록해 보세요.</p>:
+            visibleBeans.map((item)=><button type="button" key={item.id} disabled={pendingPurchaseIntent} className={"bean-row "+(selected===item.id?"selected":"")} onClick={()=>{setSelected(item.id);setSelectedLotId("");setPurchaseError("");setLotSelectionError("");}}>
+              <span><strong>{item.name}</strong><small>{[item.country,item.region,item.process].filter(Boolean).join(" · ")||"추가 정보 없음"}{visibleCatalog.some(b=>b.id===item.id)?" · 공용 카탈로그":""}</small>{repository?.listInventoryInputs&&<small>{stockLabel(stockFor(item.id))}</small>}</span><span className="row-chevron">›</span>
             </button>)}
         </div>
       </section>
@@ -308,11 +380,16 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
             {row.state==="PREPARED"?(discardConfirmId===row.operationId?<><span>서버 전송 전 요청임을 확인했습니다. 이 구매 요청을 폐기할까요?</span><button type="button" className="secondary-action" disabled={saving} onClick={()=>void discardPreparedPending(row)}>확인 후 폐기</button><button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId("")}>취소</button></>:<button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId(row.operationId)}>요청 폐기</button>):<span>서버 전송 단계 · 폐기 불가</span>}
           </div>)}
         </div>}
+    {repository?.listProductLibrary&&<RegisteredProductsPanel repository={repository} pendingStore={pendingStore} pendingReady={pendingStoreReady&&beanDataReady} beanId={active?.id??""} beanName={active?.name??""} availableBeanIds={beanDataReady?allBeans.map(x=>x.id):[]} onFlowMode={onFlowMode} onSelectBean={id=>{if(!beanDataReady||saving||pendingPurchaseIntent||!allBeans.some(x=>x.id===id))return false;setSelected(id);setSelectedLotId("");setPurchaseError("");setLotSelectionError("");return true;}} lots={purchaseDataReady?beanLots:[]} detailsReady={purchaseDataReady} busy={saving} saveLock={saveLock} onBusy={setSaving} pending={beanDataReady&&pendingStoreReady?productPending:[]} onPending={setProductPending} oldPending={!!(pendingBeanRecords.length||pendingPurchaseRecords.length||pendingBeanIntent||pendingPurchaseIntent)} onPurchaseSaved={()=>setPurchaseRefresh(x=>x+1)}/>}
         {!active?<p className="empty-state large">구매 이력을 입력하려면 먼저 원두를 등록하고 선택해 주세요.</p>:<>
           <div className="selected-bean"><span>선택 원두</span><strong>{active.name}</strong></div>
+          {flowMode==="ready"&&!pendingPurchaseIntent&&<p className="form-guidance">신규 구매는 위 등록 상품 선택 방식으로 저장합니다. 기존 구매 이력은 아래에서 확인할 수 있습니다.</p>}
+          {flowMode==="checking"&&!pendingPurchaseIntent&&<p className="form-guidance">새 상품 저장 기능 확인 중 · 이전 요청 복구는 유지합니다.</p>}
+          {(flowMode==="unavailable"||pendingPurchaseIntent)&&<>
+          {repository?.listProductLibrary&&<p className="form-guidance">{pendingPurchaseIntent?"기존 저장 요청 복구 양식":"새 상품 저장 기능이 비활성 상태여서 기존 직접 구매 양식을 사용합니다. 상품명·판매처명은 필수입니다."}</p>}
           <div className="lot-info">
             <strong>기존 CoffeeLot 선택</strong>
-            <p>선택한 LOT는 구매 기록에 함께 저장됩니다. LOT 등록 화면은 이번 단계의 범위에 포함하지 않습니다.</p>
+            <p>선택한 LOT는 구매 기록에 함께 저장됩니다. 새 LOT 등록은 위 상품·LOT 관리에서 지원되는 경우 이용할 수 있습니다.</p>
             <span>{beanLots.length}개 기존 LOT</span>
             {beanLots.length===0?<p className="empty-state">현재 선택한 원두에 등록된 LOT가 없습니다. LOT 연결 없이 구매 기록을 입력할 수 있습니다.</p>:
               <div className="record-list">{beanLots.map((lot)=><button type="button" key={lot.id} disabled={pendingPurchaseIntent} className={"bean-row "+(selectedLotId===lot.id?"selected":"")} onClick={()=>selectExistingLot(lot.id)}>
@@ -329,8 +406,8 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
               <label>구매량 · 필수<div className="inline-input"><input inputMode="decimal" value={purchase.quantity} onChange={(event)=>setPurchase((current)=>({...current,quantity:event.target.value}))}/><select value={purchase.unit} onChange={(event)=>setPurchase((current)=>({...current,unit:event.target.value}))}><option value="g">g</option><option value="kg">kg</option></select></div></label>
             </div>
             <div className="form-grid two">
-              <label>판매처명<input value={purchase.seller} onChange={(event)=>setPurchase((current)=>({...current,seller:event.target.value}))}/></label>
-              <label>상품명<input value={purchase.product} onChange={(event)=>setPurchase((current)=>({...current,product:event.target.value}))}/></label>
+              <label>판매처명{repository?.listProductLibrary&&!pendingPurchaseIntent?" · 필수":""}<input value={purchase.seller} onChange={(event)=>setPurchase((current)=>({...current,seller:event.target.value}))}/></label>
+              <label>상품명{repository?.listProductLibrary&&!pendingPurchaseIntent?" · 필수":""}<input value={purchase.product} onChange={(event)=>setPurchase((current)=>({...current,product:event.target.value}))}/></label>
             </div>
             <div className="form-grid two">
               <label>구매 가격<input inputMode="decimal" value={purchase.amount} onChange={(event)=>setPurchase((current)=>({...current,amount:event.target.value}))}/></label>
@@ -343,10 +420,10 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
             <label>메모<textarea rows={2} value={purchase.memo} onChange={(event)=>setPurchase((current)=>({...current,memo:event.target.value}))}/></label>
             {pendingPurchaseIntent&&<p className="form-guidance" role="status">이전 구매 저장 요청의 결과를 확인 중입니다. 원래 입력과 요청 ID를 그대로 사용합니다.</p>}{purchaseError&&<p className="form-error" role="alert">{purchaseError}</p>}
             {pendingPurchaseIntent&&purchaseIntent.current&&purchaseIntent.current.fingerprint!==JSON.stringify({beanId:selected,coffeeLotId:selectedLotId||null,date:purchase.date,quantity:Number(purchase.quantity),unit:purchase.unit,seller:purchase.seller,product:purchase.product,amount:purchase.amount,currency:purchase.currency,roastDate:purchase.roastDate,bestBefore:purchase.bestBefore,memo:purchase.memo})&&<button type="button" className="secondary-action" onClick={()=>{const intent=purchaseIntent.current!;setSelected(intent.beanId);setSelectedLotId(intent.coffeeLotId??"");setPurchase({...intent.input});setPurchaseError("원래 저장 요청 입력을 복원했습니다. 같은 요청 ID로 다시 확인할 수 있습니다.");}}>이전 구매 요청 입력 복원</button>}
-            <button className="primary-action" disabled={!repository||!pendingStore||!pendingStoreReady||pendingPurchaseRecords.length>0&&!pendingPurchaseIntent||saving||repositoryLoading||!purchaseDataReady}>{saving?"저장 중…":"구매 이력 저장"}</button>
-          </form>
+            <button className="primary-action" disabled={!repository||!pendingStore||!pendingStoreReady||pendingPurchaseRecords.length>0&&!pendingPurchaseIntent||productPending.length>0&&!pendingPurchaseIntent||saving||repositoryLoading||!purchaseDataReady}>{saving?"저장 중…":"구매 이력 저장"}</button>
+          </form></>}
           <div className="record-list"><div className="list-heading">구매 기록 <span>{records.length}</span></div>
-            {records.map((record)=><article className="purchase-row" key={record.id}><div><strong>{record.product||"구매 상품"}</strong><small>{record.date} · {record.seller||"판매처 미입력"}{record.roastDate?" · 로스팅 "+record.roastDate:""}{record.bestBefore?" · 권장기한 "+record.bestBefore:""}{record.memo?" · "+record.memo:""}</small>{record.coffeeLotId&&<small>LOT 연결: {record.coffeeLotId}</small>}</div><div className="purchase-value">{record.quantity} {record.unit}{record.amount!==""&&<small>{Number(record.amount).toLocaleString()} {record.currency}</small>}</div></article>)}
+            {records.map((record)=>{const metrics=purchaseMetrics(record);return <article className="purchase-row" key={record.id}><div><strong>{record.product||"구매 상품"}</strong><small>{record.date} · {record.seller||"판매처 미입력"}{record.roastDate?" · 로스팅 "+record.roastDate:""}{record.bestBefore?" · 권장기한 "+record.bestBefore:""}{record.memo?" · "+record.memo:""}</small>{record.coffeeLotId&&<small>LOT 연결: {record.coffeeLotId}</small>}{metrics.roastDays!==null&&<small>로스팅 후 {metrics.roastDays}일</small>}{metrics.purchaseDays!==null&&<small>구매 후 {metrics.purchaseDays}일</small>}{metrics.bestBeforeDays!==null&&<small>{metrics.bestBeforeDays>=0?"권장기한까지 "+metrics.bestBeforeDays+"일":"권장기한 "+Math.abs(metrics.bestBeforeDays)+"일 경과"}</small>}</div><div className="purchase-value">{record.quantity} {record.unit}{record.amount!==""&&<small>{Number(record.amount).toLocaleString()} {record.currency}</small>}{metrics.pricePer100!==null&&<small>100g당 {metrics.pricePer100.toLocaleString("ko-KR",{maximumFractionDigits:2})} {record.currency}</small>}</div></article>})}
           </div>
         </>}
       </section>

@@ -15,12 +15,12 @@ import {createUserAccountActorBindingAdapter} from "../src/user-account-actor-bi
 import {deriveCandidateOwnerId} from "../src/identity-credential-policy-v2.mjs";
 import {createBackupPackage,verifyBackupPackage,writeBackupPackageFile,readBackupPackageFile,restoreBackupDryRun} from "../src/backup-package.js";
 const PROJECT="demo-brewmap-next",ROOT="projects/"+PROJECT+"/databases/(default)/documents/",LOGICAL="projects/brewmap-next/databases/(default)/documents/";
-const allowed=["actors","identity_crosswalks","user_accounts","bean_masters","coffee_lots","vendors","vendor_products","purchase_records","recipes","recipe_versions"];
+const allowed=["actors","identity_crosswalks","user_accounts","bean_masters","coffee_lots","vendors","vendor_products","vendor_product_profile_versions","sources","source_evidence","roast_batches","purchase_records","recipes","recipe_versions"];
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const need=x=>assert.ok(x);
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
 const ajv=new Ajv2020({strict:false,allErrors:true,multipleOfPrecision:8});addFormats(ajv);ajv.addSchema(schema);
-const validate=(name,value)=>ajv.getSchema(schema.$id+(name==="Recipe"?"#/properties/collections/properties/recipes/items":name==="RecipeVersion"?"#/properties/collections/properties/recipe_versions/items":"#/$defs/"+name))?.(value)===true;
+const validate=(name,value)=>ajv.getSchema(schema.$id+(name==="Source"?"#/properties/collections/properties/sources/items":name==="SourceEvidence"?"#/properties/collections/properties/source_evidence/items":name==="Recipe"?"#/properties/collections/properties/recipes/items":name==="RecipeVersion"?"#/properties/collections/properties/recipe_versions/items":"#/$defs/"+name))?.(value)===true;
 function origin(name){const url=new URL("http://"+process.env[name]);need(url.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(url.hostname)&&url.port&&url.pathname==="/"&&!url.search&&!url.hash&&!url.username&&!url.password);return url.origin;}
 const S=stringValue=>({stringValue});
 const key=Uint8Array.from({length:32},(_,i)=>i);
@@ -92,16 +92,70 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const a=await signup(source,"연구용","actor_a"),b=await signup(source,"다른계정","actor_b");
   const first=await library(source,a),other=await library(source,b);
   const saved=await first.createBean({operationId:"b1",input:bean});
+  const completeBean={...bean,name:"Complete reported bean",region:"Nyeri",farm:"Synthetic farm"};
+  const complete=await first.createBean({operationId:"complete1",input:completeBean});
+  const duplicateBean=await first.createBean({operationId:"complete2",input:completeBean});assert.equal(duplicateBean.duplicateCandidate,true);assert.equal(duplicateBean.id,complete.id);
   const input={beanId:saved.id,coffeeLotId:null,date:"2026-12-05",quantity:.25,unit:"kg",seller:"Synthetic vendor",product:"Synthetic coffee",amount:"12000",currency:"KRW",roastDate:"2026-12-01",bestBefore:"2027-01-01",memo:"Preserve raw input"};
   const p=await first.createPurchase({operationId:"p1",input});
   const r=await first.saveRecipe({operationId:"r1",input:recipe,publishedAt:date});
   const v2=await first.saveRecipe({operationId:"r2",parentId:r.id,input:{...recipe,doseG:"25"},publishedAt:date});
   assert.equal(v2.form.versionNo,2);assert.equal((await first.createPurchase({operationId:"p1",input})).replayed,true);
   assert.deepEqual((await first.list("purchases")).records[0].form,p.form);
+  const registered=await first.createProduct({operationId:"product1",input:{beanId:saved.id,vendorId:null,vendorName:"Pre-registered vendor",productName:"Synthetic AA",sku:"PRE-AA",packageWeightG:200,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Citrus",details:{cuppingScore:"85/100",acidity:"4/5"},source:{url:"https://example.invalid/product",capturedText:"Synthetic excerpt"}}});
+  assert.equal((await first.list("purchases")).records.length,1);
+  const product=(await first.list("products")).records.find(x=>x.id===registered.id);assert.ok(product);assert.equal(product.profileVersionId,registered.profileVersionId);
+  const selectedInput={vendorProductId:registered.id,profileVersionId:registered.profileVersionId,packageCount:2,purchase:{...input,quantity:400,unit:"g",seller:product.vendorName,product:product.label}};
+  const selectedPurchase=await first.createSelectedPurchase({operationId:"selected-p1",input:selectedInput});
+  const selectedAgain=await first.createSelectedPurchase({operationId:"selected-p2",input:selectedInput});assert.notEqual(selectedPurchase.id,selectedAgain.id);
+  assert.equal((await first.createSelectedPurchase({operationId:"selected-p1",input:selectedInput})).replayed,true);
+  assert.equal((await first.list("products")).records.length,2);
+  assert.equal((await first.list("vendors")).records.length,2);
+  assert.equal((await first.list("purchases")).records.length,3);
+  const lotInput={beanId:saved.id,code:"LOT-2026-1",harvestYear:"2026",harvestPeriod:"Oct-Dec",producerLotRef:"",processingLotRef:"",process:"washed"};
+  const lot=await first.createLot({operationId:"lot-one",input:lotInput});assert.equal(lot.duplicateCandidate,false);
+  assert.equal((await first.createLot({operationId:"lot-two",input:lotInput})).duplicateCandidate,true);
+  const profileInput={productId:registered.id,expectedProfileId:registered.profileVersionId,cuppingNotes:"Updated citrus",details:{acidity:"3/5"}};
+  const appended=await first.appendProductProfile({operationId:"profile-two",input:profileInput});assert.equal(appended.version,2);
+  assert.equal((await first.appendProductProfile({operationId:"profile-two",input:profileInput})).replayed,true);
+  const registeredVendor=(await first.list("vendors")).records.find(v=>v.label==="Pre-registered vendor");assert.ok(registeredVendor);
+  const duplicate=await first.createProduct({operationId:"duplicate-product",input:{beanId:saved.id,vendorId:registeredVendor.id,vendorName:registeredVendor.label,productName:"Synthetic AA",sku:"PRE-AA",packageWeightG:200,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Different notes"}});assert.equal(duplicate.duplicateCandidate,true);
+  // Concurrent independent operations: transaction query or commit contention must prevent duplicate exact LOT candidates.
+  const concurrentLot={...lotInput,code:"LOT-CONCURRENT"};
+  const operations=["concurrent-lot-a","concurrent-lot-b"];
+  const raced=await Promise.allSettled(operations.map(operationId=>first.createLot({operationId,input:concurrentLot})));
+  const resolved=[];
+  for(let i=0;i<raced.length;i++){const result=raced[i];if(result.status==="fulfilled")resolved.push(result.value);else{assert.equal(result.reason?.code,"FIRESTORE_TRANSACTION_ABORTED");resolved.push(await first.createLot({operationId:operations[i],input:concurrentLot}));}}
+  assert.equal(new Set(resolved.map(x=>x.id)).size,1);assert.equal(resolved.filter(x=>x.duplicateCandidate).length,1);
+  const concurrentLots=(await first.list("lots")).records.filter(x=>x.code==="LOT-CONCURRENT");assert.equal(concurrentLots.length,1);
+  const roastInput={...selectedInput,profileVersionId:appended.profileVersionId,purchase:{...selectedInput.purchase,coffeeLotId:lot.id},roast:{mode:"new",roasterName:"Actual roaster",roastLevel:"medium",batchCode:"RB-1"}};
+  const roastPurchase=await first.createSelectedPurchase({operationId:"roast-p1",input:roastInput});
+  const roast=(await first.list("roasts")).records[0];assert.ok(roast);assert.equal(roast.lotId,lot.id);
+  assert.equal((await first.createSelectedPurchase({operationId:"roast-p1",input:roastInput})).replayed,true);
+  const reused=await first.createSelectedPurchase({operationId:"roast-p2",input:{...roastInput,roast:{mode:"existing",id:roast.id}}});assert.notEqual(reused.id,roastPurchase.id);
+  assert.equal((await first.list("roasts")).records.length,1);assert.equal((await other.list("roasts")).records.length,0);
+  assert.equal((await first.list("inventoryPurchases")).records.length,5);assert.equal((await other.list("inventoryPurchases")).records.length,0);
+  await assert.rejects(other.createSelectedPurchase({operationId:"selected-foreign",input:selectedInput}));
   assert.deepEqual((await first.list("recipes")).records[0].form.versions.map(v=>v.doseG),["20","25"]);
   assert.equal((await other.list("beans")).records.length,0);
   await assert.rejects(other.createPurchase({operationId:"foreign",input}));
   await assert.rejects(other.saveRecipe({operationId:"foreign",parentId:r.id,input:recipe,publishedAt:date}));
+  // Catalog documents are synthetic, scoped to the same isolated Emulator namespace.
+  const catBean={bean_id:"cat-bean",canonical_name:"Synthetic catalog bean",verification_status:"source_confirmed",source_evidence_refs:[],created_at:date,access_scope:"catalog",owner_actor_id:null};
+  const catVendor={vendor_id:"cat-vendor",vendor_name:"Synthetic catalog vendor",status:"active",created_at:date,access_scope:"catalog",owner_actor_id:null};
+  const catProduct={vendor_product_id:"cat-product",vendor_id:catVendor.vendor_id,product_name:"Synthetic catalog product",bean_id:catBean.bean_id,coffee_lot_id:null,product_status:"active",created_at:date,access_scope:"catalog",owner_actor_id:null};
+  const catProfile={vendor_product_profile_version_id:"cat-profile",vendor_product_id:catProduct.vendor_product_id,version:1,profile_status:"published",created_at:date,source_evidence_refs:[],access_scope:"catalog",owner_actor_id:null};
+  const encode=v=>v===null?{nullValue:null}:typeof v==="string"?S(v):typeof v==="number"?{integerValue:String(v)}:Array.isArray(v)?{arrayValue:{values:v.map(encode)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};
+  await port(source).runTransaction(async tx=>{
+   const entries=[["bean_masters",catBean.bean_id,catBean,"BeanMaster"],["vendors",catVendor.vendor_id,catVendor,"Vendor"],["vendor_products",catProduct.vendor_product_id,catProduct,"VendorProduct"],["vendor_product_profile_versions",catProfile.vendor_product_profile_version_id,catProfile,"VendorProductProfileVersion"]];
+   for(const [c,id,r,def] of entries){need(validate(def,r));need(await tx.getDocument({documentPath:c+"/"+id})===null);}
+   for(const [c,id,r] of entries)tx.stageWrite({update:{name:LOGICAL+c+"/"+id,fields:encode(r).mapValue.fields},currentDocument:{exists:false}});
+  });
+  assert.equal((await other.list("catalogBeans")).records[0].id,catBean.bean_id);
+  const cp=(await first.list("catalogProducts")).records[0];assert.equal(cp.profileVersionId,catProfile.vendor_product_profile_version_id);
+  const catalogInput={vendorProductId:catProduct.vendor_product_id,profileVersionId:catProfile.vendor_product_profile_version_id,packageCount:null,purchase:{...input,beanId:catBean.bean_id,seller:catVendor.vendor_name,product:catProduct.product_name}};
+  const catalogPurchase=await first.createSelectedPurchase({operationId:"catalog-purchase",input:catalogInput});
+  assert.equal((await other.list("purchases")).records.length,0);
+  assert.equal((await first.list("catalogProducts")).records[0].id,catProduct.vendor_product_id);
   const rows=await snapshot(source),backup=createBackupPackage({recordsByCollection:rows,schemaVersion:"RC4-native-test-only",createdAt:date});
   const filePath=join(scratch,"synthetic-library.json");await writeBackupPackageFile({backupPackage:backup,filePath});
   const loaded=(await readBackupPackageFile({filePath})).backupPackage;assert.equal(verifyBackupPackage(loaded).valid,true);
@@ -121,9 +175,21 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   // Reuse the same actual Auth Emulator user and verify restored ownership and form content.
   const recovered=await library(target,a);
   assert.deepEqual((await recovered.list("recipes")).records[0].form.versions.map(v=>v.doseG),["20","25"]);
-  assert.deepEqual((await recovered.list("purchases")).records[0].form,p.form);
+  const recoveredPurchases=(await recovered.list("purchases")).records;
+  assert.equal(recoveredPurchases.length,6);
+  assert.deepEqual(recoveredPurchases.find(x=>x.id===p.id).form,p.form);
+  assert.deepEqual(recoveredPurchases.find(x=>x.id===selectedPurchase.id).form,selectedPurchase.form);
+  assert.deepEqual(recoveredPurchases.find(x=>x.id===catalogPurchase.id).form,catalogPurchase.form);
+  assert.equal((await recovered.list("catalogProducts")).records[0].profileVersionId,catProfile.vendor_product_profile_version_id);
+  assert.equal((await recovered.list("products")).records.find(x=>x.id===registered.id).profileVersionId,appended.profileVersionId);
+  assert.deepEqual(recoveredPurchases.find(x=>x.id===roastPurchase.id).form,roastPurchase.form);
+  assert.equal((await recovered.list("roasts")).records[0].id,roast.id);
+  assert.ok((await recovered.list("lots")).records.some(x=>x.id===lot.id));
+  assert.equal((await recovered.createSelectedPurchase({operationId:"roast-p1",input:roastInput})).replayed,true);
+  assert.equal((await recovered.createSelectedPurchase({operationId:"selected-p1",input:selectedInput})).replayed,true);
+  assert.deepEqual(await snapshot(target),rows);
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
-  console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
+  console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS complete_bean_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
  }finally{
   for(const p of paths){const res=await fetch(api+p,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(res.ok||res.status===404);}
   for(const token of accounts)await authRequest("delete",{idToken:token}).catch(()=>{});

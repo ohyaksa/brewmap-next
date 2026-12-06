@@ -1,0 +1,9 @@
+import {describe,it,expect} from "vitest";
+import {purchaseMetrics} from "./purchaseMetrics";
+const base={date:"2026-12-01",quantity:.25,unit:"kg",amount:"10000",roastDate:"2026-11-28",bestBefore:"2026-12-10"};
+describe("purchase derived fields",()=>{
+ it("normalizes kg and derives unit price and elapsed calendar days",()=>expect(purchaseMetrics(base,"2026-12-06")).toEqual({weightG:250,pricePer100:4000,purchaseDays:5,roastDays:8,bestBeforeDays:4}));
+ it("preserves unknown amounts and dates",()=>expect(purchaseMetrics({...base,amount:"",roastDate:"",bestBefore:""},"2026-12-06")).toMatchObject({pricePer100:null,roastDays:null,bestBeforeDays:null}));
+ it("does not invent past elapsed days for future or invalid dates",()=>expect(purchaseMetrics({...base,date:"2026-12-08",roastDate:"2026-02-30",bestBefore:"2026-12-05"},"2026-12-06")).toMatchObject({purchaseDays:null,roastDays:null,bestBeforeDays:-1}));
+ it("keeps zero price distinct from missing",()=>expect(purchaseMetrics({...base,amount:"0"},"2026-12-06").pricePer100).toBe(0));
+});

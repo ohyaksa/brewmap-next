@@ -1,5 +1,5 @@
 import type {User} from "firebase/auth";
-import type {BeanMasterView,PurchaseRecordView,CoffeeLotView,RecipeView,RecipeVersionView,Slice1ScreenRepository} from "./slice1Types";
+import type {BeanMasterView,PurchaseRecordView,CoffeeLotView,RecipeView,RecipeVersionView,Slice1ScreenRepository,RegisteredProduct,RegisteredVendor,RoastBatchView,SellerProfileFieldView,SellerEvidenceView} from "./slice1Types";
 import {firebaseAuth} from "../../firebase";
 import {validateRecipeInput} from "../recipes/recipeValidation";
 const ENDPOINT="https://brewmap-runtime.ohchanwuk.workers.dev";
@@ -26,7 +26,7 @@ function recipe(v:unknown):RecipeView{
 }
 function bean(r:Record<string,unknown>):BeanMasterView{
  if(!id(r.id)||typeof r.label!=="string")throw Error("원두 기록 확인 실패");
- return {id:r.id,name:r.label,country:val(r.country),region:val(r.region),farm:val(r.farm),producer:val(r.producer),varieties:Array.isArray(r.varieties)?r.varieties.map(val).filter(Boolean).join(", "):"",process:Array.isArray(r.process)?r.process.map(val).filter(Boolean).join(", "):"",altitude:val(r.altitude)};
+ return {id:r.id,name:r.label,country:val(r.country),region:val(r.region),farm:val(r.farm),producer:val(r.producer),varieties:Array.isArray(r.varieties)?r.varieties.map(val).filter(Boolean).join(", "):"",process:Array.isArray(r.process)?r.process.map(val).filter(Boolean).join(", "):"",altitude:val(r.altitude),...(val(r.subregion)?{subregion:val(r.subregion)}:{}),...(val(r.cooperative)?{cooperative:val(r.cooperative)}:{}),...(val(r.mill)?{mill:val(r.mill)}:{}),...(val(r.species)?{species:val(r.species)}:{})};
 }
 export function createProductionScreenRepository(user:User,{fetchImpl=globalThis.fetch,currentUid=()=>firebaseAuth?.currentUser?.uid??null}: {fetchImpl?:typeof fetch;currentUid?:()=>string|null}={}):Slice1ScreenRepository {
  const check=()=>{if(currentUid()!==user.uid)throw Error("로그인 계정이 변경되었습니다.");};
@@ -36,15 +36,16 @@ export function createProductionScreenRepository(user:User,{fetchImpl=globalThis
   try{
    const response=await fetchImpl(ENDPOINT+path,{method:body===undefined?"GET":"POST",headers:{Authorization:"Bearer "+token,...(body===undefined?{}:{"Content-Type":"application/json"})},...(body===undefined?{}:{body:JSON.stringify(body)}),credentials:"omit",cache:"no-store",redirect:"error",signal:abort.signal});
    const r=await response.json();check();
+   if(path==="/v1/library/product-profiles"&&response.status===409&&r.status==="REJECTED_NO_WRITE"&&r.error==="PROFILE_SLOT_CONFLICT"&&plain(body)&&plain(body.input)&&r.operationId===body.operationId&&r.expectedProfileId===body.input.expectedProfileId)throw Object.assign(Error("다른 기기에서 이미 새 상품 프로필 버전을 등록했습니다. 최신 버전을 확인하세요."),{code:"PROFILE_SLOT_CONFLICT_NO_WRITE"});
    if(!response.ok||r.status!=="VERIFIED")throw Error(response.status===409?"기존 저장 요청과 내용이 다릅니다. 원래 입력으로 다시 확인하세요.":"운영 저장소 연결 또는 권한을 확인하세요. 저장 요청은 복구 목록에 유지됩니다.");
    return r;
   }finally{clearTimeout(timer);}
  }
- async function list(kind:string){
+ async function list(kind:string,onPage?:(page:Record<string,unknown>)=>void){
   const records:Record<string,unknown>[]=[];const seen=new Set<string>(),cursors=new Set<string>();let cursor:string|null=null;
   for(let page=0;page<100;page++){
    const q=new URLSearchParams({kind});if(cursor)q.set("cursor",cursor);
-   const r=await request("/v1/library?"+q);
+   const r=await request("/v1/library?"+q);onPage?.(r);
    if(!Array.isArray(r.records)||r.records.length>20||!(r.nextCursor===null||id(r.nextCursor)))throw Error("운영 목록 형식 오류");
    for(const v of r.records){if(!plain(v)||!id(v.id)||seen.has(v.id))throw Error("운영 목록 중복 또는 형식 오류");seen.add(v.id);records.push(v);}
    if(r.nextCursor===null)return records;
@@ -54,11 +55,43 @@ export function createProductionScreenRepository(user:User,{fetchImpl=globalThis
  }
  return {
   listBeans:async()=> (await list("beans")).map(bean),
-  createBean:async(input,operationId)=>{const r=await request("/v1/library/beans",{operationId,input});if(!id(r.id))throw Error("원두 등록 응답 오류");return {...input,id:r.id,name:input.name.trim()};},
-  listLots:async(beanId):Promise<CoffeeLotView[]>=> (await list("lots")).filter(r=>r.beanId===beanId).map(r=>({id:String(r.id),beanId,code:text(r.code),harvestYear:val(r.harvestYear),cropSeason:"",variety:"",process:val(r.process)})),
+  createBean:async(input,operationId)=>{const r=await request("/v1/library/beans",{operationId,input});if(!id(r.id))throw Error("원두 등록 응답 오류");if(r.duplicateCandidate===true)throw Object.assign(Error("완전히 동일한 원두 입력 후보가 있어 새로 저장하지 않았습니다. 기존 원두를 확인하고 선택하세요."),{code:"BEAN_DUPLICATE_CANDIDATE_NO_WRITE",candidateId:r.id});return {...input,id:r.id,name:input.name.trim()};},
+  listLots:async(beanId):Promise<CoffeeLotView[]>=> (await list("lots")).filter(r=>r.beanId===beanId).map(r=>({id:String(r.id),beanId,code:text(r.code),harvestYear:val(r.harvestYear),cropSeason:val(r.harvestPeriod),variety:"",process:val(r.process)})),
   listAllPurchases:async()=> (await list("purchases")).filter(r=>r.form!==null).map(r=>purchase(r.form)),
   listPurchases:async(beanId)=> (await list("purchases")).filter(r=>r.beanId===beanId&&r.form!==null).map(r=>purchase(r.form)),
   createPurchase:async(input,operationId)=>{const r=await request("/v1/library/purchases",{operationId,input:{...input,coffeeLotId:input.coffeeLotId??null}});const saved=purchase(r.form);requireValue(saved.id===r.id&&saved.beanId===input.beanId);return saved;},
+  listInventoryInputs:async()=>{
+   const [purchases,usage]=await Promise.all([list("inventoryPurchases"),list("inventoryUsage")]);
+   const positiveOrNull=(v:unknown):v is number|null=>v===null||typeof v==="number"&&Number.isFinite(v)&&v>0;
+   return {purchases:purchases.map(r=>{if(!id(r.id)||!(r.beanId===null||id(r.beanId))||typeof r.status!=="string"||!positiveOrNull(r.weightG))throw Error("재고 구매 자료 검증 실패");return {id:r.id,beanId:r.beanId,status:r.status,weightG:r.weightG};}),usage:usage.map(r=>{if(!id(r.id)||!(r.beanId===null||id(r.beanId))||!(r.purchaseId===null||id(r.purchaseId))||!positiveOrNull(r.doseG))throw Error("재고 추출 자료 검증 실패");return {id:r.id,beanId:r.beanId,purchaseId:r.purchaseId,doseG:r.doseG};})};
+  },
+  listCatalogBeans:async()=> (await list("catalogBeans")).map(bean),
+  listProductLibrary:async()=>{
+   let flags:{productWriteEnabled:boolean;selectedPurchaseWriteEnabled:boolean;profileWriteEnabled:boolean;lotWriteEnabled:boolean;roastWriteEnabled:boolean}|null=null;
+   const [rows,vendorRows,catalogResult]=await Promise.all([list("products",page=>{
+    const c=page.productCapabilities;if(!plain(c)||typeof c.productWriteEnabled!=="boolean"||typeof c.selectedPurchaseWriteEnabled!=="boolean")throw Error("상품 등록 서버 기능 확인 실패");
+    const next={productWriteEnabled:c.productWriteEnabled,selectedPurchaseWriteEnabled:c.selectedPurchaseWriteEnabled,profileWriteEnabled:c.profileWriteEnabled===true,lotWriteEnabled:c.lotWriteEnabled===true,roastWriteEnabled:c.roastWriteEnabled===true};
+    if(flags&&(flags.productWriteEnabled!==next.productWriteEnabled||flags.selectedPurchaseWriteEnabled!==next.selectedPurchaseWriteEnabled||flags.profileWriteEnabled!==next.profileWriteEnabled||flags.lotWriteEnabled!==next.lotWriteEnabled||flags.roastWriteEnabled!==next.roastWriteEnabled))throw Error("상품 등록 서버 설정이 변경되었습니다.");
+    flags=next;
+   }),list("vendors"),list("catalogProducts").then(rows=>({rows,error:false})).catch(()=>({rows:[] as Record<string,unknown>[],error:true}))]);
+   if(!flags)throw Error("상품 등록 서버 기능 확인 실패");
+   const vendors:RegisteredVendor[]=vendorRows.map(r=>{if(!id(r.id)||typeof r.label!=="string")throw Error("판매처 목록 오류");return {id:r.id,name:r.label};});
+   const products:RegisteredProduct[]=[...rows,...catalogResult.rows].map(r=>{
+    if(!id(r.id)||typeof r.label!=="string"||!(r.beanId===null||id(r.beanId))||!(r.lotId===null||id(r.lotId))||!id(r.vendorId)||typeof r.vendorName!=="string"||!(r.profileVersionId===null||id(r.profileVersionId)))throw Error("상품 목록 오류");
+    const profileDetails:Record<string,SellerProfileFieldView>={};
+    if(plain(r.profileDetails))for(const [k,v] of Object.entries(r.profileDetails)){if(plain(v)&&typeof v.value==="string"&&v.value.length<=2000&&(v.sourceStatus===null||typeof v.sourceStatus==="string")&&(v.effectiveStatus===null||typeof v.effectiveStatus==="string")&&(v.unit===null||typeof v.unit==="string"))Object.defineProperty(profileDetails,k,{value:{value:v.value,sourceStatus:v.sourceStatus,effectiveStatus:v.effectiveStatus,unit:v.unit},enumerable:true});}
+    const evidence:SellerEvidenceView[]=Array.isArray(r.evidence)?r.evidence.filter(v=>plain(v)&&id(v.id)&&typeof v.url==="string"&&typeof v.excerpt==="string"&&typeof v.verificationStatus==="string").slice(0,3).map(v=>({id:v.id,url:v.url,excerpt:v.excerpt,verificationStatus:v.verificationStatus})):[];
+    return {id:r.id,name:r.label,profileStatus:typeof r.profileStatus==="string"?r.profileStatus:null,profileDetails,evidence,evidenceCount:typeof r.evidenceCount==="number"&&Number.isSafeInteger(r.evidenceCount)&&r.evidenceCount>=0?r.evidenceCount:0,beanId:r.beanId,lotId:r.lotId,vendorId:r.vendorId,vendorName:r.vendorName,profileVersionId:r.profileVersionId,packageWeightG:typeof r.packageWeightG==="number"&&Number.isFinite(r.packageWeightG)&&r.packageWeightG>0?r.packageWeightG:null,roastLevel:text(r.roastLevel),originGrade:text(r.originGrade),cuppingNotes:text(r.cuppingNotes),accessScope:r.accessScope==="catalog"?"catalog":"private",profileVersionNo:typeof r.profileVersionNo==="number"&&Number.isSafeInteger(r.profileVersionNo)&&r.profileVersionNo>0?r.profileVersionNo:null,sku:text(r.sku)};
+   });
+   const capabilities=flags as {productWriteEnabled:boolean;selectedPurchaseWriteEnabled:boolean;profileWriteEnabled:boolean;lotWriteEnabled:boolean;roastWriteEnabled:boolean};
+   let roasts:RoastBatchView[]=[],roastError=false;
+   if(capabilities.roastWriteEnabled)try{roasts=(await list("roasts")).map(r=>{if(!id(r.id)||!id(r.beanId)||!id(r.productId)||!(r.lotId===null||id(r.lotId))||typeof r.roasterName!=="string"||typeof r.roastDate!=="string")throw Error("로스팅 배치 목록 오류");return {id:r.id,beanId:r.beanId,productId:r.productId,lotId:r.lotId,roasterName:r.roasterName,roastDate:r.roastDate,roastLevel:text(r.roastLevel),batchCode:text(r.batchCode)};});}catch{roastError=true;}
+   return {products,vendors,roasts,roastError,catalogError:catalogResult.error,...(flags as {productWriteEnabled:boolean;selectedPurchaseWriteEnabled:boolean;profileWriteEnabled:boolean;lotWriteEnabled:boolean;roastWriteEnabled:boolean})};
+  },
+  createLot:async(input,operationId)=>{const r=await request("/v1/library/lots",{operationId,input});if(!id(r.id)||typeof r.duplicateCandidate!=="boolean")throw Error("LOT 등록 응답 오류");return {id:r.id,duplicateCandidate:r.duplicateCandidate};},
+  createProduct:async(input,operationId)=>{const r=await request("/v1/library/products",{operationId,input});if(!id(r.id)||!id(r.profileVersionId))throw Error("상품 등록 응답 오류");return {id:r.id,profileVersionId:r.profileVersionId,duplicateCandidate:r.duplicateCandidate===true};},
+  appendProductProfile:async(input,operationId)=>{const r=await request("/v1/library/product-profiles",{operationId,input});if(r.id!==input.productId||!id(r.profileVersionId)||!Number.isSafeInteger(r.version)||r.version<2)throw Error("상품 프로필 응답 오류");return {id:r.id,profileVersionId:r.profileVersionId,version:r.version};},
+  createSelectedPurchase:async(input,operationId)=>{const r=await request("/v1/library/selected-purchases",{operationId,input});const saved=purchase(r.form);requireValue(saved.id===r.id&&saved.beanId===input.purchase.beanId);return saved;},
   listRecipes:async()=> (await list("recipes")).filter(r=>r.form!==null).map(r=>recipe(r.form)),
   createRecipe:async(input,operationId,publishedAt)=>{const r=await request("/v1/library/recipes",{operationId,input,publishedAt,parentId:null});const v=version(r.form);if(!id(r.id)||v.versionNo!==1)throw Error("레시피 등록 응답 오류");return {id:r.id,name:v.name,versions:[v]};},
   appendRecipeVersion:async(parentId,input,operationId,publishedAt)=>{const r=await request("/v1/library/recipes",{operationId,input,publishedAt,parentId});requireValue(r.id===parentId);return version(r.form);}

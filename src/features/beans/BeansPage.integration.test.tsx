@@ -333,3 +333,80 @@ describe("BeansPage Slice 1 UI persistence contract", () => {
     expect(screen.queryByRole("button", { name: /Ethiopia Guji/ })).toBeNull();
   });
 });
+
+describe("local DB assisted registration",()=>{
+ it("suggests country and region from existing records only and requires explicit choice",async()=>{
+  const repo=makeRepository({listBeans:vi.fn(async()=>[bean,{...bean,id:"other",country:"Kenya",region:"Nyeri"}])});
+  render(<BeansPage repository={repo} pendingStore={pendingStore} repositoryLoading={false} repositoryError=""/>);
+  await waitFor(()=>expect(screen.getByRole("button",{name:"원두 마스터 저장"})).toHaveProperty("disabled",false));
+  const country=screen.getByLabelText("국가");
+  fireEvent.focus(country);
+  expect(country).toHaveProperty("value","");
+  fireEvent.click(screen.getByRole("button",{name:"Ethiopia (1)"}));
+  expect(country).toHaveProperty("value","Ethiopia");
+  const region=screen.getByLabelText("지역");fireEvent.focus(region);
+  expect(screen.queryByRole("button",{name:"Nyeri (1)"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Guji (1)"}));
+  expect(region).toHaveProperty("value","Guji");
+  expect(repo.createBean).not.toHaveBeenCalled();
+ });
+ it("requires candidate confirmation before independent same-name registration",async()=>{
+  const repo=makeRepository({listBeans:vi.fn(async()=>[bean])});
+  render(<BeansPage repository={repo} pendingStore={pendingStore} repositoryLoading={false} repositoryError=""/>);
+  await waitFor(()=>expect(screen.getByRole("button",{name:"원두 마스터 저장"})).toHaveProperty("disabled",false));
+  fireEvent.change(screen.getByLabelText(/원두명/),{target:{value:bean.name}});
+  fireEvent.click(screen.getByRole("button",{name:"원두 마스터 저장"}));expect(repo.createBean).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText("기존 후보를 확인했으며 별도 원두로 등록합니다."));
+  fireEvent.click(screen.getByRole("button",{name:"원두 마스터 저장"}));await waitFor(()=>expect(repo.createBean).toHaveBeenCalledTimes(1));
+ });
+});
+
+describe("server reported bean duplicate candidate handling",()=>{
+ it("clears only a verified no-write request and does not auto-select or create the existing candidate",async()=>{
+  const repo=makeRepository({listBeans:vi.fn(async()=>[bean]),createBean:vi.fn(async()=>{throw Object.assign(Error("새로 저장하지 않았습니다."),{code:"BEAN_DUPLICATE_CANDIDATE_NO_WRITE",candidateId:bean.id});})});
+  render(<BeansPage repository={repo} pendingStore={pendingStore} repositoryLoading={false} repositoryError=""/>);
+  await waitFor(()=>expect(screen.getByRole("button",{name:"원두 마스터 저장"})).toHaveProperty("disabled",false));
+  fireEvent.change(screen.getByLabelText(/원두명/),{target:{value:"Reported observation"}});
+  fireEvent.click(screen.getByRole("button",{name:"원두 마스터 저장"}));
+  await screen.findByText("새로 저장하지 않았습니다.");
+  expect(pendingRows.size).toBe(0);
+  expect(screen.getByLabelText(/원두명/)).toHaveProperty("value","Reported observation");
+  expect(repo.listBeans).toHaveBeenCalledTimes(2);
+  expect(repo.createPurchase).not.toHaveBeenCalled();
+ });
+});
+
+describe("approved registered purchase flow and legacy compatibility",()=>{
+ const caps=(enabled:boolean)=>({products:[],vendors:[],productWriteEnabled:enabled,selectedPurchaseWriteEnabled:enabled});
+ const newRepo=(enabled:boolean)=>makeRepository({listBeans:vi.fn(async()=>[bean]),listProductLibrary:vi.fn(async()=>caps(enabled)),createProduct:vi.fn(),createSelectedPurchase:vi.fn()});
+ it("offers only registered product flow for a new purchase when both capabilities are ready",async()=>{
+  const repo=newRepo(true);render(<BeansPage repository={repo} pendingStore={pendingStore} repositoryLoading={false} repositoryError=""/>);
+  fireEvent.click(await screen.findByRole("button",{name:/Ethiopia Guji/}));
+  await screen.findByText(/신규 구매는 위 등록 상품 선택 방식/);
+  expect(screen.queryByRole("button",{name:"구매 이력 저장"})).toBeNull();
+  expect(screen.getByRole("button",{name:"구매 없이 상품 사전등록"})).toHaveProperty("disabled",false);
+  expect(repo.createPurchase).not.toHaveBeenCalled();
+ });
+ it("keeps unavailable server fallback but requires the four purchase facts",async()=>{
+  const repo=newRepo(false);render(<BeansPage repository={repo} pendingStore={pendingStore} repositoryLoading={false} repositoryError=""/>);
+  fireEvent.click(await screen.findByRole("button",{name:/Ethiopia Guji/}));
+  await waitFor(()=>expect(screen.getByRole("button",{name:"구매 이력 저장"})).toHaveProperty("disabled",false));
+  fireEvent.click(screen.getByRole("button",{name:"구매 이력 저장"}));
+  expect(await screen.findByText("새 구매는 상품명과 판매처명이 필수입니다.")).toBeTruthy();
+  expect(repo.createPurchase).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("판매처명 · 필수"),{target:{value:"판매처"}});
+  fireEvent.change(screen.getByLabelText("상품명 · 필수"),{target:{value:"상품"}});
+  fireEvent.click(screen.getByRole("button",{name:"구매 이력 저장"}));
+  await waitFor(()=>expect(repo.createPurchase).toHaveBeenCalledTimes(1));
+ });
+ it("recovers an old submitted purchase even after new capabilities are enabled",async()=>{
+  const request:Slice1PendingOperationRequest={kind:"purchase.create",createdAt:"2026-12-06T00:00:00Z",input:{beanId:bean.id,coffeeLotId:null,date:"2026-12-05",quantity:200,unit:"g",seller:"",product:"",amount:"",currency:"KRW",roastDate:"",bestBefore:"",memo:"legacy"}};
+  const prepared=await pendingStore.prepare("legacy-op",request);await pendingStore.markSubmitted("legacy-op",prepared.record.requestFingerprint);
+  const repo=newRepo(true);render(<BeansPage repository={repo} pendingStore={pendingStore} repositoryLoading={false} repositoryError=""/>);
+  fireEvent.click(await screen.findByRole("button",{name:/요청 복원: 2026-12-05/}));
+  await waitFor(()=>expect(screen.getByRole("button",{name:"구매 이력 저장"})).toHaveProperty("disabled",false));
+  fireEvent.click(screen.getByRole("button",{name:"구매 이력 저장"}));
+  await waitFor(()=>expect(repo.createPurchase).toHaveBeenCalledWith(expect.objectContaining({seller:"",product:"",memo:"legacy"}),"legacy-op",request.createdAt));
+  await waitFor(()=>expect(pendingRows.size).toBe(0));
+ });
+});
