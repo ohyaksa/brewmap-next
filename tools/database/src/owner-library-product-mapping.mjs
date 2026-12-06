@@ -9,7 +9,8 @@ const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const reported=(v,unit=null)=>({source:{value:v,status:"user_entered",unit,raw_text:String(v),evidence_refs:[]},effective:{value:v,status:"user_override",unit,policy_id:null}});
 const scope=(owner,createdAt)=>({access_scope:"private",owner_actor_id:owner,created_at:createdAt,source_evidence_refs:[]});
-export const firstProfileId=productId=>"BM-PPV-"+hash([productId,1]);
+export const profileVersionId=(productId,version)=>"BM-PPV-"+hash([productId,version]);
+export const firstProfileId=productId=>profileVersionId(productId,1);
 const profileDetailMap=Object.freeze({"productNameEn":"product_name_en","qualityGrade":"seller_quality_grade","sellerRoastGroup":"seller_roast_group","originGradeCriteria":"origin_grade_criteria_summary","sellerOrigin":"seller_origin_label","sellerAltitude":"seller_altitude_m","sellerVariety":"seller_variety_label","sellerProcess":"seller_process_label","growingSeason":"growing_season_label","roastPoint":"seller_roast_point","roastStrategy":"seller_roast_strategy","cuppingScore":"vendor_cupping_score","flavorTags":"flavor_tags_raw","tagline":"tagline","description":"origin_processing_description"});
 const sensoryKeys=["acidity","sweetness","bitterness","body","aroma","balance"];
 const detailKeys=[...Object.keys(profileDetailMap),...sensoryKeys];
@@ -76,4 +77,28 @@ export function selectedPurchaseFormView(record,vendor,product){
  need(record.request_hash===hash(input)&&record.vendor_product_id===input.vendorProductId&&record.vendor_product_profile_version_id===input.profileVersionId&&record.vendor_id===vendor?.vendor_id&&product?.vendor_product_id===record.vendor_product_id&&product?.vendor_id===record.vendor_id&&product?.bean_id===record.bean_id&&record.bean_id===i.beanId&&record.coffee_lot_id===i.coffeeLotId&&record.purchase_date===i.date&&record.purchased_weight_g?.effective?.value===p.weightG&&record.purchase_price?.effective?.value===p.amount&&record.quantity?.effective?.value===input.packageCount&&record.currency===i.currency);
  // Current vendor/product labels may be corrected later. The verified v2 raw form and hash preserve the labels at purchase time.
  return {...i,id:record.purchase_record_id};
+}
+
+/** Append seller tasting/profile corrections only; identity/grade/roast/pack changes require a separate product. */
+export function profileAppendForm(input){
+ need(exact(input,["productId","expectedProfileId","cuppingNotes","details"])&&id(input.productId)&&id(input.expectedProfileId));
+ need(typeof input.cuppingNotes==="string"&&input.cuppingNotes===input.cuppingNotes.trim()&&input.cuppingNotes.length<=2000);
+ const keys=["cuppingScore","flavorTags","tagline","description",...sensoryKeys];
+ need(input.details&&typeof input.details==="object"&&!Array.isArray(input.details)&&Object.keys(input.details).every(k=>keys.includes(k)));
+ if(Object.keys(input.details).length)checkDetails(input.details);
+ need(input.cuppingNotes||Object.keys(input.details).length);
+ return input;
+}
+export function appendProfileRecord({owner,previous,input,createdAt}){
+ const i=profileAppendForm(input);
+ need(previous?.access_scope==="private"&&previous.owner_actor_id===owner&&previous.vendor_product_id===i.productId&&previous.vendor_product_profile_version_id===i.expectedProfileId&&previous.profile_status!=="withdrawn"&&Number.isSafeInteger(previous.version)&&previous.version>0&&previous.version<100);
+ const next={...previous,version:previous.version+1,vendor_product_profile_version_id:profileVersionId(i.productId,previous.version+1),created_at:createdAt,profile_status:"pending_review"};
+ if(i.cuppingNotes)next.cupping_notes=reported(i.cuppingNotes);
+ for(const [k,v] of Object.entries(i.details)){
+  if(sensoryKeys.includes(k))next.vendor_sensory_scores={...next.vendor_sensory_scores,[k]:reported(v)};
+  else next[profileDetailMap[k]]=reported(v);
+ }
+ const changes=Object.keys(next).filter(k=>!["version","vendor_product_profile_version_id","created_at","profile_status"].includes(k));
+ need(changes.some(k=>canonicalJson(next[k])!==canonicalJson(previous[k]??null)));
+ return next;
 }

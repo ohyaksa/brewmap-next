@@ -165,3 +165,25 @@ test("extended reported bean and product profile map to RC4, preserve source exc
  await assert.rejects(f.lib.createProduct({operationId:"bad-url",input:{...reg,source:{url:"file:///private",capturedText:"x"}}}));
  assert.equal(f.batches.length,n);
 });
+
+test("private profile append is immutable, version-pinned, conflict-safe and owner-scoped",async()=>{
+ const f=memoryLibrary(),bean=await f.lib.createBean({operationId:"profile-bean",input});
+ const reg={beanId:bean.id,vendorId:null,vendorName:"V",productName:"AA",sku:"",packageWeightG:200,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Old notes",details:{acidity:"3/5",sweetness:"2/5"}};
+ const product=await f.lib.createProduct({operationId:"profile-product",input:reg});
+ const p1=structuredClone(f.db.get("vendor_product_profile_versions/"+product.profileVersionId));
+ const purchase={beanId:bean.id,coffeeLotId:null,date:"2026-12-06",quantity:200,unit:"g",seller:"V",product:"AA",amount:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""};
+ const prior=await f.lib.createSelectedPurchase({operationId:"profile-before",input:{vendorProductId:product.id,profileVersionId:product.profileVersionId,packageCount:1,purchase}});
+ const append={productId:product.id,expectedProfileId:product.profileVersionId,cuppingNotes:"New notes",details:{acidity:"4/5"}};
+ const next=await f.lib.appendProductProfile({operationId:"profile-append",input:append});
+ assert.equal(next.version,2);assert.equal(f.batches.at(-1).length,1);
+ assert.deepEqual(f.db.get("vendor_product_profile_versions/"+product.profileVersionId),p1);
+ const v2=f.db.get("vendor_product_profile_versions/"+next.profileVersionId).fields;
+ assert.equal(v2.vendor_sensory_scores.mapValue.fields.sweetness.mapValue.fields.effective.mapValue.fields.value.stringValue,"2/5");
+ assert.equal((await f.lib.list("products")).records[0].profileVersionId,next.profileVersionId);
+ assert.equal(f.db.get("purchase_records/"+prior.id).fields.vendor_product_profile_version_id.stringValue,product.profileVersionId);
+ const n=f.batches.length;
+ assert.equal((await f.lib.appendProductProfile({operationId:"profile-append",input:append})).replayed,true);
+ await assert.rejects(f.lib.appendProductProfile({operationId:"profile-stale",input:{...append,cuppingNotes:"Different"}}),/LIBRARY_CONFLICT/);
+ await assert.rejects(f.lib.appendProductProfile({operationId:"profile-grade",input:{...append,details:{originGrade:"AB"}}}));
+ f.setActor("actor_b");await assert.rejects(f.lib.appendProductProfile({operationId:"foreign",input:append}));assert.equal(f.batches.length,n);
+});
