@@ -74,7 +74,7 @@ it("explicit stage redistribution preserves source, timing and exact water total
 it("compact base keeps two-column field groups and stage editing preserves values across modes",()=>{
  render(<BrewIQPage/>);
  expect(screen.queryByLabelText("접촉수량 슬라이더 (g)")).toBeNull();
- expect(screen.getByRole("button",{name:"기본 추출",exact:true}).getAttribute("aria-pressed")).toBe("true");
+ expect(screen.getByRole("button",{name:"기본 추출"}).getAttribute("aria-pressed")).toBe("true");
  fireEvent.change(screen.getByLabelText("원두량 (g)"),{target:{value:"25"}});
  fireEvent.click(screen.getByRole("button",{name:"1:16"}));
  expect((screen.getByLabelText("접촉수량 (g)") as HTMLInputElement).value).toBe("400");
@@ -83,8 +83,8 @@ it("compact base keeps two-column field groups and stage editing preserves value
  expect((screen.getByLabelText("1단계 주입량 (g)") as HTMLInputElement).value).toBe("50");
  fireEvent.click(screen.getByRole("button",{name:"단계 편집 접기"}));
  expect(screen.queryByLabelText("1단계 주입량 (g)")).toBeNull();
- fireEvent.click(screen.getByRole("button",{name:"상세 연구",exact:true}));
- fireEvent.click(screen.getByRole("button",{name:"기본 추출",exact:true}));
+ fireEvent.click(screen.getByRole("button",{name:"상세 연구"}));
+ fireEvent.click(screen.getByRole("button",{name:"기본 추출"}));
  fireEvent.click(screen.getByRole("button",{name:"단계 편집 열기"}));
  expect((screen.getByLabelText("1단계 주입량 (g)") as HTMLInputElement).value).toBe("50");
 });
