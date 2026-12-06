@@ -131,6 +131,9 @@ try {
   assert.ok(await guide.getByText(/1단계/).first().isVisible());
   await guide.getByRole("button",{name:"홈으로",exact:true}).click();
   await desktop.getByRole("heading",{name:"오늘 어떤 커피를 내릴까요?"}).waitFor({state:"visible"});
+  // The heading may render before the account-scoped preference hydration effect.
+  // Wait for the saved selection, then assert it; never change the dose here.
+  await desktop.waitForFunction(()=>Array.from(document.querySelectorAll(".qb-dose button")).some(b=>b.textContent?.trim()==="25g"&&b.getAttribute("aria-pressed")==="true")&&!!document.querySelector(".qb-selected"));
   assert.equal(await desktop.getByRole("button",{name:"25g",exact:true}).getAttribute("aria-pressed"),"true");
   assert.ok(await desktop.locator(".qb-selected").isVisible());
   console.log("QUICK_BREW_HOME selection=PASS dose=PASS immediate_guide=PASS return_preferences=PASS");
