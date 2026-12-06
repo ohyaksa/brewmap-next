@@ -18,7 +18,7 @@ const motion=createCommittedMotionReadWorker({validateDefinition});
 const results=createActualResultWorker({validateDefinition});
 export default {fetch(request,env){
  const path=new URL(request.url).pathname;
- if(path==="/v1/library"||path==="/v1/library/beans"||path==="/v1/library/purchases"||path==="/v1/library/recipes"||path==="/v1/library/products"||path==="/v1/library/selected-purchases"||path==="/v1/library/product-profiles")return library(request,env);
+ if(path==="/v1/library"||path==="/v1/library/beans"||path==="/v1/library/purchases"||path==="/v1/library/recipes"||path==="/v1/library/products"||path==="/v1/library/selected-purchases"||path==="/v1/library/product-profiles"||path==="/v1/library/lots")return library(request,env);
  if(path==="/v1/master/access"||path==="/v1/master/brew-records")return master(request,env);
  if(path==="/v1/diagnostics/read-only")return diagnostic(request,env);
  if(/^\/v1\/brew-sessions\/[^/]+\/results$/.test(path))return results(request,env);

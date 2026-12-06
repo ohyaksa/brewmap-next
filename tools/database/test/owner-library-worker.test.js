@@ -187,3 +187,26 @@ test("private profile append is immutable, version-pinned, conflict-safe and own
  await assert.rejects(f.lib.appendProductProfile({operationId:"profile-grade",input:{...append,details:{originGrade:"AB"}}}));
  f.setActor("actor_b");await assert.rejects(f.lib.appendProductProfile({operationId:"foreign",input:append}));assert.equal(f.batches.length,n);
 });
+
+test("LOT requires actual identifier, scopes owner, avoids duplicate candidate writes and keeps purchase linkage",async()=>{
+ const f=memoryLibrary(),b=await f.lib.createBean({operationId:"lot-bean",input});
+ const lot={beanId:b.id,code:"LOT-1",harvestYear:"2026",harvestPeriod:"Oct-Dec",producerLotRef:"",processingLotRef:"",process:"washed"};
+ await assert.rejects(f.lib.createLot({operationId:"no-id",input:{...lot,code:""}}));
+ const first=await f.lib.createLot({operationId:"lot-1",input:lot});assert.equal(first.duplicateCandidate,false);
+ assert.equal((await f.lib.list("lots")).records[0].harvestYear.value,2026);
+ const n=f.batches.length;
+ assert.equal((await f.lib.createLot({operationId:"lot-1",input:lot})).replayed,true);
+ await assert.rejects(f.lib.createLot({operationId:"lot-1",input:{...lot,process:"honey"}}),/LIBRARY_CONFLICT/);
+ const dup=await f.lib.createLot({operationId:"lot-2",input:lot});assert.equal(dup.duplicateCandidate,true);assert.equal(dup.id,first.id);assert.equal(f.batches.length,n);
+ const second=await f.lib.createLot({operationId:"lot-3",input:{...lot,harvestYear:"2025"}});assert.notEqual(second.id,first.id);
+ f.setActor("actor_b");await assert.rejects(f.lib.createLot({operationId:"foreign",input:lot}));
+});
+test("exact fully specified SKU variant returns duplicate candidate without automatic merge or new writes",async()=>{
+ const f=memoryLibrary(),b=await f.lib.createBean({operationId:"sku-bean",input});
+ const reg={beanId:b.id,vendorId:null,vendorName:"V",productName:"AA",sku:"SKU-1",packageWeightG:200,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Notes"};
+ const first=await f.lib.createProduct({operationId:"sku-1",input:reg}),vendor=(await f.lib.list("vendors")).records[0];
+ const n=f.batches.length,dup=await f.lib.createProduct({operationId:"sku-2",input:{...reg,vendorId:vendor.id}});
+ assert.equal(dup.duplicateCandidate,true);assert.equal(dup.id,first.id);assert.equal(f.batches.length,n);
+ const variant=await f.lib.createProduct({operationId:"sku-3",input:{...reg,vendorId:vendor.id,packageWeightG:500}});
+ assert.notEqual(variant.id,first.id);assert.equal(f.batches.length,n+1);
+});

@@ -2,9 +2,9 @@ import {useEffect,useRef,useState,type FormEvent,type RefObject} from "react";
 import type {Slice1ScreenRepository,ProductLibraryView,ProductRegistrationInput,SelectedPurchaseInput,RegisteredProduct,CoffeeLotView,ProductProfileDetails} from "../slice1/slice1Types";
 import type {Slice1PendingOperationRequest,Slice1PendingOperationRecord,Slice1PendingOperationStore} from "../slice1/slice1-pending-operation-store";
 import {getLocalDateInputValue,validatePurchase} from "./beanValidation";
-type Request=Extract<Slice1PendingOperationRequest,{kind:"product.create"|"product.profile.append"|"purchase.selected.create"}>;
+type Request=Extract<Slice1PendingOperationRequest,{kind:"product.create"|"product.profile.append"|"lot.create"|"purchase.selected.create"}>;
 type Pending=Slice1PendingOperationRecord&{request:Request};
-export const isProductFlowPending=(r:Slice1PendingOperationRecord):r is Pending=>r.request.kind==="product.create"||r.request.kind==="product.profile.append"||r.request.kind==="purchase.selected.create";
+export const isProductFlowPending=(r:Slice1PendingOperationRecord):r is Pending=>r.request.kind==="product.create"||r.request.kind==="product.profile.append"||r.request.kind==="lot.create"||r.request.kind==="purchase.selected.create";
 const detailLabels=[["productNameEn","영문 상품명"],["qualityGrade","판매자 품질 등급"],["sellerRoastGroup","판매처 배전 분류"],["originGradeCriteria","원산지 등급 기준"],["sellerOrigin","판매처 산지 표기"],["sellerAltitude","판매처 재배 고도"],["sellerVariety","판매처 품종"],["sellerProcess","판매처 가공방식"],["growingSeason","수확 시기 표기"],["roastPoint","로스팅 포인트"],["roastStrategy","로스팅 전략"],["cuppingScore","커핑 점수 (원문 척도)"],["flavorTags","향미 태그 원문"],["tagline","상품 소개"],["description","산지·가공 상세 설명"],["acidity","산미 (판매자 원문 척도)"],["sweetness","단맛 (판매자 원문 척도)"],["bitterness","쓴맛 (판매자 원문 척도)"],["body","바디 (판매자 원문 척도)"],["aroma","아로마 (판매자 원문 척도)"],["balance","밸런스 (판매자 원문 척도)"]] as const;
 const blank=()=>({vendorId:"",vendorName:"",productName:"",sku:"",packageWeightG:"",roastLevel:"",originGrade:"",cuppingNotes:""});
 const blankPurchase=()=>({date:getLocalDateInputValue(),count:"1",total:"",lotId:"",price:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""});
@@ -14,22 +14,24 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
  const library=loadedLibrary?.repository===repository?loadedLibrary.data:null;
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState(""),[refresh,setRefresh]=useState(0);
  const [profileDetails,setProfileDetails]=useState<ProductProfileDetails>({}),[sourceUrl,setSourceUrl]=useState(""),[sourceExcerpt,setSourceExcerpt]=useState("");
+ const [showLot,setShowLot]=useState(false),[lotForm,setLotForm]=useState({code:"",harvestYear:"",harvestPeriod:"",producerLotRef:"",processingLotRef:"",process:""});
  const [editingProfile,setEditingProfile]=useState(false),[updatedNotes,setUpdatedNotes]=useState("");
  const [directTotal,setDirectTotal]=useState(false),[confirmLot,setConfirmLot]=useState(false);
  const [query,setQuery]=useState(""),[showForm,setShowForm]=useState(false),[form,setForm]=useState(blank),[selected,setSelected]=useState<RegisteredProduct|null>(null),[purchase,setPurchase]=useState(blankPurchase);
  const context=useRef({repository,pendingStore});context.current={repository,pendingStore};
  const epoch=useRef(0);
  useEffect(()=>{
-  let alive=true;setLoadedLibrary(null);setSelected(null);setLoading(true);setError("");setNotice("");setForm(blank());setPurchase(blankPurchase());setProfileDetails({});setSourceUrl("");setSourceExcerpt("");
+  let alive=true;setLoadedLibrary(null);setSelected(null);setLoading(true);setError("");setForm(blank());setPurchase(blankPurchase());setProfileDetails({});setSourceUrl("");setSourceExcerpt("");
   if(!repository.listProductLibrary){setLoading(false);return;}
   repository.listProductLibrary().then(v=>{if(alive){setLoadedLibrary({repository,data:v});setLoading(false);}}).catch(()=>{if(alive){setLoading(false);setError("새 상품 등록 서버가 준비되지 않았거나 목록 조회에 실패했습니다. 기존 등록 기능은 유지됩니다.");}});
   return ()=>{alive=false;};
  },[repository,refresh]);
- useEffect(()=>{setSelected(null);setPurchase(blankPurchase());setForm(blank());setQuery("");setShowForm(false);setDirectTotal(false);setConfirmLot(false);setProfileDetails({});setSourceUrl("");setSourceExcerpt("");},[beanId]);
+ useEffect(()=>{setSelected(null);setPurchase(blankPurchase());setForm(blank());setQuery("");setShowForm(false);setShowLot(false);setLotForm({code:"",harvestYear:"",harvestPeriod:"",producerLotRef:"",processingLotRef:"",process:""});setDirectTotal(false);setConfirmLot(false);setProfileDetails({});setSourceUrl("");setSourceExcerpt("");},[beanId]);
  useEffect(()=>{epoch.current++;return ()=>{epoch.current++;};},[repository,pendingStore]);
  const matches=library?.products.filter(p=>p.beanId===beanId&&[p.name,p.vendorName,p.originGrade,p.roastLevel].join(" ").toLowerCase().includes(query.trim().toLowerCase()))??[];
  const current=selected&&library?.products.some(p=>p.id===selected.id&&p.beanId===beanId)?selected:null;
  const canCreate=!!library?.productWriteEnabled&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!beanId;
+ const canCreateLot=!!library?.lotWriteEnabled&&!!repository.createLot&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!beanId&&detailsReady;
  const canEditProfile=!!library?.profileWriteEnabled&&!!repository.appendProductProfile&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!current?.profileVersionId&&current.accessScope==="private";
  const canBuy=!!library?.selectedPurchaseWriteEnabled&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!current&&detailsReady&&(!current.lotId||confirmLot);
  const total=current?.packageWeightG!=null&&!directTotal?Number(purchase.count)*current.packageWeightG:Number(purchase.total);
@@ -37,8 +39,8 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
  const patchPurchase=(k:keyof ReturnType<typeof blankPurchase>,v:string)=>setPurchase(f=>({...f,[k]:v}));
  async function send(req:Request,existing?:Pending){
   if(!pendingStore||!pendingReady||saveLock.current)return;
-  const supported=req.kind==="product.create"?library?.productWriteEnabled:req.kind==="product.profile.append"?library?.profileWriteEnabled:library?.selectedPurchaseWriteEnabled;
-  if(!supported||!repository.createProduct||!repository.createSelectedPurchase||req.kind==="product.profile.append"&&!repository.appendProductProfile)return;
+  const supported=req.kind==="product.create"?library?.productWriteEnabled:req.kind==="product.profile.append"?library?.profileWriteEnabled:req.kind==="lot.create"?library?.lotWriteEnabled:library?.selectedPurchaseWriteEnabled;
+  if(!supported||!repository.createProduct||!repository.createSelectedPurchase||req.kind==="product.profile.append"&&!repository.appendProductProfile||req.kind==="lot.create"&&!repository.createLot)return;
   if(!existing&&(oldPending||pending.length))return;
   const at=epoch.current,still=()=>epoch.current===at&&context.current.repository===repository&&context.current.pendingStore===pendingStore;
   saveLock.current=true;onBusy(true);setError("");setNotice("");
@@ -59,14 +61,17 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
    onPending([...pending.filter(x=>x.operationId!==record!.operationId),record]);
    await pendingStore.markSubmitted(record.operationId,record.requestFingerprint);
    if(!still())return;
-   if(record.request.kind==="product.create")await repository.createProduct(record.request.input,record.operationId);
+   let duplicate=false;
+   if(record.request.kind==="product.create")duplicate=(await repository.createProduct(record.request.input,record.operationId)).duplicateCandidate===true;
+   else if(record.request.kind==="lot.create")duplicate=(await repository.createLot!(record.request.input,record.operationId)).duplicateCandidate;
    else if(record.request.kind==="product.profile.append")await repository.appendProductProfile!(record.request.input,record.operationId);
    else await repository.createSelectedPurchase(record.request.input,record.operationId);
    await pendingStore.remove(record.operationId,record.requestFingerprint);
    if(!still())return;
    onPending(pending.filter(x=>x.operationId!==record!.operationId));
    if(record.request.kind==="purchase.selected.create"){setPurchase(blankPurchase());onPurchaseSaved();setNotice("구매 기록을 저장했습니다.");}
-   else{setForm(blank());setShowForm(false);setEditingProfile(false);setUpdatedNotes("");setRefresh(x=>x+1);}
+   else if(record.request.kind==="lot.create"){setShowLot(false);setLotForm({code:"",harvestYear:"",harvestPeriod:"",producerLotRef:"",processingLotRef:"",process:""});onPurchaseSaved();setNotice(duplicate?"동일 LOT 후보가 있어 신규 저장하지 않았습니다. 기존 LOT를 확인하고 직접 선택하세요.":"LOT를 등록했습니다.");}
+   else{setForm(blank());setShowForm(false);setEditingProfile(false);setUpdatedNotes("");setRefresh(x=>x+1);if(duplicate)setNotice("동일 상품 후보가 있어 신규 저장하지 않았습니다. 기존 상품을 직접 선택하세요.");}
   }catch(e){
    if(still()){
     setError(e instanceof Error?e.message:"저장 결과를 확인하지 못했습니다. 같은 요청을 다시 확인해 주세요.");
@@ -103,8 +108,14 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
   <p className="form-guidance">{beanName||"원두를 선택하세요."} · 상품 정보만 미리 등록하거나 기존 상품을 선택하여 구매합니다.</p>
   {loading&&<p role="status">상품 목록 조회 중</p>}{error&&<p className="form-error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
   {!loading&&!library&&<button type="button" className="secondary-action" disabled={busy} onClick={()=>setRefresh(v=>v+1)}>상품 목록 다시 조회</button>}
-  {pending.length>0&&<div className="form-guidance" role="status"><strong>미확정 상품·구매 요청 {pending.length}건</strong>{pending.map(r=><div key={r.operationId} className="pending-operation-row"><span>{r.request.kind==="product.create"?r.request.input.productName:r.request.kind==="product.profile.append"?"상품 프로필 수정":r.request.input.purchase.product}</span><button type="button" className="secondary-action" disabled={busy||!pendingReady||!(r.request.kind==="product.create"?library?.productWriteEnabled:r.request.kind==="product.profile.append"?library?.profileWriteEnabled:library?.selectedPurchaseWriteEnabled)} onClick={()=>void send(r.request,r)}>같은 요청 다시 확인</button></div>)}</div>}
+  {pending.length>0&&<div className="form-guidance" role="status"><strong>미확정 상품·구매 요청 {pending.length}건</strong>{pending.map(r=><div key={r.operationId} className="pending-operation-row"><span>{r.request.kind==="product.create"?r.request.input.productName:r.request.kind==="product.profile.append"?"상품 프로필 수정":r.request.kind==="lot.create"?"LOT "+r.request.input.code:r.request.input.purchase.product}</span><button type="button" className="secondary-action" disabled={busy||!pendingReady||!(r.request.kind==="product.create"?library?.productWriteEnabled:r.request.kind==="product.profile.append"?library?.profileWriteEnabled:r.request.kind==="lot.create"?library?.lotWriteEnabled:library?.selectedPurchaseWriteEnabled)} onClick={()=>void send(r.request,r)}>같은 요청 다시 확인</button></div>)}</div>}
   {library&&<>{library.catalogError&&<p className="form-guidance">공용 상품 카탈로그 조회 실패 · 개인 상품은 이용할 수 있습니다.</p>}<p className="form-guidance">{library.productWriteEnabled&&library.selectedPurchaseWriteEnabled?"서버 저장 기능 확인됨":"일부 신규 저장 기능이 비활성 상태입니다. 승인된 서버 설정이 필요합니다."}</p>
+  {beanId&&library.lotWriteEnabled&&<button type="button" className="secondary-action" disabled={!canCreateLot} onClick={()=>setShowLot(v=>!v)}>{showLot?"LOT 등록 접기":"실제 생산 LOT 등록"}</button>}
+  {showLot&&<form className="entry-form" onSubmit={e=>{e.preventDefault();if(!canCreateLot)return;const input={beanId,...Object.fromEntries(Object.entries(lotForm).map(([k,v])=>[k,v.trim()]))} as {beanId:string}&typeof lotForm;if(!input.code&&!input.producerLotRef&&!input.processingLotRef){setError("실제 LOT 식별번호를 하나 이상 입력하세요.");return;}if(input.harvestYear&&(!/^\d{4}$/.test(input.harvestYear)||Number(input.harvestYear)<1900||Number(input.harvestYear)>2100)){setError("수확연도를 확인하세요.");return;}void send({kind:"lot.create",input,createdAt:new Date().toISOString()});}}>
+   <p className="form-guidance">실제로 확인한 LOT 식별번호만 등록합니다. 미확인인 경우 구매에 연결하지 않습니다.</p>
+   {([["code","생두 LOT 코드"],["producerLotRef","생산자 LOT 번호"],["processingLotRef","가공 LOT 번호"],["harvestYear","수확연도"],["harvestPeriod","수확 시기"],["process","가공방식"]] as const).map(([k,label])=><label key={k}>{label}<input maxLength={200} value={lotForm[k]} onChange={e=>setLotForm(v=>({...v,[k]:e.target.value}))}/></label>)}
+   <button className="primary-action" disabled={!canCreateLot}>LOT 정보 저장</button>
+  </form>}
   <label>등록 상품 검색<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="상품명·판매처·등급"/></label>
   <div className="record-list">{matches.map(p=><button className={"bean-row "+(current?.id===p.id?"selected":"")} type="button" key={p.id} disabled={busy||!!pending.length} onClick={()=>{setSelected(p);setPurchase(blankPurchase());setShowForm(false);setEditingProfile(false);setUpdatedNotes("");setDirectTotal(false);setConfirmLot(false);}}><span><strong>{p.name}</strong><small>{[p.vendorName,p.originGrade,p.roastLevel,p.packageWeightG===null?"규격 미확인":p.packageWeightG+"g",p.accessScope==="catalog"?"공용 카탈로그":""].filter(Boolean).join(" · ")}</small></span><span>선택</span></button>)}{matches.length===0&&<p className="empty-state">이 원두의 등록 상품이 없습니다.</p>}</div>
   <button type="button" className="secondary-action" disabled={!canCreate} onClick={()=>{setShowForm(!showForm);setSelected(null);}}>{showForm?"상품 등록 접기":"구매 없이 상품 사전등록"}</button>
