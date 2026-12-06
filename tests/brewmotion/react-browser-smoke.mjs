@@ -16,7 +16,7 @@ const legacyKeys=["ohBaristaCumulativeRecipesDB_v3","brewmap_tasting_logs_v1652"
 async function seedLegacyStorage(page, label) {
   const fixtureUrl=new URL("/brewmap/__synthetic_storage_fixture__",baseUrl).href;
   const records={
-    [legacyKeys[0]]:JSON.stringify([{id:"synthetic-recipe-"+label,memo:"원본 그대로 \\" \\n  ",dose:20}],null,2),
+    [legacyKeys[0]]:JSON.stringify([{id:"synthetic-recipe-"+label,memo:'원본 그대로 "인용"\n다음 줄',dose:20}],null,2),
     [legacyKeys[1]]:JSON.stringify([{id:"synthetic-tasting-"+label,tds:null,mass:0,memo:"합성 기록"}],null,2)
   };
   await page.route(fixtureUrl,route=>route.fulfill({status:200,contentType:"text/html",body:"<!doctype html><title>Synthetic legacy storage fixture</title>"}));
