@@ -114,7 +114,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
      <label>TDS (%) · 굴절계 실측 선택<input inputMode="decimal" value={tdsPercent} onChange={(event)=>{setTdsPercent(event.target.value);invalidate();}} placeholder="측정하지 않았다면 비워 둠" /></label>
     </div></details>
     {error&&<p className="form-error" role="alert">{error}</p>}
-    <div className="iq-action"><button className="primary-action" type="submit" aria-label="질량수지 분석">추출 예측 계산</button>{calculatedPlan&&result&&<button className="secondary-action" type="button" onClick={()=>resultRef.current?.scrollIntoView({block:"start",behavior:"auto"})}>분석 결과 바로 보기</button>}</div>
+    <div className="iq-action"><button className="primary-action" type="submit">추출 예측 계산</button>{calculatedPlan&&result&&<button className="secondary-action" type="button" onClick={()=>resultRef.current?.scrollIntoView({block:"start",behavior:"auto"})}>분석 결과 바로 보기</button>}</div>
    </form>
   </section>
   {result&&calculatedDraft&&calculatedPlan&&<section ref={resultRef} className="iq-card iq-result bm-analysis-result">
