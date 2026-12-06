@@ -7,18 +7,19 @@ import type {Slice1PendingOperationRecord,Slice1PendingOperationStore} from "../
 import type {ProductLibraryView,RegisteredProduct,Slice1ScreenRepository,SelectedPurchaseInput} from "../slice1/slice1Types";
 afterEach(cleanup);
 const product:RegisteredProduct={id:"p1",name:"케냐 AA",beanId:"b1",lotId:null,vendorId:"v1",vendorName:"커피",profileVersionId:"profile1",packageWeightG:200,roastLevel:"중배전",originGrade:"AA",cuppingNotes:"시트러스"};
-function setup({enabled=true,lost=false,lotId=null as string|null}={}){
+function setup({enabled=true,lost=false,lotId=null as string|null,extras=false,duplicate=false}={}){
  const records=new Map<string,Slice1PendingOperationRecord>();
  const store:Slice1PendingOperationStore={
   async prepare(operationId,request){const record:Slice1PendingOperationRecord={recordVersion:1,operationId,request,requestFingerprint:"sha256:test",state:"PREPARED",createdAtMs:1,lastAttemptAtMs:null};records.set(operationId,record);return {status:"CREATED",record};},
   async markSubmitted(operationId){const old=records.get(operationId)!;const next={...old,state:"SUBMITTED" as const,lastAttemptAtMs:2};records.set(operationId,next);return next;},
   async listRecoverable(){return [...records.values()];},async remove(id){records.delete(id);},async discardPrepared(){throw Error("not used");},async close(){}
  };
- const library:ProductLibraryView={products:[{...product,lotId}],vendors:[{id:"v1",name:"커피"}],productWriteEnabled:enabled,selectedPurchaseWriteEnabled:enabled};
+ const library:ProductLibraryView={products:[{...product,lotId,accessScope:"private",profileVersionNo:1}],vendors:[{id:"v1",name:"커피"}],productWriteEnabled:enabled,selectedPurchaseWriteEnabled:enabled,profileWriteEnabled:extras&&enabled,lotWriteEnabled:extras&&enabled,roastWriteEnabled:extras&&enabled,roasts:[]};
  const buy=vi.fn(async(input:SelectedPurchaseInput,_id:string)=>({...input.purchase,id:"purchase1"}));
  if(lost)buy.mockRejectedValueOnce(Error("응답 유실"));
- const register=vi.fn(async()=>({id:"new-product",profileVersionId:"new-profile"}));
- const repo={listProductLibrary:vi.fn(async()=>library),createProduct:register,createSelectedPurchase:buy} as unknown as Slice1ScreenRepository;
+ const register=vi.fn(async()=>({id:"new-product",profileVersionId:"new-profile",duplicateCandidate:duplicate}));
+ const append=vi.fn(async()=>({id:"p1",profileVersionId:"profile2",version:2}));const lotCreate=vi.fn(async()=>({id:"lot1",duplicateCandidate:false}));
+ const repo={listProductLibrary:vi.fn(async()=>library),createProduct:register,appendProductProfile:append,createLot:lotCreate,createSelectedPurchase:buy} as unknown as Slice1ScreenRepository;
  const onPurchaseSaved=vi.fn();
  function Harness(){
   const lock=useRef(false),[busy,setBusy]=useState(false);
@@ -27,7 +28,7 @@ function setup({enabled=true,lost=false,lotId=null as string|null}={}){
  }
  const filterPending=(r:readonly Slice1PendingOperationRecord[])=>r.filter(isProductFlowPending);
  render(<Harness/>);
- return {register,buy,records,onPurchaseSaved};
+ return {register,buy,records,onPurchaseSaved,append,lotCreate};
 }
 describe("registered product UI flow",()=>{
  it("does not create a pending write when server capability is disabled",async()=>{
@@ -65,5 +66,36 @@ describe("registered product UI flow",()=>{
   fireEvent.change(screen.getByLabelText("총 구매 중량(g) · 필수"),{target:{value:"190"}});
   fireEvent.click(screen.getByRole("button",{name:"선택 상품 구매 저장"}));
   await waitFor(()=>expect(f.buy).toHaveBeenCalledWith(expect.objectContaining({packageCount:null,purchase:expect.objectContaining({quantity:190,coffeeLotId:"lot1"})}),expect.any(String)));
+ });
+});
+
+describe("new lot/profile/roast forms",()=>{
+ it("appends cup-note changes with prior profile ID without creating a purchase",async()=>{
+  const f=setup({extras:true});fireEvent.click(await screen.findByRole("button",{name:/케냐 AA/}));
+  fireEvent.click(screen.getByRole("button",{name:"판매자 컵노트 새 버전"}));
+  fireEvent.change(screen.getByLabelText("변경된 판매자 컵노트"),{target:{value:"새로운 컵노트"}});
+  fireEvent.click(screen.getByRole("button",{name:"새 프로필 버전 저장"}));
+  await waitFor(()=>expect(f.append).toHaveBeenCalledWith({productId:"p1",expectedProfileId:"profile1",cuppingNotes:"새로운 컵노트",details:{}},expect.any(String)));
+  await waitFor(()=>expect(f.records.size).toBe(0));expect(f.buy).not.toHaveBeenCalled();
+ });
+ it("requires an actual lot identifier and refreshes without creating a purchase",async()=>{
+  const f=setup({extras:true});fireEvent.click(await screen.findByRole("button",{name:"실제 생산 LOT 등록"}));
+  fireEvent.click(screen.getByRole("button",{name:"LOT 정보 저장"}));expect(f.lotCreate).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("생두 LOT 코드"),{target:{value:"LOT-01"}});
+  fireEvent.change(screen.getByLabelText("수확연도"),{target:{value:"2026"}});
+  fireEvent.click(screen.getByRole("button",{name:"LOT 정보 저장"}));
+  await waitFor(()=>expect(f.lotCreate).toHaveBeenCalledWith(expect.objectContaining({beanId:"b1",code:"LOT-01",harvestYear:"2026"}),expect.any(String)));
+  await waitFor(()=>expect(f.records.size).toBe(0));expect(f.buy).not.toHaveBeenCalled();
+ });
+ it("writes a new roast only with explicit date, roaster, and level",async()=>{
+  const f=setup({extras:true});fireEvent.click(await screen.findByRole("button",{name:/케냐 AA/}));
+  fireEvent.change(screen.getByLabelText("로스팅 배치"),{target:{value:"new"}});
+  fireEvent.click(screen.getByRole("button",{name:"선택 상품 구매 저장"}));expect(f.buy).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("로스팅 날짜"),{target:{value:"2026-12-01"}});
+  fireEvent.change(screen.getByLabelText("실제 로스터 · 필수"),{target:{value:"실제 로스터"}});
+  fireEvent.change(screen.getByLabelText("실제 배전도 · 필수"),{target:{value:"중배전"}});
+  fireEvent.change(screen.getByLabelText("로스팅 배치 번호"),{target:{value:"RB-01"}});
+  fireEvent.click(screen.getByRole("button",{name:"선택 상품 구매 저장"}));
+  await waitFor(()=>expect(f.buy).toHaveBeenCalledWith(expect.objectContaining({roast:{mode:"new",roasterName:"실제 로스터",roastLevel:"중배전",batchCode:"RB-01"}}),expect.any(String)));
  });
 });
