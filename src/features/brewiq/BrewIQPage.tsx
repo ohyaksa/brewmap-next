@@ -95,7 +95,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
    <form ref={formRef} className="entry-form iq-form" onSubmit={calculate}>
     <div className="iq-mode" role="group" aria-label="BrewIQ 화면 모드"><button type="button" className="secondary-action" aria-pressed={!researchOpen} onClick={()=>setResearchOpen(false)}>기본 추출</button><button type="button" className="secondary-action" aria-pressed={researchOpen} onClick={()=>setResearchOpen(true)}>상세 연구</button></div><h2>추출 조건 및 예측</h2>
     {draft&&draft.source.kind!=="manual"&&<div className="iq-compact-source">원본 참고: {draft.source.kind==="saved_recipe"?draft.source.name:draft.source.kind==="catalog_reference"?draft.source.name:draft.source.reference.name}{initialTasteReference?.label?" · "+initialTasteReference.label:""}</div>}
-    {brewMethod==="POUR_OVER"&&(!draft||draft.source.kind==="manual")&&<ManualBlendReview dose={doseG} onChange={x=>{setManualComposition(x);changePlan();}}/>}
+    {brewMethod==="POUR_OVER"&&(!draft||draft.source.kind==="manual")&&<ManualBlendReview referenceLabel={initialTasteReference?.label} dose={doseG} onChange={x=>{setManualComposition(x);changePlan();}}/>}
     <section className="iq-card iq-core">
     <div className="iq-input-grid">
      <label>추출 방식<select value={brewMethod} disabled={!!reference} onChange={(event)=>{setBrewMethod(event.target.value as typeof brewMethod);setManualComposition(null);changePlan();}}>{methods.map(method=><option key={method.value} value={method.value}>{method.label}</option>)}</select></label>
