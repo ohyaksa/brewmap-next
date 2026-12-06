@@ -223,6 +223,15 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
       setBean({name:"",country:"",region:"",farm:"",producer:"",varieties:"",process:"",altitude:""});
       setSeparateBeanConfirmation("");setBeanError("");
     }catch(error){
+      if(error instanceof Error&&(error as Error&{code?:string}).code==="BEAN_DUPLICATE_CANDIDATE_NO_WRITE"&&beanIntent.current){
+        const intent=beanIntent.current;
+        try{
+          await pendingStore.remove(intent.operationId,intent.requestFingerprint);
+          beanIntent.current=null;setPendingBeanIntent(false);setPendingBeanRecords(rows=>rows.filter(r=>r.operationId!==intent.operationId));setSeparateBeanConfirmation("");
+          try{setBeans(await repository.listBeans());}catch{/* keep prior verified list if refresh fails */}
+          setBeanError(error.message);return;
+        }catch{/* retain original pending if local recovery fails */}
+      }
       setPendingBeanIntent(Boolean(beanIntent.current));
       setBeanError(error instanceof Error?error.message:"원두 저장 결과를 확인하지 못했습니다. 동일 요청을 다시 시도해 주세요.");
     }finally{saveLock.current=false;setSaving(false);}
@@ -363,7 +372,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
             {row.state==="PREPARED"?(discardConfirmId===row.operationId?<><span>서버 전송 전 요청임을 확인했습니다. 이 구매 요청을 폐기할까요?</span><button type="button" className="secondary-action" disabled={saving} onClick={()=>void discardPreparedPending(row)}>확인 후 폐기</button><button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId("")}>취소</button></>:<button type="button" className="secondary-action" disabled={saving} onClick={()=>setDiscardConfirmId(row.operationId)}>요청 폐기</button>):<span>서버 전송 단계 · 폐기 불가</span>}
           </div>)}
         </div>}
-    {repository?.listProductLibrary&&<RegisteredProductsPanel repository={repository} pendingStore={pendingStore} pendingReady={pendingStoreReady&&beanDataReady} beanId={active?.id??""} beanName={active?.name??""} lots={purchaseDataReady?beanLots:[]} detailsReady={purchaseDataReady} busy={saving} saveLock={saveLock} onBusy={setSaving} pending={beanDataReady&&pendingStoreReady?productPending:[]} onPending={setProductPending} oldPending={!!(pendingBeanRecords.length||pendingPurchaseRecords.length||pendingBeanIntent||pendingPurchaseIntent)} onPurchaseSaved={()=>setPurchaseRefresh(x=>x+1)}/>}
+    {repository?.listProductLibrary&&<RegisteredProductsPanel repository={repository} pendingStore={pendingStore} pendingReady={pendingStoreReady&&beanDataReady} beanId={active?.id??""} beanName={active?.name??""} availableBeanIds={beanDataReady?allBeans.map(x=>x.id):[]} onSelectBean={id=>{if(!beanDataReady||saving||pendingPurchaseIntent||!allBeans.some(x=>x.id===id))return false;setSelected(id);setSelectedLotId("");setPurchaseError("");setLotSelectionError("");return true;}} lots={purchaseDataReady?beanLots:[]} detailsReady={purchaseDataReady} busy={saving} saveLock={saveLock} onBusy={setSaving} pending={beanDataReady&&pendingStoreReady?productPending:[]} onPending={setProductPending} oldPending={!!(pendingBeanRecords.length||pendingPurchaseRecords.length||pendingBeanIntent||pendingPurchaseIntent)} onPurchaseSaved={()=>setPurchaseRefresh(x=>x+1)}/>}
         {!active?<p className="empty-state large">구매 이력을 입력하려면 먼저 원두를 등록하고 선택해 주세요.</p>:<>
           <div className="selected-bean"><span>선택 원두</span><strong>{active.name}</strong></div>
           <div className="lot-info">

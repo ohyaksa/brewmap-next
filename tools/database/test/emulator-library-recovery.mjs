@@ -92,6 +92,9 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const a=await signup(source,"연구용","actor_a"),b=await signup(source,"다른계정","actor_b");
   const first=await library(source,a),other=await library(source,b);
   const saved=await first.createBean({operationId:"b1",input:bean});
+  const completeBean={...bean,name:"Complete reported bean",region:"Nyeri",farm:"Synthetic farm"};
+  const complete=await first.createBean({operationId:"complete1",input:completeBean});
+  const duplicateBean=await first.createBean({operationId:"complete2",input:completeBean});assert.equal(duplicateBean.duplicateCandidate,true);assert.equal(duplicateBean.id,complete.id);
   const input={beanId:saved.id,coffeeLotId:null,date:"2026-12-05",quantity:.25,unit:"kg",seller:"Synthetic vendor",product:"Synthetic coffee",amount:"12000",currency:"KRW",roastDate:"2026-12-01",bestBefore:"2027-01-01",memo:"Preserve raw input"};
   const p=await first.createPurchase({operationId:"p1",input});
   const r=await first.saveRecipe({operationId:"r1",input:recipe,publishedAt:date});
@@ -186,7 +189,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.equal((await recovered.createSelectedPurchase({operationId:"selected-p1",input:selectedInput})).replayed,true);
   assert.deepEqual(await snapshot(target),rows);
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
-  console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
+  console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS complete_bean_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
  }finally{
   for(const p of paths){const res=await fetch(api+p,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(res.ok||res.status===404);}
   for(const token of accounts)await authRequest("delete",{idToken:token}).catch(()=>{});

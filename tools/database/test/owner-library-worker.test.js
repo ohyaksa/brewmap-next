@@ -242,3 +242,15 @@ test("inventory purchase list includes all owned records, including form-indepen
  assert.deepEqual((await f.lib.list("inventoryPurchases")).records,[{id:saved.id,beanId:b.id,status:"user_recorded_review",weightG:250}]);
  f.setActor("actor_b");assert.deepEqual((await f.lib.list("inventoryPurchases")).records,[]);
 });
+
+test("complete identical reported BeanMaster candidates never auto-merge or write twice",async()=>{
+ const f=memoryLibrary(),full={...input,region:"Nyeri",farm:"Farm 1"};
+ const first=await f.lib.createBean({operationId:"full1",input:full});
+ const n=f.batches.length;
+ assert.equal((await f.lib.createBean({operationId:"full1",input:full})).replayed,true);
+ const dup=await f.lib.createBean({operationId:"full2",input:full});assert.equal(dup.duplicateCandidate,true);assert.equal(dup.id,first.id);assert.equal(f.batches.length,n);
+ const other=await f.lib.createBean({operationId:"full3",input:{...full,process:"honey"}});assert.notEqual(other.id,first.id);
+ const partial={...full,region:"미확인"};
+ const a=await f.lib.createBean({operationId:"partial1",input:partial}),b=await f.lib.createBean({operationId:"partial2",input:partial});assert.notEqual(a.id,b.id);
+ f.setActor("actor_b");const foreign=await f.lib.createBean({operationId:"full4",input:full});assert.notEqual(foreign.id,first.id);assert.equal((await f.lib.list("beans")).records.length,1);
+});

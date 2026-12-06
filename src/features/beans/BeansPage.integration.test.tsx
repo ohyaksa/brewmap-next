@@ -360,3 +360,18 @@ describe("local DB assisted registration",()=>{
   fireEvent.click(screen.getByRole("button",{name:"원두 마스터 저장"}));await waitFor(()=>expect(repo.createBean).toHaveBeenCalledTimes(1));
  });
 });
+
+describe("server reported bean duplicate candidate handling",()=>{
+ it("clears only a verified no-write request and does not auto-select or create the existing candidate",async()=>{
+  const repo=makeRepository({listBeans:vi.fn(async()=>[bean]),createBean:vi.fn(async()=>{throw Object.assign(Error("새로 저장하지 않았습니다."),{code:"BEAN_DUPLICATE_CANDIDATE_NO_WRITE",candidateId:bean.id});})});
+  render(<BeansPage repository={repo} pendingStore={pendingStore} repositoryLoading={false} repositoryError=""/>);
+  await waitFor(()=>expect(screen.getByRole("button",{name:"원두 마스터 저장"})).toHaveProperty("disabled",false));
+  fireEvent.change(screen.getByLabelText(/원두명/),{target:{value:"Reported observation"}});
+  fireEvent.click(screen.getByRole("button",{name:"원두 마스터 저장"}));
+  await screen.findByText("새로 저장하지 않았습니다.");
+  expect(pendingRows.size).toBe(0);
+  expect(screen.getByLabelText(/원두명/)).toHaveProperty("value","Reported observation");
+  expect(repo.listBeans).toHaveBeenCalledTimes(2);
+  expect(repo.createPurchase).not.toHaveBeenCalled();
+ });
+});

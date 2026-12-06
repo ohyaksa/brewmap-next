@@ -53,6 +53,8 @@ const measured=v=>({value:typeof v?.value==="number"&&Number.isFinite(v.value)?v
 const scoped=(v,actor)=>v&&((v.access_scope==="catalog"&&v.owner_actor_id===null)||(v.access_scope==="private"&&v.owner_actor_id===actor));
 const recordKeys=["name","country","region","farm","producer","varieties","process","altitude"];
 const optionalBeanKeys=["subregion","cooperative","mill","species"];
+const reportedFact=v=>typeof v==="string"&&!["","unknown","미확인","미상","not stated","n/a","-"].includes(v.trim().toLowerCase());
+const completeReportedBean=i=>["country","region","varieties","process"].every(k=>reportedFact(i[k]))&&(reportedFact(i.farm)||reportedFact(i.producer));
 export function mapPrivateBean({owner,operationId,input,createdAt}){
  need(id(owner)&&id(operationId)&&input&&typeof input==="object"&&!Array.isArray(input)&&recordKeys.every(k=>Object.hasOwn(input,k))&&Object.keys(input).every(k=>[...recordKeys,...optionalBeanKeys].includes(k)&&typeof input[k]==="string"&&input[k].length<=200)&&input.name.trim().length>0&&typeof createdAt==="string"&&Number.isFinite(Date.parse(createdAt)));
  const raw=input;
@@ -187,6 +189,13 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
     return {id:old.bean_id,replayed:true};
    }
    need(validateDefinition("BeanMaster",candidate)&&validateNewRecordRc3("bean_masters",candidate,{ownerActorId:actor}).length===0);
+   // A completely repeated raw report is a duplicate candidate, not a certified identity.
+   // Do not merge, return submitted data as an existing record, or block incomplete reports.
+   if(completeReportedBean(input)){
+    const rows=await ownerRows(tx,"bean_masters","bean_id","BeanMaster",actor,[["canonical_name",candidate.canonical_name]]);
+    const match=rows.find(r=>canonicalJson(r)===canonicalJson({...candidate,bean_id:r.bean_id,created_at:r.created_at}));
+    if(match)return {id:match.bean_id,replayed:false,duplicateCandidate:true};
+   }
    tx.stageWrite({update:{name:ROOT+"bean_masters/"+candidate.bean_id,fields:fields(candidate,encode)},currentDocument:{exists:false}});
    return {id:candidate.bean_id,replayed:false};
   })).result;

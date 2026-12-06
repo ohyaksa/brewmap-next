@@ -55,7 +55,7 @@ export function createProductionScreenRepository(user:User,{fetchImpl=globalThis
  }
  return {
   listBeans:async()=> (await list("beans")).map(bean),
-  createBean:async(input,operationId)=>{const r=await request("/v1/library/beans",{operationId,input});if(!id(r.id))throw Error("원두 등록 응답 오류");return {...input,id:r.id,name:input.name.trim()};},
+  createBean:async(input,operationId)=>{const r=await request("/v1/library/beans",{operationId,input});if(!id(r.id))throw Error("원두 등록 응답 오류");if(r.duplicateCandidate===true)throw Object.assign(Error("완전히 동일한 원두 입력 후보가 있어 새로 저장하지 않았습니다. 기존 원두를 확인하고 선택하세요."),{code:"BEAN_DUPLICATE_CANDIDATE_NO_WRITE",candidateId:r.id});return {...input,id:r.id,name:input.name.trim()};},
   listLots:async(beanId):Promise<CoffeeLotView[]>=> (await list("lots")).filter(r=>r.beanId===beanId).map(r=>({id:String(r.id),beanId,code:text(r.code),harvestYear:val(r.harvestYear),cropSeason:val(r.harvestPeriod),variety:"",process:val(r.process)})),
   listAllPurchases:async()=> (await list("purchases")).filter(r=>r.form!==null).map(r=>purchase(r.form)),
   listPurchases:async(beanId)=> (await list("purchases")).filter(r=>r.beanId===beanId&&r.form!==null).map(r=>purchase(r.form)),
