@@ -32,7 +32,7 @@ describe("explicit personal pour reference and target preview",()=>{
   fireEvent.click(screen.getByRole("button",{name:"개인 4단계 참고 계획 적용"}));
   expect((screen.getByLabelText("1단계 주입량 (g)") as HTMLInputElement).value).toBe("40");
   expect((screen.getByRole("button",{name:"개인 4단계 참고 계획 적용"}) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(screen.getByRole("button",{name:"질량수지 분석"}));
+  fireEvent.click(screen.getByRole("button",{name:"추출 예측 계산"}));
   expect(screen.getByRole("img",{name:"시간별 계획 누적 주입량 그래프"})).toBeTruthy();
   expect(screen.getByRole("table",{name:/단계별 계획 요약/})).toBeTruthy();
   expect(screen.getByRole("cell",{name:"4.00"})).toBeTruthy();
