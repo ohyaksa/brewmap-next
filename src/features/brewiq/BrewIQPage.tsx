@@ -143,7 +143,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
       <p>실측 TDS/EY 자료가 입력되지 않았습니다.</p>}
     </div>
    </details>
-   {manualComposition&&<p className="form-guidance">수동 원두 구성 연구 분석은 실제 서버 추출 시작으로 전달하지 않습니다. 기존 실행 요청 복구는 가능합니다.</p>}<ActualBrewStartPanel plan={manualComposition?null:calculatedPlan} onOpen={onActualMotion} initialSelection={initialRuntimeSelection} onRestore={onRestoreRuntimePlan}/>
+   {manualComposition&&<p className="form-guidance">수동 원두 구성 연구 분석은 실제 서버 추출 시작으로 전달하지 않습니다. 기존 실행 요청 복구는 가능합니다.</p>}<ActualBrewStartPanel plan={manualComposition?null:calculatedPlan} reviewedDripper={research?estimateDripper:""} onOpen={onActualMotion} initialSelection={initialRuntimeSelection} onRestore={onRestoreRuntimePlan}/>
    <p className="form-guidance">위 분석 결과 자체는 비저장입니다. 실제 추출 연결은 별도의 검증된 저장 절차를 사용합니다.</p>
   </section>}
   <details className="iq-help"><summary>지원 범위 및 연구 안내</summary><p className="form-guidance">지원 방식: Pour-over, AeroPress, Moka Pot. 푸어오버에는 미보정 연구 추정값을 표시하며, 검증 모델과 구분합니다. AeroPress 및 Moka Pot은 별도 모델이 필요합니다. 물의 미네랄 구성은 이 분석 범위에 포함하지 않습니다.</p></details>
