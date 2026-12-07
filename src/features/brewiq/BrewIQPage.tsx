@@ -5,7 +5,7 @@ import CleverPredictionReview from "./CleverPredictionReview";
 import ManualBlendReview,{type ManualComposition} from "./ManualBlendReview";
 import {preferredComponentLabel} from "../recipes/preferredVendorBeans";
 import FullPlanEditor,{type PlanDetails} from "./FullPlanEditor";
-import {buildFullPlanReview,currentRatio,ratioWater,RATIO_PRESETS,decimal,type PlanReview} from "./fullPlanReview";
+import {buildFullPlanReview,confirmStandardD,currentRatio,ratioWater,RATIO_PRESETS,decimal,type PlanReview} from "./fullPlanReview";
 import PourPlanPreview from "./PourPlanPreview";
 import {estimatePourReview,type EstimateDripper} from "./pourResearchEstimate";
 import {pourTemporalReview} from "./temporalResearchReview";
@@ -66,7 +66,8 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
   event.preventDefault();
   try{
    if(manualComposition&&!manualComposition.valid)throw Error("원두 구성을 확인해 주세요.");
-   const reviewed=buildFullPlanReview({values:{brewMethod,doseG,contactWaterG:waterInputG,bypassWaterG:details.bypassWaterG,waterTempC:details.waterTempC,brewTimeSeconds:details.brewTimeSeconds,grinderSetting:details.grinderSetting,grinderScale:details.grinderChoice==="unselected"?details.grinderScale:details.grinderChoice,equipmentNote:details.equipmentNote},source:draft?.source??{kind:"manual"},grinderChoice:details.grinderChoice,stages:details.stages,captureRaw:true});
+   let reviewed=buildFullPlanReview({values:{brewMethod,doseG,contactWaterG:waterInputG,bypassWaterG:details.bypassWaterG,waterTempC:details.waterTempC,brewTimeSeconds:details.brewTimeSeconds,grinderSetting:details.grinderSetting,grinderScale:details.grinderChoice==="unselected"?details.grinderScale:details.grinderChoice,equipmentNote:details.equipmentNote},source:draft?.source??{kind:"manual"},grinderChoice:details.grinderChoice,stages:details.stages,captureRaw:true});
+   if(reviewed.analysis.source.kind==="manual"&&reviewed.analysis.brewMethod==="POUR_OVER"&&reviewed.grind.choice!=="standard_d"&&reviewed.grind.choice!=="unselected"&&reviewed.grind.standardD!==null)reviewed=confirmStandardD(reviewed);
    const snapshot=reviewed.analysis;
    const optionalMeasurement=(v:string)=>{if(!v.trim())return null;if(!/^\d+(?:\.\d+)?$/.test(v.trim())||!Number.isFinite(Number(v)))throw Error("실측값은 일반 십진수로 입력해 주세요.");return Number(v);};
    if(snapshot.source.kind==="recommendation_reference"&&snapshot.bypassWaterG===null&&(beverageMassG.trim()||tdsPercent.trim()))throw Error("추천 조건의 바이패스가 미확정입니다. 현재는 실측값 없이 새 계획의 질량수지만 분석할 수 있습니다.");
@@ -117,13 +118,14 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
      <label>TDS (%) · 굴절계 실측 선택<input inputMode="decimal" value={tdsPercent} onChange={(event)=>{setTdsPercent(event.target.value);invalidate();}} placeholder="측정하지 않았다면 비워 둠" /></label>
     </div></details>
     {error&&<p className="form-error" role="alert">{error}</p>}
-    <div className="iq-action"><button className="primary-action" type="submit">추출 예측 계산</button>{calculatedPlan&&result&&<button className="secondary-action" type="button" onClick={()=>resultRef.current?.scrollIntoView({block:"start",behavior:"auto"})}>분석 결과 바로 보기</button>}</div>
+    <div className="iq-action"><button className="primary-action" type="submit">{brewMethod==="POUR_OVER"&&(!draft||draft.source.kind==="manual")&&details.grinderChoice!=="standard_d"&&details.grinderChoice!=="unselected"?"환산 확인 및 추출 예측 계산":"추출 예측 계산"}</button>{calculatedPlan&&result&&<button className="secondary-action" type="button" onClick={()=>resultRef.current?.scrollIntoView({block:"start",behavior:"auto"})}>분석 결과 바로 보기</button>}</div>
    </form>
   </section>
   {result&&calculatedDraft&&calculatedPlan&&<section ref={resultRef} className="iq-card iq-result bm-analysis-result">
    <div className="panel-heading"><div><p className="eyebrow">CALCULATION RESULT</p><h2>분석 결과</h2></div><span className="count-pill">계산 완료</span></div>
    <p className="iq-muted">분석 입력: {calculatedDraft.doseG}g / 접촉수 {calculatedDraft.contactWaterG}g · 원본 레시피 변경 없음</p>{reference&&(calculatedDraft.doseG!==draft?.doseG||calculatedDraft.contactWaterG!==draft?.contactWaterG)&&<p className="form-guidance">추천 전달 후 변경된 조건의 재분석입니다. 이전 BRI를 새 조건의 평가점수로 사용하지 않습니다.</p>}
    {prediction?.status==="CALIBRATED_ESTIMATE"?<p>검증 모델 {prediction.modelId} · EY 예측 {prediction.eyPercent.toFixed(2)}%</p>:null}
+   {calculatedPlan.standardDConfirmed===true&&<p className="form-guidance">확인된 환산: {calculatedPlan.grind.choice} {calculatedPlan.grind.nativeSetting} → D{calculatedPlan.grind.standardD} · 표준 D 기준 단일 예측 · 원래 눈금 보존</p>}
    {research?<><label className="bm-roast-choice">배전도 참고 시나리오<select value={roast} onChange={e=>setRoast(e.target.value as TasteRoast)}>{TASTE_ROASTS.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label><QuickPredictionOverview prediction={research} temporal={temporal} reference={tasteReference} detailed expandResearch={researchOpen}/></>:prediction?.status!=="CALIBRATED_ESTIMATE"?<p>예측 불가: {brewMethod==="POUR_OVER"?"예측용 드리퍼 및 유효한 조건을 확인해 주세요.":"현재 이 추출 방식의 연구 모델이 연결되지 않았습니다."}</p>:null}
    <div className="recipe-metrics">
     <div><small>물/원두 비율</small><strong>{result.massBalance.waterRatioGPerG.toFixed(3)} : 1</strong></div>
