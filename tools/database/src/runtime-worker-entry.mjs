@@ -22,7 +22,7 @@ export default {fetch(request,env){
  if(path==="/v1/master/access"||path==="/v1/master/brew-records")return master(request,env);
  if(path==="/v1/diagnostics/read-only")return diagnostic(request,env);
  if(/^\/v1\/brew-sessions\/[^/]+\/results$/.test(path))return results(request,env);
- if(path==="/v1/brewiq/calculations")return calc(request,env);
+ if(path==="/v1/brewiq/calculations"||path==="/v1/brewiq/calculations/history")return calc(request,env);
  if(/^\/v1\/brew-sessions\/[^/]+\/(motion|gate)$/.test(path))return motion(request,env);
  if(path==="/v1/brew-sessions"||/^\/v1\/brew-sessions\/[^/]+\/(timer|cancel)$/.test(path))return host(request,env);
  return new Response(JSON.stringify({status:"UNVERIFIED",error:"NOT_FOUND"}),{status:404,headers:{"content-type":"application/json","cache-control":"no-store"}});

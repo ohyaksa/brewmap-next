@@ -5,6 +5,7 @@ import {isCalculationServerCandidate} from "./calculation-server-candidate.mjs";
 import {canonicalJson,cloneJsonValue,deepFreeze} from "../../brewiq/recipe-value.js";
 import {reviewPlanLineageInTransaction} from "./authenticated-plan-lineage-review.mjs";
 import {buildInput,hashNormalizedInput,INPUT_CANONICALIZATION_VERSION} from "./calculation-input-review.mjs";
+import {calculationSourceProvenance} from "./calculation-source-provenance.mjs";
 const R="brewiq_calculation_requests",I="brewiq_calculation_input_snapshots";
 const require=(ok,code)=>{if(!ok)throw Error(code);};
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
@@ -37,8 +38,9 @@ export function createCalculationAdmissionWriter({mode,port,authenticatedIdentit
    const requestId="BM-CREQ-"+key,inputId="BM-CIN-"+key;
    const lineage=await reviewPlanLineageInTransaction({tx,actor,input:safe});
    const input=buildInput(lineage,revision);
+   const provenance=calculationSourceProvenance(safe.plan,input.normalized_input);
    const requestRecord={request_id:requestId,owner_actor_id:owner,calculation_input_snapshot_id:inputId,requested_outputs:["recommendation","prediction"],created_at:createdAt,admission_status:"committed"};
-   const inputRecord={request_id:requestId,owner_actor_id:owner,calculation_input_snapshot_id:inputId,input_revision_no:revision,input_hash:input.input_hash,canonicalization_version:input.canonicalization_version,normalized_input:input.normalized_input,source_input:{operation_id:operationId,previous_request_id:previousRequestId},created_at:createdAt};
+   const inputRecord={request_id:requestId,owner_actor_id:owner,calculation_input_snapshot_id:inputId,input_revision_no:revision,input_hash:input.input_hash,canonicalization_version:input.canonicalization_version,normalized_input:input.normalized_input,source_input:{operation_id:operationId,previous_request_id:previousRequestId,...(provenance===null?{}:{provenance})},created_at:createdAt};
    const existingR=await tx.get(R,requestId),existingI=await tx.get(I,inputId);
    if(existingR||existingI){
     verifyPair(existingR,existingI,owner);

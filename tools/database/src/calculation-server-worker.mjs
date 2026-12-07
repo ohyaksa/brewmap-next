@@ -24,11 +24,13 @@ export function createCalculationServerWorker({validateDefinition,recommendation
  return async function handle(request,env={}){
   const origin=request.headers.get("origin");
   if(origin&&origin!==env.BREWMAP_ALLOWED_ORIGIN)return json(403,{status:"UNVERIFIED"});
-  const cors=origin?{"access-control-allow-origin":origin,"access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"Authorization, Content-Type","vary":"Origin"}:{};
+  const cors=origin?{"access-control-allow-origin":origin,"access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"Authorization, Content-Type","vary":"Origin"}:{};
   const url=new URL(request.url);
-  if(url.pathname!=="/v1/brewiq/calculations"||url.search)return json(404,{status:"UNVERIFIED"},cors);
+  const history=url.pathname==="/v1/brewiq/calculations/history",cursor=url.searchParams.get("cursor");
+  if(history?([...url.searchParams.keys()].some(k=>k!=="cursor")||url.searchParams.getAll("cursor").length>1||(cursor!==null&&!id(cursor))):(url.pathname!=="/v1/brewiq/calculations"||url.search))return json(404,{status:"UNVERIFIED"},cors);
   if(request.method==="OPTIONS")return origin?new Response(null,{status:204,headers:cors}):json(403,{status:"UNVERIFIED"},cors);
-  if(request.method!=="POST")return json(405,{status:"UNVERIFIED"},cors);
+  if(request.method!==(history?"GET":"POST"))return json(405,{status:"UNVERIFIED"},cors);
+  if(history&&!(env.BM_CALC_HISTORY_ENABLED==="true"&&env.BM_CALC_HISTORY_REVIEWED==="true"))return json(503,{status:"UNVERIFIED",error:"CALC_HISTORY_DISABLED"},cors);
   if(env.FIREBASE_PROJECT_ID!==PROJECT||!["BM_CALC_ENABLED","BM_CALC_ROOT_MAPPING_REVIEWED","BM_CALC_IAM_REVIEWED","BM_CALC_RULES_REVIEWED","BM_CALC_RECOVERY_REVIEWED"].every(k=>env[k]==="true")||!env.FIRESTORE_SERVICE_ACCOUNT_EMAIL||!env.FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY||!env.FIREBASE_WEB_API_KEY)return json(503,{status:"UNVERIFIED",error:"CALCULATION_DISABLED"},cors);
   const token=/^Bearer ([A-Za-z0-9._-]{1,16384})$/.exec(request.headers.get("authorization")??"")?.[1];
   if(!token)return json(401,{status:"UNVERIFIED"},cors);
@@ -44,9 +46,10 @@ export function createCalculationServerWorker({validateDefinition,recommendation
    need(u&&u.localId===verified.uid&&u.disabled!==true&&typeof u.validSince==="string"&&/^\d+$/.test(u.validSince)&&Number.isSafeInteger(Number(u.validSince))&&Number.isSafeInteger(verified.claims?.auth_time)&&verified.claims.auth_time>=Number(u.validSince),"AUTH_STATE_UNVERIFIED");
    verified={uid:verified.uid,getAccessToken:localAuth.getFirestoreAccessToken};
   }catch{return json(401,{status:"UNVERIFIED"},cors);}
-  let input;try{input=await body(request);}catch(e){return json(e?.message==="CALC_HTTP_BODY_TOO_LARGE"?413:400,{status:"UNVERIFIED",error:"INVALID_REQUEST"},cors);}
+  let input;try{if(!history)input=await body(request);}catch(e){return json(e?.message==="CALC_HTTP_BODY_TOO_LARGE"?413:400,{status:"UNVERIFIED",error:"INVALID_REQUEST"},cors);}
   try{
-   const service=createService({...runtimeOwnerVerification(env),projectId:PROJECT,enabled:true,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},getAccessToken:verified.getAccessToken,verifyCurrentUid:async()=>verified.uid,validateDefinition,recommendationReview,predictionReview,fetchImpl,now:()=>new Date(now())});
+   const service=createService({...runtimeOwnerVerification(env),projectId:PROJECT,enabled:true,readOnly:history,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},getAccessToken:verified.getAccessToken,verifyCurrentUid:async()=>verified.uid,validateDefinition,recommendationReview,predictionReview,fetchImpl,now:()=>new Date(now())});
+   if(history){const result=await service.history(cursor);need(result?.status==="VERIFIED_HISTORY"&&result.executionEligible===false,"CALC_HISTORY_UNVERIFIED");return json(200,result,cors);}
    const out=await service.calculate(input.request,{operationId:input.operationId,previousRequestId:input.previousRequestId});
    need(out?.status==="COMMITTED_SERVER_CANDIDATE"&&out.executionEligible===false&&out.result?.calculationResultRef?.request_id===out.admission?.request?.request_id,"CALC_HTTP_RESULT_UNVERIFIED");
    return json(200,{status:out.status,executionEligible:false,calculationResultRef:out.result.calculationResultRef,prediction:out.result.prediction,recommendation:out.result.recommendation},cors);
