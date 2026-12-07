@@ -88,3 +88,20 @@ it("compact base keeps two-column field groups and stage editing preserves value
  fireEvent.click(screen.getByRole("button",{name:"단계 편집 열기"}));
  expect((screen.getByLabelText("1단계 주입량 (g)") as HTMLInputElement).value).toBe("50");
 });
+
+it("explicit native conversion predicts exactly one standard D result and invalidates on dial edits",()=>{
+ render(<BrewIQPage/>);
+ fireEvent.change(screen.getByLabelText("예측용 드리퍼"),{target:{value:"bluebottle"}});
+ fireEvent.change(screen.getByLabelText("그라인더"),{target:{value:"feima_600n"}});
+ fireEvent.change(screen.getByLabelText("그라인더 원래 눈금"),{target:{value:"4.50"}});
+ fireEvent.change(screen.getByLabelText("수온 (°C)"),{target:{value:"93"}});
+ fireEvent.change(screen.getByLabelText("전체 추출시간 (초)"),{target:{value:"150"}});
+ fireEvent.change(screen.getByLabelText("바이패스 물량 (g)"),{target:{value:"0"}});
+ fireEvent.click(screen.getByRole("button",{name:"환산 확인 및 추출 예측 계산"}));
+ expect(screen.getByText(/확인된 환산: feima_600n 4.50 → D16/)).toBeTruthy();
+ expect(document.querySelectorAll("[data-quick-ey]")).toHaveLength(1);
+ expect(document.querySelectorAll("[data-quick-tds]")).toHaveLength(1);
+ fireEvent.change(screen.getByLabelText("그라인더 원래 눈금"),{target:{value:"4.0"}});
+ expect(document.querySelectorAll("[data-quick-ey]")).toHaveLength(0);
+ expect(screen.queryByText(/확인된 환산:/)).toBeNull();
+});
