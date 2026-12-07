@@ -1,6 +1,7 @@
 // Candidate mapping, isolated review only. Not a production Host Create adapter.
 // Reuse existing parameter names and FieldValue/PourEvent shapes. Do not invent
 // calculation IDs, bean identities, conversion IDs or a new Snapshot collection.
+import {assertConfirmedGrinder} from "./verified-grinder-conversion.mjs";
 export const MAPPING_REVIEW_ID="BM-PLAN-SNAPSHOT-MAPPING-REVIEW-0.1.0";
 const devices=new Set(["DEV-BLUE-BOTTLE-DRIPPER","DEV-HARIO-V60-CLASSIC","DEV-KALITA-WAVE-155","DEV-KALITA-WAVE-185"]);
 function need(ok,code){if(!ok)throw Error(code);}
@@ -20,7 +21,7 @@ export function reviewManualPourSnapshot({mode,confirmation,stageOrigin,plan,dev
  need(tenth(a.doseG,.1)&&tenth(a.contactWaterG,.1)&&a.contactWaterG>a.doseG&&
   (a.bypassWaterG===null||tenth(a.bypassWaterG))&&(a.waterTempC===null||finite(a.waterTempC,0,100))&&
   (a.brewTimeSeconds===null||tenth(a.brewTimeSeconds,.1)),"MAPPING_PARAMETERS_INVALID");
- need(g&&g.choice==="standard_d"&&Number.isInteger(g.standardD)&&finite(g.standardD,1,40),"MAPPING_DIRECT_D_ONLY");
+ assertConfirmedGrinder(plan);
  need(Array.isArray(plan.stages)&&plan.stages.length<=30,"MAPPING_STAGES_INVALID");
  const parameters={dose:fv(a.doseG,"g"),water_total:fv(a.contactWaterG,"g"),water_temperature:fv(a.waterTempC,"°C"),target_total_time:fv(a.brewTimeSeconds,"s"),brew_ratio:fv(a.contactWaterG/a.doseG,null,true),bypass_water:fv(a.bypassWaterG,"g"),grind:fv(g.standardD,"D")};
  let time=0,water=0;const events=[];
