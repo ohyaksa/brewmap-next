@@ -44,6 +44,13 @@ export function browserStart(auth:Auth,uid:string,baseUrl:string){
  }};
 }
 export const runtimeDevices=[{id:"DEV-BLUE-BOTTLE-DRIPPER",name:"Blue Bottle"},{id:"DEV-HARIO-V60-CLASSIC",name:"Hario V60 Classic"},{id:"DEV-KALITA-WAVE-155",name:"Kalita Wave 155"},{id:"DEV-KALITA-WAVE-185",name:"Kalita Wave 185"}] as const;
+export function runtimeDevicesForReview(family:string){
+ return runtimeDevices.filter(d=>family==="bluebottle"?d.id==="DEV-BLUE-BOTTLE-DRIPPER":family==="hario"?d.id==="DEV-HARIO-V60-CLASSIC":family==="kalita"?d.id.startsWith("DEV-KALITA-WAVE-"):false);
+}
+export function reviewedManualRuntimeRequest(plan:PlanReview,reviewedDripper:string,deviceId:string,beanId:string){
+ if(!runtimeDevicesForReview(reviewedDripper).some(d=>d.id===deviceId))throw Error("예측한 드리퍼와 실제 드리퍼를 일치시켜 주세요.");
+ return manualRuntimeRequest(plan,deviceId,beanId);
+}
 export function manualRuntimeRequest(plan:PlanReview,deviceId:string,beanId:string){
  if(plan.standardDConfirmed===true)confirmStandardD(plan);
  if(plan.analysis.source.kind!=="manual"||plan.analysis.brewMethod!=="POUR_OVER"||(plan.grind.choice!=="standard_d"&&plan.standardDConfirmed!==true)||!Number.isInteger(plan.grind.standardD)||plan.stageStatus!=="complete"||!plan.stages.length||plan.analysis.waterTempC===null||plan.analysis.waterTempC<=0||plan.stages.some(s=>s.addedG/s.pourS>20)||!runtimeDevices.some(d=>d.id===deviceId)||!/^[-A-Za-z0-9_]{1,150}$/.test(beanId))throw Error("지원되는 수동 푸어오버 계획, 표준 D, 실제 원두 ID 및 드리퍼를 확인해 주세요.");
