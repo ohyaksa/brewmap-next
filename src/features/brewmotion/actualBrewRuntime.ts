@@ -23,10 +23,21 @@ export function scopedJournal(auth:Auth,uid:string,name:string){
 }
 export function browserStart(auth:Auth,uid:string,baseUrl:string){
  const journal=scopedJournal(auth,uid,"start");
- const flow=createCalculatedBrewStart({baseUrl,authUid:uid,getCurrentUid:()=>auth.currentUser?.uid??null,getIdToken:()=>{journal.assertScope();return auth.currentUser!.getIdToken();},...journal}) as {start:(request:unknown)=>Promise<StartReceipt>;resume:()=>Promise<StartReceipt>;hasPending:()=>Promise<boolean>;pendingCancellation:()=>Promise<CancelTarget|null>;pendingGateTarget:()=>Promise<CancelTarget|null>;verifyRemoteCancellation:(target:CancelTarget)=>Promise<GateReceipt>;readPendingRequest:(target:CancelTarget)=>Promise<unknown>;cancel:(target:CancelTarget)=>Promise<CancelReceipt>;releaseAfterResult:(result:{status:string;sessionId:string;inputHash:string;measurementId:string})=>Promise<boolean>};
+ const flow=createCalculatedBrewStart({baseUrl,authUid:uid,getCurrentUid:()=>auth.currentUser?.uid??null,getIdToken:()=>{journal.assertScope();return auth.currentUser!.getIdToken();},...journal}) as {start:(request:unknown)=>Promise<StartReceipt>;resume:()=>Promise<StartReceipt>;hasPending:()=>Promise<boolean>;pendingCancellation:()=>Promise<CancelTarget|null>;pendingGateTarget:()=>Promise<CancelTarget|null>;verifyRemoteCancellation:(target:CancelTarget,beforeRelease?:()=>Promise<void>)=>Promise<GateReceipt>;readPendingRequest:(target:CancelTarget)=>Promise<unknown>;cancel:(target:CancelTarget)=>Promise<CancelReceipt>;releaseAfterResult:(result:{status:string;sessionId:string;inputHash:string;measurementId:string})=>Promise<boolean>};
  return {...flow,async verifyRemoteCancellation(target:CancelTarget){
   const timer=scopedJournal(auth,uid,"timer:"+target.sessionId);
-  return timer.withLock(async()=>{timer.assertScope();if(await timer.store.load()!==null)throw Error("이전 Timer 명령을 먼저 복구해 주세요.");return flow.verifyRemoteCancellation(target);});
+  return timer.withLock(async()=>{
+   timer.assertScope();const pending=await timer.store.load();
+   if(pending===null)return flow.verifyRemoteCancellation(target);
+   const q=pending as Record<string,unknown>;
+   if(!q||typeof q!=="object"||Array.isArray(q)||Object.keys(q).sort().join(",")!=="command,expectedSequence,operationId,sessionId"||q.sessionId!==target.sessionId||q.command!=="START"||q.expectedSequence!==0||typeof q.operationId!=="string"||!/^[-A-Za-z0-9_]{1,128}$/.test(q.operationId))throw Error("이전 Timer 명령을 먼저 복구해 주세요.");
+   return flow.verifyRemoteCancellation(target,async()=>{
+    timer.assertScope();const current=await timer.store.load();
+    if(!current||typeof current!=="object"||Object.keys(current).length!==4||!Object.entries(q).every(([k,v])=>(current as Record<string,unknown>)[k]===v))throw Error("Timer 명령이 변경되었습니다.");
+    // Timer first. If start journal release fails, it remains retryable.
+    await timer.store.save(null);timer.assertScope();
+   });
+  });
  },async restorePlan(target:CancelTarget){return restoreRuntimePlan(await flow.readPendingRequest(target));},async cancel(target:CancelTarget){
   const timer=scopedJournal(auth,uid,"timer:"+target.sessionId);
   return timer.withLock(async()=>{timer.assertScope();if(await timer.store.load()!==null)throw Error("이전 Timer 명령을 먼저 복구해 주세요.");return flow.cancel(target);});
