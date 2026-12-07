@@ -1,8 +1,9 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {createCommittedMotionPairReader} from "../../tools/timer-authority/src/committed-motion-pair-reader.mjs";
+import {createCommittedMotionPairReader,createCommittedGateReader} from "../../tools/timer-authority/src/committed-motion-pair-reader.mjs";
 import {createCommittedMotionReadWorker} from "../../tools/timer-authority/src/committed-motion-read-worker.mjs";
 import {createCommittedMotionHttpClient} from "../../public/brewmotion/committed-motion-http-client.mjs";
+import {cancelFingerprint} from "../../tools/host-session-authority/src/host-session-authority.mjs";
 const encode=x=>x===null?{nullValue:null}:typeof x==="string"?{stringValue:x}:typeof x==="boolean"?{booleanValue:x}:typeof x==="number"?{integerValue:String(x)}:{mapValue:{fields:Object.fromEntries(Object.entries(x).map(([k,v])=>[k,encode(v)]))}};
 function fixture(){
  const ref={request_id:"r1",calculation_input_snapshot_id:"i1",input_revision_no:1,input_hash:"a".repeat(64),calculation_run_id:"u1",recommendation_snapshot_id:"a1",prediction_snapshot_id:"p1"};
@@ -42,4 +43,38 @@ test("browser transport pins UID and uses only exact authenticated HTTPS routes"
  assert.ok(requests.every(x=>x.init.headers.authorization==="Bearer token"&&x.init.redirect==="error"));
  uid="other";await assert.rejects(api.readLifecycle({sessionId:"s1"}),/SCOPE_CHANGED/);assert.equal(requests.length,3);
  assert.throws(()=>createCommittedMotionHttpClient({baseUrl:"http://worker.example"}),/BASE_INVALID/);
+});
+
+function gateFixture(status="CANCEL_COMMITTED"){
+ const f=fixture(),gatePath="brew_sessions/s1/host_session_gate/current";
+ const g={extension_id:"BM-SDB-RAE",extension_version:"1.0.0",brew_session_id:"s1",owner_actor_id:"actor1",gate_revision:status==="OPEN"?0:1,status,winner_kind:null,winning_operation_id:null,request_fingerprint:null,committed_at_server_utc_ms:null,result:null};
+ if(status==="CANCEL_COMMITTED"){const q={sessionId:"s1",operationId:"cancel_other_device",reason:"USER_CANCELLED"};Object.assign(g,{winner_kind:"HOST_CANCEL",winning_operation_id:q.operationId,request_fingerprint:cancelFingerprint(q),committed_at_server_utc_ms:100,result:{...q,status:"CANCELLED",committedAtMs:100}});}
+ if(status==="START_COMMITTED")Object.assign(g,{winner_kind:"TIMER_START",winning_operation_id:"start1",request_fingerprint:"c".repeat(64),committed_at_server_utc_ms:100,result:{command:"START"}});
+ let missing=false,wrongPath=false,writeCount=0,commit=null;
+ const tx={async getDocument({documentPath}){f.reads.push(documentPath);const record=documentPath==="brew_sessions/s1"?f.s:documentPath===gatePath&&!missing?g:null;return record?{name:"projects/brewmap-next/databases/(default)/documents/"+(wrongPath&&documentPath===gatePath?"wrong":documentPath),fields:encode(record).mapValue.fields}:null;},stageWrite(){writeCount++;throw Error("unexpected write");}};
+ f.options.client={async runTransaction(work){return {result:await work(tx),commit};}};
+ f.options.resolveOwnerActorInTransaction=async({tx:actual,authUid})=>{assert.equal(actual,tx);assert.equal(authUid,"uid1");return f.owner;};
+ return {...f,g,gatePath,writeCount:()=>writeCount,missing:()=>{missing=true;},wrongPath:()=>{wrongPath=true;},unexpectedCommit:()=>{commit={};}};
+}
+test("Gate reader returns minimal owner-only states in one transaction and never stages writes",async()=>{
+ for(const status of ["OPEN","START_COMMITTED","CANCEL_COMMITTED"]){
+  const f=gateFixture(status),read=createCommittedGateReader(f.options);
+  assert.deepEqual(await read({verifiedUid:"uid1",sessionId:"s1"}),{sessionId:"s1",inputHash:"a".repeat(64),gateStatus:status});
+  assert.deepEqual(f.reads,["brew_sessions/s1",f.gatePath]);assert.equal(f.writeCount(),0);
+ }
+});
+test("Gate reader fails closed for owner mismatch, missing or malformed Gate and inconsistent cancellation proof",async()=>{
+ const alterations=[f=>{f.owner.ownerActorId="foreign";},f=>{f.owner.actorStatusVerified=false;},f=>f.missing(),f=>f.wrongPath(),f=>{f.g.owner_actor_id="foreign";},f=>{f.g.winner_kind="TIMER_START";},f=>{f.g.result.operationId="other";},f=>{f.g.result.committedAtMs=101;},f=>{f.g.request_fingerprint="b".repeat(64);},f=>{f.s.plan_snapshot.calculation_result_ref.input_hash="invalid";},f=>f.unexpectedCommit()];
+ for(const alter of alterations){const f=gateFixture();alter(f);await assert.rejects(createCommittedGateReader(f.options)({verifiedUid:"uid1",sessionId:"s1"}));assert.equal(f.writeCount(),0);}
+ const foreign=gateFixture();foreign.owner.ownerActorId="foreign";await assert.rejects(createCommittedGateReader(foreign.options)({verifiedUid:"uid1",sessionId:"s1"}));assert.deepEqual(foreign.reads,["brew_sessions/s1"]);
+});
+test("Gate route disabled independently, forbids POST and rejects revoked authentication",async()=>{
+ let authCalls=0,clientCalls=0;
+ const handle=createCommittedMotionReadWorker({validateDefinition:()=>true,createAuth:()=>{authCalls++;return {verifyFirebaseIdToken:async()=>({uid:"uid1",claims:{auth_time:100}})};},createClient:()=>{clientCalls++;throw Error("unexpected");},fetchImpl:async()=>new Response(JSON.stringify({users:[{localId:"uid1",validSince:"101"}]}))});
+ const req=(method="GET")=>new Request("https://worker.example/v1/brew-sessions/s1/gate",{method,headers:{authorization:"Bearer token",origin:"https://ohyaksa.github.io"}});
+ const env={BREWMAP_ALLOWED_ORIGIN:"https://ohyaksa.github.io",FIREBASE_PROJECT_ID:"brewmap-next",BM_MOTION_READ_ENABLED:"true",BM_MOTION_ROOT_MAPPING_REVIEWED:"true",BM_MOTION_SERVER_REVIEWED:"true",FIRESTORE_SERVICE_ACCOUNT_EMAIL:"synthetic",FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY:"synthetic",FIREBASE_WEB_API_KEY:"synthetic"};
+ assert.equal((await handle(req(),env)).status,503);assert.equal(authCalls,0);
+ const enabled={...env,BM_GATE_READ_ENABLED:"true",BM_GATE_READ_REVIEWED:"true"};
+ assert.equal((await handle(req("POST"),enabled)).status,405);assert.equal(authCalls,0);
+ assert.equal((await handle(req(),enabled)).status,401);assert.equal(clientCalls,0);
 });
