@@ -41,10 +41,22 @@ export function verifiedSourceProvenance(input){
  require(p&&p.version==="BM-CALC-SOURCE-0.1.0"&&["captured_form_values","reconstructed_normalized_values"].includes(p.capture_status)&&p.input_hash===input.input_hash,"CALC_SOURCE_PROVENANCE_INVALID");
  const {source_digest,...body}=p;
  require(typeof source_digest==="string"&&source_digest===sha(body),"CALC_SOURCE_DIGEST_INVALID");
- if(p.grinder?.choice!=="standard_d"){
-  const g=verifiedGrinderConversion(p.grinder?.choice,p.raw_values?.grinderSetting,input.normalized_input.brew_method);
-  require(canonicalJson(p.grinder)===canonicalJson({choice:g.choice,native_setting:g.nativeSetting,native_scale:g.nativeScale,raw_d:g.rawD,standard_d:g.standardD,conversion_basis:g.basis,conversion_policy_version:g.profileVersion,confirmation:"confirmed_standard_d"})&&g.standardD===input.normalized_input.parameters.grind.effective.value,"CALC_SOURCE_CONVERSION_INVALID");
+ // A checksum alone cannot prove agreement with normalized data: reconstruct
+ // the exact allowlisted provenance from the committed snapshot and compare it.
+ const n=input.normalized_input,stages=[];
+ for(const e of n.pour_events){
+  const amount=e.water.added_g.value,duration=e.timing.duration_s.value;
+  if(e.event_type==="POUR")stages.push({addedG:amount,pourS:duration,waitS:0});
+  else if(e.event_type==="WAIT"&&stages.length&&stages.at(-1).waitS===0&&amount===0)stages.at(-1).waitS=duration;
+  else throw Error("CALC_SOURCE_STAGE_INVALID");
  }
+ const direct=p.grinder?.choice==="standard_d";
+ const setting=p.raw_values?.grinderSetting;
+ const grind=direct?{choice:"standard_d",standardD:n.parameters.grind.effective.value}:verifiedGrinderConversion(p.grinder?.choice,setting,n.brew_method);
+ require(grind.standardD===n.parameters.grind.effective.value,"CALC_SOURCE_CONVERSION_INVALID");
+ require(direct||p.capture_status==="captured_form_values","CALC_SOURCE_PROVENANCE_INVALID");
+ const expected=provenance({stages,grind,analysis:{source:{kind:"manual"},brewMethod:n.brew_method,grinderSetting:setting},...(direct?{}:{standardDConfirmed:true}),...(p.capture_status==="captured_form_values"?{rawInput:{...p.raw_values,stages:p.raw_stages}}:{})},input);
+ require(canonicalJson(expected)===canonicalJson(p),"CALC_SOURCE_PROVENANCE_MISMATCH");
  return p;
 }
 function sameSource(existing,expected){

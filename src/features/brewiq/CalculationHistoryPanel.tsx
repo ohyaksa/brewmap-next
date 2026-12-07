@@ -2,10 +2,11 @@ import {useRef,useState,useEffect} from "react";
 import {firebaseAuth,firebaseDemoEmulatorEnabled} from "../../firebase";
 import {useAuth} from "../../auth/AuthProvider";
 import {browserStart,runtimeBase,runtimeDevices,type RestoredRuntimePlan} from "../brewmotion/actualBrewRuntime";
-import {buildFullPlanReview,confirmStandardD,type GrinderChoice,type StageInput} from "./fullPlanReview";
-type HistoryRow={requestId:string;inputHash:string;revision:number;createdAt:string;modelVersion:string;engineVersion:string;executionEligible:false;deviceId:string;brewType:string;beanId:string|null;components:{beanId:string;ratioBp:number;doseG:number}[];parameters:Record<string,number|null>;pourEvents:{sequence:number;event_type:string;timing:{duration_s:{value:number}};water:{added_g:{value:number}}}[];provenance:{capture_status:string;grinder?:{choice:string;standard_d:number;raw_d?:number;conversion_policy_version?:string|null};originalGrinderSetting?:string|null}|null;prediction:{ey:number|null;tds:number|null;cupG:number|null;status:string;basis:string|null;taste:{acidity:number;sweetness:number;bitterness:number;basis:string}|null};canRestore:boolean};
+import {buildFullPlanReview,confirmStandardD,type GrinderChoice,type RawPlanInput,type StageInput} from "./fullPlanReview";
+type HistoryRow={requestId:string;inputHash:string;revision:number;createdAt:string;modelVersion:string;engineVersion:string;executionEligible:false;deviceId:string;brewType:string;beanId:string|null;components:{beanId:string;ratioBp:number;doseG:number}[];parameters:Record<string,number|null>;pourEvents:{sequence:number;event_type:string;timing:{duration_s:{value:number}};water:{added_g:{value:number}}}[];provenance:{capture_status:string;grinder?:{choice:string;standard_d:number;raw_d?:number;conversion_policy_version?:string|null};originalGrinderSetting?:string|null;rawInput?:RawPlanInput}|null;prediction:{ey:number|null;tds:number|null;cupG:number|null;status:string;basis:string|null;taste:{acidity:number;sweetness:number;bitterness:number;basis:string}|null};canRestore:boolean};
 const id=(v:unknown):v is string=>typeof v==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(v);
 const hash=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
+const version=(v:unknown)=>typeof v==="string"&&/^[-A-Za-z0-9_.]{1,150}$/.test(v);
 const finite=(v:unknown)=>v===null||typeof v==="number"&&Number.isFinite(v);
 export function distinctHistory(rows:readonly HistoryRow[]){
  const groups=new Map<string,HistoryRow>();
@@ -17,6 +18,19 @@ export function distinctHistory(rows:readonly HistoryRow[]){
   if(!existing||row.createdAt>existing.createdAt||row.createdAt===existing.createdAt&&row.requestId>existing.requestId)groups.set(row.inputHash,row);
  }
  return [...groups.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||a.requestId.localeCompare(b.requestId));
+}
+// Do not retain an earlier visible prediction if a subsequent page cannot
+// be verified. Validate the fields that are rendered before updating UI.
+function validHistoryRow(value:unknown):value is HistoryRow{
+ if(!value||typeof value!=="object")return false;
+ const r=value as HistoryRow,p=r.parameters,t=r.prediction;
+ return id(r.requestId)&&hash(r.inputHash)&&r.executionEligible===false&&Number.isSafeInteger(r.revision)&&r.revision>=1&&typeof r.createdAt==="string"&&Number.isFinite(Date.parse(r.createdAt))&&version(r.modelVersion)&&version(r.engineVersion)&&id(r.deviceId)&&["single","blend"].includes(r.brewType)&&(r.beanId===null||id(r.beanId))&&typeof r.canRestore==="boolean"&&!!p&&["dose","water_total","bypass_water","water_temperature","target_total_time","grind"].every(k=>Object.hasOwn(p,k)&&finite(p[k]))&&Array.isArray(r.components)&&r.components.length<=3&&r.components.every(c=>!!c&&id(c.beanId)&&Number.isSafeInteger(c.ratioBp)&&c.ratioBp>0&&c.ratioBp<=10000&&typeof c.doseG==="number"&&Number.isFinite(c.doseG)&&c.doseG>0)&&Array.isArray(r.pourEvents)&&r.pourEvents.length<=60&&r.pourEvents.every((e,i)=>!!e&&e.sequence===i+1&&["POUR","WAIT"].includes(e.event_type)&&typeof e.timing?.duration_s?.value==="number"&&Number.isFinite(e.timing.duration_s.value)&&e.timing.duration_s.value>=0&&typeof e.water?.added_g?.value==="number"&&Number.isFinite(e.water.added_g.value)&&e.water.added_g.value>=0)&&!!t&&["uncalibrated_research","unavailable"].includes(t.status)&&[t.ey,t.tds,t.cupG].every(finite)&&(t.taste===null||!!t.taste&&[t.taste.acidity,t.taste.sweetness,t.taste.bitterness].every(v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=100))&&(r.provenance===null||!!r.provenance&&["captured_form_values","reconstructed_normalized_values"].includes(r.provenance.capture_status));
+}
+export function verifiedHistoryPage(previous:readonly HistoryRow[],payload:unknown,requestedCursor:string|null){
+ const v=payload as {status?:unknown;executionEligible?:unknown;records?:unknown;nextCursor?:unknown}|null;
+ if(v?.status!=="VERIFIED_HISTORY"||v.executionEligible!==false||!Array.isArray(v.records)||v.records.length>20||!v.records.every(validHistoryRow)||!(v.nextCursor===null||id(v.nextCursor)&&(requestedCursor===null||v.nextCursor>requestedCursor)))throw Error("계산 기록 검증 실패");
+ const rows=distinctHistory([...previous,...v.records]);
+ return {rows,nextCursor:v.nextCursor as string|null};
 }
 export function historyDraft(row:HistoryRow):RestoredRuntimePlan{
  if(!row.canRestore||row.executionEligible!==false||row.brewType!=="single"||!id(row.beanId)||!runtimeDevices.some(d=>d.id===row.deviceId))throw Error("현재 지원 범위의 단일 원두 계획만 가져올 수 있습니다.");
@@ -31,7 +45,11 @@ export function historyDraft(row:HistoryRow):RestoredRuntimePlan{
  }
  const g=row.provenance?.grinder,converted=!!g&&g.choice!=="standard_d";
  const choice=(converted?g.choice:"standard_d") as GrinderChoice;
- const reviewed=buildFullPlanReview({values:{brewMethod:"POUR_OVER",doseG:str(p.dose),contactWaterG:str(p.water_total),bypassWaterG:str(p.bypass_water),waterTempC:str(p.water_temperature),brewTimeSeconds:str(p.target_total_time),grinderSetting:converted?row.provenance!.originalGrinderSetting??"":str(p.grind),grinderScale:choice,equipmentNote:""},source:{kind:"manual"},grinderChoice:choice,captureRaw:converted,stages});
+ const raw=row.provenance?.capture_status==="captured_form_values"?row.provenance.rawInput:undefined;
+ if(row.provenance?.capture_status==="captured_form_values"&&!raw||converted&&!raw)throw Error("저장된 원시 입력 근거 누락");
+ const reviewed=buildFullPlanReview({values:{brewMethod:"POUR_OVER",doseG:raw?.doseG??str(p.dose),contactWaterG:raw?.contactWaterG??str(p.water_total),bypassWaterG:raw?.bypassWaterG??str(p.bypass_water),waterTempC:raw?.waterTempC??str(p.water_temperature),brewTimeSeconds:raw?.brewTimeSeconds??str(p.target_total_time),grinderSetting:raw?.grinderSetting??str(p.grind),grinderScale:choice,equipmentNote:""},source:{kind:"manual"},grinderChoice:choice,captureRaw:!!raw,stages:raw?.stages??stages});
+ const a=reviewed.analysis;
+ if(a.doseG!==p.dose||a.contactWaterG!==p.water_total||a.bypassWaterG!==p.bypass_water||a.waterTempC!==p.water_temperature||a.brewTimeSeconds!==p.target_total_time||reviewed.stages.length!==stages.length||reviewed.stages.some((v,i)=>v.addedG!==Number(stages[i].amountG)||v.pourS!==Number(stages[i].pourS)||v.waitS!==Number(stages[i].waitS)))throw Error("저장된 입력 근거 불일치");
  const plan=converted?confirmStandardD(reviewed):reviewed;
  if(plan.grind.standardD!==p.grind||converted&&(plan.grind.rawD!==g.raw_d||plan.grind.profileVersion!==g.conversion_policy_version))throw Error("저장된 환산 근거 불일치");
  return {plan,selection:{deviceId:row.deviceId,beanId:row.beanId}};
@@ -50,13 +68,12 @@ export default function CalculationHistoryPanel({onSelect}:{onSelect?:(draft:Res
    const response=await fetch(url+"/v1/brewiq/calculations/history"+(more&&cursor?"?cursor="+encodeURIComponent(cursor):""),{headers:{authorization:"Bearer "+token,accept:"application/json"},credentials:"omit",redirect:"error",cache:"no-store"});
    guard();if(!response.ok)throw Error("서버 계산 기록 조회를 확인하지 못했습니다.");
    const v=await response.json();guard();
-   if(v?.status!=="VERIFIED_HISTORY"||v.executionEligible!==false||!Array.isArray(v.records)||v.records.length>20||!(v.nextCursor===null||id(v.nextCursor))||v.records.some((r:HistoryRow)=>!id(r?.requestId)||!hash(r.inputHash)||r.executionEligible!==false||typeof r.createdAt!=="string"||!r.prediction||![r.prediction.ey,r.prediction.tds,r.prediction.cupG].every(finite)))throw Error("계산 기록 검증 실패");
-   const next=distinctHistory([...(more?rows:[]),...v.records]);setRows(next);setCursor(v.nextCursor);setLoaded(true);if(!more)setSelected([]);
-  }catch(e){if(active.current&&a.currentUser?.uid===u)setError(e instanceof Error?e.message:"조회 실패");}finally{lock.current=false;if(active.current)setBusy(false);}
+   const next=verifiedHistoryPage(more?rows:[],v,more?cursor:null);setRows(next.rows);setCursor(next.nextCursor);setLoaded(true);if(!more)setSelected([]);
+  }catch(e){if(active.current&&a.currentUser?.uid===u){setRows([]);setSelected([]);setCursor(null);setLoaded(false);setError(e instanceof Error?e.message:"조회 실패");}}finally{lock.current=false;if(active.current)setBusy(false);}
  }
  async function choose(row:HistoryRow){
   if(lock.current)return;lock.current=true;setBusy(true);setError("");
-  try{guard();if(await browserStart(a,u,url).hasPending())throw Error("기존 추출 요청을 먼저 복구하세요.");const draft=historyDraft(row);guard();if(window.confirm("현재 편집 조건을 선택한 계획으로 바꿀까요? 이전 기록은 변경되지 않습니다."))apply(draft);}
+  try{guard();if(await browserStart(a,u,url).hasPending())throw Error("기존 추출 요청을 먼저 복구하세요.");const draft=historyDraft(row);guard();if(window.confirm("현재 편집 조건을 선택한 계획으로 바꿀까요? 이전 기록은 변경되지 않습니다.")){guard();apply(draft);}}
   catch(e){if(active.current&&a.currentUser?.uid===u)setError(e instanceof Error?e.message:"조건 가져오기 실패");}finally{lock.current=false;if(active.current)setBusy(false);}
  }
  const picked=rows.filter(r=>selected.includes(r.inputHash));
