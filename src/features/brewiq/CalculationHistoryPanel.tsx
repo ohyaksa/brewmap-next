@@ -2,8 +2,8 @@ import {useRef,useState,useEffect} from "react";
 import {firebaseAuth,firebaseDemoEmulatorEnabled} from "../../firebase";
 import {useAuth} from "../../auth/AuthProvider";
 import {browserStart,runtimeBase,runtimeDevices,type RestoredRuntimePlan} from "../brewmotion/actualBrewRuntime";
-import {buildFullPlanReview,confirmStandardD,type GrinderChoice,type StageInput} from "./fullPlanReview";
-type HistoryRow={requestId:string;inputHash:string;revision:number;createdAt:string;modelVersion:string;engineVersion:string;executionEligible:false;deviceId:string;brewType:string;beanId:string|null;components:{beanId:string;ratioBp:number;doseG:number}[];parameters:Record<string,number|null>;pourEvents:{sequence:number;event_type:string;timing:{duration_s:{value:number}};water:{added_g:{value:number}}}[];provenance:{capture_status:string;grinder?:{choice:string;standard_d:number;raw_d?:number;conversion_policy_version?:string|null};originalGrinderSetting?:string|null}|null;prediction:{ey:number|null;tds:number|null;cupG:number|null;status:string;basis:string|null;taste:{acidity:number;sweetness:number;bitterness:number;basis:string}|null};canRestore:boolean};
+import {buildFullPlanReview,confirmStandardD,type GrinderChoice,type RawPlanInput,type StageInput} from "./fullPlanReview";
+type HistoryRow={requestId:string;inputHash:string;revision:number;createdAt:string;modelVersion:string;engineVersion:string;executionEligible:false;deviceId:string;brewType:string;beanId:string|null;components:{beanId:string;ratioBp:number;doseG:number}[];parameters:Record<string,number|null>;pourEvents:{sequence:number;event_type:string;timing:{duration_s:{value:number}};water:{added_g:{value:number}}}[];provenance:{capture_status:string;grinder?:{choice:string;standard_d:number;raw_d?:number;conversion_policy_version?:string|null};originalGrinderSetting?:string|null;rawInput?:RawPlanInput}|null;prediction:{ey:number|null;tds:number|null;cupG:number|null;status:string;basis:string|null;taste:{acidity:number;sweetness:number;bitterness:number;basis:string}|null};canRestore:boolean};
 const id=(v:unknown):v is string=>typeof v==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(v);
 const hash=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
 const finite=(v:unknown)=>v===null||typeof v==="number"&&Number.isFinite(v);
@@ -31,7 +31,11 @@ export function historyDraft(row:HistoryRow):RestoredRuntimePlan{
  }
  const g=row.provenance?.grinder,converted=!!g&&g.choice!=="standard_d";
  const choice=(converted?g.choice:"standard_d") as GrinderChoice;
- const reviewed=buildFullPlanReview({values:{brewMethod:"POUR_OVER",doseG:str(p.dose),contactWaterG:str(p.water_total),bypassWaterG:str(p.bypass_water),waterTempC:str(p.water_temperature),brewTimeSeconds:str(p.target_total_time),grinderSetting:converted?row.provenance!.originalGrinderSetting??"":str(p.grind),grinderScale:choice,equipmentNote:""},source:{kind:"manual"},grinderChoice:choice,captureRaw:converted,stages});
+ const raw=row.provenance?.capture_status==="captured_form_values"?row.provenance.rawInput:undefined;
+ if(row.provenance?.capture_status==="captured_form_values"&&!raw||converted&&!raw)throw Error("저장된 원시 입력 근거 누락");
+ const reviewed=buildFullPlanReview({values:{brewMethod:"POUR_OVER",doseG:raw?.doseG??str(p.dose),contactWaterG:raw?.contactWaterG??str(p.water_total),bypassWaterG:raw?.bypassWaterG??str(p.bypass_water),waterTempC:raw?.waterTempC??str(p.water_temperature),brewTimeSeconds:raw?.brewTimeSeconds??str(p.target_total_time),grinderSetting:raw?.grinderSetting??str(p.grind),grinderScale:choice,equipmentNote:""},source:{kind:"manual"},grinderChoice:choice,captureRaw:!!raw,stages:raw?.stages??stages});
+ const a=reviewed.analysis;
+ if(a.doseG!==p.dose||a.contactWaterG!==p.water_total||a.bypassWaterG!==p.bypass_water||a.waterTempC!==p.water_temperature||a.brewTimeSeconds!==p.target_total_time||reviewed.stages.length!==stages.length||reviewed.stages.some((v,i)=>v.addedG!==Number(stages[i].amountG)||v.pourS!==Number(stages[i].pourS)||v.waitS!==Number(stages[i].waitS)))throw Error("저장된 입력 근거 불일치");
  const plan=converted?confirmStandardD(reviewed):reviewed;
  if(plan.grind.standardD!==p.grind||converted&&(plan.grind.rawD!==g.raw_d||plan.grind.profileVersion!==g.conversion_policy_version))throw Error("저장된 환산 근거 불일치");
  return {plan,selection:{deviceId:row.deviceId,beanId:row.beanId}};
