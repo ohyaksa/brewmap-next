@@ -1,7 +1,8 @@
 // Non-persisted planning review. Never use this as a Host Create payload.
 import {buildAnalysisDraft,type AnalysisDraft,type AnalysisSource,type BrewMethod} from "./analysisDraft";
 import type {ManualRecipeInput} from "../recipes/recipeValidation";
-import {convertFeima600NToStandardD,convertBaratzaEncoreToStandardD} from "../recipes/grinderDialReference";
+// @ts-expect-error Shared server/browser conversion module has no TS declarations.
+import {verifiedGrinderConversion,assertConfirmedGrinder} from "../../../tools/host-session-client/src/verified-grinder-conversion.mjs";
 export type GrinderChoice="unselected"|"standard_d"|"encore_original"|"feima_600n"|"c40_mk4_standard"|"c3_classic";
 export const GRINDER_CHOICES:readonly {id:GrinderChoice;label:string}[]=Object.freeze([
  {id:"unselected",label:"미확정 (기존 눈금 참고)"},
@@ -12,8 +13,6 @@ export const GRINDER_CHOICES:readonly {id:GrinderChoice;label:string}[]=Object.f
  {id:"c3_classic",label:"TIMEMORE C3 / C3 Pro Classic"}
 ]);
 export const RATIO_PRESETS=Object.freeze([10,12,14,15,16,17]);
-const C40=[[9,1],[13,5],[17,9],[21,13],[22,15],[24,17],[26,19],[33,27],[40,34]] as const;
-const C3=[[7,1],[10,5],[12,9],[15,13],[16,15],[17,17],[18,19],[23,27],[28,34]] as const;
 export function decimal(v:string):number|null{
  const t=v.trim();if(!/^\d+(?:\.\d+)?$/.test(t))return null;
  const n=Number(t);return Number.isFinite(n)?n:null;
@@ -26,30 +25,19 @@ export function currentRatio(dose:string,water:string):number|null{
  const d=decimal(dose),w=decimal(water);if(d===null||d<=0||w===null||w<=0)return null;
  const r=w/d;return Number.isFinite(r)?r:null;
 }
-function interpolate(n:number,anchors:readonly (readonly [number,number])[]){
- if(!Number.isInteger(n)||n<anchors[0][0]||n>anchors.at(-1)![0])return null;
- for(let i=1;i<anchors.length;i++){const [a,da]=anchors[i-1],[b,db]=anchors[i];if(n<=b)return da+(n-a)/(b-a)*(db-da);}
- return null;
-}
 export type GrindReview=Readonly<{choice:GrinderChoice;nativeSetting:string|null;nativeScale:string|null;rawD:number|null;standardD:number|null;profileVersion:string|null;basis:"unconfirmed"|"direct_standard"|"user_convention"|"public_starting_point"}>;
 export function reviewGrind(choice:GrinderChoice,setting:string,method:BrewMethod,legacyScale:string|null=null):GrindReview{
  const raw=setting.trim();
  if(!GRINDER_CHOICES.some(x=>x.id===choice))throw Error("그라인더 종류를 확인해 주세요.");
  if(choice==="unselected"||!raw)return Object.freeze({choice,nativeSetting:raw||null,nativeScale:choice==="unselected"?legacyScale:choice==="standard_d"?null:choice,rawD:null,standardD:null,profileVersion:null,basis:"unconfirmed"});
  const n=decimal(raw);if(n===null)throw Error("그라인더 눈금은 숫자로 입력해 주세요.");
- let d:number|null=null,basis:GrindReview["basis"]="user_convention",profile:string|null="BM-D-20261203-review";
- if(choice==="standard_d"){if(Number.isInteger(n)&&n>=1&&n<=40)d=n;basis="direct_standard";profile=null;}
- if(choice==="encore_original")d=convertBaratzaEncoreToStandardD(n)?.rawD??null;
- if(choice==="feima_600n")d=convertFeima600NToStandardD(method==="CLEVER"?"chemex-clever":method==="POUR_OVER"?"hand-drip":"moka-aeropress",n)?.rawD??null;
- if(choice==="c40_mk4_standard"){d=interpolate(n,C40);basis="public_starting_point";}
- if(choice==="c3_classic"){d=interpolate(n,C3);basis="public_starting_point";}
- if(d===null||d<1||d>40)throw Error("선택한 모델·추출 방식의 지원 눈금 범위를 확인해 주세요. 범위 밖은 환산하지 않습니다.");
- return Object.freeze({choice,nativeSetting:choice==="standard_d"?null:raw,nativeScale:choice==="standard_d"?null:choice,rawD:d,standardD:Math.floor(d+0.5),profileVersion:profile,basis});
+ if(choice==="standard_d"&&Number.isInteger(n)&&n>=1&&n<=40)return Object.freeze({choice,nativeSetting:null,nativeScale:null,rawD:n,standardD:n,profileVersion:null,basis:"direct_standard"});
+ try{return verifiedGrinderConversion(choice,setting,method) as GrindReview;}catch{throw Error("선택한 모델·추출 방식의 지원 눈금 범위를 확인해 주세요. 범위 밖은 환산하지 않습니다.");}
 }
 export type StageInput={amountG:string;pourS:string;waitS:string};
 export type ReviewedStage=Readonly<{sequence:number;addedG:number;cumulativeG:number;pourS:number;waitS:number;startS:number;pourEndS:number;endS:number}>;
 export type RawPlanInput=Readonly<{doseG:string;contactWaterG:string;bypassWaterG:string;waterTempC:string;brewTimeSeconds:string;grinderSetting:string;stages:readonly StageInput[]}>;
-export type PlanReview=Readonly<{rawInput?:RawPlanInput;analysis:AnalysisDraft;grind:GrindReview;stages:readonly ReviewedStage[];stageStatus:"not_entered"|"complete";stageTimeS:number|null;unallocatedTimeS:number|null;status:"ANALYSIS_ONLY";executionEligible:false}>;
+export type PlanReview=Readonly<{standardDConfirmed?:true;rawInput?:RawPlanInput;analysis:AnalysisDraft;grind:GrindReview;stages:readonly ReviewedStage[];stageStatus:"not_entered"|"complete";stageTimeS:number|null;unallocatedTimeS:number|null;status:"ANALYSIS_ONLY";executionEligible:false}>;
 function tenths(v:string,label:string,zeroAllowed=false){
  const n=decimal(v);if(n===null||n<0||(!zeroAllowed&&n===0)||!Number.isSafeInteger(Math.round(n*10))||Math.abs(n*10-Math.round(n*10))>1e-7)throw Error(label+"은 0.1 단위의 "+(zeroAllowed?"0 이상":"양수")+"로 입력해 주세요.");
  return Math.round(n*10);
@@ -76,10 +64,17 @@ export function buildFullPlanReview({values,source,grinderChoice,stages,captureR
  const analysis=buildAnalysisDraft(values,source);
  if(analysis.waterTempC!==null&&(analysis.waterTempC<0||analysis.waterTempC>100))throw Error("수온은 0~100°C 범위에서 확인해 주세요.");
  const grind=reviewGrind(grinderChoice,values.grinderSetting,analysis.brewMethod,analysis.grinderScale);
- const rawInput=captureRaw&&source.kind==="manual"&&grinderChoice==="standard_d"?Object.freeze({doseG:values.doseG,contactWaterG:values.contactWaterG,bypassWaterG:values.bypassWaterG,waterTempC:values.waterTempC,brewTimeSeconds:values.brewTimeSeconds,grinderSetting:values.grinderSetting,stages:Object.freeze(stages.map(s=>Object.freeze({...s})))}):undefined;
+ const rawInput=captureRaw&&source.kind==="manual"&&grinderChoice!=="unselected"&&grind.standardD!==null?Object.freeze({doseG:values.doseG,contactWaterG:values.contactWaterG,bypassWaterG:values.bypassWaterG,waterTempC:values.waterTempC,brewTimeSeconds:values.brewTimeSeconds,grinderSetting:values.grinderSetting,stages:Object.freeze(stages.map(s=>Object.freeze({...s})))}):undefined;
  return Object.freeze({analysis,grind,...(rawInput?{rawInput}:{}),...reviewStages(stages,analysis.contactWaterG,analysis.brewTimeSeconds,analysis.brewMethod),status:"ANALYSIS_ONLY",executionEligible:false});
 }
 
+// Explicit user action: retain the original grinder and input while switching
+// the prediction basis to the server's standardized D path.
+export function confirmStandardD(plan:PlanReview):PlanReview{
+ const confirmed=Object.freeze({...plan,standardDConfirmed:true as const});
+ if(!assertConfirmedGrinder(confirmed))throw Error("환산할 그라인더를 선택해 주세요.");
+ return confirmed;
+}
 // Explicit UI operation only: preserve the relative allocation and all timings,
 // rounding cumulative weights in 0.1g increments. Never silently change stages.
 export function redistributeStageWater(input:readonly StageInput[],contactWater:string):StageInput[]{
