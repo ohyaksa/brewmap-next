@@ -156,7 +156,7 @@ export function createFirestoreProvisioningRepository({
 } = {}) {
   let v2Key=null;
   if(isolatedV2!==undefined){
-    if(isolatedV2?.mode!=="isolated_test"||firestore?.projectId!=="demo-brewmap-next"||process.env.GCLOUD_PROJECT!=="demo-brewmap-next"||!/^127\\.0\\.0\\.1:\\d+$|^localhost:\\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST??"")||!(isolatedV2.keyBytes instanceof Uint8Array)||isolatedV2.keyBytes.byteLength!==32)throw Error("V2_PROVISIONING_EMULATOR_ONLY");
+    if(isolatedV2?.mode!=="isolated_test"||firestore?.projectId!=="demo-brewmap-next"||process.env.GCLOUD_PROJECT!=="demo-brewmap-next"||!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST??"")||!(isolatedV2.keyBytes instanceof Uint8Array)||isolatedV2.keyBytes.byteLength!==32)throw Error("V2_PROVISIONING_EMULATOR_ONLY");
     v2Key=Uint8Array.from(isolatedV2.keyBytes);
   }
   const validateOwnerId=value=>v2Key&&typeof value==="string"&&value.length===48&&/^usr[12]_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value)?value:assertCanonicalOwnerUserId(value);

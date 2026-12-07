@@ -60,7 +60,7 @@ export function createProvisioningOrchestrator({
 } = {}) {
   let v2Key=null;
   if(isolatedV2!==undefined){
-    if(isolatedV2?.mode!=="isolated_test"||process.env.GCLOUD_PROJECT!=="demo-brewmap-next"||!/^127\\.0\\.0\\.1:\\d+$|^localhost:\\d+$/.test(process.env.FIREBASE_AUTH_EMULATOR_HOST??"")||!(isolatedV2.keyBytes instanceof Uint8Array)||isolatedV2.keyBytes.byteLength!==32)throw Error("V2_PROVISIONING_EMULATOR_ONLY");
+    if(isolatedV2?.mode!=="isolated_test"||process.env.GCLOUD_PROJECT!=="demo-brewmap-next"||!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIREBASE_AUTH_EMULATOR_HOST??"")||!(isolatedV2.keyBytes instanceof Uint8Array)||isolatedV2.keyBytes.byteLength!==32)throw Error("V2_PROVISIONING_EMULATOR_ONLY");
     v2Key=Uint8Array.from(isolatedV2.keyBytes);
   }
   const repositoryMethods = [
