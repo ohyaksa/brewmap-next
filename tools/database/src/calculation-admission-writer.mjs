@@ -33,12 +33,21 @@ function provenance(plan,input){
  const body={version:"BM-CALC-SOURCE-0.1.0",capture_status:captured?"captured_form_values":"reconstructed_normalized_values",input_hash:input.input_hash,raw_values:values,raw_stages:stages,units:{doseG:"g",contactWaterG:"g",bypassWaterG:"g",waterTempC:"°C",brewTimeSeconds:"s",grinderSetting:"D",amountG:"g",pourS:"s",waitS:"s"},grinder:{choice:"standard_d",standard_d:p.grind.effective.value,conversion_basis:"direct_standard",conversion_policy_version:null},mapping_id:n.mapping_id,ratio_derivation:"water_total / dose"};
  return {...body,source_digest:sha(body)};
 }
+export function verifiedSourceProvenance(input){
+ const p=input.source_input?.provenance;
+ if(p===undefined)return null;
+ require(p&&p.version==="BM-CALC-SOURCE-0.1.0"&&["captured_form_values","reconstructed_normalized_values"].includes(p.capture_status)&&p.input_hash===input.input_hash,"CALC_SOURCE_PROVENANCE_INVALID");
+ const {source_digest,...body}=p;
+ require(typeof source_digest==="string"&&source_digest===sha(body),"CALC_SOURCE_DIGEST_INVALID");
+ return p;
+}
 function sameSource(existing,expected){
  if(existing?.provenance===undefined)return canonicalJson(existing)===canonicalJson({operation_id:expected.operation_id,previous_request_id:expected.previous_request_id});
  return canonicalJson(existing)===canonicalJson(expected);
 }
 function verifyPair(r,i,owner){
  require(r&&i&&r.owner_actor_id===owner&&i.owner_actor_id===owner&&r.admission_status==="committed"&&r.request_id===i.request_id&&r.calculation_input_snapshot_id===i.calculation_input_snapshot_id&&i.canonicalization_version===INPUT_CANONICALIZATION_VERSION&&Number.isSafeInteger(i.input_revision_no)&&i.input_revision_no>=1&&hashNormalizedInput(i.normalized_input)===i.input_hash,"CALC_ADMISSION_PAIR_INVALID");
+ verifiedSourceProvenance(i);
 }
 export function createCalculationAdmissionWriter({mode,port,authenticatedIdentity,validateItem,now=()=>new Date()}={}){
  require((mode==="isolated_test"||(mode==="server_candidate"&&isCalculationServerCandidate(port,authenticatedIdentity,validateItem)))&&typeof port?.runTransaction==="function"&&typeof authenticatedIdentity?.verifiedUid==="function"&&typeof authenticatedIdentity?.resolveInTransaction==="function"&&typeof validateItem==="function"&&typeof now==="function","CALC_ADMISSION_DISABLED");
