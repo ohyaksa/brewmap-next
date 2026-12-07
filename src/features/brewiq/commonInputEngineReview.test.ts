@@ -1,6 +1,7 @@
 import {describe,it,expect} from "vitest";
 import {recommendCommonInput,predictCommonInput,type CommonInputReview} from "./commonInputEngineReview";
 import {buildFullPlanReview} from "./fullPlanReview";
+import {distinctHistory,historyDraft} from "./CalculationHistoryPanel";
 import {estimatePourReview} from "./pourResearchEstimate";
 // @ts-expect-error Existing server-side JavaScript review module has no TS declarations.
 import {createCalculationInputReview} from "../../../tools/database/src/calculation-input-review.mjs";
@@ -56,8 +57,8 @@ import rc4 from "../../../tools/database/schema/BrewMap_Standard_DB_Schema_v1.2.
 const sharedValidators=new Map<string,ReturnType<typeof createSchemaDefinitionValidator>>();
 function persistentSetup(onPredict?:(input:CommonInputReview)=>Promise<void>, beforeCommit?:()=>void){
  const db=new Map(Object.entries(rows));let commits=0,engineCalls=0;
- const port={async runTransaction(work:(tx:{get:(c:string,id:string)=>Promise<unknown>;create:(c:string,id:string,r:unknown)=>Promise<void>})=>Promise<unknown>){
-  const staged=new Map<string,unknown>();const result=await work({get:async(c,id)=>db.get(c+"/"+id)??null,create:async(c,id,r)=>{const k=c+"/"+id;expect(db.has(k)).toBe(false);staged.set(k,structuredClone(r));}});
+ const port={async runTransaction(work:(tx:{get:(c:string,id:string)=>Promise<unknown>;create:(c:string,id:string,r:unknown)=>Promise<void>;listRequestIds:(cursor:string|null)=>Promise<string[]>})=>Promise<unknown>){
+  const staged=new Map<string,unknown>();const result=await work({get:async(c,id)=>db.get(c+"/"+id)??null,listRequestIds:async cursor=>[...db.keys()].filter(k=>k.startsWith("brewiq_calculation_requests/")).map(k=>k.split("/")[1]).sort().filter(k=>cursor===null||k>cursor).slice(0,21),create:async(c,id,r)=>{const k=c+"/"+id;expect(db.has(k)).toBe(false);staged.set(k,structuredClone(r));}});
   if(staged.size){beforeCommit?.();commits++;for(const [k,v] of staged)db.set(k,v);}return result;
  }};
  const defs:Record<string,string>={brewiq_calculation_requests:"BrewIQCalculationRequest",brewiq_calculation_input_snapshots:"BrewIQCalculationInputSnapshot",brewiq_calculation_runs:"BrewIQCalculationRun",recommendation_snapshots:"RecommendationSnapshot",prediction_snapshots:"PredictionSnapshot"};
@@ -122,5 +123,53 @@ describe("request-first calculation failure boundaries",()=>{
   expect(replay.replay).toBe(true);expect(replay.calculationResultRef).toEqual(r.calculationResultRef);
   expect(p.commits).toBe(2);expect(p.engineCalls).toBe(4);
   for(const [k,v] of admitted)expect(p.db.get(k)).toEqual(v);
+ },20000);
+});
+
+describe("read-only completed calculation history",()=>{
+ it("compares completed distinct conditions, collapses identical hash, restores only editable plan and retains stale rejection",async()=>{
+  const p=persistentSetup(),a=await p.admission.admit(request(),{operationId:"history-first"});
+  await p.writer().execute(a.request.request_id);
+  const same=await p.admission.admit(request(),{operationId:"history-same"});await p.writer().execute(same.request.request_id);
+  const edited=request();edited.plan.analysis.waterTempC=94;const b=await p.admission.admit(edited,{operationId:"history-next",previousRequestId:a.request.request_id});await p.writer().execute(b.request.request_id);
+  await p.admission.admit(request(),{operationId:"history-unfinished"});
+  const before=structuredClone(p.db),calls=p.engineCalls,commits=p.commits;
+  const history=await p.writer().history();
+  expect(history.status).toBe("VERIFIED_HISTORY");expect(history.records).toHaveLength(3);expect(history.executionEligible).toBe(false);
+  const distinct=distinctHistory(history.records);expect(distinct).toHaveLength(2);
+  const old=history.records.find((r:{requestId:string})=>r.requestId===a.request.request_id);expect(old).toBeDefined();
+  expect(old.prediction.ey).not.toBeNull();expect(old.prediction.tds).toBeNull();
+  const draft=historyDraft(old);expect(draft.plan.executionEligible).toBe(false);expect(draft.plan.analysis.waterTempC).toBe(93);expect(draft.selection.beanId).toBe("legacy_bean_geisha");
+  await expect(p.writer().execute(a.request.request_id)).rejects.toThrow("CALC_RESULT_STALE_REVISION");
+  await expect(p.writer("actor-b").history()).rejects.toThrow("CALC_RESULT_REQUEST_FORBIDDEN");
+  expect(()=>distinctHistory([old,{...old,prediction:{...old.prediction,ey:99}}])).toThrow();
+  expect(p.db).toEqual(before);expect(p.commits).toBe(commits);expect(p.engineCalls).toBe(calls);
+ },20000);
+});
+describe("source input provenance",()=>{
+ it("preserves captured numeric strings, verified units, separate digest and old replay compatibility",async()=>{
+  const p=persistentSetup(),q=request();
+  const a=q.plan.analysis,g=q.plan.grind;
+  const raw={doseG:"20.00",contactWaterG:"300.0",bypassWaterG:a.bypassWaterG===null?"":String(a.bypassWaterG),waterTempC:"93.0",brewTimeSeconds:String(a.brewTimeSeconds),grinderSetting:String(g.standardD)+".0",stages:q.plan.stages.map((s:{addedG:number;pourS:number;waitS:number})=>({amountG:String(s.addedG),pourS:String(s.pourS),waitS:String(s.waitS)}))};
+  const captured={...q,plan:{...q.plan,rawInput:raw}};
+  const first=await p.admission.admit(captured,{operationId:"source-first"});
+  const prov=first.input.source_input.provenance;
+  expect(prov.capture_status).toBe("captured_form_values");expect(prov.raw_values.doseG).toBe("20.00");expect(prov.raw_values.waterTempC).toBe("93.0");
+  expect(prov.source_digest).toMatch(/^[a-f0-9]{64}$/);expect(prov.input_hash).toBe(first.input.input_hash);
+  expect(prov.grinder).toMatchObject({choice:"standard_d",conversion_basis:"direct_standard",standard_d:g.standardD});
+  const plain=await p.admission.admit(q,{operationId:"source-plain"});
+  expect(plain.input.input_hash).toBe(first.input.input_hash);
+  expect(plain.input.source_input.provenance.capture_status).toBe("reconstructed_normalized_values");
+  expect(plain.input.source_input.provenance.source_digest).not.toBe(prov.source_digest);
+  const old={...plain.input,source_input:{operation_id:"source-plain",previous_request_id:null}};
+  p.db.set("brewiq_calculation_input_snapshots/"+plain.input.calculation_input_snapshot_id,old);
+  expect((await p.admission.admit(q,{operationId:"source-plain"})).input).toEqual(old);
+  expect((await p.admission.admit(captured,{operationId:"source-first"})).replay).toBe(true);
+  const changed={...captured,plan:{...captured.plan,rawInput:{...raw,doseG:"20.0"}}};
+  await expect(p.admission.admit(changed,{operationId:"source-first"})).rejects.toThrow("CALC_ADMISSION_REPLAY_CONFLICT");
+  const before=structuredClone(p.db);
+  await expect(p.admission.admit({...captured,plan:{...captured.plan,rawInput:{...raw,doseG:"21"}}},{operationId:"mismatch"})).rejects.toThrow("CALC_SOURCE_INPUT_MISMATCH");
+  await expect(p.admission.admit({...captured,plan:{...captured.plan,rawInput:{...raw,secret:"not-allowed"}}},{operationId:"extra"})).rejects.toThrow("CALC_SOURCE_INPUT_INVALID");
+  expect(p.db).toEqual(before);
  },20000);
 });
