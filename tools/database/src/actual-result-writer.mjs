@@ -4,7 +4,7 @@ import {createHash} from "node:crypto";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {validateNewRecordRc3} from "./bm-sdb-rc3-business-validator.mjs";
 import {createFirestoreRestTimerPersistence} from "../../timer-authority/src/firestore-rest-timer-persistence.mjs";
-const PROJECT="brewmap-next",prefix="projects/"+PROJECT+"/databases/(default)/documents/";
+const PROJECT="brewmap-next";
 const need=(ok,c)=>{if(!ok)throw Error(c);};
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const hash=x=>createHash("sha256").update(canonicalJson(x),"utf8").digest("hex");
@@ -55,6 +55,21 @@ export function compareActualToPrediction(a,p){
 }
 export function createActualResultWriter({client,projectId,enabled=false,approval,getAuthenticatedUid,resolveOwnerActorInTransaction,validateDefinition,now=()=>Date.now()}={}){
  need(enabled===true&&projectId===PROJECT&&approval?.projectId===PROJECT&&approval.rootMappingReviewed===true&&approval.iamReviewed===true&&approval.rulesReviewed===true&&approval.recoveryReviewed===true,"RESULT_WRITER_DISABLED");
+ return buildActualResultWriter({client,projectId,getAuthenticatedUid,resolveOwnerActorInTransaction,validateDefinition,now,predictionPath:id=>"prediction_snapshots/"+id});
+}
+// Separate test-only construction. The existing catalog emulator context
+// restricts the REST client to a loopback demo project and its fixture namespace.
+export function createIsolatedActualResultWriter({mode,context,projectId,getAuthenticatedUid,resolveOwnerActorInTransaction,validateDefinition,now=()=>Date.now()}={}){
+ need(mode==="isolated_test"&&projectId==="demo-brewmap-next"&&typeof context?.documentPath==="function"&&typeof context?.readTransaction==="function","RESULT_WRITER_ISOLATED_DISABLED");
+ const predictionPath=id=>{
+  const path=context.documentPath("prediction_snapshots",id);
+  need(/^catalog_emulator_runs\/[-A-Za-z0-9_]{1,200}\/prediction_snapshots\/[-A-Za-z0-9_]{1,150}$/.test(path)&&path.endsWith("/"+id),"RESULT_WRITER_ISOLATED_PATH_INVALID");
+  return path;
+ };
+ return buildActualResultWriter({client:context.client,projectId,getAuthenticatedUid,resolveOwnerActorInTransaction,validateDefinition,now,predictionPath});
+}
+function buildActualResultWriter({client,projectId,getAuthenticatedUid,resolveOwnerActorInTransaction,validateDefinition,now,predictionPath}){
+ const prefix="projects/"+projectId+"/databases/(default)/documents/";
  need(typeof client?.runTransaction==="function"&&typeof getAuthenticatedUid==="function"&&typeof resolveOwnerActorInTransaction==="function"&&typeof validateDefinition==="function"&&typeof now==="function","RESULT_WRITER_DEPENDENCY_REQUIRED");
  const timer=createFirestoreRestTimerPersistence({client,projectId,getAuthenticatedUid,resolveOwnerActorInTransaction,now});
  return Object.freeze({async save({sessionId,inputHash,input}={}){
@@ -71,7 +86,7 @@ export function createActualResultWriter({client,projectId,enabled=false,approva
     const d=await tx.getDocument({documentPath:path});if(d===null)return null;
     need(d.name===prefix+path,"RESULT_DOCUMENT_MISMATCH");return fields(d.fields,decode);
    }
-   const p=await get("prediction_snapshots/"+ref.prediction_snapshot_id);
+   const p=await get(predictionPath(ref.prediction_snapshot_id));
    need(p&&p.owner_actor_id===owner&&p.prediction_status==="uncalibrated_research"&&["request_id","calculation_input_snapshot_id","input_revision_no","input_hash","calculation_run_id","recommendation_snapshot_id","prediction_snapshot_id"].every(k=>ref[k]!==undefined&&p[k]===ref[k])&&validateDefinition("PredictionSnapshot",p),"RESULT_PREDICTION_UNVERIFIED");
    const key=hash({owner,sessionId}),measurementId="BM-MEAS-"+key,evaluationId="BM-EVAL-"+key;
    const mp="extraction_measurements/"+measurementId,ep="tasting_evaluations/"+evaluationId;
