@@ -15,7 +15,7 @@ export function validatePurchasedSelection(v:unknown,totalDoseG:number):Purchase
  const components=x.components.map((c,i)=>{
   if(!exact(c,["componentId","beanId","purchaseRecordId","lotId","ratioBp","doseG"])||c.componentId!=="purchase-"+(i+1)||!id(c.beanId)||!id(c.purchaseRecordId)||purchases.has(c.purchaseRecordId)||!(c.lotId===null||id(c.lotId))||!Number.isSafeInteger(c.ratioBp)||c.ratioBp<=0||c.ratioBp>10000||!tenths(c.doseG)||Math.abs(c.doseG-totalDoseG*c.ratioBp/10000)>0.050000001)return fail();
   purchases.add(c.purchaseRecordId);bp+=c.ratioBp;mass+=Math.round(c.doseG*10);
-  return {...c};
+  return {componentId:c.componentId,beanId:c.beanId,purchaseRecordId:c.purchaseRecordId,lotId:c.lotId,ratioBp:c.ratioBp,doseG:c.doseG};
  });
  if(bp!==10000||mass!==Math.round(totalDoseG*10))return fail();
  return {brewType:x.brewType,totalDoseG,components};
