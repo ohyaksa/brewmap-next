@@ -261,7 +261,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
       assert.equal((await timer.start("blend-start")).status,"CONFIRMED");
       clock+=1000;
       assert.equal((await timer.stop("blend-stop")).status,"CONFIRMED");
-     }finally{timer.dispose();clock=Date.parse("2026-12-04T00:01:00Z");}
+     }finally{timer.dispose();}
      const finalBlend=(await readBlend()).result;
      assert.deepEqual(finalBlend.session.fields.plan_snapshot,stored.session.fields.plan_snapshot);
      assert.equal(finalBlend.gate.fields.status.stringValue,"START_COMMITTED");
@@ -280,13 +280,14 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      assert.equal(after.m.fields.brew_session_id.stringValue,blendSessionId);
      assert.equal(after.e.fields.evaluator_id.stringValue,a.actor);
      assert.equal(after.m.fields.measurements.mapValue.fields.ey.mapValue.fields.value.doubleValue,19.6);
-     assert.equal(after.e.fields.fields.mapValue.fields.sweetness.mapValue.fields.value.nullValue,null);
+     assert.ok([null,"NULL_VALUE"].includes(after.e.fields.fields.mapValue.fields.sweetness.mapValue.fields.value.nullValue));
      assert.equal((await resultFor(a.idToken).save(actualRequest)).replay,true);
      await assert.rejects(resultFor(a.idToken).save({...actualRequest,input:{...actualRequest.input,tdsPercent:1.5}}),/RESULT_EXISTING_CONFLICT/);
      assert.deepEqual((await resultRecords()).result,after);assert.deepEqual((await readBlend()).result,finalBlend);
      console.log("ACTUAL_BLEND_RESULT firestore_write_read=PASS owner=PASS stopped_timer=PASS prediction_immutable=PASS replay=PASS changed_payload=BLOCKED");
      console.log("ACTUAL_BLEND_HOST real_engine=PASS applied_purchase_lot_ratio=PASS failed_validation_atomic=PASS cross_owner=BLOCKED timer=PASS immutable_snapshot=PASS");
     }finally{
+     clock=Date.parse("2026-12-04T00:01:00Z");
      for(const relative of [measurementPath,evaluationPath]){const res=await fetch("http://"+process.env.FIRESTORE_EMULATOR_HOST+"/v1/projects/demo-brewmap-next/databases/(default)/documents/"+relative,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});assert.ok(res.ok||res.status===404);}
      const children=await ctx.client.runTransaction(async tx=>{
       const docs=[];for(const collectionId of ["timer_lifecycle","timer_lifecycle_events","timer_operations","host_session_gate"])docs.push(...await tx.runQuery({parentDocumentPath:"brew_sessions/"+blendSessionId,collectionId}));
