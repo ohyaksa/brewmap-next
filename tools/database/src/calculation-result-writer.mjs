@@ -4,6 +4,7 @@ import {createHash} from "node:crypto";
 import {isCalculationServerCandidate} from "./calculation-server-candidate.mjs";
 import {canonicalJson,cloneJsonValue,deepFreeze} from "../../brewiq/recipe-value.js";
 import {hashNormalizedInput,INPUT_CANONICALIZATION_VERSION} from "./calculation-input-review.mjs";
+import {verifiedSourceProvenance} from "./calculation-admission-writer.mjs";
 import {validateNewRecordRc3} from "./bm-sdb-rc3-business-validator.mjs";
 const R="brewiq_calculation_requests",I="brewiq_calculation_input_snapshots",U="brewiq_calculation_runs",A="recommendation_snapshots",P="prediction_snapshots";
 export const RESULT_ENGINE_VERSION="BM-COMMON-RESEARCH-RUN-0.1.0";
@@ -53,7 +54,7 @@ export function createCalculationResultWriter({mode,port,authenticatedIdentity,v
   need(r?.request_id===requestId&&r.owner_actor_id===owner&&r.admission_status==="committed"&&id(r.calculation_input_snapshot_id),"CALC_RESULT_REQUEST_FORBIDDEN");
   const i=await tx.get(I,r.calculation_input_snapshot_id);
   need(i?.request_id===requestId&&i.calculation_input_snapshot_id===r.calculation_input_snapshot_id&&i.owner_actor_id===owner&&i.canonicalization_version===INPUT_CANONICALIZATION_VERSION&&Number.isSafeInteger(i.input_revision_no)&&i.input_revision_no>=1&&hashNormalizedInput(i.normalized_input)===i.input_hash&&canonicalJson(r.requested_outputs)===canonicalJson(["recommendation","prediction"]),"CALC_RESULT_INPUT_INVALID");
-  checkRecord(R,r);checkRecord(I,i);
+  checkRecord(R,r);checkRecord(I,i);verifiedSourceProvenance(i);
   const successor="BM-CREQ-"+sha({owner,first_operation:null,previous_request:requestId});
   if(!historical)need(await tx.get(R,successor)===null,"CALC_RESULT_STALE_REVISION");
   const key=sha({owner,requestId,engine:RESULT_ENGINE_VERSION});
@@ -86,10 +87,15 @@ export function createCalculationResultWriter({mode,port,authenticatedIdentity,v
     const v=await load(tx,uid,requestId,{historical:true,verifiedActor:actor});
     if(!v.existing)continue; // admitted but unfinished is not a prediction
     const {prediction:p}=v.existing,n=v.i.normalized_input,e=p.predicted_outputs?.research_estimate;
+    const out=p.predicted_outputs;
+    const metrics=makeMetrics({scope:"MANUAL_DIRECT_D_RESEARCH",blendSpecificCorrectionApplied:false,estimate:e,temporal:out.temporal_research,trend:out.taste_trend},v.i);
+    need(p.model_version===PRED&&p.engine_version===RESULT_ENGINE_VERSION&&p.prediction_status===(e===null?"unavailable":"uncalibrated_research")&&canonicalJson(metrics)===canonicalJson(out.metrics),"CALC_HISTORY_METRIC_UNVERIFIED");
+    const endpoint=out.taste_trend?.at(-1)?.trend??null;
+    const taste=endpoint?.taste??null;
     const values=Object.fromEntries(Object.entries(n.parameters).map(([k,f])=>[k,f.effective.value]));
     const ref=response(v.existing,true).calculationResultRef;
     const l=n.verified_lineage;
-    records.push({requestId,inputHash:v.i.input_hash,revision:v.i.input_revision_no,createdAt:v.r.created_at,modelVersion:p.model_version,engineVersion:p.engine_version,reference:ref,executionEligible:false,deviceId:n.device_id,brewType:n.brew_type,beanId:l.bean_id,components:l.blend_snapshot?.components?.map(c=>({beanId:c.bean_id,ratioBp:c.applied_ratio_bp,doseG:c.planned_dose_g}))??[],parameters:values,pourEvents:n.pour_events,provenance:v.i.source_input?.provenance?{capture_status:v.i.source_input.provenance.capture_status}:null,canRestore:n.brew_type==="single"&&id(l.bean_id)&&l.purchase_record_id===null&&l.coffee_lot_id===null&&n.pour_events.length>0,prediction:{ey:e?.eyPercent??null,tds:e?.tdsFinalPercent??null,cupG:e?.beverageFinalG??null,status:p.prediction_status,basis:e?.eyBasis??null}});
+    records.push({requestId,inputHash:v.i.input_hash,revision:v.i.input_revision_no,createdAt:v.r.created_at,modelVersion:p.model_version,engineVersion:p.engine_version,reference:ref,executionEligible:false,deviceId:n.device_id,brewType:n.brew_type,beanId:l.bean_id,components:l.blend_snapshot?.components?.map(c=>({beanId:c.bean_id,ratioBp:c.applied_ratio_bp,doseG:c.planned_dose_g}))??[],parameters:values,pourEvents:n.pour_events,provenance:v.i.source_input?.provenance?{capture_status:v.i.source_input.provenance.capture_status}:null,canRestore:n.brew_type==="single"&&id(l.bean_id)&&l.purchase_record_id===null&&l.coffee_lot_id===null&&n.pour_events.length>0,prediction:{ey:e?.eyPercent??null,tds:e?.tdsFinalPercent??null,cupG:e?.beverageFinalG??null,status:p.prediction_status,basis:e?.eyBasis??null,taste:taste?{acidity:taste.acidity,sweetness:taste.sweetness,bitterness:taste.bitterness,basis:endpoint.basis}:null}});
    }
    return deepFreeze(copy({status:"VERIFIED_HISTORY",executionEligible:false,records,nextCursor:ids.length>20?ids[19]:null}));
   });
