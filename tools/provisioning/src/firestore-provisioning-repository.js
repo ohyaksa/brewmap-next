@@ -1,3 +1,5 @@
+import {deriveStoredOwnerId} from "../../database/src/identity-v2-account-proof.mjs";
+import {normalizeNewLoginId} from "../../database/src/identity-credential-policy-v2.mjs";
 import { deriveProvisioningAuthUid } from "./identity.js";
 
 const SAFE_ERROR_CODE = /^[A-Z0-9_]{1,64}$/;
@@ -149,8 +151,26 @@ export function createFirestoreProvisioningRepository({
   now,
   verifyNoExternalSideEffect,
   verifyAuthUidForRequest,
-  verifyAuthEnabled
+  verifyAuthEnabled,
+  isolatedV2
 } = {}) {
+  let v2Key=null;
+  if(isolatedV2!==undefined){
+    if(isolatedV2?.mode!=="isolated_test"||firestore?.projectId!=="demo-brewmap-next"||process.env.GCLOUD_PROJECT!=="demo-brewmap-next"||!/^127\\.0\\.0\\.1:\\d+$|^localhost:\\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST??"")||!(isolatedV2.keyBytes instanceof Uint8Array)||isolatedV2.keyBytes.byteLength!==32)throw Error("V2_PROVISIONING_EMULATOR_ONLY");
+    v2Key=Uint8Array.from(isolatedV2.keyBytes);
+  }
+  const validateOwnerId=value=>v2Key&&typeof value==="string"&&value.length===48&&/^usr[12]_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value)?value:assertCanonicalOwnerUserId(value);
+  const verifyPair=(owner,canonical)=>{
+    validateOwnerId(owner);
+    if(!v2Key)return assertCanonicalUserId(canonical);
+    if(deriveStoredOwnerId({canonicalUserId:canonical,keyBytes:v2Key})!==owner)throw Error("V2_OWNER_HMAC_MISMATCH");
+    return canonical;
+  };
+  const verifyParent=(account,request,ids)=>{
+    if(!v2Key)return assertParentRequestIdentity(account,request,ids);
+    if(account.owner_user_id!==ids.ownerUserId||request.owner_user_id!==ids.ownerUserId||request.request_id!==ids.requestId||request.canonical_user_id!==account.canonical_user_id)throw Error("PARENT_REQUEST_IDENTITY_MISMATCH");
+    verifyPair(ids.ownerUserId,account.canonical_user_id);
+  };
   if (!firestore || typeof firestore.doc !== "function" || typeof firestore.collection !== "function" ||
       typeof firestore.runTransaction !== "function") {
     throw new TypeError("FIRESTORE_CLIENT_REQUIRED");
@@ -163,15 +183,15 @@ export function createFirestoreProvisioningRepository({
   if (typeof now !== "function") throw new TypeError("TRUSTED_SERVER_CLOCK_REQUIRED");
 
   const accountRef = (ownerUserId) =>
-    firestore.doc("user_accounts/" + assertCanonicalOwnerUserId(ownerUserId));
+    firestore.doc("user_accounts/" + validateOwnerId(ownerUserId));
   const requestRef = (ownerUserId, requestId) =>
-    firestore.doc("user_accounts/" + assertCanonicalOwnerUserId(ownerUserId) +
+    firestore.doc("user_accounts/" + validateOwnerId(ownerUserId) +
       "/provisioning_requests/" + assertProvisioningRequestId(requestId));
   const crosswalkRef = (authUid) =>
     firestore.doc("identity_crosswalks/" + assertFirebaseAuthUidDocumentId(authUid));
 
   async function claim({ ownerUserId, requestId, leaseOwnerId, leaseMs }) {
-    assertCanonicalOwnerUserId(ownerUserId);
+    validateOwnerId(ownerUserId);
     assertProvisioningRequestId(requestId);
     requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
     if (!Number.isSafeInteger(leaseMs) || leaseMs < 1) throw new RangeError("LEASE_DURATION_INVALID");
@@ -184,7 +204,7 @@ export function createFirestoreProvisioningRepository({
       assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
       const account = parentSnap.data();
       const request = requestSnap.data();
-      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      verifyParent(account, request, { ownerUserId, requestId });
       if (TERMINAL.has(request.status)) {
         return { acquired: false, reasonCode: "REQUEST_TERMINAL", request };
       }
@@ -237,7 +257,7 @@ export function createFirestoreProvisioningRepository({
   }
 
   async function release({ ownerUserId, requestId, leaseOwnerId, claimGeneration }) {
-    assertCanonicalOwnerUserId(ownerUserId);
+    validateOwnerId(ownerUserId);
     assertProvisioningRequestId(requestId);
     requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
     const generation = requiredGeneration(claimGeneration);
@@ -250,7 +270,7 @@ export function createFirestoreProvisioningRepository({
       assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
       const account = parentSnap.data();
       const request = requestSnap.data();
-      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      verifyParent(account, request, { ownerUserId, requestId });
       if (TERMINAL.has(request.status)) throw new Error("TERMINAL_REQUEST_CANNOT_RELEASE");
       assertCurrentLease(account, request, {
         ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
@@ -267,7 +287,7 @@ export function createFirestoreProvisioningRepository({
   async function markFailed({
     ownerUserId, requestId, leaseOwnerId, expectedGeneration, safeErrorCode
   }) {
-    assertCanonicalOwnerUserId(ownerUserId);
+    validateOwnerId(ownerUserId);
     assertProvisioningRequestId(requestId);
     requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
     const generation = requiredGeneration(expectedGeneration);
@@ -295,7 +315,7 @@ export function createFirestoreProvisioningRepository({
       assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
       const account = parentSnap.data();
       const request = requestSnap.data();
-      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      verifyParent(account, request, { ownerUserId, requestId });
       assertCurrentLease(account, request, {
         ownerUserId, requestId, leaseOwnerId, generation, nowMs: serverNowMs(now)
       });
@@ -334,8 +354,9 @@ export function createFirestoreProvisioningRepository({
 
 
   async function createOrReadRequest({ ownerUserId, canonicalUserId, internalAlias, requestId } = {}) {
-    assertCanonicalOwnerUserId(ownerUserId);
-    assertCanonicalUserId(canonicalUserId);
+    validateOwnerId(ownerUserId);
+    verifyPair(ownerUserId,canonicalUserId);
+    if(v2Key&&(normalizeNewLoginId(canonicalUserId)!==canonicalUserId||internalAlias!=="id-"+Buffer.from(canonicalUserId,"utf8").toString("hex")+"@brewmap.local"))throw Error("V2_ENROLLMENT_POLICY_MISMATCH");
     assertProvisioningRequestId(requestId);
     requiredText(internalAlias, "INTERNAL_ALIAS_REQUIRED");
 
@@ -345,6 +366,12 @@ export function createFirestoreProvisioningRepository({
       const [parentSnap, requestSnap] = await Promise.all([tx.get(parent), tx.get(child)]);
       const account = parentSnap.exists ? parentSnap.data() : null;
       const request = requestSnap.exists ? requestSnap.data() : null;
+      if(v2Key){
+        for(const [field,value] of [["canonical_user_id",canonicalUserId],["internal_alias",internalAlias]]){
+          const matches=await tx.get(firestore.collection("user_accounts").where(field,"==",value).limit(2));
+          if(matches.size!==(account?1:0)||matches.docs.some(d=>d.id!==ownerUserId))throw Error("V2_EXISTING_IDENTITY_CONFLICT");
+        }
+      }
 
       if (!account && request) throw new Error("REQUEST_PARENT_MISSING");
       if (!account && !request) {
@@ -388,7 +415,7 @@ export function createFirestoreProvisioningRepository({
       }
 
       if (request) {
-        assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+        verifyParent(account, request, { ownerUserId, requestId });
         if (request.canonical_user_id !== canonicalUserId) {
           throw new Error("REQUEST_IMMUTABLE_IDENTITY_CONFLICT");
         }
@@ -444,7 +471,7 @@ export function createFirestoreProvisioningRepository({
   async function recordAuthCreated({
     ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid, internalAlias
   } = {}) {
-    assertCanonicalOwnerUserId(ownerUserId);
+    validateOwnerId(ownerUserId);
     assertProvisioningRequestId(requestId);
     requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
     const generation = requiredGeneration(claimGeneration);
@@ -473,7 +500,7 @@ export function createFirestoreProvisioningRepository({
       assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
       const account = parentSnap.data();
       const request = requestSnap.data();
-      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      verifyParent(account, request, { ownerUserId, requestId });
       if (account.internal_alias !== verifiedAlias) {
         throw new Error("AUTH_UID_INTERNAL_ALIAS_MISMATCH");
       }
@@ -521,7 +548,7 @@ export function createFirestoreProvisioningRepository({
   async function persistAuthUidAndCrosswalk({
     ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid
   } = {}) {
-    assertCanonicalOwnerUserId(ownerUserId);
+    validateOwnerId(ownerUserId);
     assertProvisioningRequestId(requestId);
     requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
     const generation = requiredGeneration(claimGeneration);
@@ -540,7 +567,7 @@ export function createFirestoreProvisioningRepository({
       assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
       const account = parentSnap.data();
       const request = requestSnap.data();
-      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      verifyParent(account, request, { ownerUserId, requestId });
 
       if (request.status === "CROSSWALK_CREATED" &&
           request.auth_uid === verifiedUid &&
@@ -602,7 +629,7 @@ export function createFirestoreProvisioningRepository({
     expectedStatus,
     nextStatus
   } = {}) {
-    assertCanonicalOwnerUserId(ownerUserId);
+    validateOwnerId(ownerUserId);
     assertProvisioningRequestId(requestId);
     requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
     const generation = requiredGeneration(claimGeneration);
@@ -618,7 +645,7 @@ export function createFirestoreProvisioningRepository({
       assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
       const account = parentSnap.data();
       const request = requestSnap.data();
-      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      verifyParent(account, request, { ownerUserId, requestId });
       if (request.status !== "CROSSWALK_CREATED" || !request.auth_uid ||
           account.auth_uid !== request.auth_uid) {
         throw new Error("LIFECYCLE_PRECONDITION_FAILED");
@@ -658,7 +685,7 @@ export function createFirestoreProvisioningRepository({
   async function completeProvisioning({
     ownerUserId, requestId, leaseOwnerId, claimGeneration, authUid, internalAlias
   } = {}) {
-    assertCanonicalOwnerUserId(ownerUserId);
+    validateOwnerId(ownerUserId);
     assertProvisioningRequestId(requestId);
     requiredText(leaseOwnerId, "LEASE_OWNER_REQUIRED");
     const generation = requiredGeneration(claimGeneration);
@@ -690,7 +717,7 @@ export function createFirestoreProvisioningRepository({
       assertPathId(requestSnap, requestId, "request_id", "REQUEST_NOT_FOUND_OR_ID_MISMATCH");
       const account = parentSnap.data();
       const request = requestSnap.data();
-      assertParentRequestIdentity(account, request, { ownerUserId, requestId });
+      verifyParent(account, request, { ownerUserId, requestId });
       if (account.internal_alias !== verifiedAlias) {
         throw new Error("AUTH_ENABLED_ALIAS_MISMATCH");
       }

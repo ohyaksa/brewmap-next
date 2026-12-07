@@ -1,3 +1,4 @@
+import {normalizeNewLoginId,validateNewPassword,deriveCandidateOwnerId} from "../../database/src/identity-credential-policy-v2.mjs";
 import { randomUUID } from "node:crypto";
 import { normalizeUserId, createProvisioningRequestId, deriveProvisioningAuthUid } from "./identity.js";
 
@@ -54,8 +55,14 @@ export function createProvisioningOrchestrator({
   masterAuth,
   leaseMs = DEFAULT_LEASE_MS,
   createRequestId = createProvisioningRequestId,
-  createLeaseOwnerId = randomUUID
+  createLeaseOwnerId = randomUUID,
+  isolatedV2
 } = {}) {
+  let v2Key=null;
+  if(isolatedV2!==undefined){
+    if(isolatedV2?.mode!=="isolated_test"||process.env.GCLOUD_PROJECT!=="demo-brewmap-next"||!/^127\\.0\\.0\\.1:\\d+$|^localhost:\\d+$/.test(process.env.FIREBASE_AUTH_EMULATOR_HOST??"")||!(isolatedV2.keyBytes instanceof Uint8Array)||isolatedV2.keyBytes.byteLength!==32)throw Error("V2_PROVISIONING_EMULATOR_ONLY");
+    v2Key=Uint8Array.from(isolatedV2.keyBytes);
+  }
   const repositoryMethods = [
     "createOrReadRequest",
     "claim",
@@ -88,7 +95,7 @@ export function createProvisioningOrchestrator({
 
       let canonicalUserId;
       try {
-        canonicalUserId = normalizeUserId(input.userId);
+        canonicalUserId = v2Key?normalizeNewLoginId(input.userId):normalizeUserId(input.userId);
       } catch {
         throw fail("CANONICAL_USER_ID_INVALID");
       }
@@ -101,6 +108,7 @@ export function createProvisioningOrchestrator({
         throw fail("TEMPORARY_PASSWORD_EXACTLY_6_REQUIRED");
       }
 
+      if(v2Key){try{validateNewPassword(input.temporaryPassword);if(Array.from(input.temporaryPassword).length!==6)throw Error("PASSWORD");}catch{throw fail("TEMPORARY_PASSWORD_EXACTLY_6_REQUIRED");}}
       const requestId = input.requestId ?? createRequestId();
       let expectedAuthUid;
       try {
@@ -134,6 +142,7 @@ export function createProvisioningOrchestrator({
         throw fail("PROVISIONING_IDENTITY_CONFIGURATION_UNAVAILABLE");
       }
 
+      if(v2Key&&(ownerUserId!==deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes:v2Key})||internalAlias!=="id-"+Buffer.from(canonicalUserId,"utf8").toString("hex")+"@brewmap.local"))throw fail("V2_IDENTITY_CONFIGURATION_MISMATCH");
       // T0: create/read both Parent and REQUESTED child before claiming a lease.
       const initial = await repository.createOrReadRequest({
         ownerUserId,
