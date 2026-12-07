@@ -59,3 +59,36 @@ describe("reload plan restoration is local draft only",()=>{
   expect((await flow.cancel(target)).replay).toBe(true);expect(localStorage.getItem(startKey)).toBeNull();expect(localStorage.getItem(resultKey)).toBe("result-sentinel");
  });
 });
+
+describe("other-device cancel verification",()=>{
+ it("reads exact GET Gate and releases only matching start journal after cancellation",async()=>{
+  const j=JSON.parse(localStorage.getItem(startKey)!);j.cancel={sessionId,operationId:"local_cancel",reason:"USER_CANCELLED"};localStorage.setItem(startKey,JSON.stringify(j));
+  const send=vi.fn<typeof fetch>(async()=>new Response(JSON.stringify({status:"VERIFIED",sessionId,inputHash,gateStatus:"CANCEL_COMMITTED"})));vi.stubGlobal("fetch",send);
+  const flow=browserStart(auth,uid,"https://runtime.example");expect(await flow.pendingGateTarget()).toEqual(target);
+  expect(await flow.verifyRemoteCancellation(target)).toEqual({...target,gateStatus:"CANCEL_COMMITTED",released:true});
+  expect(send).toHaveBeenCalledTimes(1);expect(send.mock.calls[0][0]).toBe("https://runtime.example/v1/brew-sessions/"+sessionId+"/gate");expect(send.mock.calls[0][1]?.method).toBe("GET");expect(send.mock.calls[0][1]?.body).toBeUndefined();
+  expect(localStorage.getItem(startKey)).toBeNull();expect(localStorage.getItem(otherKey)).toBe("other-sentinel");expect(localStorage.getItem(resultKey)).toBe("result-sentinel");expect(localStorage.getItem(legacyKey)).toBe("legacy-sentinel");
+ });
+ it("preserves journal on OPEN, START, foreign/hash mismatch, HTTP error and unresolved Timer",async()=>{
+  const before=localStorage.getItem(startKey);
+  for(const gateStatus of ["OPEN","START_COMMITTED"]){
+   vi.stubGlobal("fetch",vi.fn(async()=>new Response(JSON.stringify({status:"VERIFIED",sessionId,inputHash,gateStatus}))));
+   expect((await browserStart(auth,uid,"https://runtime.example").verifyRemoteCancellation(target)).released).toBe(false);expect(localStorage.getItem(startKey)).toBe(before);
+  }
+  for(const payload of [{sessionId:"other",inputHash},{sessionId,inputHash:"b".repeat(64)}]){
+   vi.stubGlobal("fetch",vi.fn(async()=>new Response(JSON.stringify({status:"VERIFIED",gateStatus:"CANCEL_COMMITTED",...payload}))));
+   await expect(browserStart(auth,uid,"https://runtime.example").verifyRemoteCancellation(target)).rejects.toThrow("BREW_GATE_UNVERIFIED");expect(localStorage.getItem(startKey)).toBe(before);
+  }
+  const send=vi.fn(async()=>new Response(null,{status:503}));vi.stubGlobal("fetch",send);
+  await expect(browserStart(auth,uid,"https://runtime.example").verifyRemoteCancellation(target)).rejects.toThrow();expect(localStorage.getItem(startKey)).toBe(before);
+  localStorage.setItem(timerKey,"pending-timer");
+  await expect(browserStart(auth,uid,"https://runtime.example").verifyRemoteCancellation(target)).rejects.toThrow("이전 Timer 명령");expect(send).toHaveBeenCalledTimes(1);expect(localStorage.getItem(timerKey)).toBe("pending-timer");
+ });
+ it("retains exact journal on account change during remote verification",async()=>{
+  const account={currentUser:{uid,getIdToken:async()=>"fixture-token"}},auth2=account as unknown as Auth;
+  const before=localStorage.getItem(startKey);
+  vi.stubGlobal("fetch",vi.fn(async()=>{account.currentUser={uid:"other",getIdToken:async()=>"fixture-token"};return new Response(JSON.stringify({status:"VERIFIED",sessionId,inputHash,gateStatus:"CANCEL_COMMITTED"}));}));
+  await expect(browserStart(auth2,uid,"https://runtime.example").verifyRemoteCancellation(target)).rejects.toThrow("SCOPE_CHANGED");
+  expect(localStorage.getItem(startKey)).toBe(before);expect(localStorage.getItem(otherKey)).toBe("other-sentinel");
+ });
+});
