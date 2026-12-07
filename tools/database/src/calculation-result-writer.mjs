@@ -46,8 +46,8 @@ function makeMetrics(result,input){
 export function createCalculationResultWriter({mode,port,authenticatedIdentity,validateItem,recommendationReview,predictionReview,now=()=>new Date()}={}){
  need((mode==="isolated_test"||(mode==="server_candidate"&&isCalculationServerCandidate(port,authenticatedIdentity,validateItem)))&&typeof port?.runTransaction==="function"&&typeof authenticatedIdentity?.verifiedUid==="function"&&typeof authenticatedIdentity?.resolveInTransaction==="function"&&typeof validateItem==="function"&&typeof recommendationReview==="function"&&typeof predictionReview==="function"&&typeof now==="function","CALC_RESULT_DISABLED");
  function checkRecord(c,r){need(validateItem(c,r)===true,"CALC_RESULT_SCHEMA_INVALID:"+c);}
- async function load(tx,uid,requestId){
-  const actor=await authenticatedIdentity.resolveInTransaction(tx,uid);
+ async function load(tx,uid,requestId,{historical=false,verifiedActor}={}){
+  const actor=verifiedActor??await authenticatedIdentity.resolveInTransaction(tx,uid);
   need(actor?.bindingVerified===true&&actor.lifecycleStatus==="ACTIVE"&&id(actor.actorId),"CALC_RESULT_ACTOR_UNVERIFIED");
   const owner=actor.actorId,r=await tx.get(R,requestId);
   need(r?.request_id===requestId&&r.owner_actor_id===owner&&r.admission_status==="committed"&&id(r.calculation_input_snapshot_id),"CALC_RESULT_REQUEST_FORBIDDEN");
@@ -55,7 +55,7 @@ export function createCalculationResultWriter({mode,port,authenticatedIdentity,v
   need(i?.request_id===requestId&&i.calculation_input_snapshot_id===r.calculation_input_snapshot_id&&i.owner_actor_id===owner&&i.canonicalization_version===INPUT_CANONICALIZATION_VERSION&&Number.isSafeInteger(i.input_revision_no)&&i.input_revision_no>=1&&hashNormalizedInput(i.normalized_input)===i.input_hash&&canonicalJson(r.requested_outputs)===canonicalJson(["recommendation","prediction"]),"CALC_RESULT_INPUT_INVALID");
   checkRecord(R,r);checkRecord(I,i);
   const successor="BM-CREQ-"+sha({owner,first_operation:null,previous_request:requestId});
-  need(await tx.get(R,successor)===null,"CALC_RESULT_STALE_REVISION");
+  if(!historical)need(await tx.get(R,successor)===null,"CALC_RESULT_STALE_REVISION");
   const key=sha({owner,requestId,engine:RESULT_ENGINE_VERSION});
   const pair={request_id:requestId,calculation_input_snapshot_id:i.calculation_input_snapshot_id,input_revision_no:i.input_revision_no,input_hash:i.input_hash,calculation_run_id:"BM-CRUN-"+key,owner_actor_id:owner};
   const ids={run:pair.calculation_run_id,recommendation:"BM-REC-"+key,prediction:"BM-PRED-"+key};
@@ -73,7 +73,27 @@ export function createCalculationResultWriter({mode,port,authenticatedIdentity,v
   const ref=Object.fromEntries(keys.filter(k=>k!=="owner_actor_id").map(k=>[k,run[k]]));
   return deepFreeze(copy({status:mode==="server_candidate"?"COMMITTED_SERVER_CANDIDATE":"COMMITTED_ISOLATED",executionEligible:false,replay,...records,calculationResultRef:{...ref,recommendation_snapshot_id:recommendation.recommendation_snapshot_id,prediction_snapshot_id:prediction.prediction_snapshot_id,candidate_id:null}}));
  }
- return Object.freeze({async execute(requestId){
+ return Object.freeze({async history({cursor=null}={}){
+  need(cursor===null||id(cursor),"CALC_HISTORY_CURSOR_INVALID");
+  const uid=await authenticatedIdentity.verifiedUid();
+  return port.runTransaction(async tx=>{
+   const actor=await authenticatedIdentity.resolveInTransaction(tx,uid);
+   need(actor?.bindingVerified===true&&actor.lifecycleStatus==="ACTIVE"&&id(actor.actorId)&&typeof tx.listRequestIds==="function","CALC_HISTORY_OWNER_UNVERIFIED");
+   const ids=await tx.listRequestIds(cursor);
+   need(Array.isArray(ids)&&ids.length<=21&&ids.every(id)&&new Set(ids).size===ids.length,"CALC_HISTORY_LIST_INVALID");
+   const records=[];
+   for(const requestId of ids.slice(0,20)){
+    const v=await load(tx,uid,requestId,{historical:true,verifiedActor:actor});
+    if(!v.existing)continue; // admitted but unfinished is not a prediction
+    const {prediction:p}=v.existing,n=v.i.normalized_input,e=p.predicted_outputs?.research_estimate;
+    const values=Object.fromEntries(Object.entries(n.parameters).map(([k,f])=>[k,f.effective.value]));
+    const ref=response(v.existing,true).calculationResultRef;
+    const l=n.verified_lineage;
+    records.push({requestId,inputHash:v.i.input_hash,revision:v.i.input_revision_no,createdAt:v.r.created_at,modelVersion:p.model_version,engineVersion:p.engine_version,reference:ref,executionEligible:false,deviceId:n.device_id,brewType:n.brew_type,beanId:l.bean_id,components:l.blend_snapshot?.components?.map(c=>({beanId:c.bean_id,ratioBp:c.applied_ratio_bp,doseG:c.planned_dose_g}))??[],parameters:values,pourEvents:n.pour_events,provenance:v.i.source_input?.provenance??null,prediction:{ey:e?.eyPercent??null,tds:e?.tdsFinalPercent??null,cupG:e?.beverageFinalG??null,status:p.prediction_status,basis:e?.eyBasis??null}});
+   }
+   return deepFreeze(copy({status:"VERIFIED_HISTORY",executionEligible:false,records,nextCursor:ids.length>20?ids[19]:null}));
+  });
+ },async execute(requestId){
   need(id(requestId),"CALC_RESULT_REQUEST_ID_INVALID");
   const uid=await authenticatedIdentity.verifiedUid();
   const initial=await port.runTransaction(tx=>load(tx,uid,requestId));
