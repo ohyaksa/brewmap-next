@@ -3,7 +3,7 @@ import {runtimeOwnerVerification} from "../../database/src/runtime-owner-verific
 import {createCloudflareFirebaseAuth} from "./cloudflare-worker-auth.mjs";
 import {createFirestoreRestTransactionClient} from "../../database/src/firestore-rest-transaction-client.mjs";
 import {createUserAccountActorBindingAdapter} from "../../database/src/user-account-actor-binding.mjs";
-import {createCommittedMotionPairReader} from "./committed-motion-pair-reader.mjs";
+import {createCommittedMotionPairReader,createCommittedGateReader} from "./committed-motion-pair-reader.mjs";
 const PROJECT="brewmap-next",ORIGIN="https://firestore.googleapis.com";
 const json=(status,data,cors={})=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer",...cors}});
 const fail=c=>{throw Error(c);};
@@ -14,10 +14,12 @@ export function createCommittedMotionReadWorker({validateDefinition,fetchImpl=gl
   const origin=request.headers.get("origin");
   if(origin&&origin!==env.BREWMAP_ALLOWED_ORIGIN)return json(403,{status:"UNVERIFIED"});
   const cors=origin?{"access-control-allow-origin":origin,"access-control-allow-methods":"GET, OPTIONS","access-control-allow-headers":"Authorization","vary":"Origin"}:{};
-  const url=new URL(request.url),match=/^\/v1\/brew-sessions\/([^/]+)\/motion$/.exec(url.pathname);
+  const url=new URL(request.url),match=/^\/v1\/brew-sessions\/([^/]+)\/(motion|gate)$/.exec(url.pathname);
   if(!match||url.search)return json(404,{status:"UNVERIFIED"},cors);
   if(request.method==="OPTIONS")return origin?new Response(null,{status:204,headers:cors}):json(403,{status:"UNVERIFIED"},cors);
   if(request.method!=="GET")return json(405,{status:"UNVERIFIED"},cors);
+  const gate=match[2]==="gate";
+  if(gate&&!(env.BM_GATE_READ_ENABLED==="true"&&env.BM_GATE_READ_REVIEWED==="true"))return json(503,{status:"UNVERIFIED",error:"GATE_READ_DISABLED"},cors);
   if(env.BM_MOTION_READ_ENABLED!=="true"||env.BM_MOTION_ROOT_MAPPING_REVIEWED!=="true"||env.BM_MOTION_SERVER_REVIEWED!=="true"||env.FIREBASE_PROJECT_ID!==PROJECT||!env.FIRESTORE_SERVICE_ACCOUNT_EMAIL||!env.FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY||!env.FIREBASE_WEB_API_KEY)return json(503,{status:"UNVERIFIED",error:"MOTION_READ_DISABLED"},cors);
   const token=/^Bearer ([A-Za-z0-9._-]{1,16384})$/.exec(request.headers.get("authorization")??"")?.[1];
   if(!token)return json(401,{status:"UNVERIFIED"},cors);
@@ -40,9 +42,9 @@ export function createCommittedMotionReadWorker({validateDefinition,fetchImpl=gl
     userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
     actorMasterFromDocument:d=>({actorId:d.fields?.actor_id?.stringValue,actorType:d.fields?.actor_type?.stringValue,status:d.fields?.status?.stringValue}),mapActorBindingUpdate:()=>fail("MOTION_READ_ONLY")
    }});
-   const read=createCommittedMotionPairReader({client,projectId:PROJECT,resolveOwnerActorInTransaction:binding.resolveOwnerActorInTransaction,validateDefinition});
+   const read=(gate?createCommittedGateReader:createCommittedMotionPairReader)({client,projectId:PROJECT,resolveOwnerActorInTransaction:binding.resolveOwnerActorInTransaction,validateDefinition});
    const result=await read({verifiedUid:verified.uid,sessionId:decodeURIComponent(match[1])});
    return json(200,{status:"VERIFIED",...result},cors);
-  }catch{return json(503,{status:"UNVERIFIED",error:"MOTION_READ_UNAVAILABLE"},cors);}
+  }catch{return json(503,{status:"UNVERIFIED",error:gate?"GATE_READ_UNAVAILABLE":"MOTION_READ_UNAVAILABLE"},cors);}
  };
 }

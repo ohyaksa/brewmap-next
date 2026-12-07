@@ -49,6 +49,32 @@ export function createCalculatedBrewStart({baseUrl,authUid,getCurrentUid,getIdTo
    need(j.calculation?.request&&typeof j.calculation.request==="object","BREW_START_RESTORE_UNAVAILABLE");
    return structuredClone(j.calculation.request);
   });},
+  pendingGateTarget(){return withLock(async()=>{
+   const j=await read();return j&&["CALCULATED","COMMITTED"].includes(j.phase)&&hash(j.ref?.input_hash)?Object.freeze({sessionId:j.ids.sessionId,inputHash:j.ref.input_hash}):null;
+  });},
+  verifyRemoteCancellation({sessionId,inputHash}={},beforeRelease){return withLock(async()=>{
+   const j=await read();
+   need(j&&["CALCULATED","COMMITTED"].includes(j.phase)&&j.ids.sessionId===sessionId&&hash(inputHash)&&j.ref?.input_hash===inputHash,"BREW_GATE_SESSION_UNVERIFIED");
+   const t=await token();need(typeof t==="string"&&t.trim(),"BREW_START_AUTH_REQUIRED");
+   const response=await fetchImpl(base.origin+"/v1/brew-sessions/"+encodeURIComponent(sessionId)+"/gate",{method:"GET",headers:{authorization:"Bearer "+t,accept:"application/json"},cache:"no-store",credentials:"omit",redirect:"error"});
+   guard();need(response.ok,"BREW_GATE_UNVERIFIED");const v=await response.json();guard();
+   need(v?.status==="VERIFIED"&&v.sessionId===sessionId&&v.inputHash===inputHash&&["OPEN","START_COMMITTED","CANCEL_COMMITTED"].includes(v.gateStatus),"BREW_GATE_UNVERIFIED");
+   if(v.gateStatus==="CANCEL_COMMITTED"){
+    // Terminal Cancel cannot be reversed by START. A caller holding the Timer
+    // lock may additionally require proof of empty server lifecycle before
+    // releasing its exact pending START. Keep start journal until that succeeds.
+    if(beforeRelease!==undefined){
+     need(typeof beforeRelease==="function","BREW_GATE_RELEASE_INVALID");
+     const t2=await token();need(typeof t2==="string"&&t2.trim(),"BREW_START_AUTH_REQUIRED");
+     const lifecycle=await fetchImpl(base.origin+"/v1/brew-sessions/"+encodeURIComponent(sessionId)+"/timer",{method:"GET",headers:{authorization:"Bearer "+t2,accept:"application/json"},cache:"no-store",credentials:"omit",redirect:"error"});
+     guard();need(lifecycle.ok,"BREW_GATE_TIMER_UNVERIFIED");const proof=await lifecycle.json();guard();
+     need(proof?.verification==="SERVER_CONFIRMED"&&proof.sessionId===sessionId&&Number.isSafeInteger(proof.serverNowUtcMs)&&proof.serverNowUtcMs>=0&&proof.authoritativeLastSequence===0&&Array.isArray(proof.events)&&proof.events.length===0,"BREW_GATE_TIMER_UNVERIFIED");
+     await beforeRelease();guard();
+    }
+    await persist(null);
+   }
+   return Object.freeze({sessionId,inputHash,gateStatus:v.gateStatus,released:v.gateStatus==="CANCEL_COMMITTED"});
+  });},
   pendingCancellation(){return withLock(async()=>{const j=await read();return j?.cancel?Object.freeze({sessionId:j.ids.sessionId,inputHash:j.ref.input_hash}):null;});},
   cancel({sessionId,inputHash}={}){return withLock(async()=>{
    const j=await read();

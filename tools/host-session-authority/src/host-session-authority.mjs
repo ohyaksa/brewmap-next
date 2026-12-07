@@ -107,7 +107,7 @@ function plainRecord(value, label) {
   return deepFreeze(cloneStrictJsonValue(value, label));
 }
 
-function cancelFingerprint({ sessionId, operationId, reason }) {
+export function cancelFingerprint({ sessionId, operationId, reason }) {
   const canonical = JSON.stringify([
     "BrewMap.HostSessionCancelRequest",
     1,
@@ -118,7 +118,7 @@ function cancelFingerprint({ sessionId, operationId, reason }) {
   return createHash("sha256").update(canonical, "utf8").digest("hex");
 }
 
-function verifiedCancelResult(value, { sessionId, operationId, reason }) {
+export function verifiedCancelResult(value, { sessionId, operationId, reason }) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       value.sessionId !== sessionId ||
       value.operationId !== operationId ||

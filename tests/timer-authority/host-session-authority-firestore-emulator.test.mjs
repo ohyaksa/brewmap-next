@@ -1,6 +1,7 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import {createCommittedGateReader} from "../../tools/timer-authority/src/committed-motion-pair-reader.mjs";
 import { createFirestoreRestTransactionClient } from "../../tools/database/src/firestore-rest-transaction-client.mjs";
 import { createUserAccountActorBindingAdapter } from "../../tools/database/src/user-account-actor-binding.mjs";
 import { createFirestoreRestHostSessionPersistence } from "../../tools/timer-authority/src/firestore-rest-host-session-persistence.mjs";
@@ -696,4 +697,35 @@ test("cancelled mapped session stays immutable while a revised session starts in
   assert.notDeepEqual(after.parent.plan_snapshot,before.parent.plan_snapshot);
   assert.equal((await hostAuthority.cancelSession(cancel)).replay,true);
   assert.deepEqual(await read(first),before);
+});
+
+test("read-only Gate recovery observes the actual shared Firestore winner without modifying parent or Gate",async()=>{
+ const client=createClient();await ensureActor(client);
+ const read=createCommittedGateReader({client,projectId:PROJECT_ID,resolveOwnerActorInTransaction:identityResolver,validateDefinition:(name,r)=>name==="BrewSession"&&validateBrewSessionRecord(r).valid===true});
+ const sessionId="host-cross-device-read",inputHash="a".repeat(64),{hostAuthority,timerAuthority}=createAuthorities(client,sessionId,"cancel-cross-device");
+ await hostAuthority.createBrewSession({sessionId,operationId:"create-cross-device",sessionDraft:{brew_type:"single",device_id:DEVICE_ID,plan_snapshot:{parameters:{},pour_events:[],calculation_result_ref:{input_hash:inputHash}}}});
+ assert.deepEqual(await read({verifiedUid:AUTH_UID,sessionId}),{sessionId,inputHash,gateStatus:"OPEN"});
+ const outcomes=await Promise.allSettled([hostAuthority.cancelSession({sessionId,operationId:"cancel-cross-device"}),timerAuthority.commitTransition({sessionId,command:"START",operationId:"start-cross-device",expectedSequence:0})]);
+ assert.equal(outcomes.filter(x=>x.status==="fulfilled").length,1);
+ const state=()=>client.runTransaction(async tx=>({parent:await tx.getDocument({documentPath:"brew_sessions/"+sessionId}),gate:await tx.getDocument({documentPath:"brew_sessions/"+sessionId+"/host_session_gate/current"})}));
+ const before=await state(),gateStatus=before.result.gate.fields.status.stringValue;
+ assert.ok(["START_COMMITTED","CANCEL_COMMITTED"].includes(gateStatus));
+ for(let i=0;i<2;i++)assert.deepEqual(await read({verifiedUid:AUTH_UID,sessionId}),{sessionId,inputHash,gateStatus});
+ await assert.rejects(read({verifiedUid:"foreign-uid",sessionId}));
+ assert.deepEqual((await state()).result,before.result);
+});
+
+test("confirmed cancellation defeats pending START and exposes empty authoritative lifecycle for safe recovery",async()=>{
+ const client=createClient();await ensureActor(client);
+ const sessionId="host-cancel-empty-lifecycle",inputHash="d".repeat(64),{hostAuthority,timerAuthority}=createAuthorities(client,sessionId,"cancel-empty-lifecycle");
+ const read=createCommittedGateReader({client,projectId:PROJECT_ID,resolveOwnerActorInTransaction:identityResolver,validateDefinition:(name,r)=>name==="BrewSession"&&validateBrewSessionRecord(r).valid===true});
+ await hostAuthority.createBrewSession({sessionId,operationId:"create-empty-lifecycle",sessionDraft:{brew_type:"single",device_id:DEVICE_ID,plan_snapshot:{parameters:{},pour_events:[],calculation_result_ref:{input_hash:inputHash}}}});
+ await hostAuthority.cancelSession({sessionId,operationId:"cancel-empty-lifecycle"});
+ const state=()=>client.runTransaction(async tx=>({parent:await tx.getDocument({documentPath:"brew_sessions/"+sessionId}),gate:await tx.getDocument({documentPath:"brew_sessions/"+sessionId+"/host_session_gate/current"}),head:await tx.getDocument({documentPath:"brew_sessions/"+sessionId+"/timer_lifecycle/current"})}));
+ const before=await state();
+ await assert.rejects(timerAuthority.commitTransition({sessionId,command:"START",operationId:"pending-start-empty",expectedSequence:0}));
+ assert.deepEqual(await read({verifiedUid:AUTH_UID,sessionId}),{sessionId,inputHash,gateStatus:"CANCEL_COMMITTED"});
+ const proof=await timerAuthority.readLifecycle({sessionId});
+ assert.equal(proof.verification,"SERVER_CONFIRMED");assert.equal(proof.sessionId,sessionId);assert.equal(proof.authoritativeLastSequence,0);assert.deepEqual(proof.events,[]);
+ assert.deepEqual((await state()).result,before.result);
 });

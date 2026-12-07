@@ -24,9 +24,24 @@ export default function ActualBrewStartPanel({plan,onOpen,onRestore,initialSelec
   catch{if(active.current&&auth.currentUser?.uid===uid){setError("취소 결과를 확인하지 못했습니다. 기존 요청은 보존됩니다.");try{const flow=browserStart(auth,uid,base);setPending(await flow.hasPending());setCancelTarget(await flow.pendingCancellation());}catch{setPending(null);}}}
   finally{lock.current=false;if(active.current)setBusy(false);}
  }
+ async function verifyRemoteCancel(){
+  if(!available||!auth||!uid||!base||lock.current)return;
+  lock.current=true;setBusy(true);setError("");
+  try{
+   const flow=browserStart(auth,uid,base),target=await flow.pendingGateTarget();
+   if(!target)throw Error("이전 세션이 확정되지 않았습니다.");
+   let restored:RestoredRuntimePlan|undefined;try{restored=await flow.restorePlan(target);}catch{/* A local draft is optional. */}
+   const result=await flow.verifyRemoteCancellation(target);
+   if(active.current&&auth.currentUser?.uid===uid){
+    if(result.released){setPending(false);setCancelTarget(null);if(restored&&onRestore)onRestore(restored);else setError("서버 취소 확인 완료. 추출 조건을 다시 입력해 주세요.");}
+    else setError(result.gateStatus==="OPEN"?"서버에 취소가 확정되지 않았습니다. 기존 요청을 유지합니다.":"이미 추출이 시작되었습니다. 기존 추출을 복구하세요.");
+   }
+  }catch{if(active.current&&auth.currentUser?.uid===uid)setError("서버 취소 상태를 확인할 수 없습니다. 기존 요청을 유지합니다.");}
+  finally{lock.current=false;if(active.current)setBusy(false);}
+ }
  if(!onOpen)return null;
  if(!available)return plan?<section className="recipe-detail"><h3>실제 추출 시작</h3><button type="button" disabled>실제 추출 시작</button><p className="form-guidance">운영 Runtime 검증 및 연결 전에는 실제 추출을 시작할 수 없습니다. 미리보기는 계속 이용할 수 있습니다.</p></section>:null;
  if(!plan&&pending!==true&&!error)return null;
  const eligible=plan?.analysis.source.kind==="manual"&&plan.analysis.brewMethod==="POUR_OVER"&&plan.grind.choice==="standard_d"&&plan.stageStatus==="complete";
- return <section className="data-panel"><h3>실제 추출 시작 · 연결 후보</h3>{pending===true?<><p>이전 실행 요청이 있습니다. 새 Session을 생성하지 않고 복구합니다.</p>{cancelTarget?<button type="button" disabled={busy} onClick={()=>void retryCancel()}>이전 취소 확인 / 재시도</button>:<button type="button" disabled={busy} onClick={()=>void run(true)}>이전 추출 복구</button>}</>:plan&&<><p>현재 지원 범위: 단일 원두, 직접 입력한 표준 D, 수동 푸어오버. 실제 DB 원두 ID와 장비를 직접 확인해야 합니다.</p><label>원두 Master ID<input value={bean} onChange={e=>setBean(e.target.value)} disabled={busy}/></label><label>실제 드리퍼<select value={device} onChange={e=>setDevice(e.target.value)} disabled={busy}><option value="">선택</option>{runtimeDevices.map(d=><option value={d.id} key={d.id}>{d.name}</option>)}</select></label><button type="button" className="primary-action" disabled={!eligible||!bean.trim()||!device||busy||pending!==false} onClick={()=>void run(false)}>확정 계획 저장 및 실제 추출 준비</button></>}{error&&<p role="alert">{error}</p>}</section>;
+ return <section className="data-panel"><h3>실제 추출 시작 · 연결 후보</h3>{pending===true?<><p>이전 실행 요청이 있습니다. 새 Session을 생성하지 않고 복구합니다.</p>{cancelTarget?<button type="button" disabled={busy} onClick={()=>void retryCancel()}>이전 취소 확인 / 재시도</button>:<button type="button" disabled={busy} onClick={()=>void run(true)}>이전 추출 복구</button>}<button type="button" disabled={busy} onClick={()=>void verifyRemoteCancel()}>다른 기기 취소 확인</button></>:plan&&<><p>현재 지원 범위: 단일 원두, 직접 입력한 표준 D, 수동 푸어오버. 실제 DB 원두 ID와 장비를 직접 확인해야 합니다.</p><label>원두 Master ID<input value={bean} onChange={e=>setBean(e.target.value)} disabled={busy}/></label><label>실제 드리퍼<select value={device} onChange={e=>setDevice(e.target.value)} disabled={busy}><option value="">선택</option>{runtimeDevices.map(d=><option value={d.id} key={d.id}>{d.name}</option>)}</select></label><button type="button" className="primary-action" disabled={!eligible||!bean.trim()||!device||busy||pending!==false} onClick={()=>void run(false)}>확정 계획 저장 및 실제 추출 준비</button></>}{error&&<p role="alert">{error}</p>}</section>;
 }

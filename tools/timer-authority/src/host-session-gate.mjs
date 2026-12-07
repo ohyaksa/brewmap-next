@@ -80,6 +80,10 @@ function verifyWinner(gate) {
   }
 }
 
+export function verifyHostSessionGate({gate,ownerScopeId,sessionId}={}){
+  verifyIdentity(gate,ownerScopeId,sessionId);verifyWinner(gate);
+  return gate;
+}
 function sameOperation(gate, winnerKind, operationId, requestFingerprint) {
   return gate.winnerKind === winnerKind &&
     gate.winningOperationId === operationId &&
