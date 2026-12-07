@@ -1,4 +1,7 @@
 import {describe,it,expect} from "vitest";
+import {createHash} from "node:crypto";
+// @ts-expect-error Existing canonical JSON implementation.
+import {canonicalJson} from "../../../tools/brewiq/recipe-value.js";
 import {recommendCommonInput,predictCommonInput,type CommonInputReview} from "./commonInputEngineReview";
 import {buildFullPlanReview,confirmStandardD,type GrinderChoice} from "./fullPlanReview";
 import {manualRuntimeRequest,restoreRuntimePlan} from "../brewmotion/actualBrewRuntime";
@@ -249,6 +252,10 @@ describe("history rejects corrupted immutable data",()=>{
   p.db.set(inputKey,altered);
   await expect(p.writer().history()).rejects.toThrow("CALC_SOURCE_DIGEST_INVALID");
   await expect(p.admission.admit(request(),{operationId:"corrupt-history"})).rejects.toThrow("CALC_SOURCE_DIGEST_INVALID");
+  const redigested=structuredClone(altered),{source_digest:_,...body}=redigested.source_input.provenance;
+  redigested.source_input.provenance.source_digest=createHash("sha256").update(canonicalJson(body),"utf8").digest("hex");
+  p.db.set(inputKey,redigested);
+  await expect(p.writer().history()).rejects.toThrow("CALC_SOURCE_PROVENANCE_MISMATCH");
   p.db.set(inputKey,original);
   const prediction=structuredClone(p.db.get(predKey)) as typeof r.prediction;
   const invalid=structuredClone(prediction);invalid.predicted_outputs.research_estimate.eyPercent=99;
@@ -284,6 +291,7 @@ describe("confirmed native grinder provenance with one standard D prediction",()
   expect(distinctHistory(history.records)).toHaveLength(1);
   expect(historyDraft(row).plan.grind).toEqual(confirmed.grind);
   expect(historyDraft(row).plan.rawInput?.grinderSetting).toBe("4.50");
+  expect(historyDraft(row).plan.rawInput).toEqual(confirmed.rawInput);
   const invalid={...x,plan:{...confirmed,grind:{...confirmed.grind,standardD:17}}};
   await expect(p.admission.admit(invalid,{operationId:"tampered"})).rejects.toThrow("GRINDER_CONVERSION_MISMATCH");
   expect(()=>restoreRuntimePlan(invalid)).toThrow();
