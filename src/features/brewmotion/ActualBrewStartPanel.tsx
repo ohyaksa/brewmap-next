@@ -3,7 +3,7 @@ import {firebaseAuth,firebaseDemoEmulatorEnabled} from "../../firebase";
 import {useAuth} from "../../auth/AuthProvider";
 import type {PlanReview} from "../brewiq/fullPlanReview";
 import {browserStart,manualRuntimeRequest,runtimeBase,runtimeDevices,type StartReceipt,type CancelTarget} from "./actualBrewRuntime";
-export default function ActualBrewStartPanel({plan,onOpen}:{plan:PlanReview|null;onOpen?:(receipt:StartReceipt)=>void}){
+export default function ActualBrewStartPanel({plan,onOpen}:{plan:PlanReview|null;onOpen?:(receipt:StartReceipt,plan?:PlanReview,deviceId?:string)=>void}){
  const {user}=useAuth(),base=runtimeBase();
  const uid=user?.uid??null,auth=firebaseAuth;
  const available=!!(uid&&auth&&base&&onOpen&&!firebaseDemoEmulatorEnabled);
@@ -13,16 +13,15 @@ export default function ActualBrewStartPanel({plan,onOpen}:{plan:PlanReview|null
  async function run(resume:boolean){
   if(!available||!auth||!uid||!base||!onOpen||lock.current)return;
   lock.current=true;setBusy(true);setError("");
-  try{const flow=browserStart(auth,uid,base);const receipt=resume?await flow.resume():await flow.start(manualRuntimeRequest(plan!,device,bean.trim()));if(active.current&&auth.currentUser?.uid===uid)onOpen(receipt);}
+  try{const flow=browserStart(auth,uid,base);const receipt=resume?await flow.resume():await flow.start(manualRuntimeRequest(plan!,device,bean.trim()));if(active.current&&auth.currentUser?.uid===uid)onOpen(receipt,resume?undefined:plan??undefined,resume?undefined:device);}
   catch{if(active.current){setError("저장 또는 서버 검증이 확인되지 않았습니다. 이전 요청을 복구하여 확인해 주세요.");try{const flow=browserStart(auth,uid,base);setPending(await flow.hasPending());setCancelTarget(await flow.pendingCancellation());}catch{setPending(null);}}}
   finally{lock.current=false;if(active.current)setBusy(false);}
  }
  async function retryCancel(){
   if(!available||!auth||!uid||!base||!cancelTarget||lock.current)return;
   lock.current=true;setBusy(true);setError("");
-  const flow=browserStart(auth,uid,base);
-  try{await flow.cancel(cancelTarget);if(active.current&&auth.currentUser?.uid===uid){setPending(false);setCancelTarget(null);}}
-  catch{if(active.current&&auth.currentUser?.uid===uid){setError("취소 결과를 확인하지 못했습니다. 기존 요청은 보존됩니다.");try{setPending(await flow.hasPending());setCancelTarget(await flow.pendingCancellation());}catch{setPending(null);}}}
+  try{const flow=browserStart(auth,uid,base);await flow.cancel(cancelTarget);if(active.current&&auth.currentUser?.uid===uid){setPending(false);setCancelTarget(null);}}
+  catch{if(active.current&&auth.currentUser?.uid===uid){setError("취소 결과를 확인하지 못했습니다. 기존 요청은 보존됩니다.");try{const flow=browserStart(auth,uid,base);setPending(await flow.hasPending());setCancelTarget(await flow.pendingCancellation());}catch{setPending(null);}}}
   finally{lock.current=false;if(active.current)setBusy(false);}
  }
  if(!onOpen)return null;
