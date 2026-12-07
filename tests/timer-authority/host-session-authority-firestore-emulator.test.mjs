@@ -714,3 +714,18 @@ test("read-only Gate recovery observes the actual shared Firestore winner withou
  await assert.rejects(read({verifiedUid:"foreign-uid",sessionId}));
  assert.deepEqual((await state()).result,before.result);
 });
+
+test("confirmed cancellation defeats pending START and exposes empty authoritative lifecycle for safe recovery",async()=>{
+ const client=createClient();await ensureActor(client);
+ const sessionId="host-cancel-empty-lifecycle",inputHash="d".repeat(64),{hostAuthority,timerAuthority}=createAuthorities(client,sessionId,"cancel-empty-lifecycle");
+ const read=createCommittedGateReader({client,projectId:PROJECT_ID,resolveOwnerActorInTransaction:identityResolver,validateDefinition:(name,r)=>name==="BrewSession"&&validateBrewSessionRecord(r).valid===true});
+ await hostAuthority.createBrewSession({sessionId,operationId:"create-empty-lifecycle",sessionDraft:{brew_type:"single",device_id:DEVICE_ID,plan_snapshot:{parameters:{},pour_events:[],calculation_result_ref:{input_hash:inputHash}}}});
+ await hostAuthority.cancelSession({sessionId,operationId:"cancel-empty-lifecycle"});
+ const state=()=>client.runTransaction(async tx=>({parent:await tx.getDocument({documentPath:"brew_sessions/"+sessionId}),gate:await tx.getDocument({documentPath:"brew_sessions/"+sessionId+"/host_session_gate/current"}),head:await tx.getDocument({documentPath:"brew_sessions/"+sessionId+"/timer_lifecycle/current"})}));
+ const before=await state();
+ await assert.rejects(timerAuthority.commitTransition({sessionId,command:"START",operationId:"pending-start-empty",expectedSequence:0}));
+ assert.deepEqual(await read({verifiedUid:AUTH_UID,sessionId}),{sessionId,inputHash,gateStatus:"CANCEL_COMMITTED"});
+ const proof=await timerAuthority.readLifecycle({sessionId});
+ assert.equal(proof.verification,"SERVER_CONFIRMED");assert.equal(proof.sessionId,sessionId);assert.equal(proof.authoritativeLastSequence,0);assert.deepEqual(proof.events,[]);
+ assert.deepEqual((await state()).result,before.result);
+});
