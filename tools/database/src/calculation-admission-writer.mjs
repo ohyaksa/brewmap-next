@@ -4,6 +4,7 @@ import {createHash} from "node:crypto";
 import {isCalculationServerCandidate} from "./calculation-server-candidate.mjs";
 import {canonicalJson,cloneJsonValue,deepFreeze} from "../../brewiq/recipe-value.js";
 import {reviewPlanLineageInTransaction} from "./authenticated-plan-lineage-review.mjs";
+import {assertConfirmedGrinder,verifiedGrinderConversion} from "../../host-session-client/src/verified-grinder-conversion.mjs";
 import {buildInput,hashNormalizedInput,INPUT_CANONICALIZATION_VERSION} from "./calculation-input-review.mjs";
 const R="brewiq_calculation_requests",I="brewiq_calculation_input_snapshots";
 const require=(ok,code)=>{if(!ok)throw Error(code);};
@@ -22,15 +23,16 @@ function provenance(plan,input){
   require(typeof text==="string"&&text.length<=40&&(text.trim()===""?value===null:/^\d+(?:\.\d+)?$/.test(text.trim())&&Number(text)===value),"CALC_SOURCE_INPUT_MISMATCH");
   return text;
  }
+ const converted=assertConfirmedGrinder(plan);
  const captured=raw!==undefined;
  if(captured)require(exact(raw,keys)&&Array.isArray(raw.stages)&&raw.stages.length===plan.stages.length,"CALC_SOURCE_INPUT_INVALID");
- const values=Object.fromEntries(Object.entries(names).map(([k,v])=>[k,captured?checked(raw[k],p[v].effective.value):numberText(p[v].effective.value)]));
+ const values=Object.fromEntries(Object.entries(names).map(([k,v])=>[k,captured?checked(raw[k],k==="grinderSetting"&&converted?Number(converted.nativeSetting):p[v].effective.value):numberText(p[v].effective.value)]));
  const stages=plan.stages.map((row,j)=>{
   const expected={amountG:row.addedG,pourS:row.pourS,waitS:row.waitS};
   if(captured)require(exact(raw.stages[j],Object.keys(expected)),"CALC_SOURCE_STAGE_INVALID");
   return Object.fromEntries(Object.entries(expected).map(([k,v])=>[k,captured?checked(raw.stages[j][k],v):numberText(v)]));
  });
- const body={version:"BM-CALC-SOURCE-0.1.0",capture_status:captured?"captured_form_values":"reconstructed_normalized_values",input_hash:input.input_hash,raw_values:values,raw_stages:stages,units:{doseG:"g",contactWaterG:"g",bypassWaterG:"g",waterTempC:"°C",brewTimeSeconds:"s",grinderSetting:"D",amountG:"g",pourS:"s",waitS:"s"},grinder:{choice:"standard_d",standard_d:p.grind.effective.value,conversion_basis:"direct_standard",conversion_policy_version:null},mapping_id:n.mapping_id,ratio_derivation:"water_total / dose"};
+ const body={version:"BM-CALC-SOURCE-0.1.0",capture_status:captured?"captured_form_values":"reconstructed_normalized_values",input_hash:input.input_hash,raw_values:values,raw_stages:stages,units:{doseG:"g",contactWaterG:"g",bypassWaterG:"g",waterTempC:"°C",brewTimeSeconds:"s",grinderSetting:converted?converted.nativeScale:"D",amountG:"g",pourS:"s",waitS:"s"},grinder:converted?{choice:converted.choice,native_setting:converted.nativeSetting,native_scale:converted.nativeScale,raw_d:converted.rawD,standard_d:converted.standardD,conversion_basis:converted.basis,conversion_policy_version:converted.profileVersion,confirmation:"confirmed_standard_d"}:{choice:"standard_d",standard_d:p.grind.effective.value,conversion_basis:"direct_standard",conversion_policy_version:null},mapping_id:n.mapping_id,ratio_derivation:"water_total / dose"};
  return {...body,source_digest:sha(body)};
 }
 export function verifiedSourceProvenance(input){
@@ -39,6 +41,10 @@ export function verifiedSourceProvenance(input){
  require(p&&p.version==="BM-CALC-SOURCE-0.1.0"&&["captured_form_values","reconstructed_normalized_values"].includes(p.capture_status)&&p.input_hash===input.input_hash,"CALC_SOURCE_PROVENANCE_INVALID");
  const {source_digest,...body}=p;
  require(typeof source_digest==="string"&&source_digest===sha(body),"CALC_SOURCE_DIGEST_INVALID");
+ if(p.grinder?.choice!=="standard_d"){
+  const g=verifiedGrinderConversion(p.grinder?.choice,p.raw_values?.grinderSetting,input.normalized_input.brew_method);
+  require(canonicalJson(p.grinder)===canonicalJson({choice:g.choice,native_setting:g.nativeSetting,native_scale:g.nativeScale,raw_d:g.rawD,standard_d:g.standardD,conversion_basis:g.basis,conversion_policy_version:g.profileVersion,confirmation:"confirmed_standard_d"})&&g.standardD===input.normalized_input.parameters.grind.effective.value,"CALC_SOURCE_CONVERSION_INVALID");
+ }
  return p;
 }
 function sameSource(existing,expected){
