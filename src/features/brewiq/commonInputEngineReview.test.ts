@@ -54,11 +54,11 @@ import {createCalculationResultWriter} from "../../../tools/database/src/calcula
 import {createSchemaDefinitionValidator} from "../../../tools/database/src/schema-validator.js";
 import rc4 from "../../../tools/database/schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json";
 const sharedValidators=new Map<string,ReturnType<typeof createSchemaDefinitionValidator>>();
-function persistentSetup(onPredict?:(input:CommonInputReview)=>Promise<void>){
+function persistentSetup(onPredict?:(input:CommonInputReview)=>Promise<void>, beforeCommit?:()=>void){
  const db=new Map(Object.entries(rows));let commits=0,engineCalls=0;
  const port={async runTransaction(work:(tx:{get:(c:string,id:string)=>Promise<unknown>;create:(c:string,id:string,r:unknown)=>Promise<void>})=>Promise<unknown>){
   const staged=new Map<string,unknown>();const result=await work({get:async(c,id)=>db.get(c+"/"+id)??null,create:async(c,id,r)=>{const k=c+"/"+id;expect(db.has(k)).toBe(false);staged.set(k,structuredClone(r));}});
-  if(staged.size){commits++;for(const [k,v] of staged)db.set(k,v);}return result;
+  if(staged.size){beforeCommit?.();commits++;for(const [k,v] of staged)db.set(k,v);}return result;
  }};
  const defs:Record<string,string>={brewiq_calculation_requests:"BrewIQCalculationRequest",brewiq_calculation_input_snapshots:"BrewIQCalculationInputSnapshot",brewiq_calculation_runs:"BrewIQCalculationRun",recommendation_snapshots:"RecommendationSnapshot",prediction_snapshots:"PredictionSnapshot"};
  const validators=sharedValidators;
@@ -87,4 +87,40 @@ describe("request-first real engine result persistence",()=>{
   await expect(p.writer().execute(a.request.request_id)).rejects.toThrow("CALC_RESULT_STALE_REVISION");
   expect(p.commits).toBe(2);expect([...p.db.keys()].some(k=>k.startsWith("prediction_snapshots/"))).toBe(false);
  });
+});
+
+describe("request-first calculation failure boundaries",()=>{
+ it("keeps admitted input unchanged when prediction fails and retries without creating a session",async()=>{
+  let fail=true;
+  const p=persistentSetup(async()=>{if(fail)throw Error("fixture prediction failure");});
+  const a=await p.admission.admit(request(),{operationId:"first"});
+  const admitted=structuredClone(p.db);
+  await expect(p.writer().execute(a.request.request_id)).rejects.toThrow("fixture prediction failure");
+  expect(p.commits).toBe(1);expect(p.engineCalls).toBe(2);expect(p.db).toEqual(admitted);
+  fail=false;
+  const r=await p.writer().execute(a.request.request_id);
+  expect(p.commits).toBe(2);expect(p.engineCalls).toBe(4);
+  expect(r.prediction.brew_session_id).toBeNull();expect(r.executionEligible).toBe(false);
+  expect(p.db.size).toBe(admitted.size+3);
+  for(const [k,v] of admitted)expect(p.db.get(k)).toEqual(v);
+  expect([...p.db.keys()].some(k=>k.startsWith("brew_sessions/"))).toBe(false);
+ },20000);
+ it("rolls back staged calculation results when commit fails and retries exactly once",async()=>{
+  let fail=false;
+  const p=persistentSetup(undefined,()=>{if(fail)throw Error("fixture commit failure");});
+  const a=await p.admission.admit(request(),{operationId:"first"});
+  const admitted=structuredClone(p.db);
+  fail=true;
+  await expect(p.writer().execute(a.request.request_id)).rejects.toThrow("fixture commit failure");
+  expect(p.commits).toBe(1);expect(p.engineCalls).toBe(2);expect(p.db).toEqual(admitted);
+  fail=false;
+  const r=await p.writer().execute(a.request.request_id);
+  expect(p.commits).toBe(2);expect(p.engineCalls).toBe(4);
+  expect(p.db.size).toBe(admitted.size+3);
+  expect(r.prediction.brew_session_id).toBeNull();
+  const replay=await p.writer().execute(a.request.request_id);
+  expect(replay.replay).toBe(true);expect(replay.calculationResultRef).toEqual(r.calculationResultRef);
+  expect(p.commits).toBe(2);expect(p.engineCalls).toBe(4);
+  for(const [k,v] of admitted)expect(p.db.get(k)).toEqual(v);
+ },20000);
 });
