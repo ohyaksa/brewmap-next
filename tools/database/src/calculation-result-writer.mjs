@@ -86,7 +86,12 @@ export function createCalculationResultWriter({mode,port,authenticatedIdentity,v
     if(!entry.existing)continue;
     const {i,existing:{prediction}}=entry,n=i.normalized_input,p=n.parameters,e=prediction.predicted_outputs.research_estimate;
     const vals=Object.fromEntries(["dose","water_total","bypass_water","water_temperature","target_total_time","grind"].map(k=>[k,p[k]?.effective?.value??null]));
-    records.push({requestId,inputHash:i.input_hash,revision:i.input_revision_no,createdAt:i.created_at,deviceId:n.device_id,brewType:n.brew_type,beanId:n.verified_lineage.bean_id??null,parameters:vals,pourEvents:n.pour_events.map(x=>({type:x.event_type,amountG:x.water.added_g.value,durationS:x.timing.duration_s.value})),lineageSelectable:n.brew_type==="single"&&n.verified_lineage.purchase_record_id===null&&n.verified_lineage.coffee_lot_id===null,modelVersion:prediction.model_version,engineVersion:prediction.engine_version,predictionStatus:prediction.prediction_status,ey:e?.eyPercent??null,tds:e?.tdsFinalPercent??null,cupG:e?.beverageFinalG??null});
+    // Comparison identity excludes request/revision IDs, component labels, and raw text.
+    // Keep purchase/lot lineage and every effective brewing condition.
+    const l=n.verified_lineage,parts=l.brew_type==="single"?[{bean_id:l.bean_id,purchase_record_id:l.purchase_record_id,coffee_lot_id:l.coffee_lot_id,applied_ratio_bp:10000,planned_dose_g:vals.dose}]:l.blend_snapshot.components.map(({component_id,...part})=>part).sort((a,b)=>canonicalJson(a).localeCompare(canonicalJson(b)));
+    const pourEvents=n.pour_events.map(x=>({type:x.event_type,amountG:x.water.added_g.value,durationS:x.timing.duration_s.value}));
+    const conditionKey=sha({device:n.device_id,method:n.brew_method,brew_type:n.brew_type,parameters:vals,parts,pourEvents,unallocated_time_s:n.unallocated_time_s});
+    records.push({requestId,inputHash:i.input_hash,conditionKey,revision:i.input_revision_no,createdAt:i.created_at,deviceId:n.device_id,brewType:n.brew_type,beanId:n.verified_lineage.bean_id??null,parameters:vals,pourEvents,lineageSelectable:n.brew_type==="single"&&n.verified_lineage.purchase_record_id===null&&n.verified_lineage.coffee_lot_id===null,modelVersion:prediction.model_version,engineVersion:prediction.engine_version,predictionStatus:prediction.prediction_status,ey:e?.eyPercent??null,tds:e?.tdsFinalPercent??null,cupG:e?.beverageFinalG??null});
    }
    need(await authenticatedIdentity.verifiedUid()===uid,"CALC_HISTORY_AUTH_CHANGED");
    return deepFreeze(copy({status:"VERIFIED_HISTORY",executionEligible:false,records,nextCursor:ids.length>5?ids[4]:null}));
