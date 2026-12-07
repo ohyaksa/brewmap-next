@@ -12,6 +12,7 @@ export function createCalculationServerService({validateDefinition,recommendatio
  return Object.freeze({
   admit:(request,operation)=>admission.admit(request,operation),
   execute:requestId=>resultWriter.execute(requestId),
+  history:cursor=>resultWriter.history({cursor}),
   async calculate(request,operation){
    const admitted=await admission.admit(request,operation);
    const result=await resultWriter.execute(admitted.request.request_id);

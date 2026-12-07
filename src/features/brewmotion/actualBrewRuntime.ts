@@ -1,5 +1,5 @@
 import type {Auth} from "firebase/auth";
-import {buildFullPlanReview,type PlanReview} from "../brewiq/fullPlanReview";
+import {buildFullPlanReview,confirmStandardD,type PlanReview} from "../brewiq/fullPlanReview";
 // @ts-expect-error Existing browser-only JavaScript coordinator has no TS declarations.
 import {createCalculatedBrewStart} from "../../../tools/host-session-client/src/calculated-brew-start.mjs";
 
@@ -45,7 +45,8 @@ export function browserStart(auth:Auth,uid:string,baseUrl:string){
 }
 export const runtimeDevices=[{id:"DEV-BLUE-BOTTLE-DRIPPER",name:"Blue Bottle"},{id:"DEV-HARIO-V60-CLASSIC",name:"Hario V60 Classic"},{id:"DEV-KALITA-WAVE-155",name:"Kalita Wave 155"},{id:"DEV-KALITA-WAVE-185",name:"Kalita Wave 185"}] as const;
 export function manualRuntimeRequest(plan:PlanReview,deviceId:string,beanId:string){
- if(plan.analysis.source.kind!=="manual"||plan.analysis.brewMethod!=="POUR_OVER"||plan.grind.choice!=="standard_d"||!Number.isInteger(plan.grind.standardD)||plan.stageStatus!=="complete"||!plan.stages.length||plan.analysis.waterTempC===null||plan.analysis.waterTempC<=0||plan.stages.some(s=>s.addedG/s.pourS>20)||!runtimeDevices.some(d=>d.id===deviceId)||!/^[-A-Za-z0-9_]{1,150}$/.test(beanId))throw Error("지원되는 수동 푸어오버 계획, 표준 D, 실제 원두 ID 및 드리퍼를 확인해 주세요.");
+ if(plan.standardDConfirmed===true)confirmStandardD(plan);
+ if(plan.analysis.source.kind!=="manual"||plan.analysis.brewMethod!=="POUR_OVER"||(plan.grind.choice!=="standard_d"&&plan.standardDConfirmed!==true)||!Number.isInteger(plan.grind.standardD)||plan.stageStatus!=="complete"||!plan.stages.length||plan.analysis.waterTempC===null||plan.analysis.waterTempC<=0||plan.stages.some(s=>s.addedG/s.pourS>20)||!runtimeDevices.some(d=>d.id===deviceId)||!/^[-A-Za-z0-9_]{1,150}$/.test(beanId))throw Error("지원되는 수동 푸어오버 계획, 표준 D, 실제 원두 ID 및 드리퍼를 확인해 주세요.");
  return {confirmation:"CONFIRMED_MANUAL_INPUT",stageOrigin:"explicit_manual",plan,deviceId,selection:{brewType:"single",totalDoseG:plan.analysis.doseG,components:[{componentId:"single",beanId,ratioBp:10000,doseG:plan.analysis.doseG}]}};
 }
 // Local request data is only a draft, never server-confirmed execution authority.
@@ -54,10 +55,12 @@ export function restoreRuntimePlan(raw:unknown):RestoredRuntimePlan{
  if(!raw||typeof raw!=="object")throw invalid();
  const x=raw as ReturnType<typeof manualRuntimeRequest>;
  const p=x.plan,a=p?.analysis,selection=x.selection,c=selection?.components?.[0];
- if(x.confirmation!=="CONFIRMED_MANUAL_INPUT"||x.stageOrigin!=="explicit_manual"||p?.status!=="ANALYSIS_ONLY"||p.executionEligible!==false||a?.source?.kind!=="manual"||a.brewMethod!=="POUR_OVER"||p.grind?.choice!=="standard_d"||!Array.isArray(p.stages)||p.stages.length>30||selection?.brewType!=="single"||selection.components.length!==1||typeof c?.beanId!=="string"||typeof x.deviceId!=="string")throw invalid();
+ if(x.confirmation!=="CONFIRMED_MANUAL_INPUT"||x.stageOrigin!=="explicit_manual"||p?.status!=="ANALYSIS_ONLY"||p.executionEligible!==false||a?.source?.kind!=="manual"||a.brewMethod!=="POUR_OVER"||(p.grind?.choice!=="standard_d"&&p.standardDConfirmed!==true)||!Array.isArray(p.stages)||p.stages.length>30||selection?.brewType!=="single"||selection.components.length!==1||typeof c?.beanId!=="string"||typeof x.deviceId!=="string")throw invalid();
  const numberText=(n:unknown)=>{if(n===null)return "";if(typeof n!=="number"||!Number.isFinite(n))throw invalid();return String(n);};
  const optionalText=(v:unknown)=>{if(v===null)return "";if(typeof v!=="string")throw invalid();return v;};
- const plan=buildFullPlanReview({values:{brewMethod:optionalText(a.rawBrewMethod),doseG:numberText(a.doseG),contactWaterG:numberText(a.contactWaterG),bypassWaterG:numberText(a.bypassWaterG),waterTempC:numberText(a.waterTempC),brewTimeSeconds:numberText(a.brewTimeSeconds),grinderSetting:optionalText(a.grinderSetting),grinderScale:optionalText(a.grinderScale),equipmentNote:optionalText(a.equipmentNote)},source:{kind:"manual"},grinderChoice:"standard_d",stages:p.stages.map(row=>({amountG:numberText(row.addedG),pourS:numberText(row.pourS),waitS:numberText(row.waitS)}))});
+ const rawInput=p.rawInput;
+ const reviewed=buildFullPlanReview({values:{brewMethod:optionalText(a.rawBrewMethod),doseG:rawInput?.doseG??numberText(a.doseG),contactWaterG:rawInput?.contactWaterG??numberText(a.contactWaterG),bypassWaterG:rawInput?.bypassWaterG??numberText(a.bypassWaterG),waterTempC:rawInput?.waterTempC??numberText(a.waterTempC),brewTimeSeconds:rawInput?.brewTimeSeconds??numberText(a.brewTimeSeconds),grinderSetting:rawInput?.grinderSetting??optionalText(a.grinderSetting),grinderScale:optionalText(a.grinderScale),equipmentNote:optionalText(a.equipmentNote)},source:{kind:"manual"},grinderChoice:p.grind.choice,captureRaw:rawInput!==undefined,stages:rawInput?.stages??p.stages.map(row=>({amountG:numberText(row.addedG),pourS:numberText(row.pourS),waitS:numberText(row.waitS)}))});
+ const plan=p.standardDConfirmed===true?confirmStandardD(reviewed):reviewed;
  const reconstructed=manualRuntimeRequest(plan,x.deviceId,c.beanId);
  const canonical=(v:unknown):string=>{if(v===null||typeof v!=="object")return JSON.stringify(v)??"undefined";if(Array.isArray(v))return "["+v.map(canonical).join(",")+"]";return "{"+Object.entries(v).sort(([k],[l])=>k<l?-1:k>l?1:0).map(([k,w])=>JSON.stringify(k)+":"+canonical(w)).join(",")+"}";};
  if(canonical(raw)!==canonical(reconstructed))throw invalid();

@@ -27,7 +27,13 @@ function fixture({candidateId=null}={}){
   const u=new URL(url),body=JSON.parse(init.body??"{}");requests.push({url,body,redirect:init.redirect});assert.equal(u.origin,"https://firestore.googleapis.com");assert.equal(init.redirect,"error");assert.equal(init.headers.authorization,"Bearer fake-server-token");
   let result;if(u.pathname.endsWith(":beginTransaction"))result={transaction:"t"};
   else if(u.pathname.endsWith(":batchGet"))result=body.documents.map(n=>db.has(n.slice(prefix.length))?{found:db.get(n.slice(prefix.length))}:{missing:n});
-  else if(u.pathname.endsWith(":runQuery"))result=[{document:activeAccount}];
+  else if(u.pathname.endsWith(":runQuery")){
+   const q=body.structuredQuery;
+   if(q?.from?.[0]?.collectionId==="brewiq_calculation_requests"){
+    assert.equal(q.where.fieldFilter.field.fieldPath,"owner_actor_id");assert.equal(q.where.fieldFilter.value.stringValue,actor);assert.equal(q.limit,21);
+    result=[...db.entries()].filter(([k,d])=>k.startsWith("brewiq_calculation_requests/")&&d.fields.owner_actor_id?.stringValue===actor).map(([,document])=>({document}));
+   }else result=[{document:activeAccount}];
+  }
   else if(u.pathname.endsWith(":commit")){for(const w of body.writes){assert.equal(db.has(w.update.name.slice(prefix.length)),false);db.set(w.update.name.slice(prefix.length),w.update);}result={writeResults:body.writes.map(()=>({}))};}
   else if(u.pathname.endsWith(":rollback"))result={};
   else throw Error("unexpected endpoint");
@@ -117,4 +123,26 @@ test("runtime owner verification keeps v1 default and connects reviewed V2 to ex
   const run=()=>p.port.runTransaction(async tx=>{const verified=await p.authenticatedIdentity.resolveInTransaction(tx,uid);assert.equal(verified.actorId,actor);assert.equal(await tx.get("brewiq_calculation_requests","v2test"),null);await tx.create("brewiq_calculation_requests","v2test",{request_id:"v2test",owner_actor_id:actor});return "ok";});
   if(success){assert.equal(await run(),"ok");assert.equal(f.requests.filter(x=>x.url.endsWith(":commit")).length,1);}else{await assert.rejects(run());assert.equal(f.requests.some(x=>x.url.endsWith(":commit")),false);}
  }
+});
+
+test("read-only calculation candidate scopes history by owner and denies writes",async()=>{
+ const f=fixture(),p=createCalculationServerCandidate({...f.config,readOnly:true});
+ f.db.set("brewiq_calculation_requests/r1",doc("brewiq_calculation_requests/r1",{request_id:str("r1"),owner_actor_id:str(actor)}));
+ f.db.set("brewiq_calculation_requests/r2",doc("brewiq_calculation_requests/r2",{request_id:str("r2"),owner_actor_id:str("foreign")}));
+ const ids=await p.port.runTransaction(async tx=>{await p.authenticatedIdentity.resolveInTransaction(tx,uid);return tx.listRequestIds(null);});
+ assert.deepEqual(ids,["r1"]);
+ await assert.rejects(p.port.runTransaction(async tx=>{await p.authenticatedIdentity.resolveInTransaction(tx,uid);await tx.get("brewiq_calculation_requests","r3");return tx.create("brewiq_calculation_requests","r3",{request_id:"r3",owner_actor_id:actor});}),/CALC_HISTORY_WRITE_FORBIDDEN/);
+ assert.equal(f.requests.some(x=>x.url.endsWith(":commit")),false);
+});
+test("history endpoint requires separate read approval, verified auth and exact GET cursor",async()=>{
+ let services=0,validSince="100";
+ const handler=createCalculationServerWorker({validateDefinition:()=>true,recommendationReview:()=>{},predictionReview:()=>{},createAuth:()=>({verifyFirebaseIdToken:async()=>({uid,claims:{auth_time:100}}),getFirestoreAccessToken:async()=>"fake"}),fetchImpl:async()=>new Response(JSON.stringify({users:[{localId:uid,validSince}]})),createService:config=>{services++;assert.equal(config.readOnly,true);return {history:async cursor=>({status:"VERIFIED_HISTORY",executionEligible:false,records:[],nextCursor:cursor})};}});
+ const origin="https://ohyaksa.github.io",env={BREWMAP_ALLOWED_ORIGIN:origin,FIREBASE_PROJECT_ID:PROJECT,BM_CALC_ENABLED:"true",BM_CALC_ROOT_MAPPING_REVIEWED:"true",BM_CALC_IAM_REVIEWED:"true",BM_CALC_RULES_REVIEWED:"true",BM_CALC_RECOVERY_REVIEWED:"true",BM_CALC_HISTORY_ENABLED:"true",BM_CALC_HISTORY_REVIEWED:"true",FIRESTORE_SERVICE_ACCOUNT_EMAIL:"fake",FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY:"fake",FIREBASE_WEB_API_KEY:"fake"};
+ const req=(suffix="",method="GET")=>new Request("https://worker.example/v1/brewiq/calculations/history"+suffix,{method,headers:{origin,authorization:"Bearer token"}});
+ assert.equal((await handler(req(),{...env,BM_CALC_HISTORY_ENABLED:"false"})).status,503);
+ assert.equal((await handler(req("?cursor=a&cursor=b"),env)).status,404);
+ assert.equal((await handler(req("?owner=foreign"),env)).status,404);
+ assert.equal((await handler(req("","POST"),env)).status,405);
+ validSince="101";assert.equal((await handler(req(),env)).status,401);assert.equal(services,0);
+ validSince="100";const ok=await handler(req("?cursor=r1"),env);assert.equal(ok.status,200);assert.equal((await ok.json()).nextCursor,"r1");assert.equal(services,1);
 });

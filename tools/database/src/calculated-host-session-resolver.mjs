@@ -3,6 +3,7 @@
 import {createHash} from "node:crypto";
 import {canonicalJson,cloneJsonValue} from "../../brewiq/recipe-value.js";
 import {hashNormalizedInput,INPUT_CANONICALIZATION_VERSION} from "./calculation-input-review.mjs";
+import {verifiedSourceProvenance} from "./calculation-admission-writer.mjs";
 import {RESULT_ENGINE_VERSION,METRIC_VERSION} from "./calculation-result-writer.mjs";
 import {resolvePurchaseBrewLineageInTransaction} from "./purchase-brew-lineage.mjs";
 import {createBrewSessionDraftMapper} from "../../timer-authority/src/brew-session-mapper.mjs";
@@ -27,6 +28,7 @@ function buildCalculatedHostResolver({context,validateItem,now,serverCandidate=f
   const pair=x=>x&&x.owner_actor_id===ownerActorId&&Object.entries(ref).every(([key,value])=>x[key]===value);
   need(pair(u)&&pair(a)&&pair(p)&&u.execution_status==="completed"&&u.engine_version===RESULT_ENGINE_VERSION&&a.recommendation_snapshot_id===recId&&p.prediction_snapshot_id===predId&&p.recommendation_snapshot_id===recId&&p.prediction_status==="uncalibrated_research"&&p.model_version==="BM-POUR-RESEARCH-0.1.0"&&p.predicted_outputs?.metrics?.some(m=>m.metric_id==="estimated_ey"&&m.metric_contract_version===METRIC_VERSION&&m.value_state==="estimated"&&typeof m.value==="number"),"CALCULATED_HOST_RESULT_UNAVAILABLE");
   for(const [c,x] of [[R,r],[I,i],[U,u],[A,a],[P,p]])need(validateItem(c,x)===true,"CALCULATED_HOST_SCHEMA_INVALID:"+c);
+  verifiedSourceProvenance(i);
   const n=i.normalized_input,l=n.verified_lineage;
   if(serverCandidate)need(p.predicted_outputs?.temporal_research?.executionEligible===false&&Array.isArray(p.predicted_outputs.temporal_research.points)&&p.predicted_outputs.temporal_research.points.length>=2&&Array.isArray(n.pour_events)&&n.pour_events.length>0&&n.pour_events.length<=60&&n.pour_events.every(e=>e.event_type==="WAIT"||e.event_type==="POUR"&&Number.isFinite(e.water?.added_g?.value)&&e.timing?.duration_s?.value>0&&e.water.added_g.value/e.timing.duration_s.value<=20)&&n.parameters?.water_temperature?.effective?.value>0,"CALCULATED_HOST_MOTION_PLAN_UNAVAILABLE");
   need(n.mapping_id==="BM-PLAN-SNAPSHOT-MAPPING-REVIEW-0.1.0"&&n.brew_method==="POUR_OVER"&&n.brew_type===l?.brew_type&&["single","blend"].includes(l.brew_type)&&id(n.device_id),"CALCULATED_HOST_SCOPE_INVALID");

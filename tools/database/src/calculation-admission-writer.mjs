@@ -4,14 +4,56 @@ import {createHash} from "node:crypto";
 import {isCalculationServerCandidate} from "./calculation-server-candidate.mjs";
 import {canonicalJson,cloneJsonValue,deepFreeze} from "../../brewiq/recipe-value.js";
 import {reviewPlanLineageInTransaction} from "./authenticated-plan-lineage-review.mjs";
+import {assertConfirmedGrinder,verifiedGrinderConversion} from "../../host-session-client/src/verified-grinder-conversion.mjs";
 import {buildInput,hashNormalizedInput,INPUT_CANONICALIZATION_VERSION} from "./calculation-input-review.mjs";
 const R="brewiq_calculation_requests",I="brewiq_calculation_input_snapshots";
 const require=(ok,code)=>{if(!ok)throw Error(code);};
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const sha=x=>createHash("sha256").update(canonicalJson(x),"utf8").digest("hex");
 const copy=x=>cloneJsonValue(x,"admission input");
+// Only numeric form fields are admitted as original text. No arbitrary notes,
+// account data, credentials, or client-selected conversion policy is persisted.
+function provenance(plan,input){
+ const n=input.normalized_input,p=n.parameters;
+ const names={doseG:"dose",contactWaterG:"water_total",bypassWaterG:"bypass_water",waterTempC:"water_temperature",brewTimeSeconds:"target_total_time",grinderSetting:"grind"};
+ const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+ const raw=plan.rawInput,keys=[...Object.keys(names),"stages"];
+ const numberText=v=>v===null?"":String(v);
+ function checked(text,value){
+  require(typeof text==="string"&&text.length<=40&&(text.trim()===""?value===null:/^\d+(?:\.\d+)?$/.test(text.trim())&&Number(text)===value),"CALC_SOURCE_INPUT_MISMATCH");
+  return text;
+ }
+ const converted=assertConfirmedGrinder(plan);
+ const captured=raw!==undefined;
+ if(captured)require(exact(raw,keys)&&Array.isArray(raw.stages)&&raw.stages.length===plan.stages.length,"CALC_SOURCE_INPUT_INVALID");
+ const values=Object.fromEntries(Object.entries(names).map(([k,v])=>[k,captured?checked(raw[k],k==="grinderSetting"&&converted?Number(converted.nativeSetting):p[v].effective.value):numberText(p[v].effective.value)]));
+ const stages=plan.stages.map((row,j)=>{
+  const expected={amountG:row.addedG,pourS:row.pourS,waitS:row.waitS};
+  if(captured)require(exact(raw.stages[j],Object.keys(expected)),"CALC_SOURCE_STAGE_INVALID");
+  return Object.fromEntries(Object.entries(expected).map(([k,v])=>[k,captured?checked(raw.stages[j][k],v):numberText(v)]));
+ });
+ const body={version:"BM-CALC-SOURCE-0.1.0",capture_status:captured?"captured_form_values":"reconstructed_normalized_values",input_hash:input.input_hash,raw_values:values,raw_stages:stages,units:{doseG:"g",contactWaterG:"g",bypassWaterG:"g",waterTempC:"°C",brewTimeSeconds:"s",grinderSetting:converted?converted.nativeScale:"D",amountG:"g",pourS:"s",waitS:"s"},grinder:converted?{choice:converted.choice,native_setting:converted.nativeSetting,native_scale:converted.nativeScale,raw_d:converted.rawD,standard_d:converted.standardD,conversion_basis:converted.basis,conversion_policy_version:converted.profileVersion,confirmation:"confirmed_standard_d"}:{choice:"standard_d",standard_d:p.grind.effective.value,conversion_basis:"direct_standard",conversion_policy_version:null},mapping_id:n.mapping_id,ratio_derivation:"water_total / dose"};
+ return {...body,source_digest:sha(body)};
+}
+export function verifiedSourceProvenance(input){
+ const p=input.source_input?.provenance;
+ if(p===undefined)return null;
+ require(p&&p.version==="BM-CALC-SOURCE-0.1.0"&&["captured_form_values","reconstructed_normalized_values"].includes(p.capture_status)&&p.input_hash===input.input_hash,"CALC_SOURCE_PROVENANCE_INVALID");
+ const {source_digest,...body}=p;
+ require(typeof source_digest==="string"&&source_digest===sha(body),"CALC_SOURCE_DIGEST_INVALID");
+ if(p.grinder?.choice!=="standard_d"){
+  const g=verifiedGrinderConversion(p.grinder?.choice,p.raw_values?.grinderSetting,input.normalized_input.brew_method);
+  require(canonicalJson(p.grinder)===canonicalJson({choice:g.choice,native_setting:g.nativeSetting,native_scale:g.nativeScale,raw_d:g.rawD,standard_d:g.standardD,conversion_basis:g.basis,conversion_policy_version:g.profileVersion,confirmation:"confirmed_standard_d"})&&g.standardD===input.normalized_input.parameters.grind.effective.value,"CALC_SOURCE_CONVERSION_INVALID");
+ }
+ return p;
+}
+function sameSource(existing,expected){
+ if(existing?.provenance===undefined)return canonicalJson(existing)===canonicalJson({operation_id:expected.operation_id,previous_request_id:expected.previous_request_id});
+ return canonicalJson(existing)===canonicalJson(expected);
+}
 function verifyPair(r,i,owner){
  require(r&&i&&r.owner_actor_id===owner&&i.owner_actor_id===owner&&r.admission_status==="committed"&&r.request_id===i.request_id&&r.calculation_input_snapshot_id===i.calculation_input_snapshot_id&&i.canonicalization_version===INPUT_CANONICALIZATION_VERSION&&Number.isSafeInteger(i.input_revision_no)&&i.input_revision_no>=1&&hashNormalizedInput(i.normalized_input)===i.input_hash,"CALC_ADMISSION_PAIR_INVALID");
+ verifiedSourceProvenance(i);
 }
 export function createCalculationAdmissionWriter({mode,port,authenticatedIdentity,validateItem,now=()=>new Date()}={}){
  require((mode==="isolated_test"||(mode==="server_candidate"&&isCalculationServerCandidate(port,authenticatedIdentity,validateItem)))&&typeof port?.runTransaction==="function"&&typeof authenticatedIdentity?.verifiedUid==="function"&&typeof authenticatedIdentity?.resolveInTransaction==="function"&&typeof validateItem==="function"&&typeof now==="function","CALC_ADMISSION_DISABLED");
@@ -38,11 +80,11 @@ export function createCalculationAdmissionWriter({mode,port,authenticatedIdentit
    const lineage=await reviewPlanLineageInTransaction({tx,actor,input:safe});
    const input=buildInput(lineage,revision);
    const requestRecord={request_id:requestId,owner_actor_id:owner,calculation_input_snapshot_id:inputId,requested_outputs:["recommendation","prediction"],created_at:createdAt,admission_status:"committed"};
-   const inputRecord={request_id:requestId,owner_actor_id:owner,calculation_input_snapshot_id:inputId,input_revision_no:revision,input_hash:input.input_hash,canonicalization_version:input.canonicalization_version,normalized_input:input.normalized_input,source_input:{operation_id:operationId,previous_request_id:previousRequestId},created_at:createdAt};
+   const inputRecord={request_id:requestId,owner_actor_id:owner,calculation_input_snapshot_id:inputId,input_revision_no:revision,input_hash:input.input_hash,canonicalization_version:input.canonicalization_version,normalized_input:input.normalized_input,source_input:{operation_id:operationId,previous_request_id:previousRequestId,provenance:provenance(safe.plan,input)},created_at:createdAt};
    const existingR=await tx.get(R,requestId),existingI=await tx.get(I,inputId);
    if(existingR||existingI){
     verifyPair(existingR,existingI,owner);
-    require(existingR.request_id===requestId&&existingI.calculation_input_snapshot_id===inputId&&existingI.input_hash===inputRecord.input_hash&&existingI.input_revision_no===revision&&canonicalJson(existingI.source_input)===canonicalJson(inputRecord.source_input)&&canonicalJson(existingR.requested_outputs)===canonicalJson(requestRecord.requested_outputs),"CALC_ADMISSION_REPLAY_CONFLICT");
+    require(existingR.request_id===requestId&&existingI.calculation_input_snapshot_id===inputId&&existingI.input_hash===inputRecord.input_hash&&existingI.input_revision_no===revision&&sameSource(existingI.source_input,inputRecord.source_input)&&canonicalJson(existingR.requested_outputs)===canonicalJson(requestRecord.requested_outputs),"CALC_ADMISSION_REPLAY_CONFLICT");
     return deepFreeze({status:mode==="server_candidate"?"COMMITTED_SERVER_CANDIDATE":"COMMITTED_ISOLATED",executionEligible:false,replay:true,request:copy(existingR),input:copy(existingI)});
    }
    require(validateItem(R,requestRecord)===true&&validateItem(I,inputRecord)===true,"CALC_ADMISSION_SCHEMA_INVALID");

@@ -1,6 +1,8 @@
 import {describe,it,expect} from "vitest";
 import {recommendCommonInput,predictCommonInput,type CommonInputReview} from "./commonInputEngineReview";
-import {buildFullPlanReview} from "./fullPlanReview";
+import {buildFullPlanReview,confirmStandardD,type GrinderChoice} from "./fullPlanReview";
+import {manualRuntimeRequest,restoreRuntimePlan} from "../brewmotion/actualBrewRuntime";
+import {distinctHistory,historyDraft} from "./CalculationHistoryPanel";
 import {estimatePourReview} from "./pourResearchEstimate";
 // @ts-expect-error Existing server-side JavaScript review module has no TS declarations.
 import {createCalculationInputReview} from "../../../tools/database/src/calculation-input-review.mjs";
@@ -56,8 +58,8 @@ import rc4 from "../../../tools/database/schema/BrewMap_Standard_DB_Schema_v1.2.
 const sharedValidators=new Map<string,ReturnType<typeof createSchemaDefinitionValidator>>();
 function persistentSetup(onPredict?:(input:CommonInputReview)=>Promise<void>, beforeCommit?:()=>void){
  const db=new Map(Object.entries(rows));let commits=0,engineCalls=0;
- const port={async runTransaction(work:(tx:{get:(c:string,id:string)=>Promise<unknown>;create:(c:string,id:string,r:unknown)=>Promise<void>})=>Promise<unknown>){
-  const staged=new Map<string,unknown>();const result=await work({get:async(c,id)=>db.get(c+"/"+id)??null,create:async(c,id,r)=>{const k=c+"/"+id;expect(db.has(k)).toBe(false);staged.set(k,structuredClone(r));}});
+ const port={async runTransaction(work:(tx:{get:(c:string,id:string)=>Promise<unknown>;create:(c:string,id:string,r:unknown)=>Promise<void>;listRequestIds:(cursor:string|null)=>Promise<string[]>})=>Promise<unknown>){
+  const staged=new Map<string,unknown>();const result=await work({get:async(c,id)=>db.get(c+"/"+id)??null,listRequestIds:async cursor=>[...db.keys()].filter(k=>k.startsWith("brewiq_calculation_requests/")).map(k=>k.split("/")[1]).sort().filter(k=>cursor===null||k>cursor).slice(0,21),create:async(c,id,r)=>{const k=c+"/"+id;expect(db.has(k)).toBe(false);staged.set(k,structuredClone(r));}});
   if(staged.size){beforeCommit?.();commits++;for(const [k,v] of staged)db.set(k,v);}return result;
  }};
  const defs:Record<string,string>={brewiq_calculation_requests:"BrewIQCalculationRequest",brewiq_calculation_input_snapshots:"BrewIQCalculationInputSnapshot",brewiq_calculation_runs:"BrewIQCalculationRun",recommendation_snapshots:"RecommendationSnapshot",prediction_snapshots:"PredictionSnapshot"};
@@ -122,5 +124,179 @@ describe("request-first calculation failure boundaries",()=>{
   expect(replay.replay).toBe(true);expect(replay.calculationResultRef).toEqual(r.calculationResultRef);
   expect(p.commits).toBe(2);expect(p.engineCalls).toBe(4);
   for(const [k,v] of admitted)expect(p.db.get(k)).toEqual(v);
+ },20000);
+});
+
+describe("read-only completed calculation history",()=>{
+ it("compares completed distinct conditions, collapses identical hash, restores only editable plan and retains stale rejection",async()=>{
+  const p=persistentSetup(),a=await p.admission.admit(request(),{operationId:"history-first"});
+  await p.writer().execute(a.request.request_id);
+  const same=await p.admission.admit(request(),{operationId:"history-same"});await p.writer().execute(same.request.request_id);
+  const edited=request();edited.plan.analysis.waterTempC=94;const b=await p.admission.admit(edited,{operationId:"history-next",previousRequestId:a.request.request_id});await p.writer().execute(b.request.request_id);
+  await p.admission.admit(request(),{operationId:"history-unfinished"});
+  const before=structuredClone(p.db),calls=p.engineCalls,commits=p.commits;
+  const history=await p.writer().history();
+  expect(history.status).toBe("VERIFIED_HISTORY");expect(history.records).toHaveLength(3);expect(history.executionEligible).toBe(false);
+  const distinct=distinctHistory(history.records);expect(distinct).toHaveLength(2);
+  const old=history.records.find((r:{requestId:string})=>r.requestId===a.request.request_id);expect(old).toBeDefined();
+  expect(old.prediction.ey).not.toBeNull();expect(old.prediction.tds).toBeNull();
+  const draft=historyDraft(old);expect(draft.plan.executionEligible).toBe(false);expect(draft.plan.analysis.waterTempC).toBe(93);expect(draft.selection.beanId).toBe("legacy_bean_geisha");
+  await expect(p.writer().execute(a.request.request_id)).rejects.toThrow("CALC_RESULT_STALE_REVISION");
+  await expect(p.writer("actor-b").history()).rejects.toThrow("CALC_RESULT_REQUEST_FORBIDDEN");
+  expect(()=>distinctHistory([old,{...old,prediction:{...old.prediction,ey:99}}])).toThrow();
+  expect(p.db).toEqual(before);expect(p.commits).toBe(commits);expect(p.engineCalls).toBe(calls);
+ },20000);
+});
+describe("source input provenance",()=>{
+ it("preserves captured numeric strings, verified units, separate digest and old replay compatibility",async()=>{
+  const p=persistentSetup(),q=request();
+  const a=q.plan.analysis,g=q.plan.grind;
+  const raw={doseG:"20.00",contactWaterG:"300.0",bypassWaterG:a.bypassWaterG===null?"":String(a.bypassWaterG),waterTempC:"93.0",brewTimeSeconds:String(a.brewTimeSeconds),grinderSetting:String(g.standardD)+".0",stages:q.plan.stages.map((s:{addedG:number;pourS:number;waitS:number})=>({amountG:String(s.addedG),pourS:String(s.pourS),waitS:String(s.waitS)}))};
+  const captured={...q,plan:{...q.plan,rawInput:raw}};
+  const first=await p.admission.admit(captured,{operationId:"source-first"});
+  const prov=first.input.source_input.provenance;
+  expect(prov.capture_status).toBe("captured_form_values");expect(prov.raw_values.doseG).toBe("20.00");expect(prov.raw_values.waterTempC).toBe("93.0");
+  expect(prov.source_digest).toMatch(/^[a-f0-9]{64}$/);expect(prov.input_hash).toBe(first.input.input_hash);
+  expect(prov.grinder).toMatchObject({choice:"standard_d",conversion_basis:"direct_standard",standard_d:g.standardD});
+  const plain=await p.admission.admit(q,{operationId:"source-plain"});
+  expect(plain.input.input_hash).toBe(first.input.input_hash);
+  expect(plain.input.source_input.provenance.capture_status).toBe("reconstructed_normalized_values");
+  expect(plain.input.source_input.provenance.source_digest).not.toBe(prov.source_digest);
+  const old={...plain.input,source_input:{operation_id:"source-plain",previous_request_id:null}};
+  p.db.set("brewiq_calculation_input_snapshots/"+plain.input.calculation_input_snapshot_id,old);
+  expect((await p.admission.admit(q,{operationId:"source-plain"})).input).toEqual(old);
+  expect((await p.admission.admit(captured,{operationId:"source-first"})).replay).toBe(true);
+  const changed={...captured,plan:{...captured.plan,rawInput:{...raw,doseG:"20.0"}}};
+  await expect(p.admission.admit(changed,{operationId:"source-first"})).rejects.toThrow("CALC_ADMISSION_REPLAY_CONFLICT");
+  const before=structuredClone(p.db);
+  await expect(p.admission.admit({...captured,plan:{...captured.plan,rawInput:{...raw,doseG:"21"}}},{operationId:"mismatch"})).rejects.toThrow("CALC_SOURCE_INPUT_MISMATCH");
+  await expect(p.admission.admit({...captured,plan:{...captured.plan,rawInput:{...raw,secret:"not-allowed"}}},{operationId:"extra"})).rejects.toThrow("CALC_SOURCE_INPUT_INVALID");
+  expect(p.db).toEqual(before);
+ },20000);
+});
+
+describe("completed calculation revision preservation before history comparison",()=>{
+ it("keeps both completed revisions immutable, binds each result to its own input and rejects execution of the older revision",async()=>{
+  const p=persistentSetup(),a=await p.admission.admit(request(),{operationId:"history-first"});
+  const r1=await p.writer().execute(a.request.request_id),old=structuredClone(p.db);
+  const changed=request();changed.plan.analysis.waterTempC=94;
+  const b=await p.admission.admit(changed,{operationId:"history-next",previousRequestId:a.request.request_id});
+  const r2=await p.writer().execute(b.request.request_id);
+  expect(b.input.input_revision_no).toBe(a.input.input_revision_no+1);
+  expect(b.input.source_input.previous_request_id).toBe(a.request.request_id);
+  expect(b.input.input_hash).not.toBe(a.input.input_hash);
+  expect(r1.calculationResultRef.request_id).toBe(a.request.request_id);expect(r2.calculationResultRef.request_id).toBe(b.request.request_id);
+  for(const [admission,result] of [[a,r1],[b,r2]]){
+   expect(result.calculationResultRef.input_hash).toBe(admission.input.input_hash);
+   expect(result.calculationResultRef.calculation_input_snapshot_id).toBe(admission.input.calculation_input_snapshot_id);
+   expect(result.run.input_revision_no).toBe(admission.input.input_revision_no);
+   expect(result.recommendation.input_hash).toBe(admission.input.input_hash);
+   expect(result.prediction.input_hash).toBe(admission.input.input_hash);
+   expect(result.prediction.brew_session_id).toBeNull();expect(result.executionEligible).toBe(false);
+  }
+  for(const k of ["calculation_run_id","recommendation_snapshot_id","prediction_snapshot_id"])expect(r1.calculationResultRef[k]).not.toBe(r2.calculationResultRef[k]);
+  expect(r2.prediction.predicted_outputs.research_estimate.eyPercent-r1.prediction.predicted_outputs.research_estimate.eyPercent).toBeCloseTo(.06);
+  expect(p.db.size).toBe(old.size+5);for(const [k,v] of old)expect(p.db.get(k)).toEqual(v);
+  const latest=structuredClone(p.db);
+  await expect(p.writer().execute(a.request.request_id)).rejects.toThrow("CALC_RESULT_STALE_REVISION");
+  for(const id of [a.request.request_id,b.request.request_id])await expect(p.writer("actor-b").execute(id)).rejects.toThrow("CALC_RESULT_REQUEST_FORBIDDEN");
+  const replay=await p.writer().execute(b.request.request_id);
+  expect(replay.replay).toBe(true);expect(replay.calculationResultRef).toEqual(r2.calculationResultRef);
+  expect(p.commits).toBe(4);expect(p.engineCalls).toBe(4);expect(p.db).toEqual(latest);
+  expect([...p.db.keys()].some(k=>k.startsWith("brew_sessions/"))).toBe(false);
+ },20000);
+});
+
+describe("one canonical research prediction per effective condition",()=>{
+ it("returns the same single EY/final TDS pair for identical normalized inputs across independent request IDs",async()=>{
+  const p=persistentSetup(),input=request();input.plan.analysis.bypassWaterG=0;
+  const a=await p.admission.admit(input,{operationId:"same-first"}),r1=await p.writer().execute(a.request.request_id);
+  const b=await p.admission.admit(structuredClone(input),{operationId:"same-second"}),r2=await p.writer().execute(b.request.request_id);
+  expect(a.request.request_id).not.toBe(b.request.request_id);expect(a.input.input_hash).toBe(b.input.input_hash);
+  expect(a.input.normalized_input).toEqual(b.input.normalized_input);
+  expect(r1.prediction.predicted_outputs).toEqual(r2.prediction.predicted_outputs);
+  for(const r of [r1,r2]){
+   const out=r.prediction.predicted_outputs,e=out.research_estimate;
+   expect(Array.isArray(e)).toBe(false);expect(e.modelId).toBe(r.prediction.model_version);
+   expect(out.metrics.filter((m:{metric_id:string})=>m.metric_id==="estimated_ey")).toHaveLength(1);
+   expect(out.metrics.filter((m:{metric_id:string})=>m.metric_id==="estimated_tds_final")).toHaveLength(1);
+   expect(out.metrics.find((m:{metric_id:string})=>m.metric_id==="estimated_ey").value).toBe(e.eyPercent);
+   expect(out.metrics.find((m:{metric_id:string})=>m.metric_id==="estimated_tds_final").value).toBe(e.tdsFinalPercent);
+   expect(e.tdsFinalPercent).toBeCloseTo(100*e.solidsG/e.beverageFinalG,10);
+   expect(e.eyPercent).toBeCloseTo(100*e.solidsG/20,10);
+   expect(r.prediction.prediction_status).toBe("uncalibrated_research");expect(r.executionEligible).toBe(false);
+  }
+  expect(p.commits).toBe(4);expect([...p.db.keys()].filter(k=>k.startsWith("prediction_snapshots/"))).toHaveLength(2);
+  expect([...p.db.keys()].some(k=>k.startsWith("brew_sessions/"))).toBe(false);
+ },20000);
+ it("keeps final TDS unavailable with unknown bypass, never invents an alternative final value",async()=>{
+  const p=persistentSetup(),a=await p.admission.admit(request(),{operationId:"unknown-bypass"}),r=await p.writer().execute(a.request.request_id);
+  const out=r.prediction.predicted_outputs,e=out.research_estimate;
+  expect(e.tdsBeforeBypassPercent).toBeGreaterThan(0);expect(e.tdsFinalPercent).toBeNull();
+  expect(out.metrics.filter((m:{metric_id:string})=>m.metric_id==="estimated_tds_final")).toHaveLength(1);
+  expect(out.metrics.find((m:{metric_id:string})=>m.metric_id==="estimated_tds_final")).toMatchObject({value:null,value_state:"unavailable"});
+ },20000);
+});
+
+describe("history rejects corrupted immutable data",()=>{
+ it("rejects altered provenance digest and inconsistent persisted prediction rather than exposing a competing value",async()=>{
+  const p=persistentSetup(),a=await p.admission.admit(request(),{operationId:"corrupt-history"});
+  const r=await p.writer().execute(a.request.request_id);
+  const inputKey="brewiq_calculation_input_snapshots/"+a.input.calculation_input_snapshot_id;
+  const predKey="prediction_snapshots/"+r.prediction.prediction_snapshot_id;
+  const original=structuredClone(p.db.get(inputKey)) as typeof a.input;
+  const altered=structuredClone(original);altered.source_input.provenance.raw_values.doseG="99";
+  p.db.set(inputKey,altered);
+  await expect(p.writer().history()).rejects.toThrow("CALC_SOURCE_DIGEST_INVALID");
+  await expect(p.admission.admit(request(),{operationId:"corrupt-history"})).rejects.toThrow("CALC_SOURCE_DIGEST_INVALID");
+  p.db.set(inputKey,original);
+  const prediction=structuredClone(p.db.get(predKey)) as typeof r.prediction;
+  const invalid=structuredClone(prediction);invalid.predicted_outputs.research_estimate.eyPercent=99;
+  p.db.set(predKey,invalid);
+  await expect(p.writer().history()).rejects.toThrow();
+  p.db.set(predKey,prediction);
+  const history=await p.writer().history();
+  expect(history.records[0].prediction.taste).toMatchObject({basis:expect.any(String),acidity:expect.any(Number),sweetness:expect.any(Number),bitterness:expect.any(Number)});
+  expect(p.commits).toBe(2);expect(p.engineCalls).toBe(2);
+ },20000);
+});
+
+describe("confirmed native grinder provenance with one standard D prediction",()=>{
+ it("preserves original FEIMA dial and derives the identical normalized prediction as direct D",async()=>{
+  const p=persistentSetup(),q=request();
+  const values={brewMethod:"POUR_OVER",doseG:"20.00",contactWaterG:"300.0",bypassWaterG:"0",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"4.50",grinderScale:"feima_600n",equipmentNote:""};
+  const stages=q.plan.stages.map((s:{addedG:number;pourS:number;waitS:number})=>({amountG:String(s.addedG),pourS:String(s.pourS),waitS:String(s.waitS)}));
+  const native=buildFullPlanReview({values,source:{kind:"manual"},grinderChoice:"feima_600n",captureRaw:true,stages});
+  const confirmed=confirmStandardD(native);
+  const direct=buildFullPlanReview({values:{...values,grinderSetting:"16",grinderScale:"standard_d"},source:{kind:"manual"},grinderChoice:"standard_d",captureRaw:true,stages});
+  expect(confirmed.grind.standardD).toBe(16);expect(confirmed.rawInput?.grinderSetting).toBe("4.50");
+  expect(estimatePourReview(confirmed,"bluebottle")).toEqual(estimatePourReview(direct,"bluebottle"));
+  expect(()=>manualRuntimeRequest(native,q.deviceId,"legacy_bean_geisha")).toThrow();
+  const x=manualRuntimeRequest(confirmed,q.deviceId,"legacy_bean_geisha"),y=manualRuntimeRequest(direct,q.deviceId,"legacy_bean_geisha");
+  expect(restoreRuntimePlan(structuredClone(x)).plan).toEqual(confirmed);
+  const a=await p.admission.admit(x,{operationId:"converted"}),b=await p.admission.admit(y,{operationId:"direct"});
+  expect(a.input.input_hash).toBe(b.input.input_hash);
+  expect(a.input.source_input.provenance.grinder).toMatchObject({choice:"feima_600n",native_setting:"4.50",raw_d:16,standard_d:16,conversion_policy_version:"BM-D-20261203-review"});
+  expect(a.input.source_input.provenance.source_digest).not.toBe(b.input.source_input.provenance.source_digest);
+  const r1=await p.writer().execute(a.request.request_id),r2=await p.writer().execute(b.request.request_id);
+  expect(r1.prediction.predicted_outputs).toEqual(r2.prediction.predicted_outputs);
+  const history=await p.writer().history(),row=history.records.find((r:{requestId:string})=>r.requestId===a.request.request_id);
+  expect(distinctHistory(history.records)).toHaveLength(1);
+  expect(historyDraft(row).plan.grind).toEqual(confirmed.grind);
+  expect(historyDraft(row).plan.rawInput?.grinderSetting).toBe("4.50");
+  const invalid={...x,plan:{...confirmed,grind:{...confirmed.grind,standardD:17}}};
+  await expect(p.admission.admit(invalid,{operationId:"tampered"})).rejects.toThrow("GRINDER_CONVERSION_MISMATCH");
+  expect(()=>restoreRuntimePlan(invalid)).toThrow();
+ },20000);
+ it("validates supported native profiles and blocks unconfirmed or tampered conversion",async()=>{
+  const p=persistentSetup(),q=request();
+  for(const [choice,setting,d] of [["encore_original","14",14],["feima_600n","4",14],["c40_mk4_standard","21",13],["c3_classic","14",12]] as [GrinderChoice,string,number][]){
+   const plan=buildFullPlanReview({values:{brewMethod:"POUR_OVER",doseG:"20",contactWaterG:"300",bypassWaterG:"0",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:setting,grinderScale:choice,equipmentNote:""},source:{kind:"manual"},grinderChoice:choice,captureRaw:true,stages:q.plan.stages.map((s:{addedG:number;pourS:number;waitS:number})=>({amountG:String(s.addedG),pourS:String(s.pourS),waitS:String(s.waitS)}))});
+   const a=confirmStandardD(plan);expect(a.grind.standardD).toBe(d);
+   await expect(p.admission.admit({...q,plan},{operationId:"unconfirmed-"+choice})).rejects.toThrow("MAPPING_DIRECT_D_ONLY");
+   await expect(p.admission.admit({...q,plan:{...a,grind:{...a.grind,profileVersion:"forged"}}},{operationId:"forged-"+choice})).rejects.toThrow("GRINDER_CONVERSION_MISMATCH");
+   const committed=await p.admission.admit({...q,plan:a},{operationId:"verified-"+choice});
+   expect(committed.input.normalized_input.parameters.grind.effective.value).toBe(d);
+  }
  },20000);
 });

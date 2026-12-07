@@ -33,11 +33,11 @@ function decode(v){
 }
 function decodeFields(f){need(f&&typeof f==="object"&&!Array.isArray(f),"CALC_SERVER_FIELDS_INVALID");return Object.fromEntries(Object.entries(f).map(([k,v])=>[k,decode(v)]));}
 // Attestation is server configuration, not evidence of a deployed or verified environment.
-export function createCalculationServerCandidate({projectId,enabled=false,approval,getAccessToken,verifyCurrentUid,validateItem,verifyCandidateV2Identity,fetchImpl=globalThis.fetch}={}){
+export function createCalculationServerCandidate({projectId,enabled=false,readOnly=false,approval,getAccessToken,verifyCurrentUid,validateItem,verifyCandidateV2Identity,fetchImpl=globalThis.fetch}={}){
  need(enabled===true&&projectId===PROJECT&&approval?.projectId===PROJECT&&approval.rootMappingReviewed===true&&approval.iamReviewed===true&&approval.rulesReviewed===true&&approval.recoveryReviewed===true,"CALC_SERVER_DISABLED");
  need(typeof getAccessToken==="function"&&typeof verifyCurrentUid==="function"&&typeof validateItem==="function"&&typeof fetchImpl==="function","CALC_SERVER_DEPENDENCY_REQUIRED");
  const client=createFirestoreRestTransactionClient({projectId:PROJECT,apiRoot:ORIGIN+"/v1",getAccessToken,maxAttempts:1,fetchImpl:async(url,init)=>{
-  const u=new URL(url);need(u.origin===ORIGIN&&u.pathname.startsWith("/v1/projects/"+PROJECT+"/databases/"),"CALC_SERVER_TARGET_INVALID");return fetchImpl(url,{...init,redirect:"error"});
+  const u=new URL(url);need(u.origin===ORIGIN&&u.pathname.startsWith("/v1/projects/"+PROJECT+"/databases/"),"CALC_SERVER_TARGET_INVALID");if(readOnly)need(!u.pathname.endsWith(":commit"),"CALC_HISTORY_WRITE_FORBIDDEN");return fetchImpl(url,{...init,redirect:"error"});
  }});
  const binding=createUserAccountActorBindingAdapter({transactionClient:client,writeMode:"disabled",verifyCandidateV2Identity,locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},mappers:{
  userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
@@ -62,7 +62,13 @@ export function createCalculationServerCandidate({projectId,enabled=false,approv
       if(c==="bean_masters"||c==="coffee_lots")need((record.access_scope==="catalog"&&record.owner_actor_id==null)||(record.access_scope==="private"&&record.owner_actor_id===state.owner),"CALC_SERVER_OWNER_MISMATCH");
      }cache.set(p,record);
     }return structuredClone(cache.get(p));
+   },async listRequestIds(cursor){
+    need(readOnly&&state.owner&&!staged.size&&(cursor===null||id(cursor)),"CALC_HISTORY_LIST_FORBIDDEN");
+    const docs=await rest.runQuery({collectionId:"brewiq_calculation_requests",structuredQuery:{from:[{collectionId:"brewiq_calculation_requests"}],where:{fieldFilter:{field:{fieldPath:"owner_actor_id"},op:"EQUAL",value:{stringValue:state.owner}}},orderBy:[{field:{fieldPath:"__name__"},direction:"ASCENDING"}],limit:21,...(cursor?{startAt:{values:[{referenceValue:prefix+"brewiq_calculation_requests/"+cursor}],before:false}}:{})}});
+    need(Array.isArray(docs)&&docs.length<=21,"CALC_HISTORY_LIST_INVALID");
+    return docs.map(doc=>{const i=doc.name?.split("/").at(-1),r=decodeFields(doc.fields);need(id(i)&&doc.name===prefix+path("brewiq_calculation_requests",i)&&r.request_id===i&&r.owner_actor_id===state.owner&&validateItem("brewiq_calculation_requests",r)===true,"CALC_HISTORY_LIST_INVALID");return i;});
    },async create(c,i,r){
+    need(!readOnly,"CALC_HISTORY_WRITE_FORBIDDEN");
     const p=path(c,i);need(state.owner&&Object.hasOwn(writable,c)&&cache.has(p)&&cache.get(p)===null&&!staged.has(p)&&r?.[writable[c]]===i&&r.owner_actor_id===state.owner&&validateItem(c,r)===true,"CALC_SERVER_CREATE_FORBIDDEN");
     const write={update:{name:prefix+p,fields:encodeFields(r)},currentDocument:{exists:false}};
     const n=new TextEncoder().encode(JSON.stringify(write)).byteLength;bytes+=n;need(n<=256*1024&&bytes<=1024*1024&&staged.size<3,"CALC_SERVER_WRITE_LIMIT");
@@ -70,7 +76,7 @@ export function createCalculationServerCandidate({projectId,enabled=false,approv
    }});
    contexts.set(tx,state);
    try{const output=await work(tx);if(staged.size)need(state.owner&&await identity.verifiedUid()===state.uid,"CALC_SERVER_OWNER_UNVERIFIED");return output;}finally{contexts.delete(tx);}
-  });return result.result;
+  });if(readOnly)need(result.commit===null,"CALC_HISTORY_WRITE_FORBIDDEN");return result.result;
  }});
  issued.set(port,{identity,validateItem});
  return Object.freeze({port,authenticatedIdentity:identity,validateItem});
