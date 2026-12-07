@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,it,expect,vi} from "vitest";
 import type {Auth} from "firebase/auth";
-import {browserStart,manualRuntimeRequest,restoreRuntimePlan,runtimeDevicesForReview,reviewedManualRuntimeRequest} from "./actualBrewRuntime";
+import {browserStart,manualRuntimeRequest,restoreRuntimePlan,runtimeDevicesForReview,reviewedManualRuntimeRequest,reviewedPurchasedRuntimeRequest} from "./actualBrewRuntime";
 import {buildFullPlanReview} from "../brewiq/fullPlanReview";
 const uid="test-uid",sessionId="bs_123",inputHash="a".repeat(64);
 const prefix="brewmap.runtime.v1:"+uid+":",startKey=prefix+"start",timerKey=prefix+"timer:"+sessionId,resultKey=prefix+"result:"+sessionId;
@@ -162,5 +162,21 @@ describe("actual dripper matches reviewed prediction family",()=>{
    expect(restoreRuntimePlan(request).selection.deviceId).toBe(device);
   }
   for(const family of ["","hario","kalita","unknown"])expect(()=>reviewedManualRuntimeRequest(plan,family,"DEV-BLUE-BOTTLE-DRIPPER","bean1")).toThrow("예측한 드리퍼");
+ });
+});
+
+describe("purchase-linked actual request and recovery",()=>{
+ it("keeps single and blend purchase/LOT references through exact restore",()=>{
+  const plan=planFixture();
+  const a={componentId:"purchase-1",beanId:"bean-a",purchaseRecordId:"p1",lotId:"lot1",ratioBp:7500,doseG:15};
+  const b={componentId:"purchase-2",beanId:"bean-b",purchaseRecordId:"p2",lotId:null,ratioBp:2500,doseG:5};
+  for(const selection of [{brewType:"blend" as const,totalDoseG:20,components:[a,b]},{brewType:"single" as const,totalDoseG:20,components:[{...a,ratioBp:10000,doseG:20}]}]){
+   const request=reviewedPurchasedRuntimeRequest(plan,"hario","DEV-HARIO-V60-CLASSIC",selection);
+   expect(request.selection).toEqual(selection);
+   expect(restoreRuntimePlan(JSON.parse(JSON.stringify(request))).selection.purchased).toEqual(selection);
+   expect(()=>reviewedPurchasedRuntimeRequest(plan,"bluebottle","DEV-HARIO-V60-CLASSIC",selection)).toThrow();
+   expect(()=>restoreRuntimePlan({...request,selection:{...selection,totalDoseG:19}})).toThrow();
+   expect(()=>restoreRuntimePlan({...request,selection:{...selection,components:selection.components.map(c=>({...c,purchaseRecordId:null}))}})).toThrow();
+  }
  });
 });

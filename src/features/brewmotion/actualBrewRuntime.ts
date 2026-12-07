@@ -1,4 +1,5 @@
 import type {Auth} from "firebase/auth";
+import {validatePurchasedSelection,type PurchasedBrewSelection} from "./purchasedBrewSelection";
 import {buildFullPlanReview,confirmStandardD,type PlanReview} from "../brewiq/fullPlanReview";
 // @ts-expect-error Existing browser-only JavaScript coordinator has no TS declarations.
 import {createCalculatedBrewStart} from "../../../tools/host-session-client/src/calculated-brew-start.mjs";
@@ -7,7 +8,7 @@ export type StartReceipt={receipt:{status:"COMMITTED";sessionId:string;gateStatu
 export type CancelTarget={sessionId:string;inputHash:string};
 export type CancelReceipt={status:"CANCELLED";sessionId:string;operationId:string;reason:"USER_CANCELLED";committedAtMs:number;replay:boolean};
 export type GateReceipt={sessionId:string;inputHash:string;gateStatus:"OPEN"|"START_COMMITTED"|"CANCEL_COMMITTED";released:boolean};
-export type RuntimeSelection={deviceId:string;beanId:string};
+export type RuntimeSelection={deviceId:string;beanId:string;purchased?:PurchasedBrewSelection};
 export type RestoredRuntimePlan={plan:PlanReview;selection:RuntimeSelection};
 type Journal={load:()=>Promise<unknown>;save:(x:unknown)=>Promise<void>};
 export function runtimeBase():string|null{
@@ -56,22 +57,31 @@ export function manualRuntimeRequest(plan:PlanReview,deviceId:string,beanId:stri
  if(plan.analysis.source.kind!=="manual"||plan.analysis.brewMethod!=="POUR_OVER"||(plan.grind.choice!=="standard_d"&&plan.standardDConfirmed!==true)||!Number.isInteger(plan.grind.standardD)||plan.stageStatus!=="complete"||!plan.stages.length||plan.analysis.waterTempC===null||plan.analysis.waterTempC<=0||plan.stages.some(s=>s.addedG/s.pourS>20)||!runtimeDevices.some(d=>d.id===deviceId)||!/^[-A-Za-z0-9_]{1,150}$/.test(beanId))throw Error("지원되는 수동 푸어오버 계획, 표준 D, 실제 원두 ID 및 드리퍼를 확인해 주세요.");
  return {confirmation:"CONFIRMED_MANUAL_INPUT",stageOrigin:"explicit_manual",plan,deviceId,selection:{brewType:"single",totalDoseG:plan.analysis.doseG,components:[{componentId:"single",beanId,ratioBp:10000,doseG:plan.analysis.doseG}]}};
 }
+export function purchasedRuntimeRequest(plan:PlanReview,deviceId:string,selection:PurchasedBrewSelection){
+ const verified=validatePurchasedSelection(selection,plan.analysis.doseG);
+ return {...manualRuntimeRequest(plan,deviceId,verified.components[0].beanId),selection:verified};
+}
+export function reviewedPurchasedRuntimeRequest(plan:PlanReview,reviewedDripper:string,deviceId:string,selection:PurchasedBrewSelection){
+ if(!runtimeDevicesForReview(reviewedDripper).some(d=>d.id===deviceId))throw Error("예측한 드리퍼와 실제 드리퍼를 일치시켜 주세요.");
+ return purchasedRuntimeRequest(plan,deviceId,selection);
+}
 // Local request data is only a draft, never server-confirmed execution authority.
 export function restoreRuntimePlan(raw:unknown):RestoredRuntimePlan{
  const invalid=()=>Error("이전 추출 조건을 복원할 수 없습니다. 직접 입력해 주세요.");
  if(!raw||typeof raw!=="object")throw invalid();
- const x=raw as ReturnType<typeof manualRuntimeRequest>;
+ const x=raw as ReturnType<typeof manualRuntimeRequest>|ReturnType<typeof purchasedRuntimeRequest>;
  const p=x.plan,a=p?.analysis,selection=x.selection,c=selection?.components?.[0];
- if(x.confirmation!=="CONFIRMED_MANUAL_INPUT"||x.stageOrigin!=="explicit_manual"||p?.status!=="ANALYSIS_ONLY"||p.executionEligible!==false||a?.source?.kind!=="manual"||a.brewMethod!=="POUR_OVER"||(p.grind?.choice!=="standard_d"&&p.standardDConfirmed!==true)||!Array.isArray(p.stages)||p.stages.length>30||selection?.brewType!=="single"||selection.components.length!==1||typeof c?.beanId!=="string"||typeof x.deviceId!=="string")throw invalid();
+ if(x.confirmation!=="CONFIRMED_MANUAL_INPUT"||x.stageOrigin!=="explicit_manual"||p?.status!=="ANALYSIS_ONLY"||p.executionEligible!==false||a?.source?.kind!=="manual"||a.brewMethod!=="POUR_OVER"||(p.grind?.choice!=="standard_d"&&p.standardDConfirmed!==true)||!Array.isArray(p.stages)||p.stages.length>30||!Array.isArray(selection?.components)||typeof c?.beanId!=="string"||typeof x.deviceId!=="string")throw invalid();
  const numberText=(n:unknown)=>{if(n===null)return "";if(typeof n!=="number"||!Number.isFinite(n))throw invalid();return String(n);};
  const optionalText=(v:unknown)=>{if(v===null)return "";if(typeof v!=="string")throw invalid();return v;};
  const rawInput=p.rawInput;
  const reviewed=buildFullPlanReview({values:{brewMethod:optionalText(a.rawBrewMethod),doseG:rawInput?.doseG??numberText(a.doseG),contactWaterG:rawInput?.contactWaterG??numberText(a.contactWaterG),bypassWaterG:rawInput?.bypassWaterG??numberText(a.bypassWaterG),waterTempC:rawInput?.waterTempC??numberText(a.waterTempC),brewTimeSeconds:rawInput?.brewTimeSeconds??numberText(a.brewTimeSeconds),grinderSetting:rawInput?.grinderSetting??optionalText(a.grinderSetting),grinderScale:optionalText(a.grinderScale),equipmentNote:optionalText(a.equipmentNote)},source:{kind:"manual"},grinderChoice:p.grind.choice,captureRaw:rawInput!==undefined,stages:rawInput?.stages??p.stages.map(row=>({amountG:numberText(row.addedG),pourS:numberText(row.pourS),waitS:numberText(row.waitS)}))});
  const plan=p.standardDConfirmed===true?confirmStandardD(reviewed):reviewed;
- const reconstructed=manualRuntimeRequest(plan,x.deviceId,c.beanId);
+ const purchased=c.componentId!=="single"?validatePurchasedSelection(selection,plan.analysis.doseG):undefined;
+ const reconstructed=purchased?purchasedRuntimeRequest(plan,x.deviceId,purchased):manualRuntimeRequest(plan,x.deviceId,c.beanId);
  const canonical=(v:unknown):string=>{if(v===null||typeof v!=="object")return JSON.stringify(v)??"undefined";if(Array.isArray(v))return "["+v.map(canonical).join(",")+"]";return "{"+Object.entries(v).sort(([k],[l])=>k<l?-1:k>l?1:0).map(([k,w])=>JSON.stringify(k)+":"+canonical(w)).join(",")+"}";};
  if(canonical(raw)!==canonical(reconstructed))throw invalid();
- return {plan,selection:{deviceId:x.deviceId,beanId:c.beanId}};
+ return {plan,selection:{deviceId:x.deviceId,beanId:c.beanId,...(purchased?{purchased}:{})}};
 }
 export async function publicRuntimeModule(name:string){
  const url=new URL(import.meta.env.BASE_URL+name,window.location.href);

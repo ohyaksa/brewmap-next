@@ -10,6 +10,7 @@ import BeansPage from "./features/beans/BeansPage";
 import RecipesPage from "./features/recipes/RecipesPage";
 import BrewMotionPage from "./features/brewmotion/BrewMotionPage";
 import ActualBrewMotionPage from "./features/brewmotion/ActualBrewMotionPage";
+import type {PurchasedBrewSelection} from "./features/brewmotion/purchasedBrewSelection";
 import type {StartReceipt,CancelReceipt,RuntimeSelection,RestoredRuntimePlan} from "./features/brewmotion/actualBrewRuntime";
 import BrewIQPage from "./features/brewiq/BrewIQPage";
 import type {AnalysisDraft} from "./features/brewiq/analysisDraft";
@@ -65,7 +66,7 @@ export default function App() {
     const device:EstimateDripper|undefined=selection.deviceId==="DEV-BLUE-BOTTLE-DRIPPER"?"bluebottle":selection.deviceId==="DEV-HARIO-V60-CLASSIC"?"hario":selection.deviceId.startsWith("DEV-KALITA-WAVE-")?"kalita":undefined;
     setAnalysisTransfer(previous=>({uid:user.uid,draft:plan.analysis,initialPlan:plan,initialDevice:device,runtimeSelection:selection,revision:(previous?.revision??0)+1}));
   }
-  function openActualMotion(start:StartReceipt,plan?:PlanReview,deviceId?:string,beanId?:string){if(!user||firebaseAuth?.currentUser?.uid!==user.uid||start.receipt.status!=="COMMITTED")return;if(plan&&deviceId&&beanId)restoreRuntimeDraft({plan,selection:{deviceId,beanId}});else setAnalysisTransfer(null);setActualDepartureSafe(false);setActualTransfer({uid:user.uid,start});setMotionTransfer(null);setPage("brewmotion");setMenuOpen(false);}
+  function openActualMotion(start:StartReceipt,plan?:PlanReview,deviceId?:string,beanId?:string,purchased?:PurchasedBrewSelection){if(!user||firebaseAuth?.currentUser?.uid!==user.uid||start.receipt.status!=="COMMITTED")return;if(plan&&deviceId&&beanId)restoreRuntimeDraft({plan,selection:{deviceId,beanId,...(purchased?{purchased}:{})}});else setAnalysisTransfer(null);setActualDepartureSafe(false);setActualTransfer({uid:user.uid,start});setMotionTransfer(null);setPage("brewmotion");setMenuOpen(false);}
 
   useEffect(()=>{setMenuOpen(false);setActualDepartureSafe(false);setAnalysisTransfer(previous=>previous?.uid===user?.uid?previous:null);setMotionTransfer(previous=>previous?.uid===user?.uid?previous:null);setActualTransfer(previous=>previous?.uid===user?.uid?previous:null);},[user?.uid]);
 
