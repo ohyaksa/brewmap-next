@@ -124,3 +124,35 @@ describe("request-first calculation failure boundaries",()=>{
   for(const [k,v] of admitted)expect(p.db.get(k)).toEqual(v);
  },20000);
 });
+
+describe("completed calculation revision preservation before history comparison",()=>{
+ it("keeps both completed revisions immutable, binds each result to its own input and rejects execution of the older revision",async()=>{
+  const p=persistentSetup(),a=await p.admission.admit(request(),{operationId:"history-first"});
+  const r1=await p.writer().execute(a.request.request_id),old=structuredClone(p.db);
+  const changed=request();changed.plan.analysis.waterTempC=94;
+  const b=await p.admission.admit(changed,{operationId:"history-next",previousRequestId:a.request.request_id});
+  const r2=await p.writer().execute(b.request.request_id);
+  expect(b.input.input_revision_no).toBe(a.input.input_revision_no+1);
+  expect(b.input.source_input.previous_request_id).toBe(a.request.request_id);
+  expect(b.input.input_hash).not.toBe(a.input.input_hash);
+  expect(r1.calculationResultRef.request_id).toBe(a.request.request_id);expect(r2.calculationResultRef.request_id).toBe(b.request.request_id);
+  for(const [admission,result] of [[a,r1],[b,r2]]){
+   expect(result.calculationResultRef.input_hash).toBe(admission.input.input_hash);
+   expect(result.calculationResultRef.calculation_input_snapshot_id).toBe(admission.input.calculation_input_snapshot_id);
+   expect(result.run.input_revision_no).toBe(admission.input.input_revision_no);
+   expect(result.recommendation.input_hash).toBe(admission.input.input_hash);
+   expect(result.prediction.input_hash).toBe(admission.input.input_hash);
+   expect(result.prediction.brew_session_id).toBeNull();expect(result.executionEligible).toBe(false);
+  }
+  for(const k of ["calculation_run_id","recommendation_snapshot_id","prediction_snapshot_id"])expect(r1.calculationResultRef[k]).not.toBe(r2.calculationResultRef[k]);
+  expect(r2.prediction.predicted_outputs.research_estimate.eyPercent-r1.prediction.predicted_outputs.research_estimate.eyPercent).toBeCloseTo(.06);
+  expect(p.db.size).toBe(old.size+5);for(const [k,v] of old)expect(p.db.get(k)).toEqual(v);
+  const latest=structuredClone(p.db);
+  await expect(p.writer().execute(a.request.request_id)).rejects.toThrow("CALC_RESULT_STALE_REVISION");
+  for(const id of [a.request.request_id,b.request.request_id])await expect(p.writer("actor-b").execute(id)).rejects.toThrow("CALC_RESULT_REQUEST_FORBIDDEN");
+  const replay=await p.writer().execute(b.request.request_id);
+  expect(replay.replay).toBe(true);expect(replay.calculationResultRef).toEqual(r2.calculationResultRef);
+  expect(p.commits).toBe(4);expect(p.engineCalls).toBe(4);expect(p.db).toEqual(latest);
+  expect([...p.db.keys()].some(k=>k.startsWith("brew_sessions/"))).toBe(false);
+ },20000);
+});
