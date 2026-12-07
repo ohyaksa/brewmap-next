@@ -193,9 +193,9 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
    const v=(c,r)=>c==="brew_sessions"?sessionValidator(r).valid:defs[c](r).valid;
    const resolver=createIsolatedCalculatedHostResolver({mode:"isolated_test",context:ctx,validateItem:v,now:()=>Date.parse("2026-12-04T00:01:00Z")});
    let clock=Date.parse("2026-12-04T00:01:00Z");
-   function hostFor(token){
+   function hostFor(token,resolveCalculated=resolver){
     const auth=identity(token);
-    const persistence=createFirestoreRestHostSessionPersistence({client:ctx.client,projectId:"demo-brewmap-next",getAuthenticatedUid:auth.verifiedUid,resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(tx),authUid),mapBrewSessionDraft:createBrewSessionDraftMapper(),validateBrewSessionRecord:sessionValidator,getDeviceMasterDocumentPath:({deviceId})=>ctx.documentPath("brewing_devices",deviceId),resolveCalculatedSessionRecord:resolver});
+    const persistence=createFirestoreRestHostSessionPersistence({client:ctx.client,projectId:"demo-brewmap-next",getAuthenticatedUid:auth.verifiedUid,resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(tx),authUid),mapBrewSessionDraft:createBrewSessionDraftMapper(),validateBrewSessionRecord:sessionValidator,getDeviceMasterDocumentPath:({deviceId})=>ctx.documentPath("brewing_devices",deviceId),resolveCalculatedSessionRecord:resolveCalculated});
     const timerPersistence=createFirestoreRestTimerPersistence({client:ctx.client,projectId:"demo-brewmap-next",getAuthenticatedUid:auth.verifiedUid,resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(tx),authUid),now:()=>clock,hostCancelGateIntegrationVerified:true});
     const timerAuthority=createTimerAuthorityService({getAuthenticatedOwnerId:timerPersistence.resolveAuthenticatedOwnerId,persistence:timerPersistence,readServerUtcMs:()=>clock,createEventId:()=>randomUUID()});
     return {host:createHostSessionAuthority({persistence,timerAuthority,readServerUtcMs:()=>clock}),timerAuthority};
@@ -204,6 +204,67 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
    const root="http://"+process.env.FIRESTORE_EMULATOR_HOST+"/v1/projects/demo-brewmap-next/databases/(default)/documents/brew_sessions/"+sessionId;
    const hostRead=()=>ctx.client.runTransaction(async tx=>({session:await tx.getDocument({documentPath:"brew_sessions/"+sessionId}),gate:await tx.getDocument({documentPath:"brew_sessions/"+sessionId+"/host_session_gate/current"})}));
    try{
+    // TC-073/077/078/079/084: a distinct real-engine blend request is
+    // linked to the immutable applied purchase/LOT snapshot, never a guessed bean.
+    const blendRequest={...request,selection:twentyBlend};
+    const blendAdmitted=await admission(a.idToken).admit(blendRequest,{operationId:"actual-blend-first"});
+    const blendComputed=await actual(a.idToken).execute(blendAdmitted.request.request_id);
+    assert.equal(blendComputed.prediction.prediction_status,"uncalibrated_research");
+    assert.equal(blendComputed.calculationResultRef.input_hash,blendAdmitted.input.input_hash);
+    assert.notEqual(blendAdmitted.input.input_hash,active.input.input_hash);
+    const blendSessionId="calc-blend-"+randomUUID();
+    const blendHostRequest={sessionId:blendSessionId,operationId:"host-blend",sessionDraft:{calculation_request_id:blendAdmitted.request.request_id}};
+    const readBlend=()=>ctx.client.runTransaction(async tx=>({session:await tx.getDocument({documentPath:"brew_sessions/"+blendSessionId}),gate:await tx.getDocument({documentPath:"brew_sessions/"+blendSessionId+"/host_session_gate/current"})}));
+    const beforeBlend=structuredClone(blendAdmitted.input);
+    try{
+     await assert.rejects(hostFor(b.idToken).host.createBrewSession(blendHostRequest),/CALCULATED_HOST_REQUEST_FORBIDDEN/);
+     const invalidResolver=createIsolatedCalculatedHostResolver({mode:"isolated_test",context:ctx,validateItem:(c,r)=>c==="brew_sessions"?false:v(c,r),now:()=>clock});
+     await assert.rejects(hostFor(a.idToken,invalidResolver).host.createBrewSession(blendHostRequest),/CALCULATED_HOST_SCHEMA_INVALID:brew_sessions/);
+     assert.deepEqual((await readBlend()).result,{session:null,gate:null});
+     assert.equal((await hostFor(a.idToken).host.createBrewSession(blendHostRequest)).gateStatus,"OPEN");
+     const stored=(await readBlend()).result;
+     const snapshot=stored.session.fields.plan_snapshot.mapValue.fields;
+     assert.equal(stored.session.fields.brew_type.stringValue,"blend");
+     assert.equal(stored.session.fields.owner_actor_id.stringValue,a.actor);
+     assert.equal(snapshot.calculation_result_ref.mapValue.fields.input_hash.stringValue,blendAdmitted.input.input_hash);
+     const applied=snapshot.blend_snapshot.mapValue.fields;
+     const components=applied.components.arrayValue.values.map(x=>x.mapValue.fields);
+     assert.equal(Number(applied.total_dose_g.integerValue??applied.total_dose_g.doubleValue),20);
+     assert.equal(components.length,2);
+     for(const [i,c] of components.entries()){
+      const source=twentyBlend.components[i];
+      assert.equal(c.bean_id.stringValue,source.beanId);
+      assert.equal(c.purchase_record_id.stringValue,source.purchaseRecordId);
+      assert.equal(Number(c.applied_ratio_bp.integerValue),source.ratioBp);
+      assert.equal(Number(c.planned_dose_g.integerValue??c.planned_dose_g.doubleValue),source.doseG);
+     }
+     assert.equal(components[0].coffee_lot_id.stringValue,pr.coffee_lot_id);
+     assert.ok(Object.hasOwn(components[1].coffee_lot_id,"nullValue"));
+     assert.equal((await hostFor(a.idToken).host.createBrewSession(blendHostRequest)).replay,true);
+     const timer=createTimerCore({sessionId:blendSessionId,authority:hostFor(a.idToken).timerAuthority});
+     try{
+      assert.equal((await timer.reconcile()).status,"SERVER_CONFIRMED");
+      assert.equal((await timer.start("blend-start")).status,"CONFIRMED");
+      clock+=1000;
+      assert.equal((await timer.stop("blend-stop")).status,"CONFIRMED");
+     }finally{timer.dispose();clock=Date.parse("2026-12-04T00:01:00Z");}
+     const finalBlend=(await readBlend()).result;
+     assert.deepEqual(finalBlend.session.fields.plan_snapshot,stored.session.fields.plan_snapshot);
+     assert.equal(finalBlend.gate.fields.status.stringValue,"START_COMMITTED");
+     assert.deepEqual(await p.port.runTransaction(tx=>tx.get(cin,blendAdmitted.input.calculation_input_snapshot_id)),beforeBlend);
+     console.log("ACTUAL_BLEND_HOST real_engine=PASS applied_purchase_lot_ratio=PASS failed_validation_atomic=PASS cross_owner=BLOCKED timer=PASS immutable_snapshot=PASS");
+    }finally{
+     const children=await ctx.client.runTransaction(async tx=>{
+      const docs=[];for(const collectionId of ["timer_lifecycle","timer_lifecycle_events","timer_operations","host_session_gate"])docs.push(...await tx.runQuery({parentDocumentPath:"brew_sessions/"+blendSessionId,collectionId}));
+      return docs.map(d=>d.name);
+     });
+     const prefix="projects/demo-brewmap-next/databases/(default)/documents/brew_sessions/"+blendSessionId;
+     for(const name of [...children.result,prefix]){
+      assert.ok(name===prefix||name.startsWith(prefix+"/"));
+      const res=await fetch("http://"+process.env.FIRESTORE_EMULATOR_HOST+"/v1/"+name,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});
+      assert.ok(res.ok||res.status===404);
+     }
+    }
     await assert.rejects(hostFor(b.idToken).host.createBrewSession(hostRequest),/CALCULATED_HOST_REQUEST_FORBIDDEN/);
     await assert.rejects(hostFor(a.idToken).host.createBrewSession({...hostRequest,sessionDraft:{...hostRequest.sessionDraft,bean_id:"forged"}}),/CALCULATED_HOST_INPUT_INVALID/);
     assert.equal((await hostRead()).result.session,null);
