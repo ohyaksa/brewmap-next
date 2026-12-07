@@ -2,25 +2,25 @@ import {useEffect,useRef,useState} from "react";
 import {firebaseAuth,firebaseDemoEmulatorEnabled} from "../../firebase";
 import {useAuth} from "../../auth/AuthProvider";
 import type {PlanReview} from "../brewiq/fullPlanReview";
-import {browserStart,manualRuntimeRequest,runtimeBase,runtimeDevices,type StartReceipt,type CancelTarget} from "./actualBrewRuntime";
-export default function ActualBrewStartPanel({plan,onOpen}:{plan:PlanReview|null;onOpen?:(receipt:StartReceipt,plan?:PlanReview,deviceId?:string)=>void}){
+import {browserStart,manualRuntimeRequest,runtimeBase,runtimeDevices,type StartReceipt,type CancelTarget,type RuntimeSelection,type RestoredRuntimePlan} from "./actualBrewRuntime";
+export default function ActualBrewStartPanel({plan,onOpen,onRestore,initialSelection}:{plan:PlanReview|null;onOpen?:(receipt:StartReceipt,plan?:PlanReview,deviceId?:string,beanId?:string)=>void;onRestore?:(draft:RestoredRuntimePlan)=>void;initialSelection?:RuntimeSelection}){
  const {user}=useAuth(),base=runtimeBase();
  const uid=user?.uid??null,auth=firebaseAuth;
  const available=!!(uid&&auth&&base&&onOpen&&!firebaseDemoEmulatorEnabled);
- const [bean,setBean]=useState(""),[device,setDevice]=useState(""),[pending,setPending]=useState<boolean|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[cancelTarget,setCancelTarget]=useState<CancelTarget|null>(null);
+ const [bean,setBean]=useState(initialSelection?.beanId??""),[device,setDevice]=useState(initialSelection?.deviceId??""),[pending,setPending]=useState<boolean|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[cancelTarget,setCancelTarget]=useState<CancelTarget|null>(null);
  const active=useRef(false),lock=useRef(false);
  useEffect(()=>{active.current=true;setPending(null);setCancelTarget(null);if(available&&auth&&uid&&base){try{const flow=browserStart(auth,uid,base);void Promise.all([flow.hasPending(),flow.pendingCancellation()]).then(([p,c])=>{if(active.current&&auth.currentUser?.uid===uid){setPending(p);setCancelTarget(c);}}).catch(()=>{if(active.current)setError("이전 요청 확인 실패. 신규 실행을 차단했습니다.");});}catch{setError("안전한 실행 저장소를 사용할 수 없습니다.");}}return()=>{active.current=false;};},[available,auth,uid,base]);
  async function run(resume:boolean){
   if(!available||!auth||!uid||!base||!onOpen||lock.current)return;
   lock.current=true;setBusy(true);setError("");
-  try{const flow=browserStart(auth,uid,base);const receipt=resume?await flow.resume():await flow.start(manualRuntimeRequest(plan!,device,bean.trim()));if(active.current&&auth.currentUser?.uid===uid)onOpen(receipt,resume?undefined:plan??undefined,resume?undefined:device);}
+  try{const flow=browserStart(auth,uid,base);const receipt=resume?await flow.resume():await flow.start(manualRuntimeRequest(plan!,device,bean.trim()));let restored:RestoredRuntimePlan|undefined;if(resume){try{restored=await flow.restorePlan({sessionId:receipt.receipt.sessionId,inputHash:receipt.inputHash});}catch{/* Invalid local plan never prevents confirmed-session recovery. */}}if(active.current&&auth.currentUser?.uid===uid)onOpen(receipt,resume?restored?.plan:plan??undefined,resume?restored?.selection.deviceId:device,resume?restored?.selection.beanId:bean.trim());}
   catch{if(active.current){setError("저장 또는 서버 검증이 확인되지 않았습니다. 이전 요청을 복구하여 확인해 주세요.");try{const flow=browserStart(auth,uid,base);setPending(await flow.hasPending());setCancelTarget(await flow.pendingCancellation());}catch{setPending(null);}}}
   finally{lock.current=false;if(active.current)setBusy(false);}
  }
  async function retryCancel(){
   if(!available||!auth||!uid||!base||!cancelTarget||lock.current)return;
   lock.current=true;setBusy(true);setError("");
-  try{const flow=browserStart(auth,uid,base);await flow.cancel(cancelTarget);if(active.current&&auth.currentUser?.uid===uid){setPending(false);setCancelTarget(null);}}
+  try{const flow=browserStart(auth,uid,base);let restored:RestoredRuntimePlan|undefined;try{restored=await flow.restorePlan(cancelTarget);}catch{/* Still allow safe cancellation of a verified session. */}await flow.cancel(cancelTarget);if(active.current&&auth.currentUser?.uid===uid){setPending(false);setCancelTarget(null);if(restored&&onRestore)onRestore(restored);else if(!restored)setError("취소가 확인되었습니다. 이전 조건은 복원할 수 없어 직접 입력해 주세요.");}}
   catch{if(active.current&&auth.currentUser?.uid===uid){setError("취소 결과를 확인하지 못했습니다. 기존 요청은 보존됩니다.");try{const flow=browserStart(auth,uid,base);setPending(await flow.hasPending());setCancelTarget(await flow.pendingCancellation());}catch{setPending(null);}}}
   finally{lock.current=false;if(active.current)setBusy(false);}
  }

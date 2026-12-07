@@ -43,6 +43,12 @@ export function createCalculatedBrewStart({baseUrl,authUid,getCurrentUid,getIdTo
   });},
   resume(){return withLock(async()=>{const j=await read();need(j!==null,"BREW_START_NO_RECOVERY");return advance(j);});},
   async hasPending(){return withLock(async()=>await read()!==null);},
+  readPendingRequest({sessionId,inputHash}={}){return withLock(async()=>{
+   const j=await read();
+   need(j?.phase==="COMMITTED"&&j.ids.sessionId===sessionId&&hash(inputHash)&&j.ref?.input_hash===inputHash&&j.receipt?.status==="COMMITTED"&&j.receipt.sessionId===sessionId,"BREW_START_RESTORE_UNVERIFIED");
+   need(j.calculation?.request&&typeof j.calculation.request==="object","BREW_START_RESTORE_UNAVAILABLE");
+   return structuredClone(j.calculation.request);
+  });},
   pendingCancellation(){return withLock(async()=>{const j=await read();return j?.cancel?Object.freeze({sessionId:j.ids.sessionId,inputHash:j.ref.input_hash}):null;});},
   cancel({sessionId,inputHash}={}){return withLock(async()=>{
    const j=await read();
