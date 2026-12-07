@@ -60,7 +60,7 @@ export default function App() {
   const actualStart=user&&actualTransfer?.uid===user.uid?actualTransfer.start:null;
   const [actualDepartureSafe,setActualDepartureSafe]=useState(false);
   const canLeaveActual=()=>!actualStart||page!=="brewmotion"||actualDepartureSafe||window.confirm("실제 추출 화면을 벗어나도 서버 타이머가 자동 종료되지는 않습니다. 추출 종료와 기록 저장을 확인하셨나요? 이동하시겠습니까?");
-  function openActualMotion(start:StartReceipt){if(!user||firebaseAuth?.currentUser?.uid!==user.uid||start.receipt.status!=="COMMITTED")return;setActualDepartureSafe(false);setActualTransfer({uid:user.uid,start});setMotionTransfer(null);setPage("brewmotion");setMenuOpen(false);}
+  function openActualMotion(start:StartReceipt,plan?:PlanReview,deviceId?:string){if(!user||firebaseAuth?.currentUser?.uid!==user.uid||start.receipt.status!=="COMMITTED")return;if(plan?.status==="ANALYSIS_ONLY"&&plan.executionEligible===false){const device:EstimateDripper|undefined=deviceId==="DEV-BLUE-BOTTLE-DRIPPER"?"bluebottle":deviceId==="DEV-HARIO-V60-CLASSIC"?"hario":deviceId?.startsWith("DEV-KALITA-WAVE-")?"kalita":undefined;setAnalysisTransfer(previous=>({uid:user.uid,draft:plan.analysis,initialPlan:plan,initialDevice:device,revision:(previous?.revision??0)+1}));}setActualDepartureSafe(false);setActualTransfer({uid:user.uid,start});setMotionTransfer(null);setPage("brewmotion");setMenuOpen(false);}
 
   useEffect(()=>{setMenuOpen(false);setActualDepartureSafe(false);setAnalysisTransfer(previous=>previous?.uid===user?.uid?previous:null);setMotionTransfer(previous=>previous?.uid===user?.uid?previous:null);setActualTransfer(previous=>previous?.uid===user?.uid?previous:null);},[user?.uid]);
 
