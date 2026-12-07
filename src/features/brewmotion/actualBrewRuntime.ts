@@ -1,11 +1,13 @@
 import type {Auth} from "firebase/auth";
-import type {PlanReview} from "../brewiq/fullPlanReview";
+import {buildFullPlanReview,type PlanReview} from "../brewiq/fullPlanReview";
 // @ts-expect-error Existing browser-only JavaScript coordinator has no TS declarations.
 import {createCalculatedBrewStart} from "../../../tools/host-session-client/src/calculated-brew-start.mjs";
 
 export type StartReceipt={receipt:{status:"COMMITTED";sessionId:string;gateStatus:"OPEN"|"START_COMMITTED";replay:boolean};requestId:string;inputHash:string};
 export type CancelTarget={sessionId:string;inputHash:string};
 export type CancelReceipt={status:"CANCELLED";sessionId:string;operationId:string;reason:"USER_CANCELLED";committedAtMs:number;replay:boolean};
+export type RuntimeSelection={deviceId:string;beanId:string};
+export type RestoredRuntimePlan={plan:PlanReview;selection:RuntimeSelection};
 type Journal={load:()=>Promise<unknown>;save:(x:unknown)=>Promise<void>};
 export function runtimeBase():string|null{
  if(import.meta.env.VITE_BREWMAP_RUNTIME_UI_ENABLED!=="true")return null;
@@ -20,8 +22,8 @@ export function scopedJournal(auth:Auth,uid:string,name:string){
 }
 export function browserStart(auth:Auth,uid:string,baseUrl:string){
  const journal=scopedJournal(auth,uid,"start");
- const flow=createCalculatedBrewStart({baseUrl,authUid:uid,getCurrentUid:()=>auth.currentUser?.uid??null,getIdToken:()=>{journal.assertScope();return auth.currentUser!.getIdToken();},...journal}) as {start:(request:unknown)=>Promise<StartReceipt>;resume:()=>Promise<StartReceipt>;hasPending:()=>Promise<boolean>;pendingCancellation:()=>Promise<CancelTarget|null>;cancel:(target:CancelTarget)=>Promise<CancelReceipt>;releaseAfterResult:(result:{status:string;sessionId:string;inputHash:string;measurementId:string})=>Promise<boolean>};
- return {...flow,async cancel(target:CancelTarget){
+ const flow=createCalculatedBrewStart({baseUrl,authUid:uid,getCurrentUid:()=>auth.currentUser?.uid??null,getIdToken:()=>{journal.assertScope();return auth.currentUser!.getIdToken();},...journal}) as {start:(request:unknown)=>Promise<StartReceipt>;resume:()=>Promise<StartReceipt>;hasPending:()=>Promise<boolean>;pendingCancellation:()=>Promise<CancelTarget|null>;readPendingRequest:(target:CancelTarget)=>Promise<unknown>;cancel:(target:CancelTarget)=>Promise<CancelReceipt>;releaseAfterResult:(result:{status:string;sessionId:string;inputHash:string;measurementId:string})=>Promise<boolean>};
+ return {...flow,async restorePlan(target:CancelTarget){return restoreRuntimePlan(await flow.readPendingRequest(target));},async cancel(target:CancelTarget){
   const timer=scopedJournal(auth,uid,"timer:"+target.sessionId);
   return timer.withLock(async()=>{timer.assertScope();if(await timer.store.load()!==null)throw Error("이전 Timer 명령을 먼저 복구해 주세요.");return flow.cancel(target);});
  }};
@@ -30,6 +32,21 @@ export const runtimeDevices=[{id:"DEV-BLUE-BOTTLE-DRIPPER",name:"Blue Bottle"},{
 export function manualRuntimeRequest(plan:PlanReview,deviceId:string,beanId:string){
  if(plan.analysis.source.kind!=="manual"||plan.analysis.brewMethod!=="POUR_OVER"||plan.grind.choice!=="standard_d"||!Number.isInteger(plan.grind.standardD)||plan.stageStatus!=="complete"||!plan.stages.length||plan.analysis.waterTempC===null||plan.analysis.waterTempC<=0||plan.stages.some(s=>s.addedG/s.pourS>20)||!runtimeDevices.some(d=>d.id===deviceId)||!/^[-A-Za-z0-9_]{1,150}$/.test(beanId))throw Error("지원되는 수동 푸어오버 계획, 표준 D, 실제 원두 ID 및 드리퍼를 확인해 주세요.");
  return {confirmation:"CONFIRMED_MANUAL_INPUT",stageOrigin:"explicit_manual",plan,deviceId,selection:{brewType:"single",totalDoseG:plan.analysis.doseG,components:[{componentId:"single",beanId,ratioBp:10000,doseG:plan.analysis.doseG}]}};
+}
+// Local request data is only a draft, never server-confirmed execution authority.
+export function restoreRuntimePlan(raw:unknown):RestoredRuntimePlan{
+ const invalid=()=>Error("이전 추출 조건을 복원할 수 없습니다. 직접 입력해 주세요.");
+ if(!raw||typeof raw!=="object")throw invalid();
+ const x=raw as ReturnType<typeof manualRuntimeRequest>;
+ const p=x.plan,a=p?.analysis,selection=x.selection,c=selection?.components?.[0];
+ if(x.confirmation!=="CONFIRMED_MANUAL_INPUT"||x.stageOrigin!=="explicit_manual"||p?.status!=="ANALYSIS_ONLY"||p.executionEligible!==false||a?.source?.kind!=="manual"||a.brewMethod!=="POUR_OVER"||p.grind?.choice!=="standard_d"||!Array.isArray(p.stages)||p.stages.length>30||selection?.brewType!=="single"||selection.components.length!==1||typeof c?.beanId!=="string"||typeof x.deviceId!=="string")throw invalid();
+ const numberText=(n:unknown)=>{if(n===null)return "";if(typeof n!=="number"||!Number.isFinite(n))throw invalid();return String(n);};
+ const optionalText=(v:unknown)=>{if(v===null)return "";if(typeof v!=="string")throw invalid();return v;};
+ const plan=buildFullPlanReview({values:{brewMethod:optionalText(a.rawBrewMethod),doseG:numberText(a.doseG),contactWaterG:numberText(a.contactWaterG),bypassWaterG:numberText(a.bypassWaterG),waterTempC:numberText(a.waterTempC),brewTimeSeconds:numberText(a.brewTimeSeconds),grinderSetting:optionalText(a.grinderSetting),grinderScale:optionalText(a.grinderScale),equipmentNote:optionalText(a.equipmentNote)},source:{kind:"manual"},grinderChoice:"standard_d",stages:p.stages.map(row=>({amountG:numberText(row.addedG),pourS:numberText(row.pourS),waitS:numberText(row.waitS)}))});
+ const reconstructed=manualRuntimeRequest(plan,x.deviceId,c.beanId);
+ const canonical=(v:unknown):string=>{if(v===null||typeof v!=="object")return JSON.stringify(v)??"undefined";if(Array.isArray(v))return "["+v.map(canonical).join(",")+"]";return "{"+Object.entries(v).sort(([k],[l])=>k<l?-1:k>l?1:0).map(([k,w])=>JSON.stringify(k)+":"+canonical(w)).join(",")+"}";};
+ if(canonical(raw)!==canonical(reconstructed))throw invalid();
+ return {plan,selection:{deviceId:x.deviceId,beanId:c.beanId}};
 }
 export async function publicRuntimeModule(name:string){
  const url=new URL(import.meta.env.BASE_URL+name,window.location.href);

@@ -16,7 +16,8 @@ import "./brewiqCompact.css";
 import {createMotionPreview,type MotionPreview} from "../brewmotion/planMotionPreview";
 import ActualBrewStartPanel from "../brewmotion/ActualBrewStartPanel";
 import type {StartReceipt} from "../brewmotion/actualBrewRuntime";
-type BrewIQProps={draft?:AnalysisDraft|null;initialPlan?:PlanReview;initialDevice?:EstimateDripper;initialTasteReference?:TasteReference;onPreviewMotion?:(preview:MotionPreview)=>void;onActualMotion?:(start:StartReceipt,plan?:PlanReview,deviceId?:string)=>void};
+import type {RuntimeSelection,RestoredRuntimePlan} from "../brewmotion/actualBrewRuntime";
+type BrewIQProps={draft?:AnalysisDraft|null;initialPlan?:PlanReview;initialDevice?:EstimateDripper;initialTasteReference?:TasteReference;onPreviewMotion?:(preview:MotionPreview)=>void;initialRuntimeSelection?:RuntimeSelection;onRestoreRuntimePlan?:(draft:RestoredRuntimePlan)=>void;onActualMotion?:(start:StartReceipt,plan?:PlanReview,deviceId?:string,beanId?:string)=>void};
 
 const methods=[
  {value:"POUR_OVER",label:"Pour-over"},
@@ -24,11 +25,11 @@ const methods=[
  {value:"MOKA_POT",label:"Moka Pot"}
 ];
 
-export default function BrewIQPage({draft,initialPlan,initialDevice,initialTasteReference,onPreviewMotion,onActualMotion}:BrewIQProps={}){
+export default function BrewIQPage({draft,initialPlan,initialDevice,initialTasteReference,initialRuntimeSelection,onRestoreRuntimePlan,onPreviewMotion,onActualMotion}:BrewIQProps={}){
  const [clever,setClever]=useState(draft?.brewMethod==="CLEVER");
- return <>{!draft&&<div className="form-actions"><button type="button" className="secondary-action" aria-pressed={!clever} onClick={()=>setClever(false)}>기존 추출 분석</button><button type="button" className="secondary-action" aria-pressed={clever} onClick={()=>setClever(true)}>클레버 연구 예측</button></div>}{clever?<CleverPredictionReview draft={draft}/>:<StandardBrewIQPage draft={draft} initialPlan={initialPlan} initialDevice={initialDevice} initialTasteReference={initialTasteReference} onPreviewMotion={onPreviewMotion} onActualMotion={onActualMotion}/>}</>;
+ return <>{!draft&&<div className="form-actions"><button type="button" className="secondary-action" aria-pressed={!clever} onClick={()=>setClever(false)}>기존 추출 분석</button><button type="button" className="secondary-action" aria-pressed={clever} onClick={()=>setClever(true)}>클레버 연구 예측</button></div>}{clever?<CleverPredictionReview draft={draft}/>:<StandardBrewIQPage draft={draft} initialPlan={initialPlan} initialDevice={initialDevice} initialTasteReference={initialTasteReference} initialRuntimeSelection={initialRuntimeSelection} onRestoreRuntimePlan={onRestoreRuntimePlan} onPreviewMotion={onPreviewMotion} onActualMotion={onActualMotion}/>}</>;
 }
-function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReference,onPreviewMotion,onActualMotion}:BrewIQProps={}){
+function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReference,initialRuntimeSelection,onRestoreRuntimePlan,onPreviewMotion,onActualMotion}:BrewIQProps={}){
  const [brewMethod,setBrewMethod]=useState(draft?.brewMethod??"POUR_OVER");
  const [estimateDripper,setEstimateDripper]=useState<EstimateDripper|"">(initialDevice??(draft?.source.kind==="recommendation_reference"?draft.source.reference.deviceFamily:""));
  const [doseG,setDoseG]=useState(draft?String(draft.doseG):"15");
@@ -84,7 +85,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
  const measured=result?.measured??null;
  const prediction=result?.prediction??null;
  return <div className="brewiq-workspace iq-workspace">
-  {!calculatedPlan&&<ActualBrewStartPanel plan={null} onOpen={onActualMotion}/>}
+  {!calculatedPlan&&<ActualBrewStartPanel plan={null} onOpen={onActualMotion} initialSelection={initialRuntimeSelection} onRestore={onRestoreRuntimePlan}/>}
   <div className="preview-notice">
    <strong>BrewIQ v0.1 · 미보정 연구 예측</strong>
    <span>미보정 예측 · 실측과 구분</span>
@@ -138,7 +139,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
       <p>실측 TDS/EY 자료가 입력되지 않았습니다.</p>}
     </div>
    </details>
-   {manualComposition&&<p className="form-guidance">수동 원두 구성 연구 분석은 실제 서버 추출 시작으로 전달하지 않습니다. 기존 실행 요청 복구는 가능합니다.</p>}<ActualBrewStartPanel plan={manualComposition?null:calculatedPlan} onOpen={onActualMotion}/>
+   {manualComposition&&<p className="form-guidance">수동 원두 구성 연구 분석은 실제 서버 추출 시작으로 전달하지 않습니다. 기존 실행 요청 복구는 가능합니다.</p>}<ActualBrewStartPanel plan={manualComposition?null:calculatedPlan} onOpen={onActualMotion} initialSelection={initialRuntimeSelection} onRestore={onRestoreRuntimePlan}/>
    <p className="form-guidance">위 분석 결과 자체는 비저장입니다. 실제 추출 연결은 별도의 검증된 저장 절차를 사용합니다.</p>
   </section>}
   <details className="iq-help"><summary>지원 범위 및 연구 안내</summary><p className="form-guidance">지원 방식: Pour-over, AeroPress, Moka Pot. 푸어오버에는 미보정 연구 추정값을 표시하며, 검증 모델과 구분합니다. AeroPress 및 Moka Pot은 별도 모델이 필요합니다. 물의 미네랄 구성은 이 분석 범위에 포함하지 않습니다.</p></details>
