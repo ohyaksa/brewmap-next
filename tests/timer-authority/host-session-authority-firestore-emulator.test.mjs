@@ -662,3 +662,38 @@ test("isolated mapped plan persists with Host Gate before server-confirmed Timer
    const final=await read();assert.deepEqual(final.parent.plan_snapshot,initial.parent.plan_snapshot);assert.equal(final.gate.status,"START_COMMITTED");
   }finally{core.dispose();bridge.dispose();}
 });
+
+test("cancelled mapped session stays immutable while a revised session starts independently", async () => {
+  const {reviewManualPourSnapshot}=await import("../../tools/host-session-client/src/plan-snapshot-mapping-review.mjs");
+  const {fixture}=await import("../host-session-client/plan-snapshot-review-fixture.mjs");
+  const client=createClient();await ensureActor(client);
+  const first="host-cancel-revision-old",next="host-cancel-revision-new";
+  const {hostAuthority,timerAuthority}=createAuthorities(client,first,"cancel-revision-old");
+  const original=reviewManualPourSnapshot(fixture()).candidateSessionDraft;
+  const changed=fixture();changed.plan.analysis.waterTempC=94;
+  const revised=reviewManualPourSnapshot(changed).candidateSessionDraft;
+  const read=async(sessionId)=>(await client.runTransaction(async tx=>{
+    const parent=await tx.getDocument({documentPath:"brew_sessions/"+sessionId});
+    const gate=await tx.getDocument({documentPath:"brew_sessions/"+sessionId+"/host_session_gate/current"});
+    const events=await tx.runQuery({parentDocumentPath:"brew_sessions/"+sessionId,collectionId:"timer_lifecycle_events",structuredQuery:{from:[{collectionId:"timer_lifecycle_events"}]}});
+    return {parent:decodeFields(parent.fields),gate:decodeFields(gate.fields),eventCount:events.length};
+  })).result;
+  const firstRequest={sessionId:first,operationId:"create-revision-old",sessionDraft:original};
+  await hostAuthority.createBrewSession(firstRequest);
+  const cancel={sessionId:first,operationId:"cancel-revision-old",reason:"USER_CANCELLED"};
+  await hostAuthority.cancelSession(cancel);
+  const before=await read(first);
+  assert.equal(before.gate.status,"CANCEL_COMMITTED");assert.equal(before.eventCount,0);
+  assert.deepEqual(before.parent.plan_snapshot,original.plan_snapshot);
+  await assert.rejects(timerAuthority.commitTransition({sessionId:first,command:"START",operationId:"start-revision-old",expectedSequence:0}));
+  const nextRequest={sessionId:next,operationId:"create-revision-new",sessionDraft:revised};
+  const created=await hostAuthority.createBrewSession(nextRequest);
+  assert.equal(created.gateStatus,"OPEN");
+  await timerAuthority.commitTransition({sessionId:next,command:"START",operationId:"start-revision-new",expectedSequence:0});
+  const after=await read(next);
+  assert.equal(after.gate.status,"START_COMMITTED");assert.equal(after.eventCount,1);
+  assert.deepEqual(after.parent.plan_snapshot,revised.plan_snapshot);
+  assert.notDeepEqual(after.parent.plan_snapshot,before.parent.plan_snapshot);
+  assert.equal((await hostAuthority.cancelSession(cancel)).replay,true);
+  assert.deepEqual(await read(first),before);
+});
