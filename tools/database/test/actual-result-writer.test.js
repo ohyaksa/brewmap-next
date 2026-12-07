@@ -17,19 +17,21 @@ const prediction={...ref,created_at:"2026-12-04T00:00:00Z",owner_actor_id:actor,
 const rc4=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
 const validators=new Map();
 function validateDefinition(n,r){if(!validators.has(n))validators.set(n,createSchemaDefinitionValidator(rc4,n));return validators.get(n)(r).valid===true;}
-function fixture(){
+function fixture({blend=false}={}){
  const session={brew_session_id:sid,owner_actor_id:actor,brew_type:"single",device_id:"device1",plan_snapshot:{parameters:{},pour_events:[],calculation_result_ref:ref},execution_events:[],session_status:"committed",created_at:"2026-12-04T00:00:00Z"};
+ if(blend){session.brew_type="blend";session.bean_id=null;session.purchase_record_id=null;session.coffee_lot_id=null;session.plan_snapshot.blend_snapshot={total_dose_g:20,components:[{component_id:"c1",bean_id:"bean-a",purchase_record_id:"purchase-a",coffee_lot_id:"lot-a",applied_ratio_bp:7500,planned_dose_g:15},{component_id:"c2",bean_id:"bean-b",purchase_record_id:"purchase-b",coffee_lot_id:null,applied_ratio_bp:2500,planned_dose_g:5}]};}
  const gate={extension_id:"BM-SDB-RAE",extension_version:"1.0.0",brew_session_id:sid,owner_actor_id:actor,gate_revision:0,status:"OPEN",winner_kind:null,winning_operation_id:null,request_fingerprint:null,committed_at_server_utc_ms:null,result:null};
  const db=new Map([[path,doc(path,session)],[path+"/host_session_gate/current",doc(path+"/host_session_gate/current",gate)],["prediction_snapshots/p1",doc("prediction_snapshots/p1",prediction)]]),batches=[];
- let clock=1000,owner=actor,serial=0;
+ let clock=1000,owner=actor,serial=0,failNextCommit=false;
  const client={async runTransaction(work){const writes=[];const tx={async getDocument({documentPath}){assert.equal(writes.length,0);return structuredClone(db.get(documentPath)??null);},async runQuery({parentDocumentPath,collectionId}){assert.equal(writes.length,0);const base=parentDocumentPath+"/"+collectionId+"/";return [...db].filter(([k])=>k.startsWith(base)).map(([,v])=>structuredClone(v));},stageWrite(w){writes.push(w);}};
  const out=await work(tx);for(const w of writes){const p=w.update.name.slice(prefix.length),old=db.get(p);if(w.currentDocument.exists===false)assert.equal(old,undefined);else assert.equal(w.currentDocument.updateTime,old.updateTime);}
+ if(writes.length&&failNextCommit){failNextCommit=false;throw Error("SIMULATED_ATOMIC_COMMIT_FAILURE");}
  for(const w of writes)db.set(w.update.name.slice(prefix.length),{...w.update,updateTime:"2026-12-04T00:00:"+String(++serial).padStart(2,"0")+"Z"});if(writes.length)batches.push(writes);return {result:out,commit:writes.length?{}:null};}};
  const common={client,projectId:"brewmap-next",getAuthenticatedUid:async()=>uid,resolveOwnerActorInTransaction:async()=>({authUid:uid,ownerUserId:"user1",ownerActorId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,actorOwnershipVerified:true,actorStatusVerified:true,oneToOneVerified:true}),now:()=>clock};
  const persistence=createFirestoreRestTimerPersistence({...common,hostCancelGateIntegrationVerified:true});
  const timer=createTimerAuthorityService({persistence,getAuthenticatedOwnerId:persistence.resolveAuthenticatedOwnerId,readServerUtcMs:()=>clock,createEventId:()=> "event"+clock});
  const writer=createActualResultWriter({...common,enabled:true,approval:{projectId:"brewmap-next",rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},validateDefinition});
- return {db,batches,timer,writer,setClock:v=>clock=v,setOwner:v=>owner=v};
+ return {db,batches,timer,writer,setClock:v=>clock=v,setOwner:v=>owner=v,failNextCommit:()=>{failNextCommit=true;}};
 }
 test("actual input never accepts prediction or fabricated EY, comparison preserves unknown final mass",()=>{
  const a=normalizeActualResult(input);assert.equal(a.eyPercent,19.6);assert.equal(compareActualToPrediction(a,prediction)[2].difference,null);
@@ -64,4 +66,42 @@ test("saved actual result is readable from another device through the verified o
  const client={runTransaction:async work=>({result:await work({runQuery:async ({collectionId,structuredQuery})=>{assert.equal(collectionId,"brew_sessions");assert.equal(structuredQuery.where.fieldFilter.value.stringValue,actor);return [f.db.get(path)];},getDocument:async({documentPath})=>f.db.get(documentPath)??null,stageWrite:()=>assert.fail("read route must not write")})})};
  const lib=createOwnerLibrary({client,uid,resolveOwner:async()=>({authUid:uid,ownerActorId:actor,lifecycleStatus:"ACTIVE",identityMappingVerified:true,actorOwnershipVerified:true,actorStatusVerified:true,oneToOneVerified:true}),validateDefinition});
  const read=await lib.list("results");assert.equal(read.records.length,1);assert.equal(read.records[0].metrics.ey.value,19.6);assert.equal(read.records[0].metrics.tds.value,1.4);assert.equal(read.records[0].scores.sweetness,null);assert.equal(read.records[0].scores.overall_rating,4);assert.deepEqual(f.db,before);
+});
+
+test("blend actual measurements preserve applied lineage, fail atomically and replay without changing prediction",async()=>{
+ const f=fixture({blend:true}),req={sessionId:sid,inputHash,input};
+ await f.timer.commitTransition({sessionId:sid,command:"START",operationId:"blend-start",expectedSequence:0});
+ f.setClock(151000);await f.timer.commitTransition({sessionId:sid,command:"STOP",operationId:"blend-stop",expectedSequence:1});
+ const before=structuredClone(f.db),count=f.batches.length;
+ f.failNextCommit();
+ await assert.rejects(f.writer.save(req),/SIMULATED_ATOMIC_COMMIT_FAILURE/);
+ assert.deepEqual(f.db,before);assert.equal(f.batches.length,count);
+ const result=await f.writer.save(req);
+ assert.equal(result.status,"RESULT_COMMITTED");assert.equal(result.replay,false);assert.equal(f.batches.at(-1).length,2);
+ assert.deepEqual(result.comparison.map(x=>[x.key,x.actual,x.predicted]),[["EY",19.6,20],["TDS",1.4,1.5],["BEVERAGE",280,null]]);
+ for(const [k,v] of before)assert.deepEqual(f.db.get(k),v);
+ const mp="extraction_measurements/"+result.measurementId,ep="tasting_evaluations/"+result.evaluationId;
+ assert.ok(f.db.has(mp)&&f.db.has(ep));
+ const after=structuredClone(f.db);
+ assert.equal((await f.writer.save(req)).replay,true);assert.deepEqual(f.db,after);
+ // Simulate existing partial records, which must not be silently repaired.
+ f.db.delete(ep);const measurementOnly=structuredClone(f.db);
+ await assert.rejects(f.writer.save(req),/RESULT_EXISTING_CONFLICT/);assert.deepEqual(f.db,measurementOnly);
+ f.db.set(ep,after.get(ep));f.db.delete(mp);const evaluationOnly=structuredClone(f.db);
+ await assert.rejects(f.writer.save(req),/RESULT_EXISTING_CONFLICT/);assert.deepEqual(f.db,evaluationOnly);
+});
+test("missing actual TDS and sensory input do not become predicted or zero measurements",async()=>{
+ const f=fixture({blend:true});
+ await f.timer.commitTransition({sessionId:sid,command:"START",operationId:"blend-start",expectedSequence:0});
+ f.setClock(151000);await f.timer.commitTransition({sessionId:sid,command:"STOP",operationId:"blend-stop",expectedSequence:1});
+ const actual={...input,tdsPercent:null,scores:Object.fromEntries(Object.keys(input.scores).map(k=>[k,null])),memo:""};
+ const r=await f.writer.save({sessionId:sid,inputHash,input:actual});assert.equal(r.evaluationId,null);
+ assert.equal(f.batches.at(-1).length,1);
+ assert.equal(r.comparison.find(x=>x.key==="EY").actual,null);assert.equal(r.comparison.find(x=>x.key==="EY").difference,null);
+ assert.equal(r.comparison.find(x=>x.key==="TDS").actual,null);assert.equal(r.comparison.find(x=>x.key==="TDS").predicted,1.5);
+ const m=f.db.get("extraction_measurements/"+r.measurementId).fields.measurements.mapValue.fields;
+ assert.equal(m.tds.mapValue.fields.status.stringValue,"not_measured");
+ assert.equal(m.ey.mapValue.fields.status.stringValue,"not_measured");
+ assert.ok(Object.hasOwn(m.tds.mapValue.fields.value,"nullValue"));
+ assert.ok(Object.hasOwn(m.ey.mapValue.fields.value,"nullValue"));
 });
