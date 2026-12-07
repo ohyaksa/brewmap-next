@@ -143,7 +143,7 @@ export default function App() {
       <header className="topbar">
         <button ref={menuButton} className="menu-toggle" onClick={() => setMenuOpen((open) => !open)} type="button" aria-label="메뉴 열기" aria-expanded={menuOpen} aria-controls="main-navigation">☰</button>
         <div className="breadcrumb">BrewMap <span>/</span> {current.title}</div>
-        <div className="account-area">{user ? <><span className="account-email">{user.email ?? "Google 계정"}</span>{!firebaseDemoEmulatorEnabled && <button className="logout-action" type="button" onClick={() => {if(canLeaveActual())void logout();}}>로그아웃</button>}</> : <span className="account-email">LOCAL DEMO</span>}</div>
+        <div className="account-area">{user ? <><span className="account-email">{firebaseDemoEmulatorEnabled&&/^id-[0-9a-f]+@brewmap\.local$/.test(user.email??"")?"Demo 회원":user.email??"Google 계정"}</span>{!firebaseDemoEmulatorEnabled && <button className="logout-action" type="button" onClick={() => {if(canLeaveActual())void logout();}}>로그아웃</button>}</> : <span className="account-email">LOCAL DEMO</span>}</div>
       </header>
       <div className="content">
         {firebaseDemoEmulatorEnabled && <section className="data-panel demo-auth-panel">
@@ -164,7 +164,7 @@ export default function App() {
               }}>Demo 계정 생성</button></div>
               <p className="form-guidance">계정 생성 후 Demo IdentityCrosswalk / USER_ACCOUNT 시드를 별도 실행해야 저장 권한이 열립니다.</p>
             </form>}
-          {!user&&<MemberLoginForm disabled={authBusy} signIn={(id,pwd)=>signInDemoMember(firebaseAuth,id,pwd,signInWithEmailAndPassword)}/>}
+          {!user&&<MemberLoginForm disabled={authBusy} signIn={async(id,pwd)=>{setAuthBusy(true);setAuthError("");try{await signInDemoMember(firebaseAuth,id,pwd,signInWithEmailAndPassword);}finally{setAuthBusy(false);}}}/>}
           {user && slice1.loading && <p className="form-guidance">소유자 연결 확인 중입니다.</p>}
           {user && slice1.error && <p className="form-error" role="alert">{slice1.error}</p>}
         </section>}
