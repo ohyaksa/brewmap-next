@@ -31,12 +31,12 @@ export function estimatePourReview(plan:PlanReview,dripper:EstimateDripper|"",lo
  if(tBase!==null&&temp!==null&&temp>0&&temp<=100&&time!==null&&time>0){
   const g=plan.grind;
   const native=Number(g.nativeSetting);
-  if(g.choice==="feima_600n"&&g.nativeSetting!==null&&g.standardD!==null){
+  if(plan.standardDConfirmed!==true&&g.choice==="feima_600n"&&g.nativeSetting!==null&&g.standardD!==null){
    gOffset=(4.5-native)*0.45;
    notes.push("FEIMA 원래 눈금 경험 보정(미검증).");
   }else if(g.standardD!==null){
    gOffset=((d<=22?12:14)-g.standardD)*0.15;
-   if(g.choice!=="encore_original")notes.push("표준 D를 Encore 눈금의 경험적 대용값으로 사용(물리적 입자 동일성 아님).");
+   if(g.choice!=="encore_original"||plan.standardDConfirmed===true)notes.push("표준 D를 Encore 눈금의 경험적 대용값으로 사용(물리적 입자 동일성 아님).");
   }else{
    gOffset=0;
    notes.push("분쇄도 미확정: 중립 0 보정(낮은 신뢰도).");
