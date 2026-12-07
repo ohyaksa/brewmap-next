@@ -35,3 +35,27 @@ it("reports incomplete recovery on storage failure without deleting earlier entr
  const target:Record<string,string>={};const port={getItem:(k:string)=>target[k]??null,setItem:(k:string,v:string)=>{if(k.endsWith("b"))throw Error("quota");target[k]=v;}};
  const result=await recoverMissingDeviceRecords(raw,uid,port,()=>true,cryptoPort);expect(result).toMatchObject({added:1,failed:true,remaining:1});expect(target).toEqual({[prefix+"a"]:valid});
 });
+
+it("rejects a source mutation during hashing rather than presenting an inconsistent backup",async()=>{
+ const key=root+"result:s1",data:Record<string,string>={[key]:'{"input":{"dose":"20"}}'};
+ const source={get length(){return Object.keys(data).length;},key:(i:number)=>Object.keys(data)[i]??null,getItem:(k:string)=>data[k]??null};
+ const mutatingCrypto={digest:async(...args:Parameters<SubtleCrypto["digest"]>)=>{data[key]='{"input":{"dose":"25"}}';return cryptoPort.digest(...args);}} as SubtleCrypto;
+ await expect(createDeviceBackup(uid,source,now,mutatingCrypto)).rejects.toThrow("BACKUP_INVALID");
+ expect(data[key]).toBe('{"input":{"dose":"25"}}');
+});
+it("stops remaining recovery immediately when account changes and never overwrites a late conflict",async()=>{
+ const prefix="brewmap.quick-preferences.v1:test-user:guide-confirmed:",valid=JSON.stringify({beanKey:"catalog:test",at:now.toISOString()});
+ const raw=JSON.stringify(await createDeviceBackup(uid,store({[prefix+"a"]:valid,[prefix+"b"]:valid,[prefix+"c"]:valid}),now,cryptoPort));
+ const foreign="brewmap.runtime.v1:another:result:s2",legacy="brewmap_tasting_logs_v1652";
+ const target:Record<string,string>={[foreign]:"foreign raw",[legacy]:"legacy raw"};
+ let active=true;
+ const port={getItem:(k:string)=>target[k]??null,setItem:(k:string,v:string)=>{target[k]=v;active=false;}};
+ const result=await recoverMissingDeviceRecords(raw,uid,port,()=>active,cryptoPort);
+ expect(result).toMatchObject({added:1,failed:true,remaining:2});
+ expect(target).toEqual({[foreign]:"foreign raw",[legacy]:"legacy raw",[prefix+"a"]:valid});
+ active=true;
+ const retryPort={getItem:(k:string)=>target[k]??null,setItem:(k:string,v:string)=>{target[k]=v;if(k===prefix+"b")target[prefix+"c"]="late existing value";}};
+ const retry=await recoverMissingDeviceRecords(raw,uid,retryPort,()=>active,cryptoPort);
+ expect(retry).toMatchObject({added:1,skipped:1,failed:false,remaining:0,identical:1});
+ expect(target).toEqual({[foreign]:"foreign raw",[legacy]:"legacy raw",[prefix+"a"]:valid,[prefix+"b"]:valid,[prefix+"c"]:"late existing value"});
+});
