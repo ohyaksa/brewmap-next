@@ -10,6 +10,7 @@ export function createCalculationServerService({validateDefinition,recommendatio
  const options={mode:"server_candidate",...scoped,now};
  const admission=createCalculationAdmissionWriter(options),resultWriter=createCalculationResultWriter({...options,recommendationReview,predictionReview});
  return Object.freeze({
+  history:cursor=>{if(config.readOnly!==true)throw Error("CALC_HISTORY_READ_ONLY_REQUIRED");return resultWriter.history(cursor);},
   admit:(request,operation)=>admission.admit(request,operation),
   execute:requestId=>resultWriter.execute(requestId),
   async calculate(request,operation){
