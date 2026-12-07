@@ -2,6 +2,8 @@ import type {TasteReference} from "./features/brewiq/basicTastePreview";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import LoginPage from "./auth/LoginPage";
+import MemberLoginForm from "./auth/MemberLoginForm";
+import {signInDemoMember} from "./auth/memberLoginCandidate";
 import { useAuth } from "./auth/AuthProvider";
 import { firebaseAuth, firebaseDemoEmulatorEnabled } from "./firebase";
 import { useSlice1Runtime } from "./features/slice1/Slice1RuntimeProvider";
@@ -162,6 +164,7 @@ export default function App() {
               }}>Demo 계정 생성</button></div>
               <p className="form-guidance">계정 생성 후 Demo IdentityCrosswalk / USER_ACCOUNT 시드를 별도 실행해야 저장 권한이 열립니다.</p>
             </form>}
+          {!user&&<MemberLoginForm disabled={authBusy} signIn={(id,pwd)=>signInDemoMember(firebaseAuth,id,pwd,signInWithEmailAndPassword)}/>}
           {user && slice1.loading && <p className="form-guidance">소유자 연결 확인 중입니다.</p>}
           {user && slice1.error && <p className="form-error" role="alert">{slice1.error}</p>}
         </section>}
