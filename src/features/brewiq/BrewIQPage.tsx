@@ -65,7 +65,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
   event.preventDefault();
   try{
    if(manualComposition&&!manualComposition.valid)throw Error("원두 구성을 확인해 주세요.");
-   const reviewed=buildFullPlanReview({values:{brewMethod,doseG,contactWaterG:waterInputG,bypassWaterG:details.bypassWaterG,waterTempC:details.waterTempC,brewTimeSeconds:details.brewTimeSeconds,grinderSetting:details.grinderSetting,grinderScale:details.grinderChoice==="unselected"?details.grinderScale:details.grinderChoice,equipmentNote:details.equipmentNote},source:draft?.source??{kind:"manual"},grinderChoice:details.grinderChoice,stages:details.stages});
+   const reviewed=buildFullPlanReview({values:{brewMethod,doseG,contactWaterG:waterInputG,bypassWaterG:details.bypassWaterG,waterTempC:details.waterTempC,brewTimeSeconds:details.brewTimeSeconds,grinderSetting:details.grinderSetting,grinderScale:details.grinderChoice==="unselected"?details.grinderScale:details.grinderChoice,equipmentNote:details.equipmentNote},source:draft?.source??{kind:"manual"},grinderChoice:details.grinderChoice,stages:details.stages,captureRaw:true});
    const snapshot=reviewed.analysis;
    const optionalMeasurement=(v:string)=>{if(!v.trim())return null;if(!/^\d+(?:\.\d+)?$/.test(v.trim())||!Number.isFinite(Number(v)))throw Error("실측값은 일반 십진수로 입력해 주세요.");return Number(v);};
    if(snapshot.source.kind==="recommendation_reference"&&snapshot.bypassWaterG===null&&(beverageMassG.trim()||tdsPercent.trim()))throw Error("추천 조건의 바이패스가 미확정입니다. 현재는 실측값 없이 새 계획의 질량수지만 분석할 수 있습니다.");
