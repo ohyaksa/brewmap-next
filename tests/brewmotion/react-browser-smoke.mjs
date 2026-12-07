@@ -9,6 +9,33 @@ const browser = await chromium.launch({
 const pageErrors = [];
 const baseUrl = "http://127.0.0.1:4173/brewmap-next/";
 
+// v1.655 and Next use the same Pages origin. Seed ONLY synthetic fixtures in
+// the disposable test browser, through a separate legacy-path test document.
+// Never read a real user's storage, and never reseed after navigation/reload.
+const legacyKeys=["ohBaristaCumulativeRecipesDB_v3","brewmap_tasting_logs_v1652"];
+async function seedLegacyStorage(page, label) {
+  const fixtureUrl=new URL("/brewmap/__synthetic_storage_fixture__",baseUrl).href;
+  const records={
+    [legacyKeys[0]]:JSON.stringify([{id:"synthetic-recipe-"+label,memo:'원본 그대로 "인용"\n다음 줄',dose:20}],null,2),
+    [legacyKeys[1]]:JSON.stringify([{id:"synthetic-tasting-"+label,tds:null,mass:0,memo:"합성 기록"}],null,2)
+  };
+  await page.route(fixtureUrl,route=>route.fulfill({status:200,contentType:"text/html",body:"<!doctype html><title>Synthetic legacy storage fixture</title>"}));
+  await page.goto(fixtureUrl);
+  await page.evaluate(values=>{
+    for(const [key,value] of Object.entries(values)){
+      if(localStorage.getItem(key)!==null)throw Error("Unexpected preexisting legacy storage in disposable test context");
+      localStorage.setItem(key,value);
+    }
+  },records);
+  await page.unroute(fixtureUrl);
+  return records;
+}
+async function assertLegacyStorage(page,records,label){
+  const observed=await page.evaluate(keys=>Object.fromEntries(keys.map(key=>[key,localStorage.getItem(key)])),legacyKeys);
+  assert.deepEqual(observed,records,"Legacy storage changed: "+label);
+  console.log("LEGACY_ORIGIN_PRESERVATION "+label+" PASS");
+}
+
 async function installFirebaseAuthMock(page) {
   const uid = "brewmap-browser-smoke-user";
   const email = "brewmap-smoke@example.test";
@@ -95,9 +122,12 @@ try {
   desktop.setDefaultTimeout(15000);
   desktop.on("pageerror", error => pageErrors.push(error.message));
   await installFirebaseAuthMock(desktop);
+  const desktopLegacy=await seedLegacyStorage(desktop,"desktop");
   await desktop.goto(baseUrl, { waitUntil: "networkidle" });
   await desktop.getByRole("heading", { name: "다시 만나서 반갑습니다." }).waitFor({ state: "visible" });
+  await assertLegacyStorage(desktop,desktopLegacy,"desktop-before-login");
   await signInForBrowserSmoke(desktop);
+  await assertLegacyStorage(desktop,desktopLegacy,"desktop-after-login");
   // Signed-in home: select a reference bean, change only dose, start guide.
   await desktop.getByRole("heading",{name:"오늘 어떤 커피를 내릴까요?"}).waitFor({state:"visible"});
   await desktop.locator(".qb-bean").first().click();
@@ -276,9 +306,12 @@ try {
   mobile.setDefaultTimeout(15000);
   mobile.on("pageerror", error => pageErrors.push(error.message));
   await installFirebaseAuthMock(mobile);
+  const mobileLegacy=await seedLegacyStorage(mobile,"mobile");
   await mobile.goto(baseUrl, { waitUntil: "networkidle" });
   await mobile.getByRole("heading", { name: "다시 만나서 반갑습니다." }).waitFor({ state: "visible" });
+  await assertLegacyStorage(mobile,mobileLegacy,"mobile-before-login");
   await signInForBrowserSmoke(mobile);
+  await assertLegacyStorage(mobile,mobileLegacy,"mobile-after-login");
   await mobile.getByRole("heading",{name:"오늘 어떤 커피를 내릴까요?"}).waitFor({state:"visible"});
   const toggle=mobile.locator(".menu-toggle");
   await toggle.click();
@@ -368,8 +401,11 @@ try {
   await mobile.getByRole("button", { name: "Kalita Wave" }).click();
   assert.equal(await mobile.getByRole("button", { name: "Kalita Wave" }).getAttribute("aria-pressed"), "true");
 
+  await assertLegacyStorage(mobile,mobileLegacy,"mobile-after-quick-brew-iq-motion");
+  await assertLegacyStorage(desktop,desktopLegacy,"desktop-after-guide-iq-motion");
   await desktop.reload({ waitUntil: "networkidle" });
   await desktop.getByRole("button", { name: "BrewMotion" }).waitFor({ state: "visible" });
+  await assertLegacyStorage(desktop,desktopLegacy,"desktop-after-signed-in-reload");
   await desktop.getByRole("button", { name: "로그아웃" }).click();
   await desktop.getByRole("button", { name: "이메일로 로그인" }).waitFor({ state: "visible" });
   await desktop.getByRole("heading", { name: "다시 만나서 반갑습니다." }).waitFor({ state: "visible" });
@@ -381,6 +417,7 @@ try {
   await desktop.getByRole("heading", { name: "다시 만나서 반갑습니다." }).waitFor({ state: "visible" });
   assert.equal(await desktop.getByRole("button", { name: "로그아웃" }).count(), 0, "logout action must not remain visible after logout");
   assert.equal(await desktop.getByRole("heading", { name: "나의 커피 워크스페이스" }).count(), 0, "protected workspace must not render after logout");
+  await assertLegacyStorage(desktop,desktopLegacy,"desktop-after-logout-and-reload");
   assert.deepEqual(pageErrors, [], "React BrewMotion browser session must not throw uncaught errors");
   console.log(JSON.stringify({ desktopState, mobileState, reentryState, pageErrors, result: "PASS" }, null, 2));
 } finally {
