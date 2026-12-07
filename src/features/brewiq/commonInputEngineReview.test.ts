@@ -5,7 +5,7 @@ import {canonicalJson} from "../../../tools/brewiq/recipe-value.js";
 import {recommendCommonInput,predictCommonInput,type CommonInputReview} from "./commonInputEngineReview";
 import {buildFullPlanReview,confirmStandardD,type GrinderChoice} from "./fullPlanReview";
 import {manualRuntimeRequest,restoreRuntimePlan} from "../brewmotion/actualBrewRuntime";
-import {distinctHistory,historyDraft} from "./CalculationHistoryPanel";
+import {distinctHistory,historyDraft,verifiedHistoryPage} from "./CalculationHistoryPanel";
 import {estimatePourReview} from "./pourResearchEstimate";
 // @ts-expect-error Existing server-side JavaScript review module has no TS declarations.
 import {createCalculationInputReview} from "../../../tools/database/src/calculation-input-review.mjs";
@@ -147,6 +147,15 @@ describe("read-only completed calculation history",()=>{
   await expect(p.writer().execute(a.request.request_id)).rejects.toThrow("CALC_RESULT_STALE_REVISION");
   await expect(p.writer("actor-b").history()).rejects.toThrow("CALC_RESULT_REQUEST_FORBIDDEN");
   expect(()=>distinctHistory([old,{...old,prediction:{...old.prediction,ey:99}}])).toThrow();
+  const envelope=(records:unknown[],nextCursor:string|null)=>({status:"VERIFIED_HISTORY",executionEligible:false,records,nextCursor});
+  const firstPage=verifiedHistoryPage([],envelope([old],"page-1"),null);
+  expect(firstPage.rows).toHaveLength(1);
+  expect(verifiedHistoryPage(firstPage.rows,envelope([old],null),"page-1").rows).toHaveLength(1);
+  expect(()=>verifiedHistoryPage(firstPage.rows,envelope([{...old,prediction:{...old.prediction,ey:99}}],null),"page-1")).toThrow("동일 입력의 예측 기록이 일치하지 않습니다.");
+  expect(()=>verifiedHistoryPage(firstPage.rows,envelope([old],"page-1"),"page-1")).toThrow("계산 기록 검증 실패");
+  expect(()=>verifiedHistoryPage([],envelope([{...old,parameters:null}],null),null)).toThrow("계산 기록 검증 실패");
+  expect(()=>verifiedHistoryPage([],envelope([{...old,prediction:{...old.prediction,taste:{acidity:Infinity,sweetness:0,bitterness:0}}}],null),null)).toThrow("계산 기록 검증 실패");
+
   expect(p.db).toEqual(before);expect(p.commits).toBe(commits);expect(p.engineCalls).toBe(calls);
  },20000);
 });
