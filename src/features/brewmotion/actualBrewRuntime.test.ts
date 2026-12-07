@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,it,expect,vi} from "vitest";
 import type {Auth} from "firebase/auth";
-import {browserStart,manualRuntimeRequest,restoreRuntimePlan} from "./actualBrewRuntime";
+import {browserStart,manualRuntimeRequest,restoreRuntimePlan,runtimeDevicesForReview,reviewedManualRuntimeRequest} from "./actualBrewRuntime";
 import {buildFullPlanReview} from "../brewiq/fullPlanReview";
 const uid="test-uid",sessionId="bs_123",inputHash="a".repeat(64);
 const prefix="brewmap.runtime.v1:"+uid+":",startKey=prefix+"start",timerKey=prefix+"timer:"+sessionId,resultKey=prefix+"result:"+sessionId;
@@ -146,5 +146,21 @@ describe("losing first START after confirmed remote cancellation",()=>{
   const account={currentUser:{uid,getIdToken:async()=>"fixture-token"}},auth2=account as unknown as Auth,timer=JSON.stringify(pendingStart()),before=localStorage.getItem(startKey);localStorage.setItem(timerKey,timer);
   vi.stubGlobal("fetch",vi.fn(async(url)=>{if(String(url).endsWith("/gate"))return new Response(JSON.stringify(gateReply()));account.currentUser={uid:"other",getIdToken:async()=>"fixture-token"};return new Response(JSON.stringify(emptyLifecycle()));}));
   await expect(browserStart(auth2,uid,"https://runtime.example").verifyRemoteCancellation(target)).rejects.toThrow("SCOPE_CHANGED");expect(localStorage.getItem(startKey)).toBe(before);expect(localStorage.getItem(timerKey)).toBe(timer);
+ });
+});
+
+describe("actual dripper matches reviewed prediction family",()=>{
+ it("allows only compatible physical devices without changing the existing request or recovery contract",()=>{
+  const plan=planFixture();
+  expect(runtimeDevicesForReview("bluebottle").map(d=>d.id)).toEqual(["DEV-BLUE-BOTTLE-DRIPPER"]);
+  expect(runtimeDevicesForReview("hario").map(d=>d.id)).toEqual(["DEV-HARIO-V60-CLASSIC"]);
+  expect(runtimeDevicesForReview("kalita").map(d=>d.id)).toEqual(["DEV-KALITA-WAVE-155","DEV-KALITA-WAVE-185"]);
+  expect(runtimeDevicesForReview("")).toEqual([]);
+  for(const [family,device] of [["bluebottle","DEV-BLUE-BOTTLE-DRIPPER"],["hario","DEV-HARIO-V60-CLASSIC"],["kalita","DEV-KALITA-WAVE-155"],["kalita","DEV-KALITA-WAVE-185"]]){
+   const request=reviewedManualRuntimeRequest(plan,family,device,"bean1");
+   expect(request).toEqual(manualRuntimeRequest(plan,device,"bean1"));
+   expect(restoreRuntimePlan(request).selection.deviceId).toBe(device);
+  }
+  for(const family of ["","hario","kalita","unknown"])expect(()=>reviewedManualRuntimeRequest(plan,family,"DEV-BLUE-BOTTLE-DRIPPER","bean1")).toThrow("예측한 드리퍼");
  });
 });
