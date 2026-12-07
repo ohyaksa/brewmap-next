@@ -6,6 +6,7 @@ import {createCalculatedBrewStart} from "../../../tools/host-session-client/src/
 export type StartReceipt={receipt:{status:"COMMITTED";sessionId:string;gateStatus:"OPEN"|"START_COMMITTED";replay:boolean};requestId:string;inputHash:string};
 export type CancelTarget={sessionId:string;inputHash:string};
 export type CancelReceipt={status:"CANCELLED";sessionId:string;operationId:string;reason:"USER_CANCELLED";committedAtMs:number;replay:boolean};
+export type GateReceipt={sessionId:string;inputHash:string;gateStatus:"OPEN"|"START_COMMITTED"|"CANCEL_COMMITTED";released:boolean};
 export type RuntimeSelection={deviceId:string;beanId:string};
 export type RestoredRuntimePlan={plan:PlanReview;selection:RuntimeSelection};
 type Journal={load:()=>Promise<unknown>;save:(x:unknown)=>Promise<void>};
@@ -22,8 +23,11 @@ export function scopedJournal(auth:Auth,uid:string,name:string){
 }
 export function browserStart(auth:Auth,uid:string,baseUrl:string){
  const journal=scopedJournal(auth,uid,"start");
- const flow=createCalculatedBrewStart({baseUrl,authUid:uid,getCurrentUid:()=>auth.currentUser?.uid??null,getIdToken:()=>{journal.assertScope();return auth.currentUser!.getIdToken();},...journal}) as {start:(request:unknown)=>Promise<StartReceipt>;resume:()=>Promise<StartReceipt>;hasPending:()=>Promise<boolean>;pendingCancellation:()=>Promise<CancelTarget|null>;readPendingRequest:(target:CancelTarget)=>Promise<unknown>;cancel:(target:CancelTarget)=>Promise<CancelReceipt>;releaseAfterResult:(result:{status:string;sessionId:string;inputHash:string;measurementId:string})=>Promise<boolean>};
- return {...flow,async restorePlan(target:CancelTarget){return restoreRuntimePlan(await flow.readPendingRequest(target));},async cancel(target:CancelTarget){
+ const flow=createCalculatedBrewStart({baseUrl,authUid:uid,getCurrentUid:()=>auth.currentUser?.uid??null,getIdToken:()=>{journal.assertScope();return auth.currentUser!.getIdToken();},...journal}) as {start:(request:unknown)=>Promise<StartReceipt>;resume:()=>Promise<StartReceipt>;hasPending:()=>Promise<boolean>;pendingCancellation:()=>Promise<CancelTarget|null>;pendingGateTarget:()=>Promise<CancelTarget|null>;verifyRemoteCancellation:(target:CancelTarget)=>Promise<GateReceipt>;readPendingRequest:(target:CancelTarget)=>Promise<unknown>;cancel:(target:CancelTarget)=>Promise<CancelReceipt>;releaseAfterResult:(result:{status:string;sessionId:string;inputHash:string;measurementId:string})=>Promise<boolean>};
+ return {...flow,async verifyRemoteCancellation(target:CancelTarget){
+  const timer=scopedJournal(auth,uid,"timer:"+target.sessionId);
+  return timer.withLock(async()=>{timer.assertScope();if(await timer.store.load()!==null)throw Error("이전 Timer 명령을 먼저 복구해 주세요.");return flow.verifyRemoteCancellation(target);});
+ },async restorePlan(target:CancelTarget){return restoreRuntimePlan(await flow.readPendingRequest(target));},async cancel(target:CancelTarget){
   const timer=scopedJournal(auth,uid,"timer:"+target.sessionId);
   return timer.withLock(async()=>{timer.assertScope();if(await timer.store.load()!==null)throw Error("이전 Timer 명령을 먼저 복구해 주세요.");return flow.cancel(target);});
  }};
