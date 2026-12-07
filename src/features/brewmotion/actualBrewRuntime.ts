@@ -4,6 +4,8 @@ import type {PlanReview} from "../brewiq/fullPlanReview";
 import {createCalculatedBrewStart} from "../../../tools/host-session-client/src/calculated-brew-start.mjs";
 
 export type StartReceipt={receipt:{status:"COMMITTED";sessionId:string;gateStatus:"OPEN"|"START_COMMITTED";replay:boolean};requestId:string;inputHash:string};
+export type CancelTarget={sessionId:string;inputHash:string};
+export type CancelReceipt={status:"CANCELLED";sessionId:string;operationId:string;reason:"USER_CANCELLED";committedAtMs:number;replay:boolean};
 type Journal={load:()=>Promise<unknown>;save:(x:unknown)=>Promise<void>};
 export function runtimeBase():string|null{
  if(import.meta.env.VITE_BREWMAP_RUNTIME_UI_ENABLED!=="true")return null;
@@ -18,7 +20,11 @@ export function scopedJournal(auth:Auth,uid:string,name:string){
 }
 export function browserStart(auth:Auth,uid:string,baseUrl:string){
  const journal=scopedJournal(auth,uid,"start");
- return createCalculatedBrewStart({baseUrl,authUid:uid,getCurrentUid:()=>auth.currentUser?.uid??null,getIdToken:()=>{journal.assertScope();return auth.currentUser!.getIdToken();},...journal}) as {start:(request:unknown)=>Promise<StartReceipt>;resume:()=>Promise<StartReceipt>;hasPending:()=>Promise<boolean>;releaseAfterResult:(result:{status:string;sessionId:string;inputHash:string;measurementId:string})=>Promise<boolean>};
+ const flow=createCalculatedBrewStart({baseUrl,authUid:uid,getCurrentUid:()=>auth.currentUser?.uid??null,getIdToken:()=>{journal.assertScope();return auth.currentUser!.getIdToken();},...journal}) as {start:(request:unknown)=>Promise<StartReceipt>;resume:()=>Promise<StartReceipt>;hasPending:()=>Promise<boolean>;pendingCancellation:()=>Promise<CancelTarget|null>;cancel:(target:CancelTarget)=>Promise<CancelReceipt>;releaseAfterResult:(result:{status:string;sessionId:string;inputHash:string;measurementId:string})=>Promise<boolean>};
+ return {...flow,async cancel(target:CancelTarget){
+  const timer=scopedJournal(auth,uid,"timer:"+target.sessionId);
+  return timer.withLock(async()=>{timer.assertScope();if(await timer.store.load()!==null)throw Error("이전 Timer 명령을 먼저 복구해 주세요.");return flow.cancel(target);});
+ }};
 }
 export const runtimeDevices=[{id:"DEV-BLUE-BOTTLE-DRIPPER",name:"Blue Bottle"},{id:"DEV-HARIO-V60-CLASSIC",name:"Hario V60 Classic"},{id:"DEV-KALITA-WAVE-155",name:"Kalita Wave 155"},{id:"DEV-KALITA-WAVE-185",name:"Kalita Wave 185"}] as const;
 export function manualRuntimeRequest(plan:PlanReview,deviceId:string,beanId:string){

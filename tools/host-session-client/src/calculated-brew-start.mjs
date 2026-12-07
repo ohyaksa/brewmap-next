@@ -13,7 +13,10 @@ export function createCalculatedBrewStart({baseUrl,authUid,getCurrentUid,getIdTo
  const token=async()=>{guard();const v=await getIdToken();guard();return v;};
  const host=createHostSessionHttpClient({baseUrl:base.origin,getIdToken:token,fetchImpl:async(...args)=>{guard();const v=await fetchImpl(...args);guard();return v;}});
  async function persist(journal){guard();await store.save(structuredClone(journal));guard();}
- async function read(){guard();const j=await store.load();guard();if(j!==null)need(j.uid===authUid&&["PREPARED","CALCULATED","COMMITTED"].includes(j.phase)&&id(j.ids?.sessionId)&&id(j.ids?.operationId)&&id(j.calculation?.operationId),"BREW_START_JOURNAL_INVALID");return j;}
+ async function read(){guard();const j=await store.load();guard();if(j!==null){
+   need(j.uid===authUid&&["PREPARED","CALCULATED","COMMITTED"].includes(j.phase)&&id(j.ids?.sessionId)&&id(j.ids?.operationId)&&id(j.calculation?.operationId),"BREW_START_JOURNAL_INVALID");
+   if(j.cancel!==undefined)need(j.phase==="COMMITTED"&&j.cancel?.sessionId===j.ids.sessionId&&id(j.cancel.operationId)&&j.cancel.reason==="USER_CANCELLED","BREW_CANCEL_JOURNAL_INVALID");
+  }return j;}
  async function calculate(j){
   const t=await token();need(typeof t==="string"&&t.trim(),"BREW_START_AUTH_REQUIRED");
   const response=await fetchImpl(base.origin+"/v1/brewiq/calculations",{method:"POST",headers:{authorization:"Bearer "+t,"content-type":"application/json",accept:"application/json"},cache:"no-store",credentials:"omit",redirect:"error",body:JSON.stringify(j.calculation)});
@@ -23,6 +26,7 @@ export function createCalculatedBrewStart({baseUrl,authUid,getCurrentUid,getIdTo
   return {...j,phase:"CALCULATED",ref};
  }
  async function advance(j){
+  need(j.cancel===undefined,"BREW_CANCEL_RECOVERY_REQUIRED");
   if(j.phase==="PREPARED"){j=await calculate(j);await persist(j);}
   if(j.phase==="CALCULATED"){
    const receipt=await host.createBrewSession({...j.ids,sessionDraft:{calculation_request_id:j.ref.request_id}});
@@ -39,6 +43,25 @@ export function createCalculatedBrewStart({baseUrl,authUid,getCurrentUid,getIdTo
   });},
   resume(){return withLock(async()=>{const j=await read();need(j!==null,"BREW_START_NO_RECOVERY");return advance(j);});},
   async hasPending(){return withLock(async()=>await read()!==null);},
-  releaseAfterResult(result){return withLock(async()=>{const j=await read();need(result?.status==="RESULT_COMMITTED"&&id(result.measurementId)&&id(result.sessionId)&&hash(result.inputHash),"BREW_START_RESULT_UNVERIFIED");if(j===null)return false;need(j.phase==="COMMITTED"&&j.ids.sessionId===result.sessionId&&j.ref.input_hash===result.inputHash,"BREW_START_RESULT_MISMATCH");await persist(null);return true;});}
+  pendingCancellation(){return withLock(async()=>{const j=await read();return j?.cancel?Object.freeze({sessionId:j.ids.sessionId,inputHash:j.ref.input_hash}):null;});},
+  cancel({sessionId,inputHash}={}){return withLock(async()=>{
+   const j=await read();
+   need(j?.phase==="COMMITTED"&&j.ids.sessionId===sessionId&&hash(inputHash)&&j.ref?.input_hash===inputHash&&j.receipt?.status==="COMMITTED"&&j.receipt.sessionId===sessionId&&j.receipt.gateStatus==="OPEN","BREW_CANCEL_SESSION_UNVERIFIED");
+   const q=j.cancel??{sessionId,operationId:"cancel_"+cryptoProvider.randomUUID(),reason:"USER_CANCELLED"};
+   need(id(q.operationId),"BREW_CANCEL_OPERATION_INVALID");
+   if(!j.cancel)await persist({...j,cancel:q});
+   let receipt;
+   try{receipt=await host.cancelSession(q);guard();}
+   catch(error){
+    // Only an explicit server arbitration loss permits returning to the running
+    // session. Preserve its start journal; all other uncertainty retains cancel.
+    if(error?.httpStatus===409&&error?.code==="TIMER_START_WON"){guard();const {cancel,...rest}=j;await persist(rest);}
+    throw error;
+   }
+   need(receipt.status==="CANCELLED"&&receipt.sessionId===sessionId&&receipt.operationId===q.operationId&&receipt.reason===q.reason,"BREW_CANCEL_RESPONSE_UNVERIFIED");
+   await persist(null);
+   return receipt;
+  });},
+  releaseAfterResult(result){return withLock(async()=>{const j=await read();need(result?.status==="RESULT_COMMITTED"&&id(result.measurementId)&&id(result.sessionId)&&hash(result.inputHash),"BREW_START_RESULT_UNVERIFIED");if(j===null)return false;need(j.cancel===undefined&&j.phase==="COMMITTED"&&j.ids.sessionId===result.sessionId&&j.ref.input_hash===result.inputHash,"BREW_START_RESULT_MISMATCH");await persist(null);return true;});}
  });
 }
