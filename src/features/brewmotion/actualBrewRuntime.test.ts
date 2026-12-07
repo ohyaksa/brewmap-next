@@ -81,8 +81,13 @@ describe("other-device cancel verification",()=>{
   }
   const send=vi.fn(async()=>new Response(null,{status:503}));vi.stubGlobal("fetch",send);
   await expect(browserStart(auth,uid,"https://runtime.example").verifyRemoteCancellation(target)).rejects.toThrow();expect(localStorage.getItem(startKey)).toBe(before);
+  const timer=JSON.stringify({sessionId,command:"START",operationId:"pending",expectedSequence:0});
+  localStorage.setItem(timerKey,timer);
+  await expect(browserStart(auth,uid,"https://runtime.example").verifyRemoteCancellation(target)).rejects.toThrow("이전 Timer 명령");expect(send).toHaveBeenCalledTimes(1);expect(localStorage.getItem(timerKey)).toBe(timer);expect(localStorage.getItem(startKey)).toBe(before);
+  // A corrupt journal is also fail-closed, not silently discarded.
   localStorage.setItem(timerKey,"pending-timer");
-  await expect(browserStart(auth,uid,"https://runtime.example").verifyRemoteCancellation(target)).rejects.toThrow("이전 Timer 명령");expect(send).toHaveBeenCalledTimes(1);expect(localStorage.getItem(timerKey)).toBe("pending-timer");
+  await expect(browserStart(auth,uid,"https://runtime.example").verifyRemoteCancellation(target)).rejects.toThrow(SyntaxError);
+  expect(send).toHaveBeenCalledTimes(1);expect(localStorage.getItem(timerKey)).toBe("pending-timer");expect(localStorage.getItem(startKey)).toBe(before);
  });
  it("retains exact journal on account change during remote verification",async()=>{
   const account={currentUser:{uid,getIdToken:async()=>"fixture-token"}},auth2=account as unknown as Auth;
