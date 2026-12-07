@@ -48,7 +48,8 @@ export function reviewGrind(choice:GrinderChoice,setting:string,method:BrewMetho
 }
 export type StageInput={amountG:string;pourS:string;waitS:string};
 export type ReviewedStage=Readonly<{sequence:number;addedG:number;cumulativeG:number;pourS:number;waitS:number;startS:number;pourEndS:number;endS:number}>;
-export type PlanReview=Readonly<{analysis:AnalysisDraft;grind:GrindReview;stages:readonly ReviewedStage[];stageStatus:"not_entered"|"complete";stageTimeS:number|null;unallocatedTimeS:number|null;status:"ANALYSIS_ONLY";executionEligible:false}>;
+export type RawPlanInput=Readonly<{doseG:string;contactWaterG:string;bypassWaterG:string;waterTempC:string;brewTimeSeconds:string;grinderSetting:string;stages:readonly StageInput[]}>;
+export type PlanReview=Readonly<{rawInput?:RawPlanInput;analysis:AnalysisDraft;grind:GrindReview;stages:readonly ReviewedStage[];stageStatus:"not_entered"|"complete";stageTimeS:number|null;unallocatedTimeS:number|null;status:"ANALYSIS_ONLY";executionEligible:false}>;
 function tenths(v:string,label:string,zeroAllowed=false){
  const n=decimal(v);if(n===null||n<0||(!zeroAllowed&&n===0)||!Number.isSafeInteger(Math.round(n*10))||Math.abs(n*10-Math.round(n*10))>1e-7)throw Error(label+"은 0.1 단위의 "+(zeroAllowed?"0 이상":"양수")+"로 입력해 주세요.");
  return Math.round(n*10);
@@ -71,11 +72,12 @@ export function reviewStages(input:readonly StageInput[],contactWaterG:number,pl
  if(planned!==null&&planned<time)throw Error("전체 추출시간은 붓기·대기 시간 합계보다 짧을 수 없습니다.");
  return {stages:Object.freeze(stages),stageStatus:"complete" as const,stageTimeS:time/10,unallocatedTimeS:planned===null?null:(planned-time)/10};
 }
-export function buildFullPlanReview({values,source,grinderChoice,stages}:{values:ManualRecipeInput;source:AnalysisSource;grinderChoice:GrinderChoice;stages:readonly StageInput[]}):PlanReview{
+export function buildFullPlanReview({values,source,grinderChoice,stages,captureRaw=false}:{values:ManualRecipeInput;source:AnalysisSource;grinderChoice:GrinderChoice;stages:readonly StageInput[];captureRaw?:boolean}):PlanReview{
  const analysis=buildAnalysisDraft(values,source);
  if(analysis.waterTempC!==null&&(analysis.waterTempC<0||analysis.waterTempC>100))throw Error("수온은 0~100°C 범위에서 확인해 주세요.");
  const grind=reviewGrind(grinderChoice,values.grinderSetting,analysis.brewMethod,analysis.grinderScale);
- return Object.freeze({analysis,grind,...reviewStages(stages,analysis.contactWaterG,analysis.brewTimeSeconds,analysis.brewMethod),status:"ANALYSIS_ONLY",executionEligible:false});
+ const rawInput=captureRaw&&source.kind==="manual"&&grinderChoice==="standard_d"?Object.freeze({doseG:values.doseG,contactWaterG:values.contactWaterG,bypassWaterG:values.bypassWaterG,waterTempC:values.waterTempC,brewTimeSeconds:values.brewTimeSeconds,grinderSetting:values.grinderSetting,stages:Object.freeze(stages.map(s=>Object.freeze({...s})))}):undefined;
+ return Object.freeze({analysis,grind,...(rawInput?{rawInput}:{}),...reviewStages(stages,analysis.contactWaterG,analysis.brewTimeSeconds,analysis.brewMethod),status:"ANALYSIS_ONLY",executionEligible:false});
 }
 
 // Explicit UI operation only: preserve the relative allocation and all timings,
