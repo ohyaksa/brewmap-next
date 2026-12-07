@@ -16,7 +16,7 @@ import "./brewiqCompact.css";
 import {createMotionPreview,type MotionPreview} from "../brewmotion/planMotionPreview";
 import ActualBrewStartPanel from "../brewmotion/ActualBrewStartPanel";
 import type {StartReceipt} from "../brewmotion/actualBrewRuntime";
-type BrewIQProps={draft?:AnalysisDraft|null;initialPlan?:PlanReview;initialDevice?:EstimateDripper;initialTasteReference?:TasteReference;onPreviewMotion?:(preview:MotionPreview)=>void;onActualMotion?:(start:StartReceipt)=>void};
+type BrewIQProps={draft?:AnalysisDraft|null;initialPlan?:PlanReview;initialDevice?:EstimateDripper;initialTasteReference?:TasteReference;onPreviewMotion?:(preview:MotionPreview)=>void;onActualMotion?:(start:StartReceipt,plan?:PlanReview,deviceId?:string)=>void};
 
 const methods=[
  {value:"POUR_OVER",label:"Pour-over"},
