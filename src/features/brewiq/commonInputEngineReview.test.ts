@@ -173,3 +173,66 @@ describe("source input provenance",()=>{
   expect(p.db).toEqual(before);
  },20000);
 });
+
+describe("completed calculation revision preservation before history comparison",()=>{
+ it("keeps both completed revisions immutable, binds each result to its own input and rejects execution of the older revision",async()=>{
+  const p=persistentSetup(),a=await p.admission.admit(request(),{operationId:"history-first"});
+  const r1=await p.writer().execute(a.request.request_id),old=structuredClone(p.db);
+  const changed=request();changed.plan.analysis.waterTempC=94;
+  const b=await p.admission.admit(changed,{operationId:"history-next",previousRequestId:a.request.request_id});
+  const r2=await p.writer().execute(b.request.request_id);
+  expect(b.input.input_revision_no).toBe(a.input.input_revision_no+1);
+  expect(b.input.source_input.previous_request_id).toBe(a.request.request_id);
+  expect(b.input.input_hash).not.toBe(a.input.input_hash);
+  expect(r1.calculationResultRef.request_id).toBe(a.request.request_id);expect(r2.calculationResultRef.request_id).toBe(b.request.request_id);
+  for(const [admission,result] of [[a,r1],[b,r2]]){
+   expect(result.calculationResultRef.input_hash).toBe(admission.input.input_hash);
+   expect(result.calculationResultRef.calculation_input_snapshot_id).toBe(admission.input.calculation_input_snapshot_id);
+   expect(result.run.input_revision_no).toBe(admission.input.input_revision_no);
+   expect(result.recommendation.input_hash).toBe(admission.input.input_hash);
+   expect(result.prediction.input_hash).toBe(admission.input.input_hash);
+   expect(result.prediction.brew_session_id).toBeNull();expect(result.executionEligible).toBe(false);
+  }
+  for(const k of ["calculation_run_id","recommendation_snapshot_id","prediction_snapshot_id"])expect(r1.calculationResultRef[k]).not.toBe(r2.calculationResultRef[k]);
+  expect(r2.prediction.predicted_outputs.research_estimate.eyPercent-r1.prediction.predicted_outputs.research_estimate.eyPercent).toBeCloseTo(.06);
+  expect(p.db.size).toBe(old.size+5);for(const [k,v] of old)expect(p.db.get(k)).toEqual(v);
+  const latest=structuredClone(p.db);
+  await expect(p.writer().execute(a.request.request_id)).rejects.toThrow("CALC_RESULT_STALE_REVISION");
+  for(const id of [a.request.request_id,b.request.request_id])await expect(p.writer("actor-b").execute(id)).rejects.toThrow("CALC_RESULT_REQUEST_FORBIDDEN");
+  const replay=await p.writer().execute(b.request.request_id);
+  expect(replay.replay).toBe(true);expect(replay.calculationResultRef).toEqual(r2.calculationResultRef);
+  expect(p.commits).toBe(4);expect(p.engineCalls).toBe(4);expect(p.db).toEqual(latest);
+  expect([...p.db.keys()].some(k=>k.startsWith("brew_sessions/"))).toBe(false);
+ },20000);
+});
+
+describe("one canonical research prediction per effective condition",()=>{
+ it("returns the same single EY/final TDS pair for identical normalized inputs across independent request IDs",async()=>{
+  const p=persistentSetup(),input=request();input.plan.analysis.bypassWaterG=0;
+  const a=await p.admission.admit(input,{operationId:"same-first"}),r1=await p.writer().execute(a.request.request_id);
+  const b=await p.admission.admit(structuredClone(input),{operationId:"same-second"}),r2=await p.writer().execute(b.request.request_id);
+  expect(a.request.request_id).not.toBe(b.request.request_id);expect(a.input.input_hash).toBe(b.input.input_hash);
+  expect(a.input.normalized_input).toEqual(b.input.normalized_input);
+  expect(r1.prediction.predicted_outputs).toEqual(r2.prediction.predicted_outputs);
+  for(const r of [r1,r2]){
+   const out=r.prediction.predicted_outputs,e=out.research_estimate;
+   expect(Array.isArray(e)).toBe(false);expect(e.modelId).toBe(r.prediction.model_version);
+   expect(out.metrics.filter((m:{metric_id:string})=>m.metric_id==="estimated_ey")).toHaveLength(1);
+   expect(out.metrics.filter((m:{metric_id:string})=>m.metric_id==="estimated_tds_final")).toHaveLength(1);
+   expect(out.metrics.find((m:{metric_id:string})=>m.metric_id==="estimated_ey").value).toBe(e.eyPercent);
+   expect(out.metrics.find((m:{metric_id:string})=>m.metric_id==="estimated_tds_final").value).toBe(e.tdsFinalPercent);
+   expect(e.tdsFinalPercent).toBeCloseTo(100*e.solidsG/e.beverageFinalG,10);
+   expect(e.eyPercent).toBeCloseTo(100*e.solidsG/20,10);
+   expect(r.prediction.prediction_status).toBe("uncalibrated_research");expect(r.executionEligible).toBe(false);
+  }
+  expect(p.commits).toBe(4);expect([...p.db.keys()].filter(k=>k.startsWith("prediction_snapshots/"))).toHaveLength(2);
+  expect([...p.db.keys()].some(k=>k.startsWith("brew_sessions/"))).toBe(false);
+ },20000);
+ it("keeps final TDS unavailable with unknown bypass, never invents an alternative final value",async()=>{
+  const p=persistentSetup(),a=await p.admission.admit(request(),{operationId:"unknown-bypass"}),r=await p.writer().execute(a.request.request_id);
+  const out=r.prediction.predicted_outputs,e=out.research_estimate;
+  expect(e.tdsBeforeBypassPercent).toBeGreaterThan(0);expect(e.tdsFinalPercent).toBeNull();
+  expect(out.metrics.filter((m:{metric_id:string})=>m.metric_id==="estimated_tds_final")).toHaveLength(1);
+  expect(out.metrics.find((m:{metric_id:string})=>m.metric_id==="estimated_tds_final")).toMatchObject({value:null,value_state:"unavailable"});
+ },20000);
+});
