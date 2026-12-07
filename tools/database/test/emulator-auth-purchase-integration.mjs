@@ -47,6 +47,7 @@ import {createAuthenticatedPlanLineageReview} from "../src/authenticated-plan-li
 import {createCalculationInputReview} from "../src/calculation-input-review.mjs";
 import {createCalculationAdmissionWriter} from "../src/calculation-admission-writer.mjs";
 import {createCalculationResultWriter} from "../src/calculation-result-writer.mjs";
+import {createActualResultWriter,createIsolatedActualResultWriter} from "../src/actual-result-writer.mjs";
 import {createIsolatedCalculatedHostResolver} from "../src/calculated-host-session-resolver.mjs";
 import {createFirestoreRestHostSessionPersistence} from "../../timer-authority/src/firestore-rest-host-session-persistence.mjs";
 import {createHostSessionAuthority} from "../../host-session-authority/src/host-session-authority.mjs";
@@ -216,6 +217,18 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
     const blendHostRequest={sessionId:blendSessionId,operationId:"host-blend",sessionDraft:{calculation_request_id:blendAdmitted.request.request_id}};
     const readBlend=()=>ctx.client.runTransaction(async tx=>({session:await tx.getDocument({documentPath:"brew_sessions/"+blendSessionId}),gate:await tx.getDocument({documentPath:"brew_sessions/"+blendSessionId+"/host_session_gate/current"})}));
     const beforeBlend=structuredClone(blendAdmitted.input);
+    const resultKey=createHash("sha256").update(JSON.stringify({owner:a.actor,sessionId:blendSessionId}),"utf8").digest("hex");
+    const measurementPath="extraction_measurements/BM-MEAS-"+resultKey,evaluationPath="tasting_evaluations/BM-EVAL-"+resultKey;
+    const resultRecords=()=>ctx.client.runTransaction(async tx=>({m:await tx.getDocument({documentPath:measurementPath}),e:await tx.getDocument({documentPath:evaluationPath}),p:await tx.getDocument({documentPath:ctx.documentPath("prediction_snapshots",blendComputed.calculationResultRef.prediction_snapshot_id)})}));
+    const resultValidator=(definition,record)=>createSchemaDefinitionValidator(rc4,definition)(record).valid===true;
+    const resultFor=token=>{
+     const auth=identity(token);
+     return createIsolatedActualResultWriter({mode:"isolated_test",context:ctx,projectId:"demo-brewmap-next",getAuthenticatedUid:auth.verifiedUid,resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(tx),authUid),validateDefinition:resultValidator,now:()=>clock});
+    };
+    assert.throws(()=>createIsolatedActualResultWriter({mode:"isolated_test",context:ctx,projectId:"brewmap-next"}),/RESULT_WRITER_ISOLATED_DISABLED/);
+    assert.throws(()=>createActualResultWriter({projectId:"demo-brewmap-next",enabled:true}),/RESULT_WRITER_DISABLED/);
+    const actualRequest={sessionId:blendSessionId,inputHash:blendAdmitted.input.input_hash,input:{doseG:20,contactWaterG:300,bypassWaterG:0,beverageG:280,tdsPercent:1.4,scores:{acidity:3.7,sweetness:null,bitterness:3.7,body:4,balance:null,overall_rating:4},memo:"isolated blend measurement"}};
+
     try{
      await assert.rejects(hostFor(b.idToken).host.createBrewSession(blendHostRequest),/CALCULATED_HOST_REQUEST_FORBIDDEN/);
      const invalidResolver=createIsolatedCalculatedHostResolver({mode:"isolated_test",context:ctx,validateItem:(c,r)=>c==="brew_sessions"?false:v(c,r),now:()=>clock});
@@ -241,6 +254,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      assert.equal(components[0].coffee_lot_id.stringValue,pr.coffee_lot_id);
      assert.ok(Object.hasOwn(components[1].coffee_lot_id,"nullValue"));
      assert.equal((await hostFor(a.idToken).host.createBrewSession(blendHostRequest)).replay,true);
+     await assert.rejects(resultFor(a.idToken).save(actualRequest),/RESULT_TIMER_NOT_STOPPED/);
      const timer=createTimerCore({sessionId:blendSessionId,authority:hostFor(a.idToken).timerAuthority});
      try{
       assert.equal((await timer.reconcile()).status,"SERVER_CONFIRMED");
@@ -252,8 +266,28 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      assert.deepEqual(finalBlend.session.fields.plan_snapshot,stored.session.fields.plan_snapshot);
      assert.equal(finalBlend.gate.fields.status.stringValue,"START_COMMITTED");
      assert.deepEqual(await p.port.runTransaction(tx=>tx.get(cin,blendAdmitted.input.calculation_input_snapshot_id)),beforeBlend);
+     const beforeResult=(await resultRecords()).result;
+     assert.equal(beforeResult.m,null);assert.equal(beforeResult.e,null);assert.ok(beforeResult.p);
+     await assert.rejects(resultFor(b.idToken).save(actualRequest));
+     assert.deepEqual((await resultRecords()).result,beforeResult);
+     const committed=await resultFor(a.idToken).save(actualRequest);
+     assert.equal(committed.status,"RESULT_COMMITTED");assert.equal(committed.replay,false);
+     assert.equal(committed.measurementId,measurementPath.split("/").at(-1));assert.equal(committed.evaluationId,evaluationPath.split("/").at(-1));
+     assert.equal(committed.comparison.find(x=>x.key==="EY").actual,19.6);
+     assert.equal(committed.comparison.find(x=>x.key==="TDS").actual,1.4);
+     const after=(await resultRecords()).result;
+     assert.ok(after.m&&after.e);assert.deepEqual(after.p,beforeResult.p);
+     assert.equal(after.m.fields.brew_session_id.stringValue,blendSessionId);
+     assert.equal(after.e.fields.evaluator_id.stringValue,a.actor);
+     assert.equal(after.m.fields.measurements.mapValue.fields.ey.mapValue.fields.value.doubleValue,19.6);
+     assert.equal(after.e.fields.fields.mapValue.fields.sweetness.mapValue.fields.value.nullValue,null);
+     assert.equal((await resultFor(a.idToken).save(actualRequest)).replay,true);
+     await assert.rejects(resultFor(a.idToken).save({...actualRequest,input:{...actualRequest.input,tdsPercent:1.5}}),/RESULT_EXISTING_CONFLICT/);
+     assert.deepEqual((await resultRecords()).result,after);assert.deepEqual((await readBlend()).result,finalBlend);
+     console.log("ACTUAL_BLEND_RESULT firestore_write_read=PASS owner=PASS stopped_timer=PASS prediction_immutable=PASS replay=PASS changed_payload=BLOCKED");
      console.log("ACTUAL_BLEND_HOST real_engine=PASS applied_purchase_lot_ratio=PASS failed_validation_atomic=PASS cross_owner=BLOCKED timer=PASS immutable_snapshot=PASS");
     }finally{
+     for(const relative of [measurementPath,evaluationPath]){const res=await fetch("http://"+process.env.FIRESTORE_EMULATOR_HOST+"/v1/projects/demo-brewmap-next/databases/(default)/documents/"+relative,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});assert.ok(res.ok||res.status===404);}
      const children=await ctx.client.runTransaction(async tx=>{
       const docs=[];for(const collectionId of ["timer_lifecycle","timer_lifecycle_events","timer_operations","host_session_gate"])docs.push(...await tx.runQuery({parentDocumentPath:"brew_sessions/"+blendSessionId,collectionId}));
       return docs.map(d=>d.name);
