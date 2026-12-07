@@ -1,6 +1,7 @@
 import {describe,it,expect} from "vitest";
 import {recommendCommonInput,predictCommonInput,type CommonInputReview} from "./commonInputEngineReview";
-import {buildFullPlanReview} from "./fullPlanReview";
+import {buildFullPlanReview,confirmStandardD,type GrinderChoice} from "./fullPlanReview";
+import {manualRuntimeRequest,restoreRuntimePlan} from "../brewmotion/actualBrewRuntime";
 import {distinctHistory,historyDraft} from "./CalculationHistoryPanel";
 import {estimatePourReview} from "./pourResearchEstimate";
 // @ts-expect-error Existing server-side JavaScript review module has no TS declarations.
@@ -257,5 +258,45 @@ describe("history rejects corrupted immutable data",()=>{
   const history=await p.writer().history();
   expect(history.records[0].prediction.taste).toMatchObject({basis:expect.any(String),acidity:expect.any(Number),sweetness:expect.any(Number),bitterness:expect.any(Number)});
   expect(p.commits).toBe(2);expect(p.engineCalls).toBe(2);
+ },20000);
+});
+
+describe("confirmed native grinder provenance with one standard D prediction",()=>{
+ it("preserves original FEIMA dial and derives the identical normalized prediction as direct D",async()=>{
+  const p=persistentSetup(),q=request();
+  const values={brewMethod:"POUR_OVER",doseG:"20.00",contactWaterG:"300.0",bypassWaterG:"0",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"4.50",grinderScale:"feima_600n",equipmentNote:""};
+  const stages=q.plan.stages.map((s:{addedG:number;pourS:number;waitS:number})=>({amountG:String(s.addedG),pourS:String(s.pourS),waitS:String(s.waitS)}));
+  const native=buildFullPlanReview({values,source:{kind:"manual"},grinderChoice:"feima_600n",captureRaw:true,stages});
+  const confirmed=confirmStandardD(native);
+  const direct=buildFullPlanReview({values:{...values,grinderSetting:"16",grinderScale:"standard_d"},source:{kind:"manual"},grinderChoice:"standard_d",captureRaw:true,stages});
+  expect(confirmed.grind.standardD).toBe(16);expect(confirmed.rawInput?.grinderSetting).toBe("4.50");
+  expect(estimatePourReview(confirmed,"bluebottle")).toEqual(estimatePourReview(direct,"bluebottle"));
+  expect(()=>manualRuntimeRequest(native,q.deviceId,"legacy_bean_geisha")).toThrow();
+  const x=manualRuntimeRequest(confirmed,q.deviceId,"legacy_bean_geisha"),y=manualRuntimeRequest(direct,q.deviceId,"legacy_bean_geisha");
+  expect(restoreRuntimePlan(structuredClone(x)).plan).toEqual(confirmed);
+  const a=await p.admission.admit(x,{operationId:"converted"}),b=await p.admission.admit(y,{operationId:"direct"});
+  expect(a.input.input_hash).toBe(b.input.input_hash);
+  expect(a.input.source_input.provenance.grinder).toMatchObject({choice:"feima_600n",native_setting:"4.50",raw_d:16,standard_d:16,conversion_policy_version:"BM-D-20261203-review"});
+  expect(a.input.source_input.provenance.source_digest).not.toBe(b.input.source_input.provenance.source_digest);
+  const r1=await p.writer().execute(a.request.request_id),r2=await p.writer().execute(b.request.request_id);
+  expect(r1.prediction.predicted_outputs).toEqual(r2.prediction.predicted_outputs);
+  const history=await p.writer().history(),row=history.records.find((r:{requestId:string})=>r.requestId===a.request.request_id);
+  expect(distinctHistory(history.records)).toHaveLength(1);
+  expect(historyDraft(row).plan.grind).toEqual(confirmed.grind);
+  expect(historyDraft(row).plan.rawInput?.grinderSetting).toBe("4.50");
+  const invalid={...x,plan:{...confirmed,grind:{...confirmed.grind,standardD:17}}};
+  await expect(p.admission.admit(invalid,{operationId:"tampered"})).rejects.toThrow("GRINDER_CONVERSION_MISMATCH");
+  expect(()=>restoreRuntimePlan(invalid)).toThrow();
+ },20000);
+ it("validates supported native profiles and blocks unconfirmed or tampered conversion",async()=>{
+  const p=persistentSetup(),q=request();
+  for(const [choice,setting,d] of [["encore_original","14",14],["feima_600n","4",14],["c40_mk4_standard","21",13],["c3_classic","14",12]] as [GrinderChoice,string,number][]){
+   const plan=buildFullPlanReview({values:{brewMethod:"POUR_OVER",doseG:"20",contactWaterG:"300",bypassWaterG:"0",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:setting,grinderScale:choice,equipmentNote:""},source:{kind:"manual"},grinderChoice:choice,captureRaw:true,stages:q.plan.stages.map((s:{addedG:number;pourS:number;waitS:number})=>({amountG:String(s.addedG),pourS:String(s.pourS),waitS:String(s.waitS)}))});
+   const a=confirmStandardD(plan);expect(a.grind.standardD).toBe(d);
+   await expect(p.admission.admit({...q,plan},{operationId:"unconfirmed-"+choice})).rejects.toThrow("MAPPING_DIRECT_D_ONLY");
+   await expect(p.admission.admit({...q,plan:{...a,grind:{...a.grind,profileVersion:"forged"}}},{operationId:"forged-"+choice})).rejects.toThrow("GRINDER_CONVERSION_MISMATCH");
+   const committed=await p.admission.admit({...q,plan:a},{operationId:"verified-"+choice});
+   expect(committed.input.normalized_input.parameters.grind.effective.value).toBe(d);
+  }
  },20000);
 });
