@@ -17,7 +17,7 @@ test("Pixel 7: authentication, BeanMaster, PurchaseRecord, RecipeVersion and rel
 
   // Sign in to the disposable Auth Emulator account.
   await page.getByLabel("이메일").fill(email);
-  await page.getByLabel("비밀번호").fill(password);
+  await page.getByLabel("비밀번호",{exact:true}).fill(password);
   await page.getByRole("button", { name: "로그인", exact: true }).click();
 
   await expect(page.getByText("인증 UID:", { exact: false })).toBeVisible();
