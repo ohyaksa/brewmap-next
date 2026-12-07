@@ -57,3 +57,34 @@ test("failed refresh clears previously confirmed projection",async()=>{
  const f=fixture();const runtime=await attachCommittedMotionRuntime(f.options);
  try{f.options.authority.readLifecycle=async()=>{throw Error("offline");};assert.equal((await runtime.reconcile()).status,"UNVERIFIED");assert.equal(runtime.getProjection().elapsedMs,null);await assert.rejects(runtime.command("start","op1"),/TIMER_STATE_UNVERIFIED/);}finally{runtime.dispose();}
 });
+
+test("running Timer loses verified projection offline and resumes only from server history",async()=>{
+ const f=fixture(),published=[];
+ f.options.onProjection=p=>published.push(p);
+ const runtime=await attachCommittedMotionRuntime(f.options);
+ const read=f.options.authority.readLifecycle;
+ try{
+  assert.equal((await runtime.command("start","op1")).status,"CONFIRMED");
+  f.setClock(21000);
+  assert.equal((await runtime.reconcile()).status,"SERVER_CONFIRMED");
+  assert.equal(runtime.getProjection().elapsedMs,20000);
+  const writes=f.counts().writes;
+  f.options.authority.readLifecycle=async()=>{throw Error("fixture offline");};
+  assert.equal((await runtime.reconcile()).status,"UNVERIFIED");
+  assert.equal(runtime.getProjection().elapsedMs,null);
+  assert.equal(published.at(-1).elapsedMs,null);
+  for(const [command,id] of [["pause","op2"],["resume","op3"],["stop","op4"]]){
+   await assert.rejects(runtime.command(command,id),/TIMER_STATE_UNVERIFIED/);
+  }
+  assert.equal(f.counts().writes,writes);
+  f.setClock(41000);
+  f.options.authority.readLifecycle=read;
+  assert.equal((await runtime.reconcile()).status,"SERVER_CONFIRMED");
+  assert.equal(runtime.getProjection().status,"RUNNING");
+  assert.equal(runtime.getProjection().elapsedMs,40000);
+  assert.equal(f.counts().writes,writes);
+  assert.equal((await runtime.command("stop","op5")).status,"CONFIRMED");
+  assert.equal(runtime.getProjection().status,"STOPPED");
+  assert.equal(f.counts().writes,writes+1);
+ }finally{runtime.dispose();}
+});
