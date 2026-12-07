@@ -10,9 +10,10 @@ export function resultPayload(input:ActualInput,inputHash:string){
 export function verifyResultReceipt(v:unknown,identity:{sessionId:string;inputHash:string},input:ActualInput):ResultReceipt{
  const r=v as ResultReceipt,expected=reviewActualInput(input);
  const actuals=[expected.eyPercent,expected.tdsPercent,expected.beverageG];
+ const hasEvaluation=Object.values(expected.scores).some(v=>v!==null)||expected.memo!=="";
  const keys=["EY","TDS","BEVERAGE"],units=["%","%","g"];
  const finite=(x:unknown)=>x===null||typeof x==="number"&&Number.isFinite(x);
- if(!r||r.status!=="RESULT_COMMITTED"||r.sessionId!==identity.sessionId||r.inputHash!==identity.inputHash||!/^BM-MEAS-[a-f0-9]{64}$/.test(r.measurementId)||!(r.evaluationId===null||/^BM-EVAL-[a-f0-9]{64}$/.test(r.evaluationId))||typeof r.replay!=="boolean"||!Array.isArray(r.comparison)||r.comparison.length!==3||!r.comparison.every((row,i)=>row.key===keys[i]&&row.unit===units[i]&&row.actual===actuals[i]&&finite(row.predicted)&&finite(row.difference)&&(row.actual===null||row.predicted===null?row.difference===null:row.difference===row.actual-row.predicted)))throw Error("서버 결과 저장 응답을 검증하지 못했습니다.");
+ if(!r||r.status!=="RESULT_COMMITTED"||r.sessionId!==identity.sessionId||r.inputHash!==identity.inputHash||!/^BM-MEAS-[a-f0-9]{64}$/.test(r.measurementId)||!(hasEvaluation?r.evaluationId==="BM-EVAL-"+r.measurementId.slice("BM-MEAS-".length):r.evaluationId===null)||typeof r.replay!=="boolean"||!Array.isArray(r.comparison)||r.comparison.length!==3||!r.comparison.every((row,i)=>row.key===keys[i]&&row.unit===units[i]&&row.actual===actuals[i]&&finite(row.predicted)&&finite(row.difference)&&(row.actual===null||row.predicted===null?row.difference===null:row.difference===row.actual-row.predicted)))throw Error("서버 결과 저장 응답을 검증하지 못했습니다.");
  return r;
 }
 export async function submitActualResult({auth,uid,base,start,input,fetchImpl=globalThis.fetch}:{auth:Auth;uid:string;base:string;start:StartReceipt;input:ActualInput;fetchImpl?:typeof fetch}){
