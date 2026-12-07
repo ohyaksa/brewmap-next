@@ -69,7 +69,7 @@ export default function App() {
 
   useEffect(()=>{setMenuOpen(false);setActualDepartureSafe(false);setAnalysisTransfer(previous=>previous?.uid===user?.uid?previous:null);setMotionTransfer(previous=>previous?.uid===user?.uid?previous:null);setActualTransfer(previous=>previous?.uid===user?.uid?previous:null);},[user?.uid]);
 
-  function returnAfterCancel(receipt:CancelReceipt){
+  function returnAfterCancel(receipt:Pick<CancelReceipt,"status"|"sessionId">){
     if(!user||firebaseAuth?.currentUser?.uid!==user.uid||actualTransfer?.uid!==user.uid||receipt.status!=="CANCELLED"||receipt.sessionId!==actualStart?.receipt.sessionId)return;
     setActualTransfer(null);setMotionTransfer(null);setActualDepartureSafe(false);setPage("brewiq");setMenuOpen(false);
   }
