@@ -15,6 +15,7 @@ import "../dashboard/quickBrew.css";
 import "./brewiqCompact.css";
 import {createMotionPreview,type MotionPreview} from "../brewmotion/planMotionPreview";
 import ActualBrewStartPanel from "../brewmotion/ActualBrewStartPanel";
+import CalculationHistoryPanel from "./CalculationHistoryPanel";
 import type {StartReceipt} from "../brewmotion/actualBrewRuntime";
 import type {RuntimeSelection,RestoredRuntimePlan} from "../brewmotion/actualBrewRuntime";
 type BrewIQProps={draft?:AnalysisDraft|null;initialPlan?:PlanReview;initialDevice?:EstimateDripper;initialTasteReference?:TasteReference;onPreviewMotion?:(preview:MotionPreview)=>void;initialRuntimeSelection?:RuntimeSelection;onRestoreRuntimePlan?:(draft:RestoredRuntimePlan)=>void;onActualMotion?:(start:StartReceipt,plan?:PlanReview,deviceId?:string,beanId?:string)=>void};
@@ -85,6 +86,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
  const measured=result?.measured??null;
  const prediction=result?.prediction??null;
  return <div className="brewiq-workspace iq-workspace">
+  <CalculationHistoryPanel onSelect={onRestoreRuntimePlan}/>
   {!calculatedPlan&&<ActualBrewStartPanel plan={null} onOpen={onActualMotion} initialSelection={initialRuntimeSelection} onRestore={onRestoreRuntimePlan}/>}
   <div className="preview-notice">
    <strong>BrewIQ v0.1 · 미보정 연구 예측</strong>
