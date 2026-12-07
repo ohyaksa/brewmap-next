@@ -18,6 +18,19 @@ export function distinctHistory(rows:readonly HistoryRow[]){
  }
  return [...groups.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||a.requestId.localeCompare(b.requestId));
 }
+// Do not retain an earlier visible prediction if a subsequent page cannot
+// be verified. Validate the fields that are rendered before updating UI.
+function validHistoryRow(value:unknown):value is HistoryRow{
+ if(!value||typeof value!=="object")return false;
+ const r=value as HistoryRow,p=r.parameters,t=r.prediction;
+ return id(r.requestId)&&hash(r.inputHash)&&r.executionEligible===false&&Number.isSafeInteger(r.revision)&&r.revision>=1&&typeof r.createdAt==="string"&&Number.isFinite(Date.parse(r.createdAt))&&id(r.modelVersion)&&id(r.engineVersion)&&id(r.deviceId)&&["single","blend"].includes(r.brewType)&&(r.beanId===null||id(r.beanId))&&typeof r.canRestore==="boolean"&&!!p&&["dose","water_total","bypass_water","water_temperature","target_total_time","grind"].every(k=>Object.hasOwn(p,k)&&finite(p[k]))&&Array.isArray(r.components)&&r.components.length<=3&&r.components.every(c=>!!c&&id(c.beanId)&&Number.isSafeInteger(c.ratioBp)&&c.ratioBp>0&&c.ratioBp<=10000&&typeof c.doseG==="number"&&Number.isFinite(c.doseG)&&c.doseG>0)&&Array.isArray(r.pourEvents)&&r.pourEvents.length<=60&&r.pourEvents.every((e,i)=>!!e&&e.sequence===i+1&&["POUR","WAIT"].includes(e.event_type)&&typeof e.timing?.duration_s?.value==="number"&&Number.isFinite(e.timing.duration_s.value)&&e.timing.duration_s.value>=0&&typeof e.water?.added_g?.value==="number"&&Number.isFinite(e.water.added_g.value)&&e.water.added_g.value>=0)&&!!t&&["uncalibrated_research","unavailable"].includes(t.status)&&[t.ey,t.tds,t.cupG].every(finite)&&(t.taste===null||!!t.taste&&[t.taste.acidity,t.taste.sweetness,t.taste.bitterness].every(v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=100))&&(r.provenance===null||!!r.provenance&&["captured_form_values","reconstructed_normalized_values"].includes(r.provenance.capture_status));
+}
+export function verifiedHistoryPage(previous:readonly HistoryRow[],payload:unknown,requestedCursor:string|null){
+ const v=payload as {status?:unknown;executionEligible?:unknown;records?:unknown;nextCursor?:unknown}|null;
+ if(v?.status!=="VERIFIED_HISTORY"||v.executionEligible!==false||!Array.isArray(v.records)||v.records.length>20||!v.records.every(validHistoryRow)||!(v.nextCursor===null||id(v.nextCursor)&&(requestedCursor===null||v.nextCursor>requestedCursor)))throw Error("계산 기록 검증 실패");
+ const rows=distinctHistory([...previous,...v.records]);
+ return {rows,nextCursor:v.nextCursor as string|null};
+}
 export function historyDraft(row:HistoryRow):RestoredRuntimePlan{
  if(!row.canRestore||row.executionEligible!==false||row.brewType!=="single"||!id(row.beanId)||!runtimeDevices.some(d=>d.id===row.deviceId))throw Error("현재 지원 범위의 단일 원두 계획만 가져올 수 있습니다.");
  const p=row.parameters,str=(x:number|null)=>x===null?"":String(x);
@@ -54,13 +67,12 @@ export default function CalculationHistoryPanel({onSelect}:{onSelect?:(draft:Res
    const response=await fetch(url+"/v1/brewiq/calculations/history"+(more&&cursor?"?cursor="+encodeURIComponent(cursor):""),{headers:{authorization:"Bearer "+token,accept:"application/json"},credentials:"omit",redirect:"error",cache:"no-store"});
    guard();if(!response.ok)throw Error("서버 계산 기록 조회를 확인하지 못했습니다.");
    const v=await response.json();guard();
-   if(v?.status!=="VERIFIED_HISTORY"||v.executionEligible!==false||!Array.isArray(v.records)||v.records.length>20||!(v.nextCursor===null||id(v.nextCursor))||v.records.some((r:HistoryRow)=>!id(r?.requestId)||!hash(r.inputHash)||r.executionEligible!==false||typeof r.createdAt!=="string"||!r.prediction||![r.prediction.ey,r.prediction.tds,r.prediction.cupG].every(finite)))throw Error("계산 기록 검증 실패");
-   const next=distinctHistory([...(more?rows:[]),...v.records]);setRows(next);setCursor(v.nextCursor);setLoaded(true);if(!more)setSelected([]);
-  }catch(e){if(active.current&&a.currentUser?.uid===u)setError(e instanceof Error?e.message:"조회 실패");}finally{lock.current=false;if(active.current)setBusy(false);}
+   const next=verifiedHistoryPage(more?rows:[],v,more?cursor:null);setRows(next.rows);setCursor(next.nextCursor);setLoaded(true);if(!more)setSelected([]);
+  }catch(e){if(active.current&&a.currentUser?.uid===u){setRows([]);setSelected([]);setCursor(null);setLoaded(false);setError(e instanceof Error?e.message:"조회 실패");}}finally{lock.current=false;if(active.current)setBusy(false);}
  }
  async function choose(row:HistoryRow){
   if(lock.current)return;lock.current=true;setBusy(true);setError("");
-  try{guard();if(await browserStart(a,u,url).hasPending())throw Error("기존 추출 요청을 먼저 복구하세요.");const draft=historyDraft(row);guard();if(window.confirm("현재 편집 조건을 선택한 계획으로 바꿀까요? 이전 기록은 변경되지 않습니다."))apply(draft);}
+  try{guard();if(await browserStart(a,u,url).hasPending())throw Error("기존 추출 요청을 먼저 복구하세요.");const draft=historyDraft(row);guard();if(window.confirm("현재 편집 조건을 선택한 계획으로 바꿀까요? 이전 기록은 변경되지 않습니다.")){guard();apply(draft);}}
   catch(e){if(active.current&&a.currentUser?.uid===u)setError(e instanceof Error?e.message:"조건 가져오기 실패");}finally{lock.current=false;if(active.current)setBusy(false);}
  }
  const picked=rows.filter(r=>selected.includes(r.inputHash));
