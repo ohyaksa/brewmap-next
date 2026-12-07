@@ -236,3 +236,26 @@ describe("one canonical research prediction per effective condition",()=>{
   expect(out.metrics.find((m:{metric_id:string})=>m.metric_id==="estimated_tds_final")).toMatchObject({value:null,value_state:"unavailable"});
  },20000);
 });
+
+describe("history rejects corrupted immutable data",()=>{
+ it("rejects altered provenance digest and inconsistent persisted prediction rather than exposing a competing value",async()=>{
+  const p=persistentSetup(),a=await p.admission.admit(request(),{operationId:"corrupt-history"});
+  const r=await p.writer().execute(a.request.request_id);
+  const inputKey="brewiq_calculation_input_snapshots/"+a.input.calculation_input_snapshot_id;
+  const predKey="prediction_snapshots/"+r.prediction.prediction_snapshot_id;
+  const original=structuredClone(p.db.get(inputKey)) as typeof a.input;
+  const altered=structuredClone(original);altered.source_input.provenance.raw_values.doseG="99";
+  p.db.set(inputKey,altered);
+  await expect(p.writer().history()).rejects.toThrow("CALC_SOURCE_DIGEST_INVALID");
+  await expect(p.admission.admit(request(),{operationId:"corrupt-history"})).rejects.toThrow("CALC_SOURCE_DIGEST_INVALID");
+  p.db.set(inputKey,original);
+  const prediction=structuredClone(p.db.get(predKey)) as typeof r.prediction;
+  const invalid=structuredClone(prediction);invalid.predicted_outputs.research_estimate.eyPercent=99;
+  p.db.set(predKey,invalid);
+  await expect(p.writer().history()).rejects.toThrow();
+  p.db.set(predKey,prediction);
+  const history=await p.writer().history();
+  expect(history.records[0].prediction.taste).toMatchObject({basis:expect.any(String),acidity:expect.any(Number),sweetness:expect.any(Number),bitterness:expect.any(Number)});
+  expect(p.commits).toBe(2);expect(p.engineCalls).toBe(2);
+ },20000);
+});
