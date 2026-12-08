@@ -4,6 +4,7 @@ import {createIsolatedV2MemberActorConnection} from "../../database/src/user-acc
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,randomBytes} from "node:crypto";
+import {setTimeout as delay} from "node:timers/promises";
 import {Firestore,FieldValue,Timestamp} from "@google-cloud/firestore";
 import {initializeApp,deleteApp} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
@@ -107,9 +108,23 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   const signin=pwd=>fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:alias,password:pwd,returnSecureToken:true}),redirect:"error"});
   assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE",actorLinked:true});
   for(const temporaryPassword of ["12345","1234567890123"])assert.equal((await port.dispatch({action:"RESET_PASSWORD",userId:canonical,temporaryPassword})).status,"INVALID_CREDENTIAL_POLICY");
+  // Ensure distinct provider seconds. This tests real emulator revocation,
+  // not the unresolved same-second production boundary.
+  const beforeReset=await auth.verifyIdToken(token,true);
+  async function afterTokenSecond(decoded){
+   assert.ok(Number.isSafeInteger(decoded.auth_time));
+   await delay(Math.max(0,(decoded.auth_time+1)*1000-Date.now()+100));
+   assert.ok(Math.floor(Date.now()/1000)>decoded.auth_time);
+  }
+  await afterTokenSecond(beforeReset);
   const resetResponse=await send({action:"RESET_PASSWORD",userId:canonical,temporaryPassword:"987654321012"});assert.equal(resetResponse.status,200);assert.deepEqual(await resetResponse.json(),{status:"PASSWORD_RESET"});
   assert.equal((await signin("123456789012")).ok,false);
+  await assert.rejects(auth.verifyIdToken(token,true),{code:"auth/id-token-revoked"});
+  await assert.rejects(service.connect());
   const signed=await signin("987654321012");assert.ok(signed.ok);const fresh=await signed.json();assert.equal(fresh.localId,uid);
+  const beforeSuspend=await auth.verifyIdToken(fresh.idToken,true);
+  assert.equal(beforeSuspend.uid,uid);
+  await afterTokenSecond(beforeSuspend);
   assert.equal((await port.dispatch({action:"SUSPEND",userId:canonical})).status,"ACCOUNT_SUSPENDED");
   assert.deepEqual(await row(),{userId:canonical,status:"SUSPENDED",actorLinked:true});
   assert.equal((await signin("987654321012")).ok,false);
@@ -119,11 +134,14 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   await assert.rejects(suspendedConnection.connect());
   const reactivated=await send({action:"REACTIVATE",userId:canonical});assert.equal(reactivated.status,200);assert.deepEqual(await reactivated.json(),{status:"ACCOUNT_REACTIVATED"});
   assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE",actorLinked:true});
+  assert.equal((await auth.getUser(uid)).disabled,false);
+  await assert.rejects(auth.verifyIdToken(fresh.idToken,true),{code:"auth/id-token-revoked"});
+  await assert.rejects(suspendedConnection.connect());
   const restored=await signin("987654321012");assert.ok(restored.ok);const current=await restored.json();assert.equal(current.localId,uid);
   const restoredConnection=createIsolatedV2MemberActorConnection({...config,getVerifiedMember:async()=>{const decoded=await auth.verifyIdToken(current.idToken,true),live=await adapter.getUserByUid(decoded.uid);return {uid:decoded.uid,email:live?.email,signInProvider:decoded.firebase.sign_in_provider,liveAccountVerified:live?.uid===decoded.uid,disabled:live?.disabled};}});
   assert.deepEqual(await restoredConnection.connect(),{status:"LINK_VERIFIED",replayed:true});
   assert.deepEqual((await account.get()).data(),savedAccount);assert.deepEqual((await actor.get()).data(),savedActor);assert.deepEqual((await receipt.get()).data(),r);assert.deepEqual((await cross.get()).data(),c);
-  console.log("MEMBER_MANAGEMENT_CHAIN isolated_port=PASS forged_request=BLOCKED missing_mfa=BLOCKED real_directory_target=PASS reset=PASS suspended_prior_token_actor_call=BLOCKED reactivated_same_actor=PASS identity_immutable=PASS");
+  console.log("MEMBER_MANAGEMENT_CHAIN isolated_port=PASS forged_request=BLOCKED missing_mfa=BLOCKED real_directory_target=PASS reset=PASS suspended_prior_token_actor_call=BLOCKED reactivated_same_actor=PASS reset_prior_token=BLOCKED reactivated_prior_token=BLOCKED distinct_provider_seconds=PASS identity_immutable=PASS");
  }finally{
   for(const id of [uid,otherUid])try{await auth.deleteUser(id);}catch(e){if(e?.code!=="auth/user-not-found")throw e;}
   await actor.delete();await firestore.recursiveDelete(account);await cross.delete();await firestore.doc("identity_crosswalks/"+otherUid).delete();await firestore.terminate();await deleteApp(app);
