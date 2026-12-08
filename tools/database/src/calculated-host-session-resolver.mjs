@@ -57,7 +57,7 @@ export function createIsolatedCalculatedHostResolver({mode,context,validateItem,
  return buildCalculatedHostResolver({context,validateItem,now});
 }
 const serverResolvers=new WeakSet();
-const rootFields=Object.freeze({[R]:"request_id",[I]:"calculation_input_snapshot_id",[U]:"calculation_run_id",[A]:"recommendation_snapshot_id",[P]:"prediction_snapshot_id",bean_masters:"bean_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",brewing_devices:"device_id",recipes:"recipe_id",recipe_versions:"recipe_version_id"});
+const rootFields=Object.freeze({[R]:"request_id",[I]:"calculation_input_snapshot_id",[U]:"calculation_run_id",[A]:"recommendation_snapshot_id",[P]:"prediction_snapshot_id",bean_masters:"bean_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",brewing_devices:"device_id",recipes:"recipe_id",recipe_versions:"recipe_version_id",historical_brew_records:"historical_brew_id"});
 function decode(v){
  need(v&&typeof v==="object"&&Object.keys(v).length===1,"CALCULATED_HOST_STORED_INVALID");
  if(typeof v.stringValue==="string")return v.stringValue;
@@ -84,7 +84,7 @@ export function createServerCalculatedHostResolver({projectId,enabled=false,appr
    need(d.name===prefix+path,"CALCULATED_HOST_DOCUMENT_MISMATCH");
    const record=decodeFields(d.fields);need(record[rootFields[c]]===i,"CALCULATED_HOST_ID_MISMATCH");
    if([R,I,U,A,P].includes(c))need(record.owner_actor_id===ownerActorId,"CALCULATED_HOST_OWNER_MISMATCH");
-   if(c==="recipes")need(record.access_scope==="private"&&record.owner_actor_id===ownerActorId,"CALCULATED_HOST_OWNER_MISMATCH");
+   if(c==="recipes"||c==="historical_brew_records")need(record.access_scope==="private"&&record.owner_actor_id===ownerActorId,"CALCULATED_HOST_OWNER_MISMATCH");
    if(c==="purchase_records")need(record.purchaser_actor_id===ownerActorId,"CALCULATED_HOST_OWNER_MISMATCH");
    if(c==="bean_masters"||c==="coffee_lots")need((record.access_scope==="catalog"&&record.owner_actor_id==null)||(record.access_scope==="private"&&record.owner_actor_id===ownerActorId),"CALCULATED_HOST_OWNER_MISMATCH");
    return record;

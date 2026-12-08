@@ -20,7 +20,7 @@ export function verifiedGrinderConversion(choice,setting,method="POUR_OVER"){
 }
 // Source eligibility is not ownership proof; the server lineage resolver verifies
 // the saved version independently before using the numeric plan mapper.
-export function supportsConfirmedGrinderSource(s){return s?.kind==="manual"||s?.kind==="saved_recipe"||s?.kind==="recommendation_reference"&&(s.reference?.candidateKind==="saved_recipe"||s.reference?.candidateKind==="public_reference"&&publicIds.includes(s.reference.candidateId));}
+export function supportsConfirmedGrinderSource(s){return s?.kind==="manual"||s?.kind==="saved_recipe"||s?.kind==="recommendation_reference"&&(s.reference?.candidateKind==="saved_recipe"||s.reference?.candidateKind==="personal_history"&&/^history:hbr1_[a-f0-9]{64}$/.test(s.reference.candidateId)||s.reference?.candidateKind==="public_reference"&&publicIds.includes(s.reference.candidateId));}
 export function assertConfirmedGrinder(plan){
  const g=plan?.grind;
  if(g?.choice==="standard_d"&&plan.standardDConfirmed===undefined&&Number.isInteger(g.standardD)&&g.standardD>=1&&g.standardD<=40)return null;

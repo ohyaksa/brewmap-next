@@ -4,7 +4,7 @@ import {createUserAccountActorBindingAdapter,assertFirebaseAuthUidDocumentId} fr
 const PROJECT="brewmap-next",ORIGIN="https://firestore.googleapis.com";
 const prefix="projects/"+PROJECT+"/databases/(default)/documents/";
 const writable=Object.freeze({brewiq_calculation_requests:"request_id",brewiq_calculation_input_snapshots:"calculation_input_snapshot_id",brewiq_calculation_runs:"calculation_run_id",recommendation_snapshots:"recommendation_snapshot_id",prediction_snapshots:"prediction_snapshot_id"});
-const fields=Object.freeze({...writable,bean_masters:"bean_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",brewing_devices:"device_id",recipes:"recipe_id",recipe_versions:"recipe_version_id"});
+const fields=Object.freeze({...writable,bean_masters:"bean_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",brewing_devices:"device_id",recipes:"recipe_id",recipe_versions:"recipe_version_id",historical_brew_records:"historical_brew_id"});
 const issued=new WeakMap();
 const need=(x,c)=>{if(!x)throw Error(c);};
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
@@ -58,7 +58,7 @@ export function createCalculationServerCandidate({projectId,enabled=false,readOn
     if(!cache.has(p)){const doc=await rest.getDocument({documentPath:p});let record=null;
      if(doc!==null){need(doc.name===prefix+p,"CALC_SERVER_DOCUMENT_MISMATCH");record=decodeFields(doc.fields);need(record[fields[c]]===i,"CALC_SERVER_ID_MISMATCH");
       if(Object.hasOwn(writable,c))need(record.owner_actor_id===state.owner,"CALC_SERVER_OWNER_MISMATCH");
-      if(c==="recipes")need(record.access_scope==="private"&&record.owner_actor_id===state.owner,"CALC_SERVER_OWNER_MISMATCH");
+      if(c==="recipes"||c==="historical_brew_records")need(record.access_scope==="private"&&record.owner_actor_id===state.owner,"CALC_SERVER_OWNER_MISMATCH");
       if(c==="purchase_records")need(record.purchaser_actor_id===state.owner,"CALC_SERVER_OWNER_MISMATCH");
       if(c==="bean_masters"||c==="coffee_lots")need((record.access_scope==="catalog"&&record.owner_actor_id==null)||(record.access_scope==="private"&&record.owner_actor_id===state.owner),"CALC_SERVER_OWNER_MISMATCH");
      }cache.set(p,record);

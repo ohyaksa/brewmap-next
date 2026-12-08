@@ -5,6 +5,7 @@ import {createSchemaDefinitionValidator} from "../src/schema-validator.js";
 import {createCalculationAdmissionWriter} from "../src/calculation-admission-writer.mjs";
 import {verifiedGrinderConversion} from "../../host-session-client/src/verified-grinder-conversion.mjs";
 import {recipeRecords} from "../src/owner-library-form-mapping.mjs";
+import {historicalRecordId,historicalContentHash} from "../src/historical-brew-import-rc2.mjs";
 import {reverifyRecipeSource} from "../src/verified-recipe-source.mjs";
 import {fixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
@@ -91,4 +92,20 @@ test("derived catalog reference recomputes the pinned profile and never invents 
  assert.equal(s.kind,"recommended_public_derived");assert.equal(s.original_reference_water_g,352);assert.equal(s.reference_scope,"calculated_starting_point_only");assert.equal(s.reference_profile_id,"geisha");assert.equal(a.input.normalized_input.parameters.water_total.effective.value,300);assert.equal(Object.hasOwn(s,"recipe_version_id"),false);
  assert.deepEqual(await reverifyRecipeSource({tx:{},owner:"actor-a",stored:s,deviceId:q.deviceId}),s);
  const forged=structuredClone(q);forged.plan.analysis.source.reference.originalWater.value=350;await assert.rejects(w.admit(forged,{operationId:"forged-derived"}),/RECIPE_SOURCE_REFERENCE_MISMATCH/);assert.equal(p.commits,1);
+});
+
+test("private historical source is owner and content bound, does not reuse old actuals or infer aliases",async()=>{
+ const p=make(),w=p.writer("actor-a"),docHash="a".repeat(64);
+ const content={source_record_key:"synthetic-history-1",recorded_date:"2026-01-01",bean_label_raw:"코케 허니 + 콜롬비아 슈프리모",device_label_raw:"Blue Bottle",dose:{value:20,unit:"g",value_origin:"recorded"},water:{value:300,unit:"g",value_origin:"reported_actual"},components_recorded:{koke_g:15,colombia_g:5}};
+ const row={historical_brew_id:historicalRecordId("actor-a",docHash,content.source_record_key),owner_actor_id:"actor-a",access_scope:"private",record_origin:"historical_import",record_status:"historical",execution_eligible:false,linked_brew_session_id:null,hash_contract:"BM-HISTORICAL-CANONICAL-JSON-V1",recorded_date:content.recorded_date,source_document_sha256:docHash,record_content_sha256:historicalContentHash(content),content};
+ p.db.set("historical_brew_records/"+row.historical_brew_id,row);
+ const q=input();q.confirmation="CONFIRMED_RECIPE_INPUT";q.plan.analysis.source={kind:"recommendation_reference",reference:{candidateKind:"personal_history",candidateId:"history:"+row.historical_brew_id,sourceRevision:row.record_content_sha256,deviceFamily:"bluebottle",name:content.bean_label_raw,originalDoseG:20,originalWater:{value:300,unit:"g",basis:"reported_actual"},originalBeanScope:"exact",originalComponents:[{beanKey:"legacy:ethiopia_koke_honey",ratioBp:7500},{beanKey:"recorded:colombia_supremo",ratioBp:2500}]}};
+ const a=await w.admit(q,{operationId:"history-source"}),s=a.input.normalized_input.verified_recipe_source;
+ assert.equal(s.kind,"recommended_private_history");assert.equal(s.reference_scope,"recorded_label_reference_only");assert.equal(Object.hasOwn(s,"recipe_version_id"),false);assert.equal(Object.hasOwn(s,"measurements"),false);
+ const tx={get:async(c,i)=>p.db.get(c+"/"+i)??null};assert.deepEqual(await reverifyRecipeSource({tx,owner:"actor-a",stored:s,deviceId:q.deviceId}),s);
+ assert.equal((await w.admit(q,{operationId:"history-source"})).replay,true);
+ await assert.rejects(p.writer("actor-b").admit(q,{operationId:"foreign"}),/RECIPE_HISTORY_SOURCE_FORBIDDEN/);
+ const bad=structuredClone(q);bad.plan.analysis.source.reference.originalComponents[0].ratioBp=7000;await assert.rejects(w.admit(bad,{operationId:"forged-components"}),/RECIPE_SOURCE_REFERENCE_MISMATCH/);
+ const changed=structuredClone(row);changed.content.water.value=301;p.db.set("historical_brew_records/"+row.historical_brew_id,changed);await assert.rejects(reverifyRecipeSource({tx,owner:"actor-a",stored:s,deviceId:q.deviceId}),/RECIPE_HISTORY_INTEGRITY_INVALID/);
+ const alias=structuredClone(row);alias.content.bean_label_raw="코케/코체레";alias.record_content_sha256=historicalContentHash(alias.content);p.db.set("historical_brew_records/"+row.historical_brew_id,alias);await assert.rejects(w.admit(q,{operationId:"alias"}),/RECIPE_HISTORY_COMPOSITION_UNVERIFIED/);assert.equal(p.commits,1);
 });
