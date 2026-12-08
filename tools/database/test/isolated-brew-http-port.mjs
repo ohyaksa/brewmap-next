@@ -15,7 +15,7 @@ export function createIsolatedBrewHttpPort({mode,verifyToken,hostFor,resultFor,c
   try{request=new Request(url,init);}catch{return fail(400,"INVALID_REQUEST");}
   const u=new URL(request.url);
   const library=u.pathname==="/v1/library";
-  if(u.origin!==testRuntimeOrigin||u.username||u.password||u.hash||(library?u.search!=="?kind=results":!!u.search))return fail(404,"NOT_FOUND");
+  if(u.origin!==testRuntimeOrigin||u.username||u.password||u.hash||(library?!["?kind=results","?kind=beans","?kind=purchases","?kind=recipes"].includes(u.search):!!u.search))return fail(404,"NOT_FOUND");
   const root=u.pathname==="/v1/brew-sessions",calc=u.pathname==="/v1/brewiq/calculations",match=/^\/v1\/brew-sessions\/([-A-Za-z0-9_]{1,150})\/(timer|results|motion|gate)$/.exec(u.pathname);
   if(!root&&!calc&&!match&&!library)return fail(404,"NOT_FOUND");
   const readOnly=library||["motion","gate"].includes(match?.[2]);
@@ -36,7 +36,7 @@ export function createIsolatedBrewHttpPort({mode,verifyToken,hostFor,resultFor,c
   if(!guard())return fail(503,"TEST_ENV_CHANGED");
   try{
    if(library){
-    const result=await readResults(token,uid);
+    const result=await readResults(token,uid,u.searchParams.get("kind"));
     if(!Array.isArray(result?.records)||result.records.length>20||!(result.nextCursor===null||id.test(result.nextCursor)))throw Error("LIBRARY_RESULT_UNVERIFIED");
     return reply(200,{status:"VERIFIED",...result});
    }
@@ -63,6 +63,6 @@ export function createIsolatedBrewHttpPort({mode,verifyToken,hostFor,resultFor,c
    if(match[2]==="results")return reply(200,await resultFor(token).save({sessionId,...body}));
    const authority=hostFor(token).timerAuthority;
    return reply(200,request.method==="GET"?await authority.readLifecycle({sessionId}):await authority.commitTransition({sessionId,...body}));
-  }catch(e){return fail(e?.message==="RESULT_EXISTING_CONFLICT"?409:503,"SERVICE_REJECTED");}
+  }catch(e){if(library)console.error("ISOLATED_LIBRARY_SERVICE_FAILURE",u.searchParams.get("kind"),e?.message??"UNKNOWN");return fail(e?.message==="RESULT_EXISTING_CONFLICT"?409:503,"SERVICE_REJECTED");}
  };
 }
