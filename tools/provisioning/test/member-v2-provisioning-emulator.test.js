@@ -1,3 +1,4 @@
+import {createIsolatedMasterHttpBoundary} from "../src/master-http-boundary-emulator.js";
 import {createIsolatedMasterManagementPort} from "../src/master-management-port-emulator.js";
 import {createIsolatedV2MemberActorConnection} from "../../database/src/user-account-actor-binding.mjs";
 import test from "node:test";
@@ -78,6 +79,23 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   const masterConfig={mode:"isolated_test",auth,masterUid,keyBytes,getVerifiedMaster:async()=>({...master,mfaVerified:masterEnabled})};
   const port=createIsolatedMasterManagementPort(masterConfig);
   assert.throws(()=>createIsolatedMasterManagementPort({...masterConfig,mode:"production"}),/MANAGEMENT_PORT_EMULATOR_ONLY/);
+  const endpoint="http://127.0.0.1:4173/__isolated/master-management";
+  let trustedCalls=0;
+  const http=createIsolatedMasterHttpBoundary({...masterConfig,verifyRequestMaster:async token=>{trustedCalls++;if(token!=="synthetic-test-token")throw Error("DENIED");return {...master,mfaVerified:masterEnabled};}});
+  const send=(body,overrides={})=>http.handle(new Request(endpoint,{method:"POST",headers:{"content-type":"application/json",origin:"http://127.0.0.1:4173",authorization:"Bearer synthetic-test-token"},body:JSON.stringify(body),...overrides}));
+  assert.throws(()=>createIsolatedMasterHttpBoundary({...masterConfig,mode:"production"}),/MASTER_HTTP_EMULATOR_ONLY/);
+  assert.equal((await send({action:"LIST"},{headers:{"content-type":"application/json",origin:"https://foreign.invalid",authorization:"Bearer synthetic-test-token"}})).status,403);
+  assert.equal(trustedCalls,0);
+  assert.equal((await send({action:"LIST"},{headers:{"content-type":"application/json",origin:"http://127.0.0.1:4173",authorization:"Bearer invalid"}})).status,401);
+  assert.equal((await send({action:"LIST",role:"MASTER"})).status,400);
+  assert.equal((await send({action:"LIST",extra:"x".repeat(4096)})).status,400);
+  masterEnabled=false;
+  assert.equal((await send({action:"SUSPEND",userId:canonical})).status,403);
+  assert.equal((await auth.getUser(uid)).disabled,false);
+  masterEnabled=true;
+  const httpList=await send({action:"LIST"});
+  assert.equal(httpList.status,200);assert.equal(httpList.headers.get("cache-control"),"no-store");
+  assert.deepEqual((await httpList.json()).members.find(m=>m.userId===canonical),{userId:canonical,status:"ACTIVE",actorLinked:true});
   const row=async()=>{const result=await port.dispatch({action:"LIST"});assert.equal(result.status,"DIRECTORY_READY");assert.ok(result.members.every(m=>Object.keys(m).sort().join(",")==="actorLinked,status,userId"));return result.members.find(m=>m.userId===canonical);};
   assert.equal((await port.dispatch({action:"LIST",uid:uid})).status,"INVALID_REQUEST");
   assert.equal((await port.dispatch({action:"SUSPEND",userId:canonical,actorId:actorId})).status,"INVALID_REQUEST");
@@ -89,7 +107,7 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   const signin=pwd=>fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:alias,password:pwd,returnSecureToken:true}),redirect:"error"});
   assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE",actorLinked:true});
   for(const temporaryPassword of ["12345","1234567890123"])assert.equal((await port.dispatch({action:"RESET_PASSWORD",userId:canonical,temporaryPassword})).status,"INVALID_CREDENTIAL_POLICY");
-  assert.equal((await port.dispatch({action:"RESET_PASSWORD",userId:canonical,temporaryPassword:"987654321012"})).status,"PASSWORD_RESET");
+  const resetResponse=await send({action:"RESET_PASSWORD",userId:canonical,temporaryPassword:"987654321012"});assert.equal(resetResponse.status,200);assert.deepEqual(await resetResponse.json(),{status:"PASSWORD_RESET"});
   assert.equal((await signin("123456789012")).ok,false);
   const signed=await signin("987654321012");assert.ok(signed.ok);const fresh=await signed.json();assert.equal(fresh.localId,uid);
   assert.equal((await port.dispatch({action:"SUSPEND",userId:canonical})).status,"ACCOUNT_SUSPENDED");
@@ -99,7 +117,7 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   // while the account is disabled: verifyIdToken(checkRevoked) plus live read.
   const suspendedConnection=createIsolatedV2MemberActorConnection({...config,getVerifiedMember:async()=>{const decoded=await auth.verifyIdToken(fresh.idToken,true),live=await adapter.getUserByUid(decoded.uid);return {uid:decoded.uid,email:live?.email,signInProvider:decoded.firebase.sign_in_provider,liveAccountVerified:live?.uid===decoded.uid,disabled:live?.disabled};}});
   await assert.rejects(suspendedConnection.connect());
-  assert.equal((await port.dispatch({action:"REACTIVATE",userId:canonical})).status,"ACCOUNT_REACTIVATED");
+  const reactivated=await send({action:"REACTIVATE",userId:canonical});assert.equal(reactivated.status,200);assert.deepEqual(await reactivated.json(),{status:"ACCOUNT_REACTIVATED"});
   assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE",actorLinked:true});
   const restored=await signin("987654321012");assert.ok(restored.ok);const current=await restored.json();assert.equal(current.localId,uid);
   const restoredConnection=createIsolatedV2MemberActorConnection({...config,getVerifiedMember:async()=>{const decoded=await auth.verifyIdToken(current.idToken,true),live=await adapter.getUserByUid(decoded.uid);return {uid:decoded.uid,email:live?.email,signInProvider:decoded.firebase.sign_in_provider,liveAccountVerified:live?.uid===decoded.uid,disabled:live?.disabled};}});
