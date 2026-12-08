@@ -63,6 +63,6 @@ export function createIsolatedBrewHttpPort({mode,verifyToken,hostFor,resultFor,c
    if(match[2]==="results")return reply(200,await resultFor(token).save({sessionId,...body}));
    const authority=hostFor(token).timerAuthority;
    return reply(200,request.method==="GET"?await authority.readLifecycle({sessionId}):await authority.commitTransition({sessionId,...body}));
-  }catch(e){return fail(e?.message==="RESULT_EXISTING_CONFLICT"?409:503,"SERVICE_REJECTED");}
+  }catch(e){if(library)console.error("ISOLATED_LIBRARY_SERVICE_FAILURE",u.searchParams.get("kind"),e?.message??"UNKNOWN");return fail(e?.message==="RESULT_EXISTING_CONFLICT"?409:503,"SERVICE_REJECTED");}
  };
 }

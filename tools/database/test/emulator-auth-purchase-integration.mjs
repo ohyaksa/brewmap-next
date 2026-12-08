@@ -298,6 +298,12 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
       for(const [col,key,row] of [["vendors","vendor_id",f.vendor],["vendor_products","vendor_product_id",f.product],["purchase_records","purchase_record_id",f.purchase]]){assert.equal(resultValidator(({vendors:"Vendor",vendor_products:"VendorProduct",purchase_records:"PurchaseRecord"})[col],row),true);await p.port.seedFixture(col,row[key],row);}
       purchaseIds.push(f.purchase.purchase_record_id);
      }
+     // Verify the real mapped library projection before launching Chromium.
+     // No write, duplicate catalog setup, or mocked library response.
+     const check=await libraryResults(a.idToken,a.localId,"recipes");
+     const selected=check.records.find(r=>r.id===recipe.parent.recipe_id);
+     assert.equal(selected?.form?.versions?.[0]?.id,recipe.version.recipe_version_id,"isolated recipe form unavailable");
+     console.log("ISOLATED_LIBRARY_PROJECTION recipe_form=PASS");
     }
     const beforeCalculation=p.commits;
     if(browserRequired){

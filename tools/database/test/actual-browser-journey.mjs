@@ -29,8 +29,9 @@ export async function openActualBrowserJourney({account,fetchPort,advanceClock})
      "src/features/slice1/Slice1RuntimeProvider.tsx":[/const production=!firebaseDemoEmulatorEnabled&&productionScreenEnabled\(\);/g,"const production=productionScreenEnabled();"],
      "src/features/brewmotion/ActualBrewStartPanel.tsx":[/uid&&auth&&base&&onOpen&&!firebaseDemoEmulatorEnabled/g,"uid&&auth&&base&&onOpen"]
     };
-    const entry=Object.entries(modules).find(([p])=>id===resolve(root,p));if(!entry)return null;
-    const [anchor,replacement]=entry[1],code=await readFile(id,"utf8");
+    const filename=id.split("?")[0];
+    const entry=Object.entries(modules).find(([p])=>filename===resolve(root,p));if(!entry)return null;
+    const [anchor,replacement]=entry[1],code=await readFile(filename,"utf8");
     assert.equal([...code.matchAll(anchor)].length,1,"isolated test anchor changed: "+entry[0]);
     return {code:code.replace(anchor,replacement),map:null};
    }
@@ -45,14 +46,15 @@ export async function openActualBrowserJourney({account,fetchPort,advanceClock})
   browser=await chromium.launch({headless:true,args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
   context=await browser.newContext({viewport:{width:412,height:915},isMobile:true,hasTouch:true,serviceWorkers:"block"});
   const permitted=new Set([origin,"http://127.0.0.1:9099","http://127.0.0.1:8080"]);
-  let result=null,lostCalculation=false;const blocked=[],errors=[];
+  let result=null,lostCalculation=false;const blocked=[],errors=[],libraryReads=[];
   await context.route("**/*",async route=>{
    const req=route.request(),u=new URL(req.url());
    if(u.origin===testRuntimeOrigin){
     const headers={"access-control-allow-origin":origin,"access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"authorization, content-type, accept","cache-control":"no-store"};
     if(req.method()==="OPTIONS")return route.fulfill({status:204,headers,body:""});
-    const init={method:req.method(),headers:req.headers(),...(req.method()==="POST"?{body:req.postData()??""}:{})};
+    const init={method:req.method(),headers:await req.allHeaders(),...(req.method()==="POST"?{body:req.postData()??""}:{})};
     const res=await fetchPort(req.url(),init);
+    if(u.pathname==="/v1/library"){const data=await res.clone().json();const entry={kind:u.searchParams.get("kind"),status:res.status,count:Array.isArray(data.records)?data.records.length:null,forms:Array.isArray(data.records)?data.records.filter(r=>r.form!=null).length:null};libraryReads.push(entry);console.log("ISOLATED_BROWSER_LIBRARY_RESPONSE",JSON.stringify(entry));}
     if(req.method()==="POST"&&u.pathname==="/v1/brewiq/calculations"&&!lostCalculation){assert.equal(res.status,200);lostCalculation=true;return route.abort("failed");}
     if(req.method()==="POST"&&u.pathname.endsWith("/results")&&res.ok)result=res.clone();
     return route.fulfill({status:res.status,headers:{...Object.fromEntries(res.headers),...headers},body:await res.text()});
@@ -66,7 +68,10 @@ export async function openActualBrowserJourney({account,fetchPort,advanceClock})
   await expect(page.getByTestId("test-uid")).toHaveText(account.localId,{timeout:20000});
   const key="brewmap.runtime.v1:"+encodeURIComponent(account.localId)+":start";
   return {close,async begin({recipeName,purchaseIds}){
-   await page.locator(".recipe-row").filter({hasText:recipeName}).click({timeout:20000});
+   try{await expect(page.getByTestId("test-repository-ready")).toHaveText("READY",{timeout:20000});
+    await expect(page.locator(".recipe-row").filter({hasText:recipeName})).toHaveCount(1,{timeout:20000});
+   }catch(e){console.error("ISOLATED_BROWSER_LIBRARY_FAILURE",JSON.stringify({state:await page.getByTestId("test-repository-ready").textContent().catch(()=>null),alerts:await page.getByRole("alert").allTextContents(),libraryReads,errors}));throw e;}
+   await page.locator(".recipe-row").filter({hasText:recipeName}).click();
    await page.getByRole("button",{name:"현재 버전으로 BrewIQ 분석",exact:true}).click();
    await page.getByLabel("원두량 (g)",{exact:true}).fill("20");
    await page.getByLabel("접촉수량 (g)",{exact:true}).fill("300");
