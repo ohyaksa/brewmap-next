@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import {fileURLToPath} from "node:url";
 import {resolve} from "node:path";
+import {readFile} from "node:fs/promises";
 import {createServer} from "vite";
 import react from "@vitejs/plugin-react";
 import {chromium,expect} from "@playwright/test";
@@ -18,17 +19,22 @@ export async function openActualBrowserJourney({account,journal,start,fetchPort,
  const close=async()=>{try{await browser?.close();}finally{try{await vite?.close();}finally{restore();}}};
  try{
   Object.assign(process.env,env);
-  vite=await createServer({root,configFile:false,mode:"development",base:"/brewmap-next/",plugins:[react(),{
+  vite=await createServer({root,configFile:false,mode:"development",base:"/brewmap-next/",plugins:[{
    name:"isolated-owner-library-test-origin",enforce:"pre",apply:"serve",
-   transform(code,id){
-    // Only this dev-server module is transformed, never production source/build.
-    if(id.split("?")[0]!==resolve(root,"src/features/brewlog/OwnerLibraryPanel.tsx"))return null;
-    const anchor='const endpoint="https://brewmap-runtime.ohchanwuk.workers.dev";';
-    assert.equal(code.split(anchor).length,2,"owner library test endpoint anchor changed");
+   async load(id){
+    // Read exact original TSX before React or Vite transforms it. Scope to
+    // this loopback dev server and this one source module, never a build.
+    if(id!==resolve(root,"src/features/brewlog/OwnerLibraryPanel.tsx"))return null;
+    const code=await readFile(id,"utf8");
+    const anchor=/\bconst\s+endpoint\s*=\s*["']https:\/\/brewmap-runtime\.ohchanwuk\.workers\.dev["']\s*;/g;
+    assert.equal([...code.matchAll(anchor)].length,1,"owner library original endpoint anchor changed");
     return {code:code.replace(anchor,"const endpoint="+JSON.stringify(testRuntimeOrigin)+";"),map:null};
    }
-  }],publicDir:root+"public/brewmotion",server:{host:"127.0.0.1",port:0,strictPort:true},resolve:{dedupe:["react","react-dom","firebase","@firebase/app","@firebase/auth"]}});
+  },react()],publicDir:root+"public/brewmotion",server:{host:"127.0.0.1",port:0,strictPort:true},resolve:{dedupe:["react","react-dom","firebase","@firebase/app","@firebase/auth"]}});
   await vite.listen();const address=vite.httpServer.address();assert.ok(address&&typeof address==="object");const origin="http://127.0.0.1:"+address.port;
+  const prepared=await vite.transformRequest("/src/features/brewlog/OwnerLibraryPanel.tsx");
+  assert.ok(prepared?.code.includes(testRuntimeOrigin)&&!prepared.code.includes("https://brewmap-runtime.ohchanwuk.workers.dev"),"isolated owner library module not prepared");
+  console.log("ACTUAL_BROWSER_MODULE_PREFLIGHT owner_library_origin=ISOLATED");
   browser=await chromium.launch({headless:true,args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
   context=await browser.newContext({viewport:{width:412,height:915},isMobile:true,hasTouch:true,serviceWorkers:"block"});
   const permitted=new Set([origin,"http://127.0.0.1:9099","http://127.0.0.1:8080"]);
@@ -46,8 +52,8 @@ export async function openActualBrowserJourney({account,journal,start,fetchPort,
    if(permitted.has(u.origin))return route.continue();
    blocked.push(u.origin);return route.abort();
   });
-  const page=await context.newPage();page.on("pageerror",e=>errors.push(e.message));
-  await page.goto(origin+"/brewmap-next/tools/database/test/actual-browser-entry.html");
+  const page=await context.newPage();page.on("pageerror",e=>{errors.push(e.message);console.error("ISOLATED_BROWSER_PAGE_ERROR",e.message);});
+  const entryResponse=await page.goto(origin+"/brewmap-next/tools/database/test/actual-browser-entry.html");assert.ok(entryResponse?.ok(),"isolated browser entry unavailable");
   await page.getByLabel("시험 이메일").fill(account.email);await page.getByLabel("시험 비밀번호").fill("Demo-only-123!");await page.getByRole("button",{name:"시험 로그인",exact:true}).click();
   await expect(page.getByTestId("test-uid")).toHaveText(account.localId,{timeout:20000});
   const key="brewmap.runtime.v1:"+encodeURIComponent(account.localId)+":start";
