@@ -75,8 +75,10 @@ export async function openActualBrowserJourney({account,fetchPort,advanceClock})
    await page.getByRole("button",{name:"현재 버전으로 BrewIQ 분석",exact:true}).click();
    await page.getByLabel("원두량 (g)",{exact:true}).fill("20");
    await page.getByLabel("접촉수량 (g)",{exact:true}).fill("300");
-   await page.getByLabel("예측용 드리퍼",{exact:true}).selectOption("bluebottle");
+   // Use the same wrapped-select locator as the existing passing browser journey.
+   await page.getByLabel("예측용 드리퍼").selectOption("bluebottle");
    await page.getByLabel("수온 (°C)",{exact:true}).fill("93");
+   await page.getByLabel("바이패스 물량 (g)").fill("0");
    await page.getByRole("button",{name:"표준 D14 직접 적용",exact:true}).click();
    await page.getByRole("button",{name:"개인 4단계 참고 계획 적용",exact:true}).click();
    await page.getByRole("button",{name:"실제 구매 원두로 추출 계획",exact:true}).click();
