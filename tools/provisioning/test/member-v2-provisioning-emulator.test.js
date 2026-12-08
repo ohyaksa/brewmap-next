@@ -1,3 +1,5 @@
+import {createIsolatedMemberLifecycle} from "../src/member-lifecycle-emulator.js";
+import {createIsolatedMemberDirectory} from "../src/member-directory-emulator.js";
 import {createIsolatedV2MemberActorConnection} from "../../database/src/user-account-actor-binding.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -67,6 +69,33 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   assert.deepEqual(await service.connect(),{status:"LINK_VERIFIED",replayed:true});
   assert.deepEqual((await actor.get()).data(),savedActor);
   console.log("MEMBER_V2_ACTOR real_password_auth=PASS actor_bind_atomic=PASS exact_replay=PASS prior_identity_immutable=PASS missing_evidence=BLOCKED client_injection=BLOCKED");
+  // Compose actual directory proof with lifecycle writer instead of a mocked
+  // target. The Master authority remains a synthetic verified test fixture.
+  const masterUid="synthetic_master_"+randomUUID();
+  const master={uid:masterUid,signInProvider:"google.com",liveAccountVerified:true,disabled:false,masterRoleVerified:true,mfaVerified:true,recentAuthenticationVerified:true,actorOwnershipVerified:true};
+  const masterConfig={mode:"isolated_test",auth,masterUid,keyBytes,getVerifiedMaster:async()=>master};
+  const directory=createIsolatedMemberDirectory(masterConfig);
+  const lifecycle=createIsolatedMemberLifecycle({...masterConfig,resolveVerifiedTarget:directory.resolveVerifiedTarget});
+  const row=async()=>(await directory.list()).members.find(m=>m.userId===canonical);
+  const signin=pwd=>fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:alias,password:pwd,returnSecureToken:true}),redirect:"error"});
+  assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE",actorLinked:true});
+  assert.equal((await lifecycle.apply({action:"RESET_PASSWORD",userId:canonical,temporaryPassword:"654321"})).status,"PASSWORD_RESET");
+  assert.equal((await signin("123456")).ok,false);
+  const signed=await signin("654321");assert.ok(signed.ok);const fresh=await signed.json();assert.equal(fresh.localId,uid);
+  assert.equal((await lifecycle.apply({action:"SUSPEND",userId:canonical})).status,"ACCOUNT_SUSPENDED");
+  assert.deepEqual(await row(),{userId:canonical,status:"SUSPENDED",actorLinked:true});
+  assert.equal((await signin("654321")).ok,false);
+  // A previously issued token must not authorize another Actor operation
+  // while the account is disabled: verifyIdToken(checkRevoked) plus live read.
+  const suspendedConnection=createIsolatedV2MemberActorConnection({...config,getVerifiedMember:async()=>{const decoded=await auth.verifyIdToken(fresh.idToken,true),live=await adapter.getUserByUid(decoded.uid);return {uid:decoded.uid,email:live?.email,signInProvider:decoded.firebase.sign_in_provider,liveAccountVerified:live?.uid===decoded.uid,disabled:live?.disabled};}});
+  await assert.rejects(suspendedConnection.connect());
+  assert.equal((await lifecycle.apply({action:"REACTIVATE",userId:canonical})).status,"ACCOUNT_REACTIVATED");
+  assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE",actorLinked:true});
+  const restored=await signin("654321");assert.ok(restored.ok);const current=await restored.json();assert.equal(current.localId,uid);
+  const restoredConnection=createIsolatedV2MemberActorConnection({...config,getVerifiedMember:async()=>{const decoded=await auth.verifyIdToken(current.idToken,true),live=await adapter.getUserByUid(decoded.uid);return {uid:decoded.uid,email:live?.email,signInProvider:decoded.firebase.sign_in_provider,liveAccountVerified:live?.uid===decoded.uid,disabled:live?.disabled};}});
+  assert.deepEqual(await restoredConnection.connect(),{status:"LINK_VERIFIED",replayed:true});
+  assert.deepEqual((await account.get()).data(),savedAccount);assert.deepEqual((await actor.get()).data(),savedActor);assert.deepEqual((await receipt.get()).data(),r);assert.deepEqual((await cross.get()).data(),c);
+  console.log("MEMBER_MANAGEMENT_CHAIN real_directory_target=PASS reset=PASS suspended_prior_token_actor_call=BLOCKED reactivated_same_actor=PASS identity_immutable=PASS");
  }finally{
   for(const id of [uid,otherUid])try{await auth.deleteUser(id);}catch(e){if(e?.code!=="auth/user-not-found")throw e;}
   await actor.delete();await firestore.recursiveDelete(account);await cross.delete();await firestore.doc("identity_crosswalks/"+otherUid).delete();await firestore.terminate();await deleteApp(app);
