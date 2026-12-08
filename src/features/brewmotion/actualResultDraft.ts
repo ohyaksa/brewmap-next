@@ -1,7 +1,8 @@
 // Actual input only; no prediction may fill a missing measurement.
 export const ACTUAL_SCORE_KEYS=["acidity","sweetness","bitterness","body","balance","overall_rating"] as const;
 export type ScoreKey=typeof ACTUAL_SCORE_KEYS[number];
-export type ActualInput={doseG:string;contactWaterG:string;bypassWaterG:string;beverageG:string;tdsPercent:string;scores:Record<ScoreKey,string>;memo:string};
+export type ActualStageObservation={sequence:number;amountG:number|null;pourS:number|null;waitS:number|null};
+export type ActualInput={doseG:string;contactWaterG:string;bypassWaterG:string;beverageG:string;tdsPercent:string;scores:Record<ScoreKey,string>;memo:string;stageObservations?:ActualStageObservation[]};
 export function emptyActualInput():ActualInput{return {doseG:"",contactWaterG:"",bypassWaterG:"",beverageG:"",tdsPercent:"",scores:{acidity:"",sweetness:"",bitterness:"",body:"",balance:"",overall_rating:""},memo:""};}
 function number(raw:string,label:string,max:number,positive=false,tenths=false){
  if(raw.trim()==="")return null;

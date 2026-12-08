@@ -65,3 +65,9 @@ describe("measurement and tasting receipt binding",()=>{
   expect(localStorage.getItem(startKey)).toBeNull();
  });
 });
+
+it("keeps optional stage measurements in the exact retry payload and verifies the response",()=>{
+ const stages=[{sequence:1,amountG:39.8,pourS:10,waitS:null}];const extended={...input,stageObservations:stages};
+ expect(resultPayload(input,inputHash).input).not.toHaveProperty("stageObservations");expect(resultPayload(extended,inputHash).input.stageObservations).toEqual(stages);
+ const identity={sessionId,inputHash};expect(()=>verifyResultReceipt(receipt,identity,extended)).toThrow();expect(verifyResultReceipt({...receipt,stageObservations:stages},identity,extended).stageObservations).toEqual(stages);
+});
