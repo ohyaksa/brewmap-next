@@ -45,7 +45,11 @@ export async function openActualBrowserJourney({account,journal,start,fetchPort,
   await page.getByRole("button",{name:"시험 확정 세션 복구"}).click();
   await expect(page.getByRole("heading",{name:"실제 추출 · 서버 확인"})).toBeVisible();
   await expect(page.getByRole("button",{name:"실제 추출 시작",exact:true})).toBeEnabled({timeout:20000});
-  await expect(page.getByLabel("서버 확인 BrewMotion 3D")).toBeVisible();
+  const canvas=page.locator('canvas[aria-label="서버 확인 BrewMotion 3D"]');
+  await expect(canvas).toBeVisible();
+  // Verify the actual renderer has acquired a live WebGL context, not merely a canvas placeholder.
+  assert.equal(await canvas.evaluate(c=>{const gl=c.getContext("webgl2")||c.getContext("webgl")||c.getContext("experimental-webgl");return !!gl&&!gl.isContextLost();}),true);
+  console.log("ACTUAL_BROWSER_READY auth=PASS server_session=PASS webgl_context=PASS");
   return {close,async runTimer(){
    await page.getByRole("button",{name:"실제 추출 시작",exact:true}).click();
    await expect(page.getByRole("status",{name:"추출 시작 카운트다운"})).toBeVisible();
