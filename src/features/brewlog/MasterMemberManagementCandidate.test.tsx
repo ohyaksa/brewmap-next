@@ -38,3 +38,10 @@ it("clears scope and suppresses stale response on sign out",async()=>{
  expect((screen.getByLabelText("초기 비밀번호") as HTMLInputElement).value).toBe("");
  expect(screen.queryByRole("status")).toBeNull();
 });
+
+it("accepts twelve character enrollment and rejects thirteen",async()=>{
+ const review=vi.fn(async()=>ready);
+ render(<MasterMemberManagementCandidate verifiedMasterScope="synthetic" review={review}/>);
+ submit("test","1234567890123");expect(review).not.toHaveBeenCalled();
+ submit("test","123456789012");await waitFor(()=>expect(review).toHaveBeenCalledWith({userId:"test",temporaryPassword:"123456789012"}));
+});

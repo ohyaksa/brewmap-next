@@ -17,10 +17,6 @@ export function createIsolatedMemberIssuanceReview({mode,projectId,masterUid,key
    try{
     canonicalUserId=normalizeNewLoginId(input.userId);
     validateNewPassword(input.temporaryPassword);
-    // Current new-enrollment password policy counts Unicode code points.
-    // The historical writer uses UTF-16 length; supplementary characters
-    // therefore require separate alignment before issuance is wired.
-    if(input.temporaryPassword.length!==6||Array.from(input.temporaryPassword).length!==6)throw Error("INITIAL_PASSWORD");
    }catch{return status("INVALID_CREDENTIAL_POLICY");}
    const ownerUserId=deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes:key});
    const internalAlias="id-"+Buffer.from(canonicalUserId,"utf8").toString("hex")+"@brewmap.local";

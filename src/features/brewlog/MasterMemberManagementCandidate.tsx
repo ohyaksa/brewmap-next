@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {normalizeDemoMemberId} from "../../auth/memberLoginCandidate";
+import {isDemoNewPasswordValid} from "../../auth/memberPasswordPolicyCandidate";
 // Unmounted isolated UI candidate. The caller must provide a verified server
 // authority scoped to the current session, not a role taken from browser state.
 type ReviewResult={status:"INVALID_REQUEST"|"MASTER_VERIFICATION_REQUIRED"|"INVALID_CREDENTIAL_POLICY"|"IDENTITY_CHECK_UNVERIFIED"|"EXISTING_IDENTITY_REVIEW_REQUIRED"|"READY_FOR_ISOLATED_ISSUANCE_REVIEW";writeAuthorized:false;writeCount:0};
@@ -25,7 +26,7 @@ export default function MasterMemberManagementCandidate({verifiedMasterScope,rev
   try{
    let canonical:string;
    try{canonical=normalizeDemoMemberId(id);}catch{setMessage("사용자 ID는 한글·영문·숫자 2~8자로 입력하세요.");return;}
-   if(password.length!==6||Array.from(password).length!==6||/[\uD800-\uDFFF]/u.test(password)){setMessage("초기 비밀번호 6자를 입력하세요.");return;}
+   if(!isDemoNewPasswordValid(password)){setMessage("초기 비밀번호 6~12자를 입력하세요.");return;}
    const result=await review({userId:canonical,temporaryPassword:password});
    if(scope.current!==initial||revision.current!==rev)return;
    if(!result||result.writeAuthorized!==false||result.writeCount!==0||!Object.hasOwn(messages,result.status))throw Error("REVIEW_RESULT_INVALID");

@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from "react";
+import {isDemoNewPasswordValid} from "../../auth/memberPasswordPolicyCandidate";
 // Unmounted isolated UI. The port must be supplied by a trusted test harness;
 // browser scope is a rendering fence, never authorization.
 type Action="RESET_PASSWORD"|"SUSPEND"|"REACTIVATE";
@@ -49,7 +50,7 @@ function ScopedDirectory({request}:{request:Port}){
   if(!selection||busy)return;
   const {member,action}=selection;
   if(action==="RESET_PASSWORD"){
-   if(password.length!==6||Array.from(password).length!==6||/[\uD800-\uDFFF]/u.test(password)){setMessage("시험용 초기 비밀번호 6자를 입력하세요.");return;}
+   if(!isDemoNewPasswordValid(password)){setMessage("시험용 비밀번호 6~12자를 입력하세요.");return;}
    void execute({action,userId:member.userId,temporaryPassword:password});
   }else void execute({action,userId:member.userId});
  }

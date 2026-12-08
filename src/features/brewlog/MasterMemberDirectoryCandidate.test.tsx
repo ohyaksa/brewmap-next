@@ -40,3 +40,14 @@ it("drops stale result on scope change",async()=>{
  await act(async()=>{resolve(data);});
  expect(screen.queryByText("커피")).toBeNull();expect(screen.queryByRole("status")).toBeNull();
 });
+
+it("accepts twelve character reset only after confirmation and rejects thirteen",async()=>{
+ const request=vi.fn(async(input:{action:string})=>input.action==="LIST"?data:{status:"PASSWORD_RESET"});
+ render(<MasterMemberDirectoryCandidate verifiedMasterScope="test" request={request}/>);
+ fireEvent.click(screen.getByText("회원 목록 조회"));await screen.findByText("커피");
+ fireEvent.click(screen.getByText("비밀번호 재설정"));
+ fireEvent.change(screen.getByLabelText("시험용 비밀번호"),{target:{value:"1234567890123"}});
+ fireEvent.click(screen.getByText("확인 후 시험 실행"));expect(request).toHaveBeenCalledTimes(1);
+ fireEvent.change(screen.getByLabelText("시험용 비밀번호"),{target:{value:"123456789012"}});
+ fireEvent.click(screen.getByText("확인 후 시험 실행"));await waitFor(()=>expect(request).toHaveBeenLastCalledWith({action:"RESET_PASSWORD",userId:"커피",temporaryPassword:"123456789012"}));
+});
