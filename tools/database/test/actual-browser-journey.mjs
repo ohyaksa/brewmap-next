@@ -79,8 +79,13 @@ export async function openActualBrowserJourney({account,fetchPort,advanceClock})
    await page.getByLabel("예측용 드리퍼").selectOption("bluebottle");
    await page.getByLabel("수온 (°C)",{exact:true}).fill("93");
    await page.getByLabel("바이패스 물량 (g)").fill("0");
+   // Explicit edited plan; do not rely on a projected source time or silently ignored preset error.
+   await page.getByLabel("전체 추출시간 (초)",{exact:true}).fill("150");
    await page.getByRole("button",{name:"표준 D14 직접 적용",exact:true}).click();
    await page.getByRole("button",{name:"개인 4단계 참고 계획 적용",exact:true}).click();
+   await expect(page.getByRole("table",{name:"단계별 추출 조건",exact:true})).toBeVisible();
+   await expect(page.getByText("총 300g / 140초 · 미배정 시간 10초",{exact:true})).toBeVisible();
+   await expect(page.getByLabel("BrewMap 표준 D (1~40)",{exact:true})).toHaveValue("14");
    await page.getByRole("button",{name:"실제 구매 원두로 추출 계획",exact:true}).click();
    await page.getByLabel("1번 구매 원두",{exact:true}).selectOption(purchaseIds[0],{timeout:20000});
    await page.getByLabel("1번 계획 중량 (g)",{exact:true}).fill("15");
@@ -90,7 +95,12 @@ export async function openActualBrowserJourney({account,fetchPort,advanceClock})
    await expect(page.getByText("합계 20.0g · 100%",{exact:true})).toBeVisible();
    await page.getByRole("button",{name:"추출 예측 계산",exact:true}).click();
    await expect(page.getByRole("heading",{name:"분석 결과",exact:true})).toBeVisible();
-   const confirm=page.getByRole("button",{name:"확정 계획 저장 및 실제 추출 준비",exact:true});await expect(confirm).toBeEnabled();await confirm.click();
+   const confirm=page.getByRole("button",{name:"확정 계획 저장 및 실제 추출 준비",exact:true});
+   try{await expect(confirm).toBeEnabled();}catch(e){
+    const panel=page.locator(".data-panel").filter({has:confirm});
+    console.error("ISOLATED_BROWSER_START_BLOCKED",JSON.stringify({panel:await panel.innerText().catch(()=>null),device:await page.getByLabel("실제 드리퍼",{exact:true}).inputValue().catch(()=>null),alerts:await page.getByRole("alert").allTextContents(),journalPresent:await page.evaluate(k=>localStorage.getItem(k)!==null,key),webLocks:await page.evaluate(()=>typeof navigator.locks?.request==="function"),errors}));throw e;
+   }
+   await confirm.click();
    await expect(page.getByRole("button",{name:"이전 추출 복구",exact:true})).toBeEnabled({timeout:20000});
    assert.equal(lostCalculation,true);const journal=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)||"null"),key);
    assert.equal(journal?.uid,account.localId);assert.equal(journal.phase,"PREPARED");
