@@ -1,0 +1,54 @@
+name: Runtime deployment provenance and diagnostic prerequisites
+on:
+  push:
+    branches: [ops/00-29-cloudflare-readonly-audit-20261208]
+    paths: [.github/workflows/cloudflare-runtime-source-check.yml]
+permissions: {}
+jobs:
+  inspect:
+    if: github.repository == 'ohyaksa/brewmap-next' && github.ref == 'refs/heads/ops/00-29-cloudflare-readonly-audit-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read version metadata only
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error
+          token=os.environ["CF_TOKEN"].strip()
+          account=os.environ["CF_ACCOUNT"].strip()
+          assert token and re.fullmatch(r"[a-fA-F0-9]{32}",account)
+          root=f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/brewmap-runtime/"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def read(path):
+              try:
+                  with opener.open(urllib.request.Request(root+path,headers={"Authorization":"Bearer "+token,"Accept":"application/json"}),timeout=15) as r: obj=json.load(r)
+              except urllib.error.HTTPError as e: raise SystemExit(f"metadata HTTP {e.code}") from None
+              except Exception: raise SystemExit("metadata transport failure") from None
+              assert obj.get("success") is True
+              return obj["result"]
+          d=read("deployments")
+          if isinstance(d,dict): d=d["deployments"]
+          v=d[0]["versions"]
+          assert len(v)==1 and v[0]["percentage"]==100
+          id=v[0]["version_id"]
+          assert re.fullmatch(r"[a-fA-F0-9-]{36}",id)
+          data=read("versions/"+id)
+          assert data["id"]==id
+          ann=data.get("annotations") or {}
+          fields=[ann.get(k,"") for k in ("workers/message","workers/tag","workers/triggered_by")]
+          fields=[s for s in fields if isinstance(s,str)]
+          sha="b89f4a4ef11d6f2756e1aed9b0c1dfae6a475da4"
+          print("Runtime active version="+id)
+          print("Approved full SHA present in version annotations="+str(any(sha in s for s in fields)))
+          print("Approved short SHA present in version annotations="+str(any(sha[:7] in s for s in fields)))
+          print("PR189 label present="+str(any(re.search(r"(?:pull request|PR)\s*#189\b",s,re.I) for s in fields)))
+          bindings={b["name"]:b for b in data["resources"]["bindings"]}
+          required={"BM_DIAGNOSTIC_OWNER_UID","FIRESTORE_SERVICE_ACCOUNT_EMAIL","FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY","FIREBASE_WEB_API_KEY"}
+          print("Read-only diagnostic required bindings present="+str(len(required&set(bindings)))+"/4")
+          print("No credential values read to logs; no API writes; binding presence does not prove IAM or UID correctness")
+          PY
