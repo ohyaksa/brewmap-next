@@ -112,3 +112,26 @@ test("B review keeps password enrollment behind administrator approval, never tr
  assert.equal((await reviewFixture(f,{getVerifiedPrincipal:principal,intent:{approved:true,authUid:uid,provider:"password",kind:"ADMIN_ISSUED"}}).review()).status,"ACCOUNT_PREFLIGHT_REQUIRED");
  assert.equal(f.documents.size,0);assert.equal(f.commits.length,0);
 });
+
+import {createIsolatedMasterFirstActorReview} from "../src/master-first-actor-review.mjs";
+import {createLocalActorBackupPackage} from "../src/local-actor-backup-adapter.mjs";
+test("first Master read-only review verifies exact enrollment proof, backup integrity and continuity without writes",async()=>{
+ const f=fixture(),r=await f.adoption.adopt(input),before=structuredClone(f.documents);
+ const master={...input.principal,masterEnrollmentAuthorized:true,mfaVerified:true,recentAuthenticationVerified:true};
+ const snapshot={schema_version:1,actor:{local_actor_id:"local_existing_001",display_name:"Synthetic Master",created_at:"2026-12-08T00:00:00.000Z"}};
+ const backupPackage=createLocalActorBackupPackage({localActorStore:{exportSnapshot:()=>snapshot,restoreSnapshot:()=>{throw Error("UNEXPECTED_RESTORE");}},createdAt:"2026-12-08T00:00:00.000Z",backupId:"synthetic-master-review"});
+ const actorEvidence={...evidence(r.ownerUserId),restoreDryRunVerified:true,backupPackage};
+ const intent={...masterIntent(r.ownerUserId),actorEvidence};
+ const config={mode:"isolated_test",projectId:"demo-brewmap-next",expectedMasterUid:uid,transactionClient:f.client,binding:f.binding,getVerifiedMasterPrincipal:async()=>master,readReviewedIntent:async()=>intent};
+ const review=createIsolatedMasterFirstActorReview(config);
+ assert.deepEqual(await review.review(),{status:"PRESERVE_LOCAL_ACTOR_LINK_REVIEW",writeCount:0,executionEligible:false});
+ assert.equal((await review.review({actorId:"local_injected"})).status,"BLOCKED");
+ for(const altered of [{...master,uid:"foreign"},{...master,mfaVerified:false},{...master,masterEnrollmentAuthorized:false},{...master,recentAuthenticationVerified:false}])assert.equal((await createIsolatedMasterFirstActorReview({...config,getVerifiedMasterPrincipal:async()=>altered}).review()).status,"BLOCKED");
+ for(const changed of [{...actorEvidence,ownershipVerified:false},{...actorEvidence,restoreDryRunVerified:false},{...actorEvidence,localActorId:"local_wrong"},{...actorEvidence,backupPackage:{...backupPackage,payload:{}}},{...actorEvidence,kind:"NEW_ACTOR",localActorId:null,noExistingActorVerified:true}]){
+  assert.equal((await createIsolatedMasterFirstActorReview({...config,readReviewedIntent:async()=>({...intent,actorEvidence:changed})}).review()).status,"ACTOR_EVIDENCE_REQUIRED");
+ }
+ let reads=0;
+ assert.equal((await createIsolatedMasterFirstActorReview({...config,getVerifiedMasterPrincipal:async()=>({...master,mfaVerified:++reads===1})}).review()).status,"BLOCKED");
+ assert.throws(()=>createIsolatedMasterFirstActorReview({...config,projectId:"brewmap-next"}),/MASTER_FIRST_ACTOR_REVIEW_DISABLED/);
+ assert.deepEqual(f.documents,before);assert.equal(f.commits.length,1);
+});
