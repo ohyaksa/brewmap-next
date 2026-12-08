@@ -17,10 +17,13 @@ export function verifiedGrinderConversion(choice,setting,method="POUR_OVER"){
  if(d===null||d<1||d>40)throw Error("GRINDER_SOURCE_OUT_OF_RANGE");
  return Object.freeze({choice,nativeSetting:setting.trim(),nativeScale:choice,rawD:d,standardD:Math.floor(d+0.5),profileVersion:spec.policy,basis:p.basis});
 }
+// Source eligibility is not ownership proof; the server lineage resolver verifies
+// the saved version independently before using the numeric plan mapper.
+export function supportsConfirmedGrinderSource(s){return s?.kind==="manual"||s?.kind==="saved_recipe"||s?.kind==="recommendation_reference"&&s.reference?.candidateKind==="saved_recipe";}
 export function assertConfirmedGrinder(plan){
  const g=plan?.grind;
  if(g?.choice==="standard_d"&&plan.standardDConfirmed===undefined&&Number.isInteger(g.standardD)&&g.standardD>=1&&g.standardD<=40)return null;
- if(plan?.standardDConfirmed!==true||plan.analysis?.brewMethod!=="POUR_OVER"||plan.analysis?.source?.kind!=="manual"||typeof plan.rawInput?.grinderSetting!=="string")throw Error("MAPPING_DIRECT_D_ONLY");
+ if(plan?.standardDConfirmed!==true||plan.analysis?.brewMethod!=="POUR_OVER"||!supportsConfirmedGrinderSource(plan.analysis?.source)||typeof plan.rawInput?.grinderSetting!=="string")throw Error("MAPPING_DIRECT_D_ONLY");
  const expected=verifiedGrinderConversion(g?.choice,plan.rawInput.grinderSetting,plan.analysis.brewMethod);
  if(Object.keys(g).length!==Object.keys(expected).length||Object.entries(expected).some(([k,v])=>g[k]!==v)||plan.analysis.grinderSetting!==plan.rawInput.grinderSetting)throw Error("GRINDER_CONVERSION_MISMATCH");
  return expected;

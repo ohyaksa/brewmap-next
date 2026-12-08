@@ -28,7 +28,7 @@ export async function reviewPlanLineageInTransaction({tx,actor,input}){
    const lineage=await resolvePurchaseBrewLineageInTransaction({tx,ownerActorId:actor.actorId,selection:input.selection});
    const firstBean=lineage.brew_type==="single"?lineage.bean_id:lineage.blend_snapshot.components[0].bean_id;
    const recipeSource=await resolveRecipeSource({tx,owner:actor.actorId,source:input.plan?.analysis?.source,deviceId:input.deviceId});
-   if(recipeSource)need(input.confirmation==="CONFIRMED_RECIPE_INPUT"&&input.stageOrigin==="explicit_manual"&&input.plan.grind?.choice==="standard_d","RECIPE_SOURCE_CONFIRMATION_REQUIRED");
+   if(recipeSource)need(input.confirmation==="CONFIRMED_RECIPE_INPUT"&&input.stageOrigin==="explicit_manual"&&(input.plan.grind?.choice==="standard_d"||input.plan.standardDConfirmed===true),"RECIPE_SOURCE_CONFIRMATION_REQUIRED");
    // Only after server origin verification, reuse the numeric manual mapper.
    // The verified source itself remains bound separately to the input hash.
    const plan=recipeSource?{...input.plan,analysis:{...input.plan.analysis,source:{kind:"manual"}}}:input.plan;
