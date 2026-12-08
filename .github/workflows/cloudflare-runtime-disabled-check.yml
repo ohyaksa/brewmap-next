@@ -1,0 +1,45 @@
+name: Runtime disabled public read verification
+on:
+  push:
+    branches: [ops/00-29-cloudflare-readonly-audit-20261208]
+    paths: [.github/workflows/cloudflare-runtime-disabled-check.yml]
+permissions: {}
+jobs:
+  inspect:
+    if: github.repository == 'ohyaksa/brewmap-next' && github.ref == 'refs/heads/ops/00-29-cloudflare-readonly-audit-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify disabled read routes without credentials
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          origin="https://ohyaksa.github.io"
+          root="https://brewmap-runtime.ohchanwuk.workers.dev"
+          ok=True
+          for route in ("/v1/library?kind=beans","/v1/master/access"):
+              for method in ("OPTIONS","GET"):
+                  h={"Origin":origin,"User-Agent":"BrewMap-Deployment-Verification/1.0","Accept":"application/json"}
+                  if method=="OPTIONS": h.update({"Access-Control-Request-Method":"GET","Access-Control-Request-Headers":"authorization"})
+                  try:
+                      res=opener.open(urllib.request.Request(root+route,headers=h,method=method),timeout=15)
+                  except urllib.error.HTTPError as e: res=e
+                  except Exception:
+                      print(f"{route} {method}: transport failure"); ok=False; continue
+                  with res:
+                      cors=res.headers.get("Access-Control-Allow-Origin")==origin
+                      status=res.code
+                      raw=res.read(4096)
+                      disabled=False
+                      if method=="GET":
+                          try: disabled=json.loads(raw).get("status")=="DISABLED"
+                          except Exception: pass
+                      passed=cors and (status==204 if method=="OPTIONS" else status==503 and disabled)
+                      print(f"{route} {method}: HTTP {status}; CORS_match={cors}; disabled={disabled}; pass={passed}")
+                      ok=ok and passed
+          if not ok: raise SystemExit("Runtime public verification unresolved")
+          print("B04_RUNTIME_DISABLED_READ_PASS")
+          PY
