@@ -4,6 +4,7 @@
 import {createHash} from "node:crypto";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 import legacy from "../fixtures/legacy-catalog-d9d6813.json" with {type:"json"};
+import additional from "../../../src/features/recipes/additionalVendorBeans.json" with {type:"json"};
 import publicIds from "../../../src/features/recipes/verifiedPublicRecipeIds.json" with {type:"json"};
 import {recipeFormView} from "./owner-library-form-mapping.mjs";
 const need=(v,c="RECIPE_SOURCE_INVALID")=>{if(!v)throw Error(c);};
@@ -24,8 +25,25 @@ async function original(tx,owner,recipeId,versionId,versionNo){
 function proof({kind,recipeId,versionId,versionNo,deviceId,parent,version,form}){
  return {contract:"BM-VERIFIED-RECIPE-SOURCE-1",kind,recipe_id:recipeId,recipe_version_id:versionId,version_no:versionNo,device_family:deviceFamily(deviceId),original_name:parent.recipe_name,original_dose_g:Number(form.doseG),original_contact_water_g:Number(form.contactWaterG),version_digest:digest(version),...(kind==="recommended_saved_recipe"?{candidate_id:"saved:"+versionId,ranking_status:"not_server_verified"}:{})};
 }
+function derivedProof(candidateId,deviceId){
+ const family=deviceFamily(deviceId),candidate=candidateId.slice("derived:".length),suffix="__"+family;
+ need(candidate.endsWith(suffix),"RECIPE_PUBLIC_SOURCE_INVALID");
+ const profile=candidate.slice(0,-suffix.length);
+ const g2=profile==="yirgacheffe_g2",product=additional.products.find(p=>p.id===profile);
+ const ref=g2?"yirgacheffe":product?product.referenceProfileId:profile;
+ const b=legacy.beans[ref],pair=legacy.pairs.find(p=>p.beanProfileId===ref&&p.dripperId===family);
+ const preset=legacy.dripperPresets.find(p=>p.id===pair?.presetId);
+ need(b&&pair&&preset&&b.dripperRecipes?.[family]?.presetId===preset.id&&preset.dripper===family&&Number.isFinite(preset.coffeeDoseG)&&preset.coffeeDoseG>0&&Number.isFinite(preset.waterAmountG)&&preset.waterAmountG>0,"RECIPE_PUBLIC_SOURCE_INVALID");
+ const ratio=typeof b.defaultRatio==="number"?b.defaultRatio:preset.ratio;
+ need(Number.isFinite(ratio)&&ratio>0,"RECIPE_PUBLIC_SOURCE_INVALID");
+ const name=g2?"에티오피아 예가체프 G2 하이커머셜":product?product.productName:b.name;
+ const labels={hario:"HARIO V60",bluebottle:"Blue Bottle Dripper",kalita:"Kalita Wave"};
+ const identity={profile,reference_profile:ref,bean:b,preset,product:product??null,g2};
+ return {contract:"BM-VERIFIED-RECIPE-SOURCE-1",kind:"recommended_public_derived",candidate_id:candidateId,device_family:family,original_name:name+" × "+labels[family],original_dose_g:preset.coffeeDoseG,original_reference_water_g:Math.round(preset.coffeeDoseG*ratio*10)/10,original_water_basis:"derived_reference_calculated",source_revision:legacy.source.blob_sha+":"+preset.id,version_digest:digest(identity),reference_profile_id:ref,reference_scope:"calculated_starting_point_only",ranking_status:"not_server_verified"};
+}
 function publicProof(candidateId,deviceId){
  need(publicIds.includes(candidateId),"RECIPE_SOURCE_RECOMMENDATION_UNSUPPORTED");
+ if(candidateId.startsWith("derived:"))return derivedProof(candidateId,deviceId);
  const r=legacy.dripperPresets.find(x=>"original:"+x.id===candidateId);
  need(r&&r.dripper===deviceFamily(deviceId)&&r.requiresSpecialEquipment!==true&&Number.isFinite(r.coffeeDoseG)&&r.coffeeDoseG>0&&Number.isFinite(r.waterAmountG)&&r.waterAmountG>0,"RECIPE_PUBLIC_SOURCE_INVALID");
  return {contract:"BM-VERIFIED-RECIPE-SOURCE-1",kind:"recommended_public_original",candidate_id:candidateId,device_family:r.dripper,original_name:r.name,original_dose_g:r.coffeeDoseG,original_reference_water_g:r.waterAmountG,original_water_basis:"legacy_reference_water_not_verified_contact",source_revision:legacy.source.blob_sha,version_digest:digest(r),ranking_status:"not_server_verified"};
@@ -59,7 +77,7 @@ export async function resolveRecipeSource({tx,owner,source,deviceId}){
 }
 export async function reverifyRecipeSource({tx,owner,stored,deviceId}){
  need(stored?.contract==="BM-VERIFIED-RECIPE-SOURCE-1"&&deviceFamily(deviceId));
- if(stored.kind==="recommended_public_original"){
+ if(["recommended_public_original","recommended_public_derived"].includes(stored.kind)){
   const expected=publicProof(stored.candidate_id,deviceId);
   need(canonicalJson(stored)===canonicalJson(expected),"RECIPE_SOURCE_CHANGED");return expected;
  }

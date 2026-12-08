@@ -83,3 +83,12 @@ test("verified public original reference is immutable and does not fabricate a s
  bad.plan.analysis.source.reference.candidateId="original:kalita_wave_official_manual";await assert.rejects(w.admit(bad,{operationId:"unreviewed"}),/RECIPE_SOURCE_RECOMMENDATION_UNSUPPORTED/);
  await assert.rejects(reverifyRecipeSource({tx:{},owner:"actor-a",stored:{...s,original_reference_water_g:351},deviceId:q.deviceId}),/RECIPE_SOURCE_CHANGED/);assert.equal(p.commits,1);
 });
+
+test("derived catalog reference recomputes the pinned profile and never invents measured or private recipe fields",async()=>{
+ const p=make(),w=p.writer("actor-a"),q=input();q.confirmation="CONFIRMED_RECIPE_INPUT";
+ q.plan.analysis.source={kind:"recommendation_reference",reference:{candidateKind:"public_reference",candidateId:"derived:geisha__bluebottle",sourceRevision:"d9d68136ee45dbd315985ee56de6b30585cde075:bluebottle_official_single_origin",deviceFamily:"bluebottle",name:"파나마 에스메랄다 게이샤 (워시드) × Blue Bottle Dripper",originalDoseG:22,originalWater:{value:352,unit:"g",basis:"derived_reference_calculated"}}};
+ const a=await w.admit(q,{operationId:"derived-origin"}),s=a.input.normalized_input.verified_recipe_source;
+ assert.equal(s.kind,"recommended_public_derived");assert.equal(s.original_reference_water_g,352);assert.equal(s.reference_scope,"calculated_starting_point_only");assert.equal(s.reference_profile_id,"geisha");assert.equal(a.input.normalized_input.parameters.water_total.effective.value,300);assert.equal(Object.hasOwn(s,"recipe_version_id"),false);
+ assert.deepEqual(await reverifyRecipeSource({tx:{},owner:"actor-a",stored:s,deviceId:q.deviceId}),s);
+ const forged=structuredClone(q);forged.plan.analysis.source.reference.originalWater.value=350;await assert.rejects(w.admit(forged,{operationId:"forged-derived"}),/RECIPE_SOURCE_REFERENCE_MISMATCH/);assert.equal(p.commits,1);
+});
