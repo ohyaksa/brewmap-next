@@ -3,6 +3,7 @@
 import {createHash} from "node:crypto";
 import {canonicalJson,cloneJsonValue} from "../../brewiq/recipe-value.js";
 import {hashNormalizedInput,INPUT_CANONICALIZATION_VERSION} from "./calculation-input-review.mjs";
+import {reverifyRecipeSource} from "./verified-recipe-source.mjs";
 import {verifiedSourceProvenance} from "./calculation-admission-writer.mjs";
 import {RESULT_ENGINE_VERSION,METRIC_VERSION} from "./calculation-result-writer.mjs";
 import {resolvePurchaseBrewLineageInTransaction} from "./purchase-brew-lineage.mjs";
@@ -38,11 +39,13 @@ function buildCalculatedHostResolver({context,validateItem,now,serverCandidate=f
   const components=l.brew_type==="single"?[{componentId:"single",beanId:l.bean_id,purchaseRecordId:l.purchase_record_id,lotId:l.coffee_lot_id,ratioBp:10000,doseG:dose}]:l.blend_snapshot.components.map(c=>({componentId:c.component_id,beanId:c.bean_id,purchaseRecordId:c.purchase_record_id,lotId:c.coffee_lot_id,ratioBp:c.applied_ratio_bp,doseG:c.planned_dose_g}));
   const verified=await resolvePurchaseBrewLineageInTransaction({tx,ownerActorId,selection:{brewType:l.brew_type,totalDoseG:dose,components}});
   need(canonicalJson(verified)===canonicalJson(l),"CALCULATED_HOST_LINEAGE_CHANGED");
-  const snapshot=copy({parameters:n.parameters,pour_events:n.pour_events,calculation_result_ref:{...ref,recommendation_snapshot_id:recId,prediction_snapshot_id:predId,candidate_id:null},...(l.brew_type==="single"?{selected_bean_id:verified.bean_id}:{blend_snapshot:verified.blend_snapshot})});
+  const recipeSource=n.verified_recipe_source===undefined?null:await reverifyRecipeSource({tx,owner:ownerActorId,stored:n.verified_recipe_source,deviceId:n.device_id});
+  const snapshot=copy({...(recipeSource?{verified_recipe_source:recipeSource,recipe_version_ref:recipeSource.recipe_version_id}:{}),parameters:n.parameters,pour_events:n.pour_events,calculation_result_ref:{...ref,recommendation_snapshot_id:recId,prediction_snapshot_id:predId,candidate_id:null},...(l.brew_type==="single"?{selected_bean_id:verified.bean_id}:{blend_snapshot:verified.blend_snapshot})});
   // Existing mapped record is compared by the established Host replay gate.
   // Reuse only its server-created timestamp for a same-owner replay.
   const timestamp=existingRecord?.brew_session_id===sessionId&&existingRecord.owner_actor_id===ownerActorId?Date.parse(existingRecord.created_at):now();
   const record=createBrewSessionDraftMapper({now:()=>timestamp})({sessionId,ownerActorId,sessionDraft:{brew_type:l.brew_type,device_id:n.device_id,plan_snapshot:snapshot}});
+  if(recipeSource)record.recipe_version_id=recipeSource.recipe_version_id;
   if(l.brew_type==="single")Object.assign(record,{bean_id:verified.bean_id,coffee_lot_id:verified.coffee_lot_id,purchase_record_id:verified.purchase_record_id});
   need(validateItem("brew_sessions",record)===true,"CALCULATED_HOST_SCHEMA_INVALID:brew_sessions");
   return record;
@@ -54,7 +57,7 @@ export function createIsolatedCalculatedHostResolver({mode,context,validateItem,
  return buildCalculatedHostResolver({context,validateItem,now});
 }
 const serverResolvers=new WeakSet();
-const rootFields=Object.freeze({[R]:"request_id",[I]:"calculation_input_snapshot_id",[U]:"calculation_run_id",[A]:"recommendation_snapshot_id",[P]:"prediction_snapshot_id",bean_masters:"bean_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",brewing_devices:"device_id"});
+const rootFields=Object.freeze({[R]:"request_id",[I]:"calculation_input_snapshot_id",[U]:"calculation_run_id",[A]:"recommendation_snapshot_id",[P]:"prediction_snapshot_id",bean_masters:"bean_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",brewing_devices:"device_id",recipes:"recipe_id",recipe_versions:"recipe_version_id"});
 function decode(v){
  need(v&&typeof v==="object"&&Object.keys(v).length===1,"CALCULATED_HOST_STORED_INVALID");
  if(typeof v.stringValue==="string")return v.stringValue;
@@ -81,6 +84,7 @@ export function createServerCalculatedHostResolver({projectId,enabled=false,appr
    need(d.name===prefix+path,"CALCULATED_HOST_DOCUMENT_MISMATCH");
    const record=decodeFields(d.fields);need(record[rootFields[c]]===i,"CALCULATED_HOST_ID_MISMATCH");
    if([R,I,U,A,P].includes(c))need(record.owner_actor_id===ownerActorId,"CALCULATED_HOST_OWNER_MISMATCH");
+   if(c==="recipes")need(record.access_scope==="private"&&record.owner_actor_id===ownerActorId,"CALCULATED_HOST_OWNER_MISMATCH");
    if(c==="purchase_records")need(record.purchaser_actor_id===ownerActorId,"CALCULATED_HOST_OWNER_MISMATCH");
    if(c==="bean_masters"||c==="coffee_lots")need((record.access_scope==="catalog"&&record.owner_actor_id==null)||(record.access_scope==="private"&&record.owner_actor_id===ownerActorId),"CALCULATED_HOST_OWNER_MISMATCH");
    return record;

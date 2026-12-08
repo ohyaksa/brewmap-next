@@ -16,7 +16,7 @@ export function buildInput(lineage,revision){
  const d=lineage.candidateSessionDraft,s=d.plan_snapshot;
  // Include all confirmed values, stage timing, verified purchase/lot lineage
  // and original mapping provenance. Null remains null. No raw Auth UID.
- const normalizedInput=deepFreeze(copy({mapping_id:lineage.mappingId,brew_method:"POUR_OVER",brew_type:d.brew_type,device_id:d.device_id,device_status:lineage.deviceStatus,parameters:s.parameters,pour_events:s.pour_events,verified_lineage:lineage.verifiedLineage,unallocated_time_s:lineage.unallocatedTimeS}));
+ const normalizedInput=deepFreeze(copy({mapping_id:lineage.mappingId,brew_method:"POUR_OVER",brew_type:d.brew_type,device_id:d.device_id,device_status:lineage.deviceStatus,parameters:s.parameters,pour_events:s.pour_events,verified_lineage:lineage.verifiedLineage,unallocated_time_s:lineage.unallocatedTimeS,...(lineage.verifiedRecipeSource?{verified_recipe_source:lineage.verifiedRecipeSource}:{})}));
  return deepFreeze({status:"INPUT_REVIEW_ONLY",executionEligible:false,owner_actor_id:lineage.ownerActorId,input_revision_no:revision,input_hash:hashNormalizedInput(normalizedInput),canonicalization_version:INPUT_CANONICALIZATION_VERSION,normalized_input:normalizedInput});
 }
 function bindOutput(kind,raw,input){
