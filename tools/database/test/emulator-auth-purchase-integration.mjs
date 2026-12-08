@@ -1,7 +1,7 @@
 import {createCommitProbe} from "./commit-probe.mjs";
 import {createIsolatedBrewHttpPort,testRuntimeOrigin} from "./isolated-brew-http-port.mjs";
 import {createCalculatedBrewStart} from "../../host-session-client/src/calculated-brew-start.mjs";
-import {recipeRecords} from "../src/owner-library-form-mapping.mjs";
+import {recipeRecords,purchaseRecords} from "../src/owner-library-form-mapping.mjs";
 import {createHostSessionHttpClient} from "../../host-session-client/src/host-session-http-client.mjs";
 import {createCommittedMotionHttpClient} from "../../../public/brewmotion/committed-motion-http-client.mjs";
 import {createCommittedMotionPairReader,createCommittedGateReader} from "../../timer-authority/src/committed-motion-pair-reader.mjs";
@@ -211,6 +211,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
    const sessionId="calc-host-"+randomUUID(),hostRequest={sessionId,operationId:"host-calculated",sessionDraft:{calculation_request_id:active.request.request_id}};
    const root="http://"+process.env.FIRESTORE_EMULATOR_HOST+"/v1/projects/demo-brewmap-next/databases/(default)/documents/brew_sessions/"+sessionId;
    const hostRead=()=>ctx.client.runTransaction(async tx=>({session:await tx.getDocument({documentPath:"brew_sessions/"+sessionId}),gate:await tx.getDocument({documentPath:"brew_sessions/"+sessionId+"/host_session_gate/current"})}));
+   let browserJourney=null;
    try{
     // TC-073/077/078/079/084: a distinct real-engine blend request is
     // linked to the immutable applied purchase/LOT snapshot, never a guessed bean.
@@ -245,29 +246,31 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
     // Read only the exact result collections in the real demo project.
     // As in emulator-library-recovery, project validated physical names to
     // the existing production library's logical-name contract, never for writes.
-    const libraryResults=async(token,uid)=>{
+    const libraryResults=async(token,uid,kind="results")=>{
      const auth=identity(token);
      const original=new WeakMap(),logicalRoot="projects/brewmap-next/databases/(default)/documents/";
-     const validPath=/^(brew_sessions|extraction_measurements|tasting_evaluations)\/[-A-Za-z0-9_]{1,150}$/;
-     const project=(doc,path)=>{if(doc===null)return null;assert.match(path,validPath);assert.equal(doc.name,prefix+path);return {...doc,name:logicalRoot+path};};
+     const validPath=/^(brew_sessions|extraction_measurements|tasting_evaluations|bean_masters|purchase_records|vendors|vendor_products|recipes|recipe_versions)\/[-A-Za-z0-9_]{1,150}$/;
+     const physical=path=>{assert.match(path,validPath);const [c,i]=path.split("/");return ["brew_sessions","extraction_measurements","tasting_evaluations"].includes(c)?path:ctx.documentPath(c,i);};
+     const project=(doc,path)=>{if(doc===null)return null;assert.equal(doc.name,prefix+physical(path));return {...doc,name:logicalRoot+path};};
      const client={runTransaction:work=>ctx.client.runTransaction(async tx=>{
       const mapped=Object.freeze({
-       async getDocument({documentPath}){assert.match(documentPath,validPath);return project(await tx.getDocument({documentPath}),documentPath);},
+       async getDocument({documentPath}){assert.match(documentPath,validPath);return project(await tx.getDocument({documentPath:physical(documentPath)}),documentPath);},
        async runQuery({collectionId,structuredQuery}){
-        assert.equal(collectionId,"brew_sessions");assert.deepEqual(structuredQuery.from,[{collectionId:"brew_sessions"}]);
-        assert.equal(structuredQuery.where?.fieldFilter?.field?.fieldPath,"owner_actor_id");
-        assert.equal(structuredQuery.where.fieldFilter.op,"EQUAL");
-        assert.equal(typeof structuredQuery.where.fieldFilter.value?.stringValue,"string");
-        assert.equal(structuredQuery.limit,21);assert.equal(structuredQuery.startAt,undefined);
-        const docs=await tx.runQuery({collectionId,structuredQuery});
-        return docs.map(d=>project(d,d.name.slice(prefix.length)));
+        const fields={brew_sessions:"owner_actor_id",bean_masters:"owner_actor_id",purchase_records:"purchaser_actor_id",recipes:"owner_actor_id",recipe_versions:"recipe_id"};
+        assert.ok(Object.hasOwn(fields,collectionId));assert.deepEqual(structuredQuery.from,[{collectionId}]);
+        assert.equal(structuredQuery.where?.fieldFilter?.field?.fieldPath,fields[collectionId]);
+        assert.equal(structuredQuery.where.fieldFilter.op,"EQUAL");assert.equal(typeof structuredQuery.where.fieldFilter.value?.stringValue,"string");
+        assert.equal(structuredQuery.limit,collectionId==="recipe_versions"?101:21);assert.equal(structuredQuery.startAt,undefined);
+        const parentDocumentPath=collectionId==="brew_sessions"?undefined:ctx.documentPath(collectionId,"fixture").split("/").slice(0,-2).join("/");
+        const docs=await tx.runQuery({collectionId,structuredQuery,...(parentDocumentPath?{parentDocumentPath}:{})});
+        return docs.map(d=>project(d,collectionId+"/"+d.name.split("/").at(-1)));
        },
        stageWrite(){throw Error("TEST_LIBRARY_READ_ONLY");}
       });
       original.set(mapped,tx);return work(mapped);
      })};
      const lib=createOwnerLibrary({client,uid,resolveOwner:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(original.get(tx)),authUid),validateDefinition:resultValidator});
-     return lib.list("results");
+     return lib.list(kind);
     };
     const transportConfig={mode:"isolated_test",verifyToken:token=>identity(token).verifiedUid(),hostFor,resultFor,readResults:libraryResults,
      calculate:async(token,{request,operationId,previousRequestId})=>{const admitted=await admission(token).admit(request,{operationId,previousRequestId});return actual(token).execute(admitted.request.request_id);},
@@ -279,14 +282,35 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
     // Test-only owner recipe fixture, created after the baseline catalog audit.
     const recipe=recipeRecords({owner:a.actor,operationId:"isolated-saved-"+randomUUID(),publishedAt:"2026-12-04T00:00:00Z",input:{name:"Isolated saved blend plan",brewMethod:"Pour-over",doseG:"18",contactWaterG:"270",bypassWaterG:"",waterTempC:"92",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"D",equipmentNote:""}});
     await p.port.seedFixture("recipes",recipe.parent.recipe_id,recipe.parent);await p.port.seedFixture("recipe_versions",recipe.version.recipe_version_id,recipe.version);
-    const blendRequest={...request,selection:twentyBlend,confirmation:"CONFIRMED_RECIPE_INPUT",plan:{...request.plan,analysis:{...request.plan.analysis,source:{kind:"saved_recipe",recipeId:recipe.parent.recipe_id,recipeVersionId:recipe.version.recipe_version_id,versionNo:1,name:recipe.parent.recipe_name}}}};
+    let blendRequest={...request,selection:twentyBlend,confirmation:"CONFIRMED_RECIPE_INPUT",plan:{...request.plan,analysis:{...request.plan.analysis,source:{kind:"saved_recipe",recipeId:recipe.parent.recipe_id,recipeVersionId:recipe.version.recipe_version_id,versionNo:1,name:recipe.parent.recipe_name}}}};
     // Actual client coordinator, journal lock/clone semantics, simulated lost
     // calculation response after a real emulator commit. No new separate run.
     let journal=null,held=false,loseCalculation=true,scope=a.localId;
     const phases=[];
     const flow=createCalculatedBrewStart({baseUrl:testRuntimeOrigin,authUid:a.localId,getCurrentUid:()=>scope,getIdToken:async()=>a.idToken,store:{load:async()=>structuredClone(journal),save:async x=>{journal=structuredClone(x);phases.push(x?.phase??null);}},withLock:async work=>{assert.equal(held,false);held=true;try{return await work();}finally{held=false;}},fetchImpl:async(url,init)=>{const res=await fetchPort(url,init);if(loseCalculation&&new URL(url).pathname==="/v1/brewiq/calculations"){loseCalculation=false;assert.equal(res.status,200);throw Error("TEST_LOST_CALC_RESPONSE");}return res;}});
+    const browserRequired=process.env.BM_REQUIRE_BROWSER_JOURNEY==="1";
+    const purchaseIds=[];
+    if(browserRequired){
+     // Fixture-only standard purchase forms, using the existing real mapper and
+     // same already-verified bean and LOT references. No operational records.
+     for(const [i,c] of twentyBlend.components.entries()){
+      const f=purchaseRecords({owner:a.actor,operationId:"browser-purchase-"+randomUUID(),createdAt:"2026-12-04T00:00:00Z",input:{beanId:c.beanId,coffeeLotId:i===0?pr.coffee_lot_id:null,date:"2026-12-04",quantity:200,unit:"g",seller:"Isolated seller",product:"Isolated purchase "+(i+1),amount:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""}});
+      for(const [col,key,row] of [["vendors","vendor_id",f.vendor],["vendor_products","vendor_product_id",f.product],["purchase_records","purchase_record_id",f.purchase]]){assert.equal(resultValidator(({vendors:"Vendor",vendor_products:"VendorProduct",purchase_records:"PurchaseRecord"})[col],row),true);await p.port.seedFixture(col,row[key],row);}
+      purchaseIds.push(f.purchase.purchase_record_id);
+     }
+    }
     const beforeCalculation=p.commits;
-    await assert.rejects(flow.start(blendRequest),/TEST_LOST_CALC_RESPONSE/);
+    if(browserRequired){
+     const {openActualBrowserJourney}=await import("./actual-browser-journey.mjs");
+     browserJourney=await openActualBrowserJourney({account:a,fetchPort,advanceClock:ms=>{clock+=ms;}});
+     journal=await browserJourney.begin({recipeName:recipe.parent.recipe_name,purchaseIds});phases.push(journal.phase);loseCalculation=false;
+     blendRequest=structuredClone(journal.calculation.request);
+     assert.equal(blendRequest.plan.analysis.source.recipeVersionId,recipe.version.recipe_version_id);
+     assert.equal(blendRequest.plan.analysis.doseG,20);assert.equal(blendRequest.plan.analysis.contactWaterG,300);assert.equal(blendRequest.plan.analysis.waterTempC,93);
+     assert.equal(blendRequest.plan.grind.standardD,14);assert.equal(blendRequest.deviceId,request.deviceId);
+     assert.equal(blendRequest.selection.brewType,"blend");assert.deepEqual(blendRequest.selection.components.map(c=>c.purchaseRecordId),purchaseIds);
+     assert.deepEqual(blendRequest.selection.components.map(c=>c.doseG),[15,5]);assert.deepEqual(blendRequest.selection.components.map(c=>c.ratioBp),[7500,2500]);
+    }else await assert.rejects(flow.start(blendRequest),/TEST_LOST_CALC_RESPONSE/);
     assert.equal(journal.phase,"PREPARED");assert.equal(p.commits,beforeCalculation+2);assert.deepEqual(journal.calculation.request,blendRequest);
     const calcRequest=structuredClone(journal.calculation);
     const requestCalculation=()=>fetchPort(testRuntimeOrigin+"/v1/brewiq/calculations",{method:"POST",headers:{authorization:"Bearer "+a.idToken,"content-type":"application/json"},body:JSON.stringify(calcRequest)});
@@ -315,7 +339,6 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
 
     const readLibrary=account=>fetchPort(testRuntimeOrigin+"/v1/library?kind=results",{headers:{authorization:"Bearer "+account.idToken}});
     const submitResult=async(account,body=actualRequest)=>fetchPort(testRuntimeOrigin+"/v1/brew-sessions/"+blendSessionId+"/results",{method:"POST",headers:{authorization:"Bearer "+account.idToken,"content-type":"application/json"},body:JSON.stringify({inputHash:body.inputHash,input:body.input})});
-    let browserJourney=null;
     try{
      assert.equal((await fetchPort("https://firestore.googleapis.com/v1/brew-sessions",{method:"POST"})).status,404);
      assert.equal((await fetchPort(testRuntimeOrigin+"/v1/brew-sessions",{method:"POST"})).status,401);
@@ -357,7 +380,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      assert.equal(Number(applied.total_dose_g.integerValue??applied.total_dose_g.doubleValue),20);
      assert.equal(components.length,2);
      for(const [i,c] of components.entries()){
-      const source=twentyBlend.components[i];
+      const source=blendRequest.selection.components[i];
       assert.equal(c.bean_id.stringValue,source.beanId);
       assert.equal(c.purchase_record_id.stringValue,source.purchaseRecordId);
       assert.equal(Number(c.applied_ratio_bp.integerValue),source.ratioBp);
@@ -368,9 +391,8 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      assert.equal((await clientFor(a).createBrewSession(blendHostRequest)).replay,true);
      await assert.rejects(resultFor(a.idToken).save(actualRequest),/RESULT_TIMER_NOT_STOPPED/);
      assert.equal((await submitResult(a)).status,503);
-     if(process.env.BM_REQUIRE_BROWSER_JOURNEY==="1"){
-      const {openActualBrowserJourney}=await import("./actual-browser-journey.mjs");
-      browserJourney=await openActualBrowserJourney({account:a,journal:structuredClone(journal),start:coordinated,fetchPort,advanceClock:ms=>{clock+=ms;}});
+     if(browserJourney){
+      await browserJourney.recover(coordinated);
       await browserJourney.runTimer();
      }else{
      const timer=createTimerCore({sessionId:blendSessionId,authority:motionFor(a)});
@@ -430,7 +452,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      console.log("ACTUAL_BLEND_RESULT firestore_write_read=PASS owner=PASS stopped_timer=PASS prediction_immutable=PASS replay=PASS changed_payload=BLOCKED");
      console.log("ACTUAL_BLEND_HOST real_engine=PASS applied_purchase_lot_ratio=PASS failed_validation_atomic=PASS cross_owner=BLOCKED timer=PASS immutable_snapshot=PASS");
     }finally{
-     await browserJourney?.close();
+     await browserJourney?.close();browserJourney=null;
      clock=Date.parse("2026-12-04T00:01:00Z");
      for(const relative of [measurementPath,evaluationPath]){const res=await fetch("http://"+process.env.FIRESTORE_EMULATOR_HOST+"/v1/projects/demo-brewmap-next/databases/(default)/documents/"+relative,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});assert.ok(res.ok||res.status===404);}
      const children=await ctx.client.runTransaction(async tx=>{
@@ -529,6 +551,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      console.log("ACTUAL_ENGINE_DYNAMIC_RENDERER confirmed_frame=PASS draw_calls=PASS pause_stop=PASS detach=PASS mocked_webgl=PASS");
     }finally{connection.dispose();bridge.dispose();core.dispose();}
    }finally{
+    await browserJourney?.close();
     // Firestore parent deletion does not delete nested Timer documents.
     const children=await ctx.client.runTransaction(async tx=>{
      const docs=[];for(const collectionId of ["timer_lifecycle","timer_lifecycle_events","timer_operations","host_session_gate"])docs.push(...await tx.runQuery({parentDocumentPath:"brew_sessions/"+sessionId,collectionId}));

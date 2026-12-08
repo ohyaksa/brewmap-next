@@ -15,7 +15,7 @@ export function createIsolatedBrewHttpPort({mode,verifyToken,hostFor,resultFor,c
   try{request=new Request(url,init);}catch{return fail(400,"INVALID_REQUEST");}
   const u=new URL(request.url);
   const library=u.pathname==="/v1/library";
-  if(u.origin!==testRuntimeOrigin||u.username||u.password||u.hash||(library?u.search!=="?kind=results":!!u.search))return fail(404,"NOT_FOUND");
+  if(u.origin!==testRuntimeOrigin||u.username||u.password||u.hash||(library?!["?kind=results","?kind=beans","?kind=purchases","?kind=recipes"].includes(u.search):!!u.search))return fail(404,"NOT_FOUND");
   const root=u.pathname==="/v1/brew-sessions",calc=u.pathname==="/v1/brewiq/calculations",match=/^\/v1\/brew-sessions\/([-A-Za-z0-9_]{1,150})\/(timer|results|motion|gate)$/.exec(u.pathname);
   if(!root&&!calc&&!match&&!library)return fail(404,"NOT_FOUND");
   const readOnly=library||["motion","gate"].includes(match?.[2]);
@@ -36,7 +36,7 @@ export function createIsolatedBrewHttpPort({mode,verifyToken,hostFor,resultFor,c
   if(!guard())return fail(503,"TEST_ENV_CHANGED");
   try{
    if(library){
-    const result=await readResults(token,uid);
+    const result=await readResults(token,uid,u.searchParams.get("kind"));
     if(!Array.isArray(result?.records)||result.records.length>20||!(result.nextCursor===null||id.test(result.nextCursor)))throw Error("LIBRARY_RESULT_UNVERIFIED");
     return reply(200,{status:"VERIFIED",...result});
    }
