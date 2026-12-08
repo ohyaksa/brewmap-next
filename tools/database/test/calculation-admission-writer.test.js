@@ -71,3 +71,15 @@ test("saved recipe execution retains confirmed native grinder and rejects tamper
  const forged=structuredClone(q);forged.plan.grind.standardD=17;await assert.rejects(w.admit(forged,{operationId:"forged-native"}),/GRINDER_CONVERSION_MISMATCH/);
  const missing=structuredClone(q);delete missing.plan.standardDConfirmed;await assert.rejects(w.admit(missing,{operationId:"missing-native"}),/RECIPE_SOURCE_CONFIRMATION_REQUIRED/);assert.equal(p.commits,1);
 });
+
+test("verified public original reference is immutable and does not fabricate a saved recipe version",async()=>{
+ const p=make(),w=p.writer("actor-a"),q=input();
+ q.confirmation="CONFIRMED_RECIPE_INPUT";q.plan.analysis.source={kind:"recommendation_reference",reference:{candidateKind:"public_reference",candidateId:"original:bluebottle_official_single_origin",sourceRevision:"d9d68136ee45dbd315985ee56de6b30585cde075",deviceFamily:"bluebottle",name:"Blue Bottle 공식 푸어오버 — 싱글 오리진",originalDoseG:22,originalWater:{value:350,unit:"g",basis:"legacy_reference_water_not_verified_contact"}}};
+ const a=await w.admit(q,{operationId:"public-origin"}),s=a.input.normalized_input.verified_recipe_source;
+ assert.equal(s.kind,"recommended_public_original");assert.equal(s.original_reference_water_g,350);assert.equal(s.original_water_basis,"legacy_reference_water_not_verified_contact");assert.equal(a.input.normalized_input.parameters.water_total.effective.value,300);assert.equal(Object.hasOwn(s,"recipe_version_id"),false);
+ assert.deepEqual(await reverifyRecipeSource({tx:{get:async()=>{throw Error("PUBLIC_SOURCE_MUST_NOT_READ_PRIVATE_RECIPE")}},owner:"actor-a",stored:s,deviceId:q.deviceId}),s);
+ assert.equal((await w.admit(q,{operationId:"public-origin"})).replay,true);
+ const bad=structuredClone(q);bad.plan.analysis.source.reference.sourceRevision="wrong";await assert.rejects(w.admit(bad,{operationId:"bad-rev"}),/RECIPE_SOURCE_REFERENCE_MISMATCH/);
+ bad.plan.analysis.source.reference.candidateId="original:kalita_wave_official_manual";await assert.rejects(w.admit(bad,{operationId:"unreviewed"}),/RECIPE_SOURCE_RECOMMENDATION_UNSUPPORTED/);
+ await assert.rejects(reverifyRecipeSource({tx:{},owner:"actor-a",stored:{...s,original_reference_water_g:351},deviceId:q.deviceId}),/RECIPE_SOURCE_CHANGED/);assert.equal(p.commits,1);
+});
