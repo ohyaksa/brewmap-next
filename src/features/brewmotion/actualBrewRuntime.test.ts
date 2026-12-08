@@ -180,3 +180,13 @@ describe("purchase-linked actual request and recovery",()=>{
   }
  });
 });
+
+it("connects a saved immutable version as an explicit recipe request and restores it without losing source",()=>{
+ const original=planFixture();const source={kind:"saved_recipe" as const,recipeId:"recipe1",recipeVersionId:"version1",versionNo:1,name:"Saved"};
+ const plan={...original,analysis:{...original.analysis,source}};
+ const raw=reviewedManualRuntimeRequest(plan,"hario","DEV-HARIO-V60-CLASSIC","bean1");
+ expect(raw.confirmation).toBe("CONFIRMED_RECIPE_INPUT");expect(raw.plan.analysis.source).toEqual(source);
+ expect(restoreRuntimePlan(JSON.parse(JSON.stringify(raw))).plan).toEqual(plan);
+ expect(()=>restoreRuntimePlan({...raw,confirmation:"CONFIRMED_MANUAL_INPUT"})).toThrow();
+ expect(()=>manualRuntimeRequest({...plan,analysis:{...plan.analysis,source:{kind:"catalog_reference",candidateId:"public",name:"Public"}}},"DEV-HARIO-V60-CLASSIC","bean1")).toThrow();
+});

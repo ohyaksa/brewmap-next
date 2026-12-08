@@ -21,6 +21,7 @@ import "../dashboard/quickBrew.css";
 import "./brewiqCompact.css";
 import {createMotionPreview,type MotionPreview} from "../brewmotion/planMotionPreview";
 import ActualBrewStartPanel from "../brewmotion/ActualBrewStartPanel";
+import {supportedRuntimeSource} from "../brewmotion/actualBrewRuntime";
 import CalculationHistoryPanel from "./CalculationHistoryPanel";
 import type {StartReceipt} from "../brewmotion/actualBrewRuntime";
 import type {RuntimeSelection,RestoredRuntimePlan} from "../brewmotion/actualBrewRuntime";
@@ -59,7 +60,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
  const [purchaseError,setPurchaseError]=useState("");
  const [purchaseRefresh,setPurchaseRefresh]=useState(0);
  const [calculatedPurchase,setCalculatedPurchase]=useState<PurchasedBrewSelection|null>(null);
- const purchaseAvailable=!!(user&&repository?.listAllPurchases&&brewMethod==="POUR_OVER"&&(!draft||draft.source.kind==="manual"));
+ const purchaseAvailable=!!(user&&repository?.listAllPurchases&&brewMethod==="POUR_OVER"&&(!draft||supportedRuntimeSource(draft.source)));
  const purchaseRows=purchaseAvailable&&purchaseList?.uid===uid&&purchaseList.repository===repository&&purchaseList.refresh===purchaseRefresh?purchaseList.rows:null;
  useEffect(()=>{
   let active=true;setPurchaseList(null);setPurchaseError("");setCalculatedPurchase(null);
