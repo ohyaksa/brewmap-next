@@ -22,23 +22,8 @@ jobs:
           test "$(git rev-parse HEAD)" = b89f4a4ef11d6f2756e1aed9b0c1dfae6a475da4
           npm install --prefix "$RUNNER_TEMP/bm-build" --no-audit --no-fund --ignore-scripts esbuild@0.27.0
           "$RUNNER_TEMP/bm-build/node_modules/.bin/esbuild" tools/database/src/first-account-bootstrap-worker.mjs --bundle --format=esm --platform=neutral --external:node:* --outfile="$RUNNER_TEMP/bootstrap.mjs"
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import {pathToFileURL} from 'node:url';
-          globalThis.fetch=()=>{throw Error('outbound forbidden in smoke')};
-          const {default:worker}=await import(pathToFileURL(process.env.RUNNER_TEMP+'/bootstrap.mjs').href);
-          const origin='https://ohyaksa.github.io';
-          const env={FIREBASE_PROJECT_ID:'brewmap-next',BREWMAP_ALLOWED_ORIGIN:origin,BM_BOOTSTRAP_ENABLED:'false',BM_BOOTSTRAP_PREFLIGHT_ENABLED:'false',BM_BOOTSTRAP_CONTRACT_REVIEWED:'false',BM_BOOTSTRAP_IAM_REVIEWED:'false',BM_BOOTSTRAP_KEY_RECOVERY_REVIEWED:'false'};
-          for(const route of ['existing-google','preflight']){
-            const url='https://example.invalid/v1/bootstrap/'+route;
-            const opt=await worker.fetch(new Request(url,{method:'OPTIONS',headers:{origin}}),env);
-            assert.equal(opt.status,204);
-            assert.equal(opt.headers.get('access-control-allow-origin'),origin);
-            const post=await worker.fetch(new Request(url,{method:'POST',headers:{origin}}),env);
-            assert.equal(post.status,503); assert.equal((await post.json()).status,'BOOTSTRAP_DISABLED');
-          }
-          console.log('EXACT_BUNDLE_DISABLED_SMOKE_PASS');
-          JS
+          echo "42c374ef790c025351e757343d7226dbd657e847037f8f1c8ec5d6f2cad5706a  $RUNNER_TEMP/bootstrap.mjs" | sha256sum --check
+          echo EXACT_PREVIOUSLY_VERIFIED_BUNDLE_MATCH
           sha256sum "$RUNNER_TEMP/bootstrap.mjs"
       - name: Audit active settings and upload disabled candidate only
         env:
@@ -112,7 +97,12 @@ jobs:
           assert not (set(variables)&actual_secrets)
           assert set(oldb)<=set(variables)|secret_names,"Unexpected nonsecret binding; review before upload"
           print("BOOTSTRAP_OLD_VERSION_AND_FIVE_SECRET_NAMES_VERIFIED")
-          meta={"main_module":"bootstrap.mjs","compatibility_date":cfg["compatibility_date"],"compatibility_flags":cfg["compatibility_flags"],"annotations":{"workers/message":"B03 disabled candidate from b89f4a4; no traffic change"},"bindings":[{"name":n,"type":"plain_text","text":v} for n,v in variables.items()]+[{"name":n,"type":"inherit","version_id":old} for n in sorted(secret_names)]}
+          # keep_bindings inherits from the most recently uploaded version. Require that
+          # this is exactly the audited live version, not an unknown staged version.
+          latest=api(worker,"versions")["items"][0]["id"]
+          assert latest==old,"Latest upload differs from active version; do not inherit"
+          print("LATEST_UPLOADED_EQUALS_AUDITED_ACTIVE_VERSION")
+          meta={"main_module":"bootstrap.mjs","compatibility_date":cfg["compatibility_date"],"compatibility_flags":cfg["compatibility_flags"],"annotations":{"workers/message":"B03 disabled candidate from b89f4a4; no traffic change"},"keep_bindings":["secret_text"],"bindings":[{"name":n,"type":"plain_text","text":v} for n,v in variables.items()]}
           boundary="bm-"+uuid.uuid4().hex
           def part(name,ctype,body,filename=None):
               disp=f'Content-Disposition: form-data; name="{name}"'+(f'; filename="{filename}"' if filename else "")
@@ -120,7 +110,8 @@ jobs:
           bundle=(pathlib.Path(os.environ["RUNNER_TEMP"])/"bootstrap.mjs").read_bytes()
           body=part("metadata","application/json",json.dumps(meta).encode())+part("bootstrap.mjs","application/javascript+module",bundle,"bootstrap.mjs")+f"--{boundary}--\r\n".encode()
           assert current(worker)==old
-          new=api(worker,"versions?bindings_inherit=strict","POST",body,"multipart/form-data; boundary="+boundary)["id"]
+          assert api(worker,"versions")["items"][0]["id"]==old
+          new=api(worker,"versions","POST",body,"multipart/form-data; boundary="+boundary)["id"]
           uuid.UUID(new)
           print("UPLOADED_CANDIDATE_VERSION="+new)
           nb=snapshot(worker,new)
