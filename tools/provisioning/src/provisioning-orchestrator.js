@@ -103,12 +103,11 @@ export function createProvisioningOrchestrator({
           input.actorId !== input.actorId.trim()) {
         throw fail("MASTER_ACTOR_REQUIRED");
       }
-      if (typeof input.temporaryPassword !== "string" ||
-          input.temporaryPassword.length !== TEMP_PASSWORD_LENGTH) {
+      if(v2Key){
+        try{validateNewPassword(input.temporaryPassword);}catch{throw fail("PASSWORD_POLICY_INVALID");}
+      }else if(typeof input.temporaryPassword !== "string" || input.temporaryPassword.length !== TEMP_PASSWORD_LENGTH){
         throw fail("TEMPORARY_PASSWORD_EXACTLY_6_REQUIRED");
       }
-
-      if(v2Key){try{validateNewPassword(input.temporaryPassword);if(Array.from(input.temporaryPassword).length!==6)throw Error("PASSWORD");}catch{throw fail("TEMPORARY_PASSWORD_EXACTLY_6_REQUIRED");}}
       const requestId = input.requestId ?? createRequestId();
       let expectedAuthUid;
       try {
