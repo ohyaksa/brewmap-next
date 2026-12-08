@@ -1,0 +1,42 @@
+// Test-only Request/Response transport. Never listen, forward, or enable an
+// operational worker. Service callbacks are the existing isolated real writers.
+export const testRuntimeOrigin="https://brewmap-runtime.invalid";
+const project="demo-brewmap-next",loop=/^(127\.0\.0\.1|localhost):\d+$/,id=/^[-A-Za-z0-9_]{1,150}$/;
+const reply=(status,value)=>Response.json(value,{status,headers:{"cache-control":"no-store","x-content-type-options":"nosniff"}});
+const fail=(status,error)=>reply(status,{status:"UNVERIFIED",error});
+const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).sort().join(",")===keys.sort().join(",");
+export function createIsolatedBrewHttpPort({mode,verifyToken,hostFor,resultFor}={}){
+ const ah=process.env.FIREBASE_AUTH_EMULATOR_HOST,fh=process.env.FIRESTORE_EMULATOR_HOST;
+ const guard=()=>mode==="isolated_test"&&process.env.GCLOUD_PROJECT===project&&loop.test(ah??"")&&loop.test(fh??"")&&process.env.FIREBASE_AUTH_EMULATOR_HOST===ah&&process.env.FIRESTORE_EMULATOR_HOST===fh;
+ if(!guard()||![verifyToken,hostFor,resultFor].every(f=>typeof f==="function"))throw Error("BREW_HTTP_TEST_ONLY");
+ return async function fetchIsolated(url,init){
+  if(!guard())return fail(503,"TEST_ENV_CHANGED");
+  let request;
+  try{request=new Request(url,init);}catch{return fail(400,"INVALID_REQUEST");}
+  const u=new URL(request.url);
+  if(u.origin!==testRuntimeOrigin||u.username||u.password||u.search||u.hash)return fail(404,"NOT_FOUND");
+  const root=u.pathname==="/v1/brew-sessions",match=/^\/v1\/brew-sessions\/([-A-Za-z0-9_]{1,150})\/(timer|results)$/.exec(u.pathname);
+  if(!root&&!match)return fail(404,"NOT_FOUND");
+  if(request.method!=="POST"&&!(match?.[2]==="timer"&&request.method==="GET"))return fail(405,"METHOD_NOT_ALLOWED");
+  const token=/^Bearer ([A-Za-z0-9._-]{1,16384})$/.exec(request.headers.get("authorization")??"")?.[1];
+  if(!token)return fail(401,"AUTH_REQUIRED");
+  try{if(!id.test(await verifyToken(token)))return fail(401,"AUTH_REQUIRED");}catch{return fail(401,"AUTH_REQUIRED");}
+  let body;
+  if(request.method==="POST"){
+   try{
+    if(request.headers.get("content-type")!=="application/json")throw Error("TYPE");
+    const raw=await request.arrayBuffer();if(raw.byteLength>32768||!raw.byteLength)throw Error("SIZE");
+    body=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));
+    if(!exact(body,root?["sessionId","operationId","sessionDraft"]:match[2]==="timer"?["command","operationId","expectedSequence"]:["inputHash","input"]))throw Error("SHAPE");
+   }catch{return fail(400,"INVALID_REQUEST");}
+  }
+  if(!guard())return fail(503,"TEST_ENV_CHANGED");
+  try{
+   if(root)return reply(200,await hostFor(token).host.createBrewSession(body));
+   const sessionId=match[1];
+   if(match[2]==="results")return reply(200,await resultFor(token).save({sessionId,...body}));
+   const authority=hostFor(token).timerAuthority;
+   return reply(200,request.method==="GET"?await authority.readLifecycle({sessionId}):await authority.commitTransition({sessionId,...body}));
+  }catch(e){return fail(e?.message==="RESULT_EXISTING_CONFLICT"?409:503,"SERVICE_REJECTED");}
+ };
+}
