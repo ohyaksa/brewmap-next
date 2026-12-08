@@ -20,7 +20,7 @@ import type {MotionPreview} from "./features/brewmotion/planMotionPreview";
 import BrewLogPage from "./features/brewlog/BrewLogPage";
 import RuntimeDiagnosticPanel from "./features/brewlog/RuntimeDiagnosticPanel";
 import DeviceBackupPanel from "./features/brewlog/DeviceBackupPanel";
-import OwnerLibraryPanel from "./features/brewlog/OwnerLibraryPanel";
+import OwnerLibraryPanel, {ownerLibraryConfigured} from "./features/brewlog/OwnerLibraryPanel";
 import LegacyPreservationPanel from "./features/brewlog/LegacyPreservationPanel";
 import QuickBrewHome from "./features/dashboard/QuickBrewHome";
 import {calibrationPlan,saveLocalObservation,type LocalObservation} from "./features/brewiq/localCalibration";
@@ -76,9 +76,19 @@ export default function App() {
     if(!user||firebaseAuth?.currentUser?.uid!==user.uid||actualTransfer?.uid!==user.uid||receipt.status!=="CANCELLED"||receipt.sessionId!==actualStart?.receipt.sessionId)return;
     setActualTransfer(null);setMotionTransfer(null);setActualDepartureSafe(false);setPage("brewiq");setMenuOpen(false);
   }
+  const showingAnalysisPreview=page==="brewmotion"&&!!motionPreview&&motionTransfer?.quickGuide!==true;
+  function returnToAnalysis(){
+    if(!canLeaveActual()){closeMenu();return;}
+    setMotionTransfer(null);
+    setActualTransfer(null);
+    setActualDepartureSafe(false);
+    setPage("brewiq");
+    setMenuOpen(false);
+  }
   function navigate(value: string) {
     if (isPageId(value)) {
       if(value===page){setMenuOpen(false);return;}
+      if(value==="brewiq"&&page==="brewmotion"){returnToAnalysis();return;}
       if(!canLeaveActual()){closeMenu();return;}
       setAnalysisTransfer(null);setMotionTransfer(null);setActualTransfer(null);setPage(value);}
     setMenuOpen(false);
@@ -169,7 +179,20 @@ export default function App() {
           {user && slice1.error && <p className="form-error" role="alert">{slice1.error}</p>}
         </section>}
         <div className={"page-heading"+(page==="dashboard"&&user?" quick-dashboard-heading":"")}><div><p className="eyebrow">BREWMAP NEXT / {page.toUpperCase()}</p><h1>{current.title}</h1><p className="page-description">{current.description}</p></div><div className="today-chip">MY COFFEE JOURNAL</div></div>
-        {page === "beans" ? <>{user&&<><OwnerLibraryPanel key={"beans-"+user.uid} user={user} kind="beans"/><OwnerLibraryPanel key={"purchases-"+user.uid} user={user} kind="purchases"/></>}<BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /></> : page === "recipes" ? <>{user&&<OwnerLibraryPanel key={"recipes-"+user.uid} user={user} kind="recipes"/>}<RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} onAnalyze={user?analyzeRecipe:undefined} user={user} /></> : page === "brewmotion" ? (actualStart?<ActualBrewMotionPage key={actualStart.receipt.sessionId} start={actualStart} onSafeToLeave={setActualDepartureSafe} onCancelled={returnAfterCancel} onReturn={()=>navigate("brewiq")}/>:<BrewMotionPage key={user?.uid??"signed-out"} preview={motionPreview} quickGuide={!!motionPreview&&motionTransfer?.quickGuide===true} onConfirmBrew={motionTransfer?.quickGuide?confirmGuideBrewed:undefined} onReturnHome={()=>navigate("dashboard")} observationId={motionPreview&&motionTransfer?.quickGuide?motionTransfer.guideId:undefined} observationBeanKey={motionPreview&&motionTransfer?.quickGuide?motionTransfer.guideBeanKey:undefined} onSaveObservation={motionPreview&&motionTransfer?.quickGuide?saveGuideObservation:undefined} />) : page === "brewiq" ? <BrewIQPage key={(user?.uid??"signed-out")+":"+(analysisDraft?analysisTransfer?.revision??0:0)} draft={analysisDraft} initialPlan={analysisDraft?analysisTransfer?.initialPlan:undefined} initialDevice={analysisDraft?analysisTransfer?.initialDevice:undefined} initialTasteReference={analysisDraft?analysisTransfer?.initialTasteReference:undefined} initialRuntimeSelection={analysisDraft?analysisTransfer?.runtimeSelection:undefined} onRestoreRuntimePlan={user?restoreRuntimeDraft:undefined} onPreviewMotion={user?previewMotion:undefined} onActualMotion={user?openActualMotion:undefined} /> : page === "brewlog" ? <BrewLogPage key={user?.uid ?? "signed-out"} user={user} /> : page === "dashboard" && user ? <QuickBrewHome key={user.uid} user={user} repository={slice1.repository} repositoryLoading={slice1.loading} repositoryError={slice1.error} onNavigate={navigate} onPreview={(p,bean)=>previewMotion(p,true,bean)} onEdit={analyzeQuickPlan}/> : page === "dashboard" ? <>
+        {(page==="brewiq"||showingAnalysisPreview)&&<div hidden={showingAnalysisPreview}>
+          <BrewIQPage
+            key={(user?.uid??"signed-out")+":"+(analysisDraft?analysisTransfer?.revision??0:0)}
+            draft={analysisDraft}
+            initialPlan={analysisDraft?analysisTransfer?.initialPlan:undefined}
+            initialDevice={analysisDraft?analysisTransfer?.initialDevice:undefined}
+            initialTasteReference={analysisDraft?analysisTransfer?.initialTasteReference:undefined}
+            initialRuntimeSelection={analysisDraft?analysisTransfer?.runtimeSelection:undefined}
+            onRestoreRuntimePlan={user?restoreRuntimeDraft:undefined}
+            onPreviewMotion={user?previewMotion:undefined}
+            onActualMotion={user?openActualMotion:undefined}
+          />
+        </div>}
+        {page === "beans" ? <>{user&&<><OwnerLibraryPanel key={"beans-"+user.uid} user={user} kind="beans"/><OwnerLibraryPanel key={"purchases-"+user.uid} user={user} kind="purchases"/></>}<BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /></> : page === "recipes" ? <>{user&&<OwnerLibraryPanel key={"recipes-"+user.uid} user={user} kind="recipes"/>}<RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} onAnalyze={user?analyzeRecipe:undefined} user={user} /></> : page === "brewmotion" ? (actualStart?<ActualBrewMotionPage key={actualStart.receipt.sessionId} start={actualStart} onSafeToLeave={setActualDepartureSafe} onCancelled={returnAfterCancel} onReturn={returnToAnalysis} onOpenBrewLog={ownerLibraryConfigured()?()=>navigate("brewlog"):undefined}/>:<BrewMotionPage key={user?.uid??"signed-out"} preview={motionPreview} quickGuide={!!motionPreview&&motionTransfer?.quickGuide===true} onConfirmBrew={motionTransfer?.quickGuide?confirmGuideBrewed:undefined} onReturnHome={()=>navigate("dashboard")} onReturnToAnalysis={showingAnalysisPreview?returnToAnalysis:undefined} observationId={motionPreview&&motionTransfer?.quickGuide?motionTransfer.guideId:undefined} observationBeanKey={motionPreview&&motionTransfer?.quickGuide?motionTransfer.guideBeanKey:undefined} onSaveObservation={motionPreview&&motionTransfer?.quickGuide?saveGuideObservation:undefined} />) : page === "brewiq" ? null : page === "brewlog" ? <BrewLogPage key={user?.uid ?? "signed-out"} user={user} /> : page === "dashboard" && user ? <QuickBrewHome key={user.uid} user={user} repository={slice1.repository} repositoryLoading={slice1.loading} repositoryError={slice1.error} onNavigate={navigate} onPreview={(p,bean)=>previewMotion(p,true,bean)} onEdit={analyzeQuickPlan}/> : page === "dashboard" ? <>
           <section className="welcome-panel"><div><p className="eyebrow light">YOUR COFFEE, ORGANIZED</p><h2>좋은 커피 경험을<br />차곡차곡 기록하세요.</h2><p>원두부터 구매, 레시피, 추출 노트까지 하나의 흐름으로 관리합니다.</p></div><div className="cup-art" aria-hidden="true"><div className="cup-steam">～</div><div className="cup">B</div><div className="cup-shadow" /></div></section>
           <section className="summary-grid">
             <article className="summary-card"><span>BEAN MASTER</span><strong>원두 관리</strong><p>원두 기본 정보와 구매 로트를 연결합니다.</p><button onClick={() => navigate("beans")} type="button">원두 관리 열기 ↗</button></article>

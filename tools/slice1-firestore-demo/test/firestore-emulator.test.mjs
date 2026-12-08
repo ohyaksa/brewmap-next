@@ -289,6 +289,10 @@ test("Auth Emulator + IdentityCrosswalk + Firestore Emulator persist BeanMaster,
   const reloadedRuntime = createSlice1DomainRuntime({ db: authenticatedDb }).forAuthUid(authUid);
   const beans = await reloadedRuntime.listBeans();
   const lots = await reloadedRuntime.listLots(bean.id);
+  assert.deepEqual(await reloadedRuntime.listAllPurchases(), await reloadedRuntime.listPurchases(bean.id));
+  const otherUid = "purchase-other-" + randomUUID();
+  await seedIdentity(otherUid, "owner-" + otherUid);
+  assert.deepEqual(await createDomain(otherUid).listAllPurchases(), []);
   const purchases = await reloadedRuntime.listPurchases(bean.id);
   const recipes = await reloadedRuntime.listRecipes();
   assert.equal(beans.some((item) => item.id === bean.id), true);

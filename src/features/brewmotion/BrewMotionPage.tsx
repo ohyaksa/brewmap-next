@@ -18,7 +18,7 @@ const labels: Record<Dripper, string> = {
   kalita: "Kalita Wave"
 };
 
-export default function BrewMotionPage({preview=null,quickGuide=false,onConfirmBrew,onReturnHome,observationId,observationBeanKey,onSaveObservation}:{preview?:MotionPreview|null;quickGuide?:boolean;onConfirmBrew?:()=>void;onReturnHome?:()=>void;observationId?:string;observationBeanKey?:string;onSaveObservation?:(r:LocalObservation)=>void}={}) {
+export default function BrewMotionPage({preview=null,quickGuide=false,onConfirmBrew,onReturnHome,onReturnToAnalysis,observationId,observationBeanKey,onSaveObservation}:{preview?:MotionPreview|null;quickGuide?:boolean;onConfirmBrew?:()=>void;onReturnHome?:()=>void;onReturnToAnalysis?:()=>void;observationId?:string;observationBeanKey?:string;onSaveObservation?:(r:LocalObservation)=>void}={}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<{ setDripper: (value: Dripper) => void; dispose: () => boolean; setAudioEnabled:(x:boolean)=>boolean;playAudioCue:(f:number,d:number,g:number)=>boolean } | null>(null);
   const [dripper, setDripper] = useState<Dripper>(preview?.dripper??"v60");
@@ -66,7 +66,8 @@ export default function BrewMotionPage({preview=null,quickGuide=false,onConfirmB
               setRendererReady(false);setPlaying(false);setError(message);
               setStatus("Renderer 오류");
             } else if (event.status === "running") {
-              setRendererReady(true);setStatus("3D Renderer 실행 중");
+              setRendererReady(true);
+              setStatus(preview?"3D Renderer 실행 중 · 계획 미리보기":"3D Renderer 실행 중 · 정적 장면 미리보기");
             } else if (event.status === "ready") {
               setStatus("3D Renderer 준비 완료");
             }
@@ -77,7 +78,6 @@ export default function BrewMotionPage({preview=null,quickGuide=false,onConfirmB
         instance = candidate;
         candidate.mount();
         rendererRef.current = candidate;
-        setStatus(preview?"3D Renderer 실행 중 · 계획 미리보기":"3D Renderer 실행 중 · 정적 장면 미리보기");
       } catch (cause) {
         if (!cancelled) {
           setRendererReady(false);setPlaying(false);setError(cause instanceof Error ? cause.message : "Renderer 초기화 실패");
@@ -117,6 +117,7 @@ export default function BrewMotionPage({preview=null,quickGuide=false,onConfirmB
         <span className="brewmotion-state">{status}</span>
       </div>
       {quickGuide&&preview&&current&&<div className="qb-guide-clock" aria-label="빠른 추출 타이머">{guide&&<><div className="bm-guide-top"><span>{labels[dripper]} · {preview.plan.analysis.doseG}g</span><span>{current.stage??preview.plan.stages.length}/{preview.plan.stages.length}단계</span></div><div className="bm-guide-time"><strong>{guideTime(seconds)}</strong><span>/ {guideTime(preview.review.durationS)}</span></div><div className={"bm-phase bm-"+current.phase.toLowerCase()}><strong>{preparation.remaining!==null?"추출 준비":!started?"추출 시작 대기":guide.phaseLabel}</strong><span>{preparation.remaining!==null?preparation.remaining+"초 후 시작":!started?"시작 버튼을 누르세요":"남은 "+Math.ceil(guide.remaining)+"초"}</span></div><div className="bm-guide-water"><div><small>현재 목표 누적</small><strong>{guide.target.toFixed(1)}g</strong></div><div><small>단계 종료 목표</small><strong>{guide.endTarget.toFixed(1)}g</strong></div></div><div className="bm-water-track" role="progressbar" aria-label="계획 물량 진행" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(guide.waterProgress)}><i style={{width:guide.waterProgress+"%"}}/></div><div className="bm-guide-next"><span>{guide.nextLabel}</span><small>총 접촉수 {guide.total}g</small></div></>}<div className="form-actions"><button type="button" className="primary-action" disabled={!rendererReady} onClick={beginOrResume}>{preparation.remaining!==null?"카운트다운 취소":playing?"안내 일시정지":!started||seconds>=preview.review.durationS?"추출 시작":"안내 계속"}</button><button type="button" className="secondary-action" onClick={resetGuide}>안내 초기화</button></div><div className="bm-guide-options"><button type="button" aria-pressed={assist.sound} onClick={assist.toggleSound}>소리 {assist.sound?"켜짐":"꺼짐"}</button><button type="button" aria-pressed={assist.voice} onClick={assist.toggleVoice}>음성 {assist.voice?"켜짐":"꺼짐"}</button><small role="status">{wake==="active"?"화면 유지 중":wake==="unavailable"?"화면 유지 미지원":wake==="released"?"화면 유지 해제":wake==="requesting"?"화면 유지 확인 중":"화면 유지 대기"}</small></div>{assist.message&&<p role="status">{assist.message}</p>}{hiddenPause&&<p>화면을 벗어나 안내를 일시정지했습니다. 실제 경과시간을 확인 후 계속하세요.</p>}{current.phase==="COMPLETE"&&<><p>안내가 끝났습니다. 직접 추출하셨다면 홈 화면의 최근 추출에 표시할 수 있습니다.</p>{onConfirmBrew&&<button type="button" disabled={confirmed} onClick={()=>{try{onConfirmBrew();setConfirmed(true);setConfirmError("");}catch(e){setConfirmError(e instanceof Error?e.message:"기기 기록 오류");}}}>{confirmed?"기기 추출 확인 완료":"실제로 추출했음 표시"}</button>}<p className="form-guidance">서버 저장이나 실측 기록이 아닌, 홈 편의 표시입니다.</p>{confirmError&&<p role="alert">{confirmError}</p>}{observationId&&observationBeanKey&&onSaveObservation&&<LocalMeasurementForm id={observationId} plan={calibrationPlan(preview,observationBeanKey)} onSave={onSaveObservation}/>}</>}{onReturnHome&&<button type="button" className="secondary-action" disabled={playing||preparation.remaining!==null} onClick={onReturnHome}>홈으로</button>}</div>}
+      {onReturnToAnalysis&&<button type="button" className="secondary-action" onClick={onReturnToAnalysis}>BrewIQ 조건으로 돌아가기</button>}
       <div className="brewmotion-canvas-wrap bm-preparation-scene"><canvas ref={canvasRef} aria-label="BrewMotion 3D 드리퍼 장면" />{preview&&preparation.remaining!==null&&<div className="bm-preparation-overlay" role="status" aria-label="추출 시작 카운트다운"><strong>{preparation.remaining}</strong><span>추출 준비 · 초</span><button type="button" onClick={preparation.cancel}>취소</button></div>}{preview&&!started&&preparation.remaining===null&&<div className="bm-ready-label">추출 준비 · 대기 중</div>}</div>
       {error && <p className="brewmotion-error" role="alert">초기화 오류: {error}</p>}
       <div className="brewmotion-drippers" hidden={quickGuide} role="group" aria-label="드리퍼 선택">

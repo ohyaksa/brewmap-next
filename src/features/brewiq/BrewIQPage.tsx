@@ -1,6 +1,6 @@
 import {useAuth} from "../../auth/AuthProvider";
-import {firebaseAuth,firebaseDemoEmulatorEnabled} from "../../firebase";
-import {createProductionScreenRepository,productionScreenEnabled} from "../slice1/productionScreenRepository";
+import {firebaseAuth} from "../../firebase";
+import {useSlice1Runtime} from "../slice1/Slice1RuntimeProvider";
 import type {PurchaseRecordView} from "../slice1/slice1Types";
 import PurchasedBrewSelector from "../brewmotion/PurchasedBrewSelector";
 import {buildPurchasedSelection,reverifyPurchasedSelection,type PurchasedBrewSelection,type PurchasedDoseInput} from "../brewmotion/purchasedBrewSelection";
@@ -51,20 +51,25 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
  const tasteReference:TasteReference={label:initialTasteReference?.label??"원두별 참고 정보 미확인",notes:initialTasteReference?.notes??[],roast};
  const [manualComposition,setManualComposition]=useState<ManualComposition|null>(null);
  const {user}=useAuth(),uid=user?.uid??null;
+ const {repository}=useSlice1Runtime();
  const [purchaseMode,setPurchaseMode]=useState(!!initialRuntimeSelection?.purchased);
  const [purchaseInputs,setPurchaseInputs]=useState<PurchasedDoseInput[]>(()=>initialRuntimeSelection?.purchased?.components.map(c=>({purchaseId:c.purchaseRecordId,doseText:c.doseG.toFixed(1)}))??[{purchaseId:"",doseText:doseG}]);
  const [restoredPurchase,setRestoredPurchase]=useState(initialRuntimeSelection?.purchased);
- const [purchaseList,setPurchaseList]=useState<{uid:string;rows:PurchaseRecordView[]}|null>(null);
+ const [purchaseList,setPurchaseList]=useState<{uid:string;repository:typeof repository;refresh:number;rows:PurchaseRecordView[]}|null>(null);
  const [purchaseError,setPurchaseError]=useState("");
  const [purchaseRefresh,setPurchaseRefresh]=useState(0);
  const [calculatedPurchase,setCalculatedPurchase]=useState<PurchasedBrewSelection|null>(null);
- const purchaseAvailable=!!(user&&productionScreenEnabled()&&!firebaseDemoEmulatorEnabled&&brewMethod==="POUR_OVER"&&(!draft||draft.source.kind==="manual"));
- const purchaseRows=purchaseList&&purchaseList.uid===uid?purchaseList.rows:null;
+ const purchaseAvailable=!!(user&&repository?.listAllPurchases&&brewMethod==="POUR_OVER"&&(!draft||draft.source.kind==="manual"));
+ const purchaseRows=purchaseAvailable&&purchaseList?.uid===uid&&purchaseList.repository===repository&&purchaseList.refresh===purchaseRefresh?purchaseList.rows:null;
  useEffect(()=>{
   let active=true;setPurchaseList(null);setPurchaseError("");setCalculatedPurchase(null);
-  if(purchaseMode&&purchaseAvailable&&user){const owner=user.uid;void createProductionScreenRepository(user).listAllPurchases!().then(rows=>{if(active&&firebaseAuth?.currentUser?.uid===owner)setPurchaseList({uid:owner,rows});}).catch(()=>{if(active)setPurchaseError("구매 목록을 확인하지 못했습니다. 신규 실행은 차단됩니다.");});}
+  if(purchaseMode&&purchaseAvailable&&uid&&repository?.listAllPurchases){
+   void repository.listAllPurchases().then(rows=>{
+    if(active&&firebaseAuth?.currentUser?.uid===uid)setPurchaseList({uid,repository,refresh:purchaseRefresh,rows});
+   }).catch(()=>{if(active)setPurchaseError("구매 목록을 확인하지 못했습니다. 다시 불러와 주세요.");});
+  }
   return ()=>{active=false;};
- },[purchaseMode,purchaseAvailable,uid,purchaseRefresh]);
+ },[purchaseMode,purchaseAvailable,uid,repository,purchaseRefresh]);
  const calculatedDraft=calculatedPlan?.analysis??null;
  const research=calculatedPlan?estimatePourReview(calculatedPlan,estimateDripper,manualComposition?.components):null;
  const temporal=calculatedPlan&&research?pourTemporalReview(calculatedPlan,research):null;
@@ -157,7 +162,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
     <div><small>추출액 중량</small><strong>{result.massBalance.measuredBeverageMassG===null?"미측정":result.massBalance.measuredBeverageMassG+" g"}</strong></div>
    </div>
    <div className="iq-result-actions"><button type="button" className="secondary-action" onClick={()=>formRef.current?.scrollIntoView({block:"start",behavior:"auto"})}>조건 수정</button></div>
-   {!purchaseMode&&temporal&&onPreviewMotion&&<div className="form-actions"><button type="button" className="primary-action" disabled={calculatedPlan.analysis.waterTempC===null||calculatedPlan.analysis.waterTempC<=0||calculatedPlan.stages.some(s=>s.addedG/s.pourS>20)} onClick={()=>{const preview=createMotionPreview(calculatedPlan,estimateDripper,manualComposition?.components,tasteReference);if(preview)onPreviewMotion(preview);}}>3D 계획 미리보기</button><p className="form-guidance">현재 계획의 시각화만 열립니다. 수온 입력 및 지원 주입속도(20 g/s 이하)가 필요합니다. 저장·실제 추출 시작은 아닙니다.</p></div>}
+   {(!purchaseMode||(calculatedPurchase&&purchaseRows))&&temporal&&onPreviewMotion&&<div className="form-actions"><button type="button" className="primary-action" disabled={calculatedPlan.analysis.waterTempC===null||calculatedPlan.analysis.waterTempC<=0||calculatedPlan.stages.some(s=>s.addedG/s.pourS>20)} onClick={()=>{const preview=createMotionPreview(calculatedPlan,estimateDripper,manualComposition?.components,tasteReference);if(preview)onPreviewMotion(preview);}}>3D 계획 미리보기</button><p className="form-guidance">현재 계획의 시각화만 열립니다. 수온 입력 및 지원 주입속도(20 g/s 이하)가 필요합니다. 저장·실제 추출 시작은 아닙니다.</p></div>}
    <details className="iq-card iq-help" open={researchOpen||undefined}><summary>검증한 추출 계획 (비저장)</summary><p>바이패스: {calculatedDraft.bypassWaterG===null?"미확정":calculatedDraft.bypassWaterG+"g"} · 수온: {calculatedDraft.waterTempC===null?"미확정":calculatedDraft.waterTempC+"°C"} · 전체 시간: {calculatedDraft.brewTimeSeconds===null?"미확정":calculatedDraft.brewTimeSeconds+"초"}</p><p>표준입자도: {calculatedPlan.grind.standardD===null?"미확정":"D"+calculatedPlan.grind.standardD} · 단계 {calculatedPlan.stages.length}개</p>{calculatedPlan.stageStatus==="complete"?<><p>단계 시간 합계 {calculatedPlan.stageTimeS}초{calculatedPlan.unallocatedTimeS!==null?" · 미배정 "+calculatedPlan.unallocatedTimeS+"초":""}</p><div className="record-list">{calculatedPlan.stages.map(s=><div key={s.sequence}><strong>{s.sequence}단계</strong><p>{s.startS}~{s.pourEndS}초 붓기 {s.addedG}g · {s.pourEndS}~{s.endS}초 대기 · 누적 {s.cumulativeG}g</p></div>)}</div></>:<p>단계 미입력 (자동 생성하지 않음)</p>}<PourPlanPreview plan={calculatedPlan}/><p className="form-guidance">계획 검토 결과이며 실행용 Snapshot은 아닙니다.</p></details>
    {result.massBalance.waterMinusBeverageMassG!==null&&<p className="form-guidance">물 투입량 − 추출액 중량: {result.massBalance.waterMinusBeverageMassG} g. 이는 원두 보수량만을 뜻하지 않는 복합 질량 차이입니다.</p>}
    <details className="iq-help" open={measured?.status==="MEASURED"||measured?.status==="MEASURED_TDS_ONLY"||researchOpen||undefined}>
