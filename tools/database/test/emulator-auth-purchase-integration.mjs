@@ -231,7 +231,27 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
     };
     assert.throws(()=>createIsolatedActualResultWriter({mode:"isolated_test",context:ctx,projectId:"brewmap-next"}),/RESULT_WRITER_ISOLATED_DISABLED/);
     assert.throws(()=>createActualResultWriter({projectId:"demo-brewmap-next",enabled:true}),/RESULT_WRITER_DISABLED/);
-    const readerFor=(factory,token)=>{const auth=identity(token);return factory({client:ctx.client,projectId:"demo-brewmap-next",resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(tx),authUid),validateDefinition:resultValidator});};
+    // Sessions/Gates are root emulator documents, but calculations and
+    // predictions live in this test run's catalog namespace. Project only
+    // an exact verified prediction document name to the reader's logical path.
+    // Keep the original transaction for identity checks and never stage writes.
+    const prefix="projects/demo-brewmap-next/databases/(default)/documents/";
+    const originalTx=new WeakMap();
+    const readerClient={runTransaction:work=>ctx.client.runTransaction(async tx=>{
+     const logical=Object.freeze({async getDocument({documentPath}){
+      const match=/^prediction_snapshots\/([-A-Za-z0-9_]{1,150})$/.exec(documentPath);
+      if(!match)return tx.getDocument({documentPath});
+      const physical=ctx.documentPath("prediction_snapshots",match[1]);
+      const doc=await tx.getDocument({documentPath:physical});
+      if(doc===null)return null;
+      assert.equal(doc.name,prefix+physical);
+      assert.equal(doc.fields?.prediction_snapshot_id?.stringValue,match[1]);
+      return Object.freeze({...doc,name:prefix+documentPath});
+     },stageWrite(){throw Error("TEST_MOTION_READ_ONLY");}});
+     originalTx.set(logical,tx);
+     return work(logical);
+    })};
+    const readerFor=(factory,token)=>{const auth=identity(token);return factory({client:readerClient,projectId:"demo-brewmap-next",resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(originalTx.get(tx)),authUid),validateDefinition:resultValidator});};
     const transportConfig={mode:"isolated_test",verifyToken:token=>identity(token).verifiedUid(),hostFor,resultFor,
      calculate:async(token,{request,operationId,previousRequestId})=>{const admitted=await admission(token).admit(request,{operationId,previousRequestId});return actual(token).execute(admitted.request.request_id);},
      readMotion:(token,query)=>readerFor(createCommittedMotionPairReader,token)(query),readGate:(token,query)=>readerFor(createCommittedGateReader,token)(query)};
