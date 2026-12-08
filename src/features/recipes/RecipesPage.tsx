@@ -375,7 +375,7 @@ export default function RecipesPage({repository,pendingStore,repositoryLoading,r
    </section>}
   </div>:mode==="manual"?<section className="data-panel manual-panel">
    <div className="panel-heading"><div><p className="eyebrow">ONE-OFF BREW</p><h2>일회성 Manual Recipe</h2></div><span className="count-pill">저장 레시피와 독립</span></div>
-   <p className="form-guidance">저장된 Recipe를 만들지 않고 이번 추출에 사용할 조건만 입력합니다. BrewSession 및 BrewInputSnapshot 저장은 아직 연결하지 않았습니다.</p>
+   <p className="form-guidance">이번 추출에 사용할 조건을 입력하고 BrewIQ에서 예측을 검토하세요. 실제 추출 세션과 Snapshot은 지원 조건을 충족하고 서버에서 확정된 경우에 생성됩니다.</p>
    <form className="entry-form" onSubmit={validateManual}>
     {recipeFields({...manual,name:""},(key,value)=>{if(key!=="name")updateManual(key as keyof ManualRecipeInput,value);},false)}
     <RecipeScalingPreview values={{...manual,name:""}} />

@@ -46,6 +46,34 @@ test("Pixel 7: authentication, BeanMaster, PurchaseRecord, RecipeVersion and rel
   await page.getByRole("button", { name: "원두 마스터 저장" }).evaluate((element) => { const button = element as HTMLButtonElement; button.click(); button.click(); });
   await expect(page.getByRole("button", { name: /E2E Newly Created Bean/ })).toBeVisible();
 
+  // Register a second purchase, then compose a plan from both saved records.
+  await page.getByRole("button", { name: /E2E Newly Created Bean/ }).click();
+  await page.getByLabel("구매량 · 필수").fill("100");
+  await page.getByLabel("판매처명").fill("E2E Demo Roaster");
+  await page.getByLabel("상품명").fill("E2E Colombia Huila");
+  await page.getByRole("button", { name: "구매 이력 저장" }).click();
+  await expect(page.getByText("E2E Colombia Huila", { exact: true })).toBeVisible();
+
+  await openMobilePage(page, "BrewIQ");
+  await page.getByRole("button", { name: "실제 구매 원두로 추출 계획" }).click();
+  const firstPurchase = page.getByLabel("1번 구매 원두", { exact: true });
+  const firstId = await firstPurchase.getByRole("option", { name: /E2E Guatemala Honey/ }).getAttribute("value");
+  await firstPurchase.selectOption(firstId!);
+  await page.getByLabel("1번 계획 중량 (g)").fill("10");
+  await page.getByRole("button", { name: "구매 원두 추가" }).click();
+  const secondPurchase = page.getByLabel("2번 구매 원두", { exact: true });
+  const secondId = await secondPurchase.getByRole("option", { name: /E2E Colombia Huila/ }).getAttribute("value");
+  await secondPurchase.selectOption(secondId!);
+  await page.getByLabel("2번 계획 중량 (g)").fill("5");
+  await expect(page.getByText("합계 15.0g · 100%", { exact: true })).toBeVisible();
+  await page.getByLabel("예측용 드리퍼").selectOption("hario");
+  await page.getByLabel("수온 (°C)").fill("93");
+  await page.getByRole("button", { name: "표준 D14 직접 적용" }).click();
+  await page.getByRole("button", { name: "개인 4단계 참고 계획 적용" }).click();
+  await page.getByRole("button", { name: "추출 예측 계산" }).click();
+  await expect(page.getByText(/구매 기반 블렌딩/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "3D 계획 미리보기" })).toBeEnabled();
+
   // Create a Recipe and publish version 1.
   await openMobilePage(page, "추출 레시피");
   await page.getByRole("button", { name: "＋ 새 레시피 등록" }).click();
@@ -79,6 +107,10 @@ test("Pixel 7: authentication, BeanMaster, PurchaseRecord, RecipeVersion and rel
   await page.getByRole("button", { name: /E2E Daily V60/ }).click();
   await expect(page.locator(".version-history-row")).toHaveCount(2);
   await expect(page.getByText("이전 버전 · 수정 불가", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "현재 버전으로 BrewIQ 분석" }).click();
+  await expect(page.getByLabel("원두량 (g)", { exact: true })).toHaveValue("18");
+  await expect(page.getByLabel("접촉수량 (g)", { exact: true })).toHaveValue("270");
 
   await openMobilePage(page, "원두 관리");
   await expect(page.getByRole("button", { name: /E2E Newly Created Bean/ })).toBeVisible();

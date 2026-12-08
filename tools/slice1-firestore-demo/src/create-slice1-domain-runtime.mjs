@@ -108,6 +108,9 @@ export function createSlice1DomainRuntime({ db } = {}) {
         const rows = await ports.list({ entity: "PurchaseRecord", criteria: { beanId }, authUid });
         return rows;
       },
+      async listAllPurchases() {
+        return ports.list({ entity: "PurchaseRecord", authUid });
+      },
       async createPurchase(record) {
         const references = [{ entity: "BeanMaster", id: record.beanId, role: "bean-master" }];
         if (record.coffeeLotId) references.push({

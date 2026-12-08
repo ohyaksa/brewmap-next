@@ -1,3 +1,4 @@
+import type {UserPorts} from "../../../tools/slice1-firestore-demo/src/create-slice1-domain-runtime.mjs";
 import {createProductionScreenRepository,productionScreenEnabled} from "./productionScreenRepository";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "../../auth/AuthProvider";
@@ -39,7 +40,10 @@ function toVersion(parentName:string,item:Record<string,any>):RecipeVersionView 
   publishedAt:String(snapshot.publishedAt??item.publishedAt??"")
  };
 }
-function screenRepository(domain:any):Slice1ScreenRepository {
+function purchaseView(x:Record<string,any>):PurchaseRecordView {
+ return {id:x.id,beanId:x.beanId,coffeeLotId:x.coffeeLotId??null,date:x.date??"",quantity:Number(x.quantity??0),unit:x.unit??"g",seller:x.seller??"",product:x.product??"",amount:x.amount??"",currency:x.currency??"KRW",roastDate:x.roastDate??"",bestBefore:x.bestBefore??"",memo:x.memo??""};
+}
+function screenRepository(domain:UserPorts):Slice1ScreenRepository {
  return {
   async listBeans():Promise<BeanMasterView[]> {
    return (await domain.listBeans()).map((x:any)=>({id:x.id,name:x.name??"",country:x.country??"",region:x.region??"",farm:x.farm??"",producer:x.producer??"",varieties:x.varieties??"",process:x.process??"",altitude:x.altitude??""}));
@@ -52,11 +56,14 @@ function screenRepository(domain:any):Slice1ScreenRepository {
    return (await domain.listLots(beanId)).map((x:any)=>({id:x.id,beanId:x.beanId,code:x.code??"",harvestYear:x.harvestYear??"",cropSeason:x.cropSeason??"",variety:x.variety??"",process:x.process??""}));
   },
   async listPurchases(beanId):Promise<PurchaseRecordView[]> {
-   return (await domain.listPurchases(beanId)).map((x:any)=>({id:x.id,beanId:x.beanId,coffeeLotId:x.coffeeLotId??null,date:x.date??"",quantity:Number(x.quantity??0),unit:x.unit??"g",seller:x.seller??"",product:x.product??"",amount:x.amount??"",currency:x.currency??"KRW",roastDate:x.roastDate??"",bestBefore:x.bestBefore??"",memo:x.memo??""}));
+   return (await domain.listPurchases(beanId)).map(purchaseView);
+  },
+  async listAllPurchases() {
+   return (await domain.listAllPurchases()).map(purchaseView);
   },
   async createPurchase(input,operationId,createdAt) {
    const saved=await domain.createPurchase({...input,id:operationId,coffeeLotId:input.coffeeLotId||null,createdAt});
-   return {id:saved.id,beanId:saved.beanId,coffeeLotId:saved.coffeeLotId??null,date:saved.date??"",quantity:Number(saved.quantity??0),unit:saved.unit??"g",seller:saved.seller??"",product:saved.product??"",amount:saved.amount??"",currency:saved.currency??"KRW",roastDate:saved.roastDate??"",bestBefore:saved.bestBefore??"",memo:saved.memo??""};
+   return purchaseView(saved);
   },
   async listRecipes():Promise<RecipeView[]> {
    return (await domain.listRecipes()).map((x:any)=>({id:x.id,name:x.name,versions:x.versions.map((v:any)=>toVersion(x.name,v))}));
