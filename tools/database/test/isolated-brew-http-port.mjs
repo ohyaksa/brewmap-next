@@ -20,7 +20,7 @@ export function createIsolatedBrewHttpPort({mode,verifyToken,hostFor,resultFor}=
   if(request.method!=="POST"&&!(match?.[2]==="timer"&&request.method==="GET"))return fail(405,"METHOD_NOT_ALLOWED");
   const token=/^Bearer ([A-Za-z0-9._-]{1,16384})$/.exec(request.headers.get("authorization")??"")?.[1];
   if(!token)return fail(401,"AUTH_REQUIRED");
-  try{if(!id.test(await verifyToken(token)))return fail(401,"AUTH_REQUIRED");}catch{return fail(401,"AUTH_REQUIRED");}
+  try{const uid=await verifyToken(token);if(typeof uid!=="string"||!id.test(uid))return fail(401,"AUTH_REQUIRED");}catch{return fail(401,"AUTH_REQUIRED");}
   let body;
   if(request.method==="POST"){
    try{
