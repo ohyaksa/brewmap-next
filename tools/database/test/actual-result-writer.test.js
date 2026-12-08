@@ -105,3 +105,13 @@ test("missing actual TDS and sensory input do not become predicted or zero measu
  assert.ok(Object.hasOwn(m.tds.mapValue.fields.value,"nullValue"));
  assert.ok(Object.hasOwn(m.ey.mapValue.fields.value,"nullValue"));
 });
+
+test("stage observations preserve partial measurements, match committed plan and reject changed replay",async()=>{
+ const f=fixture();const s=f.db.get(path);s.fields.plan_snapshot.mapValue.fields.pour_events=encode([{sequence:1,event_type:"POUR",timing:{duration_s:{value:10}},water:{added_g:{value:40}}}]);
+ await f.timer.commitTransition({sessionId:sid,command:"START",operationId:"stage-start",expectedSequence:0});f.setClock(151000);await f.timer.commitTransition({sessionId:sid,command:"STOP",operationId:"stage-stop",expectedSequence:1});
+ const rows=[{sequence:1,amountG:39.8,pourS:10,waitS:null}];const req={sessionId:sid,inputHash,input:{...input,stageObservations:rows}};
+ assert.throws(()=>normalizeActualResult({...input,stageObservations:[{...rows[0],cumulativeG:39.8}]}),/RESULT_STAGE_INVALID/);
+ await assert.rejects(f.writer.save({...req,input:{...input,stageObservations:[...rows,{...rows[0],sequence:2}]}}),/RESULT_STAGE_INVALID/);
+ const r=await f.writer.save(req);assert.deepEqual(r.stageObservations,rows);const m=f.db.get("extraction_measurements/"+r.measurementId).fields.measurement_protocol.mapValue.fields.stage_observations.mapValue.fields;assert.equal(m.totalG.doubleValue,39.8);assert.ok(Object.hasOwn(m.totalS,"nullValue"));
+ const after=structuredClone(f.db);assert.equal((await f.writer.save(req)).replay,true);await assert.rejects(f.writer.save({...req,input:{...input,stageObservations:[{...rows[0],amountG:40}]}}),/RESULT_EXISTING_CONFLICT/);assert.deepEqual(f.db,after);
+});

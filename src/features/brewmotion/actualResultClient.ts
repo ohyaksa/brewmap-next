@@ -1,14 +1,15 @@
 import type {Auth} from "firebase/auth";
-import {reviewActualInput,type ActualInput} from "./actualResultDraft";
+import {reviewActualInput,type ActualInput,type ActualStageObservation} from "./actualResultDraft";
 import {scopedJournal,browserStart,type StartReceipt} from "./actualBrewRuntime";
 type ComparisonRow={key:"EY"|"TDS"|"BEVERAGE";unit:"%"|"g";actual:number|null;predicted:number|null;difference:number|null};
-export type ResultReceipt={status:"RESULT_COMMITTED";sessionId:string;inputHash:string;measurementId:string;evaluationId:string|null;replay:boolean;comparison:ComparisonRow[]};
+export type ResultReceipt={status:"RESULT_COMMITTED";sessionId:string;inputHash:string;measurementId:string;evaluationId:string|null;replay:boolean;stageObservations?:ActualStageObservation[];comparison:ComparisonRow[]};
 export function resultPayload(input:ActualInput,inputHash:string){
  const a=reviewActualInput(input);
- return {inputHash,input:{doseG:a.doseG,contactWaterG:a.contactWaterG,bypassWaterG:a.bypassWaterG,beverageG:a.beverageG,tdsPercent:a.tdsPercent,scores:a.scores,memo:a.memo}};
+ return {inputHash,input:{doseG:a.doseG,contactWaterG:a.contactWaterG,bypassWaterG:a.bypassWaterG,beverageG:a.beverageG,tdsPercent:a.tdsPercent,scores:a.scores,memo:a.memo,...(input.stageObservations===undefined?{}:{stageObservations:input.stageObservations})}};
 }
 export function verifyResultReceipt(v:unknown,identity:{sessionId:string;inputHash:string},input:ActualInput):ResultReceipt{
  const r=v as ResultReceipt,expected=reviewActualInput(input);
+ if(input.stageObservations===undefined?Object.hasOwn(r??{},"stageObservations"):JSON.stringify(r?.stageObservations)!==JSON.stringify(input.stageObservations))throw Error("서버 단계 기록 응답을 검증하지 못했습니다.");
  const actuals=[expected.eyPercent,expected.tdsPercent,expected.beverageG];
  const hasEvaluation=Object.values(expected.scores).some(v=>v!==null)||expected.memo!=="";
  const keys=["EY","TDS","BEVERAGE"],units=["%","%","g"];
