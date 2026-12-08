@@ -1,3 +1,4 @@
+import {createIsolatedV2MemberActorConnection} from "../../database/src/user-account-actor-binding.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,randomBytes} from "node:crypto";
@@ -20,7 +21,7 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
  const canonical="커피"+randomBytes(3).toString("hex"),owner=deriveCandidateOwnerId({loginId:canonical,keyBytes});
  const alias="id-"+Buffer.from(canonical,"utf8").toString("hex")+"@brewmap.local";
  const requestId="prv_"+randomUUID(),uid=deriveProvisioningAuthUid(requestId),otherRequest="prv_"+randomUUID(),otherUid=deriveProvisioningAuthUid(otherRequest);
- const account=firestore.doc("user_accounts/"+owner),receipt=account.collection("provisioning_requests").doc(requestId),cross=firestore.doc("identity_crosswalks/"+uid);
+ const account=firestore.doc("user_accounts/"+owner),receipt=account.collection("provisioning_requests").doc(requestId),cross=firestore.doc("identity_crosswalks/"+uid),actorId="local_member_"+requestId.slice(4),actor=firestore.doc("actors/"+actorId);
  const adapter=createFirebaseAdminAuthProvisioningAdapter({auth});
  const verify=async({authUid,internalAlias})=>{
   const u=await adapter.getUserByUid(authUid);
@@ -44,9 +45,30 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   await assert.rejects(orch.provision({...input,requestId:otherRequest}),/ACCOUNT_ALREADY_LINKED/);
   assert.equal(creates,1);assert.equal(await adapter.getUserByUid(otherUid),null);
   assert.deepEqual((await account.get()).data(),a);
-  console.log("MEMBER_V2_ISSUANCE real_auth=PASS firestore=PASS hmac=PASS replay=PASS lost_auth_create=PASS duplicate=BLOCKED actor_pending=PASS");
+  // Real password sign-in against the Auth Emulator; verified token and live
+  // account readback. The administrator intent is synthetic approved evidence.
+  const authOrigin="http://"+process.env.FIREBASE_AUTH_EMULATOR_HOST;
+  const login=await fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:alias,password:"123456",returnSecureToken:true}),redirect:"error"});
+  assert.ok(login.ok);const token=(await login.json()).idToken;
+  const getVerifiedMember=async()=>{const decoded=await auth.verifyIdToken(token,true),live=await adapter.getUserByUid(decoded.uid);return {uid:decoded.uid,email:live?.email,signInProvider:decoded.firebase.sign_in_provider,liveAccountVerified:live?.uid===decoded.uid,disabled:live?.disabled};};
+  const approved={approved:true,kind:"ADMIN_ISSUED_NEW_MEMBER",authUid:uid,ownerUserId:owner,canonicalUserId:canonical,requestId,noExistingActorVerified:true,inventoryReviewed:true,ownershipVerified:true,backupVerified:true};
+  const config={mode:"isolated_test",projectId:project,emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,keyBytes,getVerifiedMember,readApprovedIntent:async()=>approved};
+  assert.throws(()=>createIsolatedV2MemberActorConnection({...config,projectId:"brewmap-next"}),/V2_ACTOR_EMULATOR_ONLY/);
+  await assert.rejects(createIsolatedV2MemberActorConnection({...config,readApprovedIntent:async()=>({...approved,ownershipVerified:false})}).connect(),/V2_ACTOR_CONTINUITY_UNVERIFIED/);
+  assert.equal((await actor.get()).exists,false);
+  const service=createIsolatedV2MemberActorConnection(config);
+  await assert.rejects(service.connect({actorId:"local_forged"}),/V2_ACTOR_NO_CLIENT_IDENTITY/);
+  assert.deepEqual(await service.connect(),{status:"LINK_VERIFIED",replayed:false});
+  const savedActor=(await actor.get()).data(),savedAccount=(await account.get()).data();
+  assert.equal(savedActor.actor_id,actorId);assert.equal(savedActor.status,"active");
+  assert.equal(savedAccount.actor_id,actorId);
+  assert.deepEqual({...savedAccount,actor_id:null},a);
+  assert.deepEqual((await receipt.get()).data(),r);assert.deepEqual((await cross.get()).data(),c);
+  assert.deepEqual(await service.connect(),{status:"LINK_VERIFIED",replayed:true});
+  assert.deepEqual((await actor.get()).data(),savedActor);
+  console.log("MEMBER_V2_ACTOR real_password_auth=PASS actor_bind_atomic=PASS exact_replay=PASS prior_identity_immutable=PASS missing_evidence=BLOCKED client_injection=BLOCKED");
  }finally{
   for(const id of [uid,otherUid])try{await auth.deleteUser(id);}catch(e){if(e?.code!=="auth/user-not-found")throw e;}
-  await firestore.recursiveDelete(account);await cross.delete();await firestore.doc("identity_crosswalks/"+otherUid).delete();await firestore.terminate();await deleteApp(app);
+  await actor.delete();await firestore.recursiveDelete(account);await cross.delete();await firestore.doc("identity_crosswalks/"+otherUid).delete();await firestore.terminate();await deleteApp(app);
  }
 });
