@@ -180,7 +180,7 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
      need(evalRef===null||evalRef===undefined||evalRef===evaluationId);
      const e=evalRef?await get(tx,"tasting_evaluations",evaluationId,"evaluation_id","TastingEvaluation"):null;
      need(!evalRef||e&&e.brew_session_id===key&&e.evaluator_id===actor);
-     records.push({id:key,label:r.bean_id??(r.brew_type==="blend"?"블렌딩":"원두 미확인"),device:r.device_id,date:m.created_at,metrics:Object.fromEntries(["dose","water_total","bypass_water","beverage_mass","tds","ey"].map(k=>[k,measured(m.measurements[k])])),scores:Object.fromEntries(["acidity","sweetness","bitterness","body","balance","overall_rating"].map(k=>[k,scalar(e?.fields?.[k]?.value)]))});
+     records.push({id:key,label:r.bean_id??(r.brew_type==="blend"?"블렌딩":"원두 미확인"),device:r.device_id,date:m.created_at,metrics:Object.fromEntries(["dose","water_total","bypass_water","beverage_mass","tds","ey",...(Object.hasOwn(m.measurements,"brix")?["brix"]:[])].map(k=>[k,measured(m.measurements[k])])),scores:Object.fromEntries(["acidity","sweetness","bitterness","body","balance","overall_rating"].map(k=>[k,scalar(e?.fields?.[k]?.value)]))});
     }
    }
    return {records,nextCursor:docs.length>20?last:null};

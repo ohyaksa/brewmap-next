@@ -12,3 +12,10 @@ describe("actual result draft",()=>{
   a.tdsPercent="1e-2";expect(()=>reviewActualInput(a)).toThrow();
  });
 });
+
+it("preserves raw Brix separately without substituting it for TDS or EY",()=>{
+ const a=emptyActualInput();a.doseG="20";a.beverageG="280";a.brixDegrees="1.8";
+ const r=reviewActualInput(a);expect(r.brixDegrees).toBe(1.8);expect(r.tdsPercent).toBeNull();expect(r.eyPercent).toBeNull();
+ expect(reviewActualInput({...a,brixDegrees:undefined}).brixDegrees).toBeNull();
+ expect(()=>reviewActualInput({...a,brixDegrees:"101"})).toThrow();
+});

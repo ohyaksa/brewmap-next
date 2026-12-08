@@ -13,7 +13,7 @@ const keys=["doseG","contactWaterG","bypassWaterG","beverageG","tdsPercent","sco
 const exact=(x,ks)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===ks.length&&ks.every(k=>Object.hasOwn(x,k));
 const valid=(x,max,positive=false)=>x===null||typeof x==="number"&&Number.isFinite(x)&&x>=0&&x<=max&&(!positive||x>0);
 export function normalizeActualResult(input){
- need(exact(input,keys)&&exact(input.scores,scoreKeys)&&typeof input.memo==="string"&&input.memo.length<=2000,"RESULT_INPUT_INVALID");
+ need((exact(input,keys)||exact(input,[...keys,"brixDegrees"])&&typeof input.brixDegrees==="number"&&valid(input.brixDegrees,100))&&exact(input.scores,scoreKeys)&&typeof input.memo==="string"&&input.memo.length<=2000,"RESULT_INPUT_INVALID");
  const {doseG,contactWaterG,bypassWaterG,beverageG,tdsPercent}=input;
  need(valid(doseG,10000,true)&&valid(contactWaterG,100000,true)&&valid(bypassWaterG,100000)&&valid(beverageG,100000,true)&&valid(tdsPercent,100),"RESULT_MEASUREMENT_INVALID");
  need(scoreKeys.every(k=>valid(input.scores[k],5)&& (input.scores[k]===null||Math.abs(input.scores[k]*10-Math.round(input.scores[k]*10))<1e-8)),"RESULT_SENSORY_INVALID");
@@ -95,6 +95,7 @@ function buildActualResultWriter({client,projectId,getAuthenticatedUid,resolveOw
    const m=(value,unit,method,basis)=>({value,unit,status:value===null?"not_measured":"measured",method:value===null?"unknown":method,basis});
    const inputs=["dose","beverage_mass","tds"].map(k=>measurementId+"#measurements."+k);
    const measurements={dose:m(a.doseG,"g","scale","actual_dry_dose"),water_total:m(a.contactWaterG,"g","scale","contact_water"),bypass_water:m(a.bypassWaterG,"g","scale","bypass_water"),beverage_mass:m(a.beverageG,"g","scale","final_beverage"),tds:m(a.tdsPercent,"%","refractometer","final_beverage"),ey:{value:a.eyPercent,unit:"%",status:a.eyPercent===null?"not_measured":"calculated",method:a.eyPercent===null?"unknown":"mass_balance",basis:"final_beverage",...(a.eyPercent===null?{}:{formula_version:"BM-EY-MASS-BALANCE-0.1.0",input_measurement_refs:inputs})}};
+   if(Object.hasOwn(a,"brixDegrees"))measurements.brix=m(a.brixDegrees,"°Bx","refractometer","final_beverage");
    const measurement={measurement_id:measurementId,brew_session_id:sessionId,measurements,created_at:createdAt,measurement_protocol:{basis:"FINAL_BEVERAGE",reported_by:"user",result_input_hash:hash(a),calculation_input_hash:inputHash,stop_sequence:stopped.terminal.sequence,stop_elapsed_ms:stopped.terminal.elapsedMs,evaluation_id:hasEvaluation?evaluationId:null}};
    const evaluation=hasEvaluation?{evaluation_id:evaluationId,brew_session_id:sessionId,evaluator_id:owner,evaluation_status:"recorded",fields:{...Object.fromEntries(scoreKeys.map(k=>[k,{value:a.scores[k],status:a.scores[k]===null?"not_recorded":"user_entered"}])),memo:{value:a.memo||null,status:a.memo?"user_entered":"not_recorded"}},created_at:createdAt}:null;
    const ctx={ownerActorId:owner,resolve:(c,i)=>c==="brew_sessions"&&i===sessionId?s:null};
@@ -105,7 +106,7 @@ function buildActualResultWriter({client,projectId,getAuthenticatedUid,resolveOw
    if(!replay){
     for(const [path,record] of [[mp,measurement],[ep,evaluation]])if(record)tx.stageWrite({update:{name:prefix+path,fields:fields(record,encode)},currentDocument:{exists:false}});
    }
-   return {status:"RESULT_COMMITTED",sessionId,inputHash,measurementId,evaluationId:evaluation?.evaluation_id??null,replay,comparison:compareActualToPrediction(a,p)};
+   return {status:"RESULT_COMMITTED",sessionId,inputHash,measurementId,evaluationId:evaluation?.evaluation_id??null,replay,...(Object.hasOwn(a,"brixDegrees")?{brixDegrees:a.brixDegrees}:{}),comparison:compareActualToPrediction(a,p)};
   });
   return run.result;
  }});

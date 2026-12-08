@@ -2,13 +2,14 @@ import type {Auth} from "firebase/auth";
 import {reviewActualInput,type ActualInput} from "./actualResultDraft";
 import {scopedJournal,browserStart,type StartReceipt} from "./actualBrewRuntime";
 type ComparisonRow={key:"EY"|"TDS"|"BEVERAGE";unit:"%"|"g";actual:number|null;predicted:number|null;difference:number|null};
-export type ResultReceipt={status:"RESULT_COMMITTED";sessionId:string;inputHash:string;measurementId:string;evaluationId:string|null;replay:boolean;comparison:ComparisonRow[]};
+export type ResultReceipt={status:"RESULT_COMMITTED";sessionId:string;inputHash:string;measurementId:string;evaluationId:string|null;replay:boolean;brixDegrees?:number;comparison:ComparisonRow[]};
 export function resultPayload(input:ActualInput,inputHash:string){
  const a=reviewActualInput(input);
- return {inputHash,input:{doseG:a.doseG,contactWaterG:a.contactWaterG,bypassWaterG:a.bypassWaterG,beverageG:a.beverageG,tdsPercent:a.tdsPercent,scores:a.scores,memo:a.memo}};
+ return {inputHash,input:{doseG:a.doseG,contactWaterG:a.contactWaterG,bypassWaterG:a.bypassWaterG,beverageG:a.beverageG,tdsPercent:a.tdsPercent,scores:a.scores,memo:a.memo,...(a.brixDegrees===null?{}:{brixDegrees:a.brixDegrees})}};
 }
 export function verifyResultReceipt(v:unknown,identity:{sessionId:string;inputHash:string},input:ActualInput):ResultReceipt{
  const r=v as ResultReceipt,expected=reviewActualInput(input);
+ if(expected.brixDegrees===null?Object.hasOwn(r??{},"brixDegrees"):r?.brixDegrees!==expected.brixDegrees)throw Error("서버 Brix 저장 응답을 검증하지 못했습니다.");
  const actuals=[expected.eyPercent,expected.tdsPercent,expected.beverageG];
  const hasEvaluation=Object.values(expected.scores).some(v=>v!==null)||expected.memo!=="";
  const keys=["EY","TDS","BEVERAGE"],units=["%","%","g"];

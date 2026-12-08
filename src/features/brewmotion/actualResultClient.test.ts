@@ -65,3 +65,15 @@ describe("measurement and tasting receipt binding",()=>{
   expect(localStorage.getItem(startKey)).toBeNull();
  });
 });
+
+it("keeps legacy payload identical and binds optional measured Brix to the receipt",()=>{
+ const {brixDegrees:_,...legacy}=input;
+ expect(resultPayload(legacy,inputHash)).toEqual(resultPayload(input,inputHash));
+ expect(resultPayload(input,inputHash).input).not.toHaveProperty("brixDegrees");
+ const measured={...input,brixDegrees:"1.8"};
+ expect(resultPayload(measured,inputHash).input).toHaveProperty("brixDegrees",1.8);
+ const identity={sessionId,inputHash};
+ expect(()=>verifyResultReceipt(receipt,identity,measured)).toThrow();
+ expect(verifyResultReceipt({...receipt,brixDegrees:1.8},identity,measured).brixDegrees).toBe(1.8);
+ expect(()=>verifyResultReceipt({...receipt,brixDegrees:1.7},identity,measured)).toThrow();
+});

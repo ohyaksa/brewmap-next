@@ -105,3 +105,14 @@ test("missing actual TDS and sensory input do not become predicted or zero measu
  assert.ok(Object.hasOwn(m.tds.mapValue.fields.value,"nullValue"));
  assert.ok(Object.hasOwn(m.ey.mapValue.fields.value,"nullValue"));
 });
+
+test("optional raw Brix is measured in degrees Brix, never substituted for TDS, and immutable on replay",async()=>{
+ const f=fixture();await f.timer.commitTransition({sessionId:sid,command:"START",operationId:"brix-start",expectedSequence:0});f.setClock(151000);await f.timer.commitTransition({sessionId:sid,command:"STOP",operationId:"brix-stop",expectedSequence:1});
+ const a={...input,tdsPercent:null,brixDegrees:1.8};const req={sessionId:sid,inputHash,input:a};
+ for(const brixDegrees of [null,-1,101,"1.8",NaN])assert.throws(()=>normalizeActualResult({...a,brixDegrees}),/RESULT_INPUT_INVALID/);
+ const r=await f.writer.save(req);assert.equal(r.brixDegrees,1.8);assert.equal(r.comparison[0].actual,null);assert.equal(r.comparison[1].actual,null);
+ const measurements=f.db.get("extraction_measurements/"+r.measurementId).fields.measurements.mapValue.fields;
+ assert.equal(measurements.brix.mapValue.fields.unit.stringValue,"°Bx");assert.equal(measurements.brix.mapValue.fields.value.doubleValue,1.8);
+ assert.equal(measurements.ey.mapValue.fields.status.stringValue,"not_measured");
+ const after=structuredClone(f.db);assert.equal((await f.writer.save(req)).replay,true);await assert.rejects(f.writer.save({...req,input:{...a,brixDegrees:1.9}}),/RESULT_EXISTING_CONFLICT/);assert.deepEqual(f.db,after);
+});
