@@ -2,7 +2,7 @@
 import {afterEach,beforeEach,describe,it,expect,vi} from "vitest";
 import type {Auth} from "firebase/auth";
 import {browserStart,manualRuntimeRequest,restoreRuntimePlan,runtimeDevicesForReview,reviewedManualRuntimeRequest,reviewedPurchasedRuntimeRequest} from "./actualBrewRuntime";
-import {buildFullPlanReview} from "../brewiq/fullPlanReview";
+import {buildFullPlanReview,confirmStandardD} from "../brewiq/fullPlanReview";
 const uid="test-uid",sessionId="bs_123",inputHash="a".repeat(64);
 const prefix="brewmap.runtime.v1:"+uid+":",startKey=prefix+"start",timerKey=prefix+"timer:"+sessionId,resultKey=prefix+"result:"+sessionId;
 const otherKey="brewmap.runtime.v1:another-uid:start",legacyKey="ohBaristaCumulativeRecipesDB_v3";
@@ -189,4 +189,11 @@ it("connects a saved immutable version as an explicit recipe request and restore
  expect(restoreRuntimePlan(JSON.parse(JSON.stringify(raw))).plan).toEqual(plan);
  expect(()=>restoreRuntimePlan({...raw,confirmation:"CONFIRMED_MANUAL_INPUT"})).toThrow();
  expect(()=>manualRuntimeRequest({...plan,analysis:{...plan.analysis,source:{kind:"catalog_reference",candidateId:"public",name:"Public"}}},"DEV-HARIO-V60-CLASSIC","bean1")).toThrow();
+});
+
+it("preserves native grinder conversion and saved source across exact start recovery",()=>{
+ const source={kind:"saved_recipe" as const,recipeId:"recipe1",recipeVersionId:"version1",versionNo:1,name:"Saved"};
+ const plan=confirmStandardD(buildFullPlanReview({values:{brewMethod:"POUR_OVER",doseG:"20",contactWaterG:"300",bypassWaterG:"",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"4.5",grinderScale:"feima_600n",equipmentNote:""},source,grinderChoice:"feima_600n",captureRaw:true,stages:[{amountG:"40",pourS:"10",waitS:"20"},{amountG:"260",pourS:"60",waitS:"60"}]}));
+ expect(plan.grind.standardD).toBe(16);const r=reviewedManualRuntimeRequest(plan,"hario","DEV-HARIO-V60-CLASSIC","bean1");expect(r.confirmation).toBe("CONFIRMED_RECIPE_INPUT");expect(restoreRuntimePlan(JSON.parse(JSON.stringify(r))).plan).toEqual(plan);
+ expect(()=>reviewedManualRuntimeRequest({...plan,grind:{...plan.grind,standardD:17}},"hario","DEV-HARIO-V60-CLASSIC","bean1")).toThrow();
 });

@@ -3,3 +3,6 @@ Server candidate only. Admit saved immutable owner-scoped recipe version and rec
 
 ## UI connection
 The same PR connects browser start request construction, saved source restoration and the start button; permits verified purchase selection for saved/saved-recommendation source. The original source remains in the request, never relabeled as manual in the browser. Other recommendation origins remain blocked. No live runtime enablement. Direct standard D only for saved sources. Full browser E2E remains required.
+
+## Confirmed native grinder follow-up
+The shared previously approved grinder conversion policy is now allowed for verified saved/saved-recommendation sources with explicit confirmation and exact raw form capture; manual mapping remains strict and the server independently verifies recipe ownership/version before mapping. Native scale/setting and standard D are retained and revalidated; no new conversion values. Public/history sources remain blocked.

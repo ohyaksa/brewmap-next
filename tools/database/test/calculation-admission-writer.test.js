@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {createSchemaDefinitionValidator} from "../src/schema-validator.js";
 import {createCalculationAdmissionWriter} from "../src/calculation-admission-writer.mjs";
+import {verifiedGrinderConversion} from "../../host-session-client/src/verified-grinder-conversion.mjs";
 import {recipeRecords} from "../src/owner-library-form-mapping.mjs";
 import {reverifyRecipeSource} from "../src/verified-recipe-source.mjs";
 import {fixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
@@ -57,4 +58,16 @@ test("saved and saved-recommendation origin is verified, hash bound and isolated
  const changed=structuredClone(version);changed.testing_status="changed";p.db.set("recipe_versions/"+version.recipe_version_id,changed);
  await assert.rejects(reverifyRecipeSource({tx,owner:"actor-a",stored:origin,deviceId:q.deviceId}),/RECIPE_SOURCE_CHANGED/);
  await assert.rejects(w.admit(q,{operationId:"saved-run"}),/CALC_ADMISSION_REPLAY_CONFLICT/);assert.equal(p.commits,2);
+});
+
+test("saved recipe execution retains confirmed native grinder and rejects tampered D or missing confirmation",async()=>{
+ const p=make(),w=p.writer("actor-a");const {parent,version}=recipeRecords({owner:"actor-a",operationId:"grind-recipe",publishedAt:"2026-12-04T00:00:00Z",input:{name:"Saved grind",brewMethod:"Pour-over",doseG:"20",contactWaterG:"300",bypassWaterG:"",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"4.5",grinderScale:"feima_600n",equipmentNote:""}});
+ p.db.set("recipes/"+parent.recipe_id,parent);p.db.set("recipe_versions/"+version.recipe_version_id,version);
+ const q=input();q.confirmation="CONFIRMED_RECIPE_INPUT";q.plan.analysis.source={kind:"saved_recipe",recipeId:parent.recipe_id,recipeVersionId:version.recipe_version_id,versionNo:1,name:"Saved grind"};
+ q.plan.analysis.grinderSetting="4.5";q.plan.grind=verifiedGrinderConversion("feima_600n","4.5");q.plan.standardDConfirmed=true;
+ q.plan.rawInput={doseG:"20",contactWaterG:"300",bypassWaterG:"",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"4.5",stages:q.plan.stages.map(r=>({amountG:String(r.addedG),pourS:String(r.pourS),waitS:String(r.waitS)}))};
+ const a=await w.admit(q,{operationId:"native"});assert.equal(a.input.normalized_input.parameters.grind.effective.value,16);assert.equal(a.input.source_input.provenance.grinder.native_setting,"4.5");assert.equal(a.input.source_input.provenance.grinder.standard_d,16);
+ assert.equal((await w.admit(q,{operationId:"native"})).replay,true);
+ const forged=structuredClone(q);forged.plan.grind.standardD=17;await assert.rejects(w.admit(forged,{operationId:"forged-native"}),/GRINDER_CONVERSION_MISMATCH/);
+ const missing=structuredClone(q);delete missing.plan.standardDConfirmed;await assert.rejects(w.admit(missing,{operationId:"missing-native"}),/RECIPE_SOURCE_CONFIRMATION_REQUIRED/);assert.equal(p.commits,1);
 });
