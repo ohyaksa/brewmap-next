@@ -1,3 +1,4 @@
+import publicIds from "../recipes/verifiedPublicRecipeIds.json";
 import type {Auth} from "firebase/auth";
 import {validatePurchasedSelection,type PurchasedBrewSelection} from "./purchasedBrewSelection";
 import {buildFullPlanReview,confirmStandardD,type PlanReview} from "../brewiq/fullPlanReview";
@@ -48,7 +49,7 @@ export const runtimeDevices=[{id:"DEV-BLUE-BOTTLE-DRIPPER",name:"Blue Bottle"},{
 export function runtimeDevicesForReview(family:string){
  return runtimeDevices.filter(d=>family==="bluebottle"?d.id==="DEV-BLUE-BOTTLE-DRIPPER":family==="hario"?d.id==="DEV-HARIO-V60-CLASSIC":family==="kalita"?d.id.startsWith("DEV-KALITA-WAVE-"):false);
 }
-export function supportedRuntimeSource(source:PlanReview["analysis"]["source"]){return source.kind==="manual"||source.kind==="saved_recipe"||source.kind==="recommendation_reference"&&source.reference.candidateKind==="saved_recipe";}
+export function supportedRuntimeSource(source:PlanReview["analysis"]["source"]){return source.kind==="manual"||source.kind==="saved_recipe"||source.kind==="recommendation_reference"&&(source.reference.candidateKind==="saved_recipe"||source.reference.candidateKind==="public_reference"&&publicIds.includes(source.reference.candidateId));}
 export function eligibleRuntimePlan(plan:PlanReview|null){return !!plan&&supportedRuntimeSource(plan.analysis.source)&&plan.analysis.brewMethod==="POUR_OVER"&&(plan.grind.choice==="standard_d"||plan.standardDConfirmed===true)&&Number.isInteger(plan.grind.standardD)&&plan.stageStatus==="complete";}
 export function reviewedManualRuntimeRequest(plan:PlanReview,reviewedDripper:string,deviceId:string,beanId:string){
  if(!runtimeDevicesForReview(reviewedDripper).some(d=>d.id===deviceId))throw Error("예측한 드리퍼와 실제 드리퍼를 일치시켜 주세요.");

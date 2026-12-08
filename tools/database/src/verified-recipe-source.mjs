@@ -3,6 +3,8 @@
 // confirmed and validated by the existing manual mapping.
 import {createHash} from "node:crypto";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
+import legacy from "../fixtures/legacy-catalog-d9d6813.json" with {type:"json"};
+import publicIds from "../../../src/features/recipes/verifiedPublicRecipeIds.json" with {type:"json"};
 import {recipeFormView} from "./owner-library-form-mapping.mjs";
 const need=(v,c="RECIPE_SOURCE_INVALID")=>{if(!v)throw Error(c);};
 const id=v=>typeof v==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(v);
@@ -22,6 +24,12 @@ async function original(tx,owner,recipeId,versionId,versionNo){
 function proof({kind,recipeId,versionId,versionNo,deviceId,parent,version,form}){
  return {contract:"BM-VERIFIED-RECIPE-SOURCE-1",kind,recipe_id:recipeId,recipe_version_id:versionId,version_no:versionNo,device_family:deviceFamily(deviceId),original_name:parent.recipe_name,original_dose_g:Number(form.doseG),original_contact_water_g:Number(form.contactWaterG),version_digest:digest(version),...(kind==="recommended_saved_recipe"?{candidate_id:"saved:"+versionId,ranking_status:"not_server_verified"}:{})};
 }
+function publicProof(candidateId,deviceId){
+ need(publicIds.includes(candidateId),"RECIPE_SOURCE_RECOMMENDATION_UNSUPPORTED");
+ const r=legacy.dripperPresets.find(x=>"original:"+x.id===candidateId);
+ need(r&&r.dripper===deviceFamily(deviceId)&&r.requiresSpecialEquipment!==true&&Number.isFinite(r.coffeeDoseG)&&r.coffeeDoseG>0&&Number.isFinite(r.waterAmountG)&&r.waterAmountG>0,"RECIPE_PUBLIC_SOURCE_INVALID");
+ return {contract:"BM-VERIFIED-RECIPE-SOURCE-1",kind:"recommended_public_original",candidate_id:candidateId,device_family:r.dripper,original_name:r.name,original_dose_g:r.coffeeDoseG,original_reference_water_g:r.waterAmountG,original_water_basis:"legacy_reference_water_not_verified_contact",source_revision:legacy.source.blob_sha,version_digest:digest(r),ranking_status:"not_server_verified"};
+}
 export async function resolveRecipeSource({tx,owner,source,deviceId}){
  if(source?.kind==="manual")return null;
  need(!!deviceFamily(deviceId));
@@ -31,6 +39,11 @@ export async function resolveRecipeSource({tx,owner,source,deviceId}){
   ({recipeId,recipeVersionId:versionId,versionNo}=source);kind="saved_recipe";
  }else if(source?.kind==="recommendation_reference"){
   const r=source.reference;
+  if(r?.candidateKind==="public_reference"){
+   const p=publicProof(r.candidateId,deviceId);
+   need(r.sourceRevision===p.source_revision&&r.deviceFamily===p.device_family&&r.name===p.original_name&&r.originalDoseG===p.original_dose_g&&r.originalWater?.value===p.original_reference_water_g&&r.originalWater.unit==="g"&&r.originalWater.basis===p.original_water_basis,"RECIPE_SOURCE_REFERENCE_MISMATCH");
+   return p;
+  }
   need(r?.candidateKind==="saved_recipe","RECIPE_SOURCE_RECOMMENDATION_UNSUPPORTED");
   need(typeof r.sourceRevision==="string"&&r.sourceRevision.length<=350);
   const parts=r.sourceRevision.split(":");need(parts.length===3&&/^[1-9][0-9]*$/.test(parts[2]));
@@ -45,7 +58,12 @@ export async function resolveRecipeSource({tx,owner,source,deviceId}){
  return proof({kind,recipeId,versionId,versionNo,deviceId,...data});
 }
 export async function reverifyRecipeSource({tx,owner,stored,deviceId}){
- need(stored?.contract==="BM-VERIFIED-RECIPE-SOURCE-1"&&["saved_recipe","recommended_saved_recipe"].includes(stored.kind)&&deviceFamily(deviceId));
+ need(stored?.contract==="BM-VERIFIED-RECIPE-SOURCE-1"&&deviceFamily(deviceId));
+ if(stored.kind==="recommended_public_original"){
+  const expected=publicProof(stored.candidate_id,deviceId);
+  need(canonicalJson(stored)===canonicalJson(expected),"RECIPE_SOURCE_CHANGED");return expected;
+ }
+ need(["saved_recipe","recommended_saved_recipe"].includes(stored.kind));
  const data=await original(tx,owner,stored.recipe_id,stored.recipe_version_id,stored.version_no);
  const expected=proof({kind:stored.kind,recipeId:stored.recipe_id,versionId:stored.recipe_version_id,versionNo:stored.version_no,deviceId,...data});
  need(canonicalJson(stored)===canonicalJson(expected),"RECIPE_SOURCE_CHANGED");

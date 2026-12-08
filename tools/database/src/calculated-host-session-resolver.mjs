@@ -40,12 +40,12 @@ function buildCalculatedHostResolver({context,validateItem,now,serverCandidate=f
   const verified=await resolvePurchaseBrewLineageInTransaction({tx,ownerActorId,selection:{brewType:l.brew_type,totalDoseG:dose,components}});
   need(canonicalJson(verified)===canonicalJson(l),"CALCULATED_HOST_LINEAGE_CHANGED");
   const recipeSource=n.verified_recipe_source===undefined?null:await reverifyRecipeSource({tx,owner:ownerActorId,stored:n.verified_recipe_source,deviceId:n.device_id});
-  const snapshot=copy({...(recipeSource?{verified_recipe_source:recipeSource,recipe_version_ref:recipeSource.recipe_version_id}:{}),parameters:n.parameters,pour_events:n.pour_events,calculation_result_ref:{...ref,recommendation_snapshot_id:recId,prediction_snapshot_id:predId,candidate_id:null},...(l.brew_type==="single"?{selected_bean_id:verified.bean_id}:{blend_snapshot:verified.blend_snapshot})});
+  const snapshot=copy({...(recipeSource?{verified_recipe_source:recipeSource,...(recipeSource.recipe_version_id?{recipe_version_ref:recipeSource.recipe_version_id}:{})}:{}),parameters:n.parameters,pour_events:n.pour_events,calculation_result_ref:{...ref,recommendation_snapshot_id:recId,prediction_snapshot_id:predId,candidate_id:null},...(l.brew_type==="single"?{selected_bean_id:verified.bean_id}:{blend_snapshot:verified.blend_snapshot})});
   // Existing mapped record is compared by the established Host replay gate.
   // Reuse only its server-created timestamp for a same-owner replay.
   const timestamp=existingRecord?.brew_session_id===sessionId&&existingRecord.owner_actor_id===ownerActorId?Date.parse(existingRecord.created_at):now();
   const record=createBrewSessionDraftMapper({now:()=>timestamp})({sessionId,ownerActorId,sessionDraft:{brew_type:l.brew_type,device_id:n.device_id,plan_snapshot:snapshot}});
-  if(recipeSource)record.recipe_version_id=recipeSource.recipe_version_id;
+  if(recipeSource?.recipe_version_id)record.recipe_version_id=recipeSource.recipe_version_id;
   if(l.brew_type==="single")Object.assign(record,{bean_id:verified.bean_id,coffee_lot_id:verified.coffee_lot_id,purchase_record_id:verified.purchase_record_id});
   need(validateItem("brew_sessions",record)===true,"CALCULATED_HOST_SCHEMA_INVALID:brew_sessions");
   return record;

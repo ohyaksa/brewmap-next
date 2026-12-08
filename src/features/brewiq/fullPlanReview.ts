@@ -1,3 +1,4 @@
+import publicIds from "../recipes/verifiedPublicRecipeIds.json";
 // Non-persisted planning review. Never use this as a Host Create payload.
 import {buildAnalysisDraft,type AnalysisDraft,type AnalysisSource,type BrewMethod} from "./analysisDraft";
 import type {ManualRecipeInput} from "../recipes/recipeValidation";
@@ -64,7 +65,7 @@ export function buildFullPlanReview({values,source,grinderChoice,stages,captureR
  const analysis=buildAnalysisDraft(values,source);
  if(analysis.waterTempC!==null&&(analysis.waterTempC<0||analysis.waterTempC>100))throw Error("수온은 0~100°C 범위에서 확인해 주세요.");
  const grind=reviewGrind(grinderChoice,values.grinderSetting,analysis.brewMethod,analysis.grinderScale);
- const rawInput=captureRaw&&(source.kind==="manual"||source.kind==="saved_recipe"||source.kind==="recommendation_reference"&&source.reference.candidateKind==="saved_recipe")&&grinderChoice!=="unselected"&&grind.standardD!==null?Object.freeze({doseG:values.doseG,contactWaterG:values.contactWaterG,bypassWaterG:values.bypassWaterG,waterTempC:values.waterTempC,brewTimeSeconds:values.brewTimeSeconds,grinderSetting:values.grinderSetting,stages:Object.freeze(stages.map(s=>Object.freeze({...s})))}):undefined;
+ const rawInput=captureRaw&&(source.kind==="manual"||source.kind==="saved_recipe"||source.kind==="recommendation_reference"&&(source.reference.candidateKind==="saved_recipe"||source.reference.candidateKind==="public_reference"&&publicIds.includes(source.reference.candidateId)))&&grinderChoice!=="unselected"&&grind.standardD!==null?Object.freeze({doseG:values.doseG,contactWaterG:values.contactWaterG,bypassWaterG:values.bypassWaterG,waterTempC:values.waterTempC,brewTimeSeconds:values.brewTimeSeconds,grinderSetting:values.grinderSetting,stages:Object.freeze(stages.map(s=>Object.freeze({...s})))}):undefined;
  return Object.freeze({analysis,grind,...(rawInput?{rawInput}:{}),...reviewStages(stages,analysis.contactWaterG,analysis.brewTimeSeconds,analysis.brewMethod),status:"ANALYSIS_ONLY",executionEligible:false});
 }
 
