@@ -1,0 +1,54 @@
+name: Disabled endpoint targeted B04 diagnostics
+on:
+  push:
+    branches: [ops/00-29-cloudflare-readonly-audit-20261208]
+    paths: [.github/workflows/cloudflare-disabled-endpoint-check.yml]
+permissions: {}
+jobs:
+  inspect:
+    if: github.repository == 'ohyaksa/brewmap-next' && github.ref == 'refs/heads/ops/00-29-cloudflare-readonly-audit-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Diagnose public route without credentials or user data
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          origin="https://ohyaksa.github.io"
+          root="https://brewmap-first-account-bootstrap.ohchanwuk.workers.dev/v1/bootstrap/"
+          ok=True
+          def probe(url,method):
+              h={"Origin":origin,"User-Agent":"BrewMap-Deployment-Verification/1.0","Accept":"application/json"}
+              if method=="OPTIONS": h.update({"Access-Control-Request-Method":"POST","Access-Control-Request-Headers":"authorization"})
+              try:
+                  res=opener.open(urllib.request.Request(url,data=b"" if method=="POST" else None,headers=h,method=method),timeout=15)
+              except urllib.error.HTTPError as e: res=e
+              except Exception:
+                  print("Transport error; no retry"); return None,None,None
+              with res:
+                  status=res.code
+                  cors=res.headers.get("Access-Control-Allow-Origin")==origin
+                  raw=res.read(4096)
+                  typ=res.headers.get("Content-Type","").split(";")[0].lower()
+                  result="unclassified"
+                  try:
+                      s=json.loads(raw).get("status")
+                      if s in ("DENIED","NOT_FOUND","BOOTSTRAP_DISABLED","BOOTSTRAP_NOT_CONFIGURED"): result=s
+                      else: result="other_json"
+                  except Exception:
+                      if "html" in typ: result="html_edge_or_access"
+                      elif not raw: result="empty"
+                  print(f"{url.rsplit('/',1)[-1]} {method}: HTTP {status}; CORS_match={cors}; response={result}; cf_ray_present={bool(res.headers.get('CF-Ray'))}")
+                  return status,cors,result
+          for route in ("existing-google","preflight"):
+              result=probe(root+route,"OPTIONS")
+              if result[:2]==(204,True):
+                  result=probe(root+route,"POST")
+                  ok=ok and result==(503,True,"BOOTSTRAP_DISABLED")
+              else: ok=False
+          if not ok: raise SystemExit("B04 public verification unresolved; no deployment or data changes")
+          print("B04_BOOTSTRAP_DISABLED_ENDPOINTS_PASS")
+          PY
