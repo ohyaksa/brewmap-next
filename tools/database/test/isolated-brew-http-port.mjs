@@ -5,19 +5,20 @@ const project="demo-brewmap-next",loop=/^(127\.0\.0\.1|localhost):\d+$/,id=/^[-A
 const reply=(status,value)=>Response.json(value,{status,headers:{"cache-control":"no-store","x-content-type-options":"nosniff"}});
 const fail=(status,error)=>reply(status,{status:"UNVERIFIED",error});
 const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).sort().join(",")===keys.sort().join(",");
-export function createIsolatedBrewHttpPort({mode,verifyToken,hostFor,resultFor,calculate,readMotion,readGate}={}){
+export function createIsolatedBrewHttpPort({mode,verifyToken,hostFor,resultFor,calculate,readMotion,readGate,readResults}={}){
  const ah=process.env.FIREBASE_AUTH_EMULATOR_HOST,fh=process.env.FIRESTORE_EMULATOR_HOST;
  const guard=()=>mode==="isolated_test"&&process.env.GCLOUD_PROJECT===project&&loop.test(ah??"")&&loop.test(fh??"")&&process.env.FIREBASE_AUTH_EMULATOR_HOST===ah&&process.env.FIRESTORE_EMULATOR_HOST===fh;
- if(!guard()||![verifyToken,hostFor,resultFor,calculate,readMotion,readGate].every(f=>typeof f==="function"))throw Error("BREW_HTTP_TEST_ONLY");
+ if(!guard()||![verifyToken,hostFor,resultFor,calculate,readMotion,readGate,readResults].every(f=>typeof f==="function"))throw Error("BREW_HTTP_TEST_ONLY");
  return async function fetchIsolated(url,init){
   if(!guard())return fail(503,"TEST_ENV_CHANGED");
   let request;
   try{request=new Request(url,init);}catch{return fail(400,"INVALID_REQUEST");}
   const u=new URL(request.url);
-  if(u.origin!==testRuntimeOrigin||u.username||u.password||u.search||u.hash)return fail(404,"NOT_FOUND");
+  const library=u.pathname==="/v1/library";
+  if(u.origin!==testRuntimeOrigin||u.username||u.password||u.hash||(library?u.search!=="?kind=results":!!u.search))return fail(404,"NOT_FOUND");
   const root=u.pathname==="/v1/brew-sessions",calc=u.pathname==="/v1/brewiq/calculations",match=/^\/v1\/brew-sessions\/([-A-Za-z0-9_]{1,150})\/(timer|results|motion|gate)$/.exec(u.pathname);
-  if(!root&&!calc&&!match)return fail(404,"NOT_FOUND");
-  const readOnly=["motion","gate"].includes(match?.[2]);
+  if(!root&&!calc&&!match&&!library)return fail(404,"NOT_FOUND");
+  const readOnly=library||["motion","gate"].includes(match?.[2]);
   if(readOnly?request.method!=="GET":request.method!=="POST"&&!(match?.[2]==="timer"&&request.method==="GET"))return fail(405,"METHOD_NOT_ALLOWED");
   const token=/^Bearer ([A-Za-z0-9._-]{1,16384})$/.exec(request.headers.get("authorization")??"")?.[1];
   if(!token)return fail(401,"AUTH_REQUIRED");
@@ -34,6 +35,11 @@ export function createIsolatedBrewHttpPort({mode,verifyToken,hostFor,resultFor,c
   }
   if(!guard())return fail(503,"TEST_ENV_CHANGED");
   try{
+   if(library){
+    const result=await readResults(token,uid);
+    if(!Array.isArray(result?.records)||result.records.length>20||!(result.nextCursor===null||id.test(result.nextCursor)))throw Error("LIBRARY_RESULT_UNVERIFIED");
+    return reply(200,{status:"VERIFIED",...result});
+   }
    if(calc){
     const out=await calculate(token,body);
     const ref=out?.calculationResultRef;

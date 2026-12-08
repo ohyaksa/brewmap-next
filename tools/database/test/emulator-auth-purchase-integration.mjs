@@ -3,6 +3,7 @@ import {createIsolatedBrewHttpPort,testRuntimeOrigin} from "./isolated-brew-http
 import {createHostSessionHttpClient} from "../../host-session-client/src/host-session-http-client.mjs";
 import {createCommittedMotionHttpClient} from "../../../public/brewmotion/committed-motion-http-client.mjs";
 import {createCommittedMotionPairReader,createCommittedGateReader} from "../../timer-authority/src/committed-motion-pair-reader.mjs";
+import {createOwnerLibrary} from "../src/owner-library-worker.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync,writeFileSync,mkdtempSync,rmSync} from "node:fs";
@@ -239,7 +240,34 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      return work(logical);
     })};
     const readerFor=(factory,token)=>{const auth=identity(token);return factory({client:readerClient,projectId:"demo-brewmap-next",resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(originalTx.get(tx)),authUid),validateDefinition:resultValidator});};
-    const transportConfig={mode:"isolated_test",verifyToken:token=>identity(token).verifiedUid(),hostFor,resultFor,
+    // Read only the exact result collections in the real demo project.
+    // As in emulator-library-recovery, project validated physical names to
+    // the existing production library's logical-name contract, never for writes.
+    const libraryResults=async(token,uid)=>{
+     const auth=identity(token);
+     const original=new WeakMap(),logicalRoot="projects/brewmap-next/databases/(default)/documents/";
+     const validPath=/^(brew_sessions|extraction_measurements|tasting_evaluations)\/[-A-Za-z0-9_]{1,150}$/;
+     const project=(doc,path)=>{if(doc===null)return null;assert.match(path,validPath);assert.equal(doc.name,prefix+path);return {...doc,name:logicalRoot+path};};
+     const client={runTransaction:work=>ctx.client.runTransaction(async tx=>{
+      const mapped=Object.freeze({
+       async getDocument({documentPath}){assert.match(documentPath,validPath);return project(await tx.getDocument({documentPath}),documentPath);},
+       async runQuery({collectionId,structuredQuery}){
+        assert.equal(collectionId,"brew_sessions");assert.deepEqual(structuredQuery.from,[{collectionId:"brew_sessions"}]);
+        assert.equal(structuredQuery.where?.fieldFilter?.field?.fieldPath,"owner_actor_id");
+        assert.equal(structuredQuery.where.fieldFilter.op,"EQUAL");
+        assert.equal(typeof structuredQuery.where.fieldFilter.value?.stringValue,"string");
+        assert.equal(structuredQuery.limit,21);assert.equal(structuredQuery.startAt,undefined);
+        const docs=await tx.runQuery({collectionId,structuredQuery});
+        return docs.map(d=>project(d,d.name.slice(prefix.length)));
+       },
+       stageWrite(){throw Error("TEST_LIBRARY_READ_ONLY");}
+      });
+      original.set(mapped,tx);return work(mapped);
+     })};
+     const lib=createOwnerLibrary({client,uid,resolveOwner:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(original.get(tx)),authUid),validateDefinition:resultValidator});
+     return lib.list("results");
+    };
+    const transportConfig={mode:"isolated_test",verifyToken:token=>identity(token).verifiedUid(),hostFor,resultFor,readResults:libraryResults,
      calculate:async(token,{request,operationId,previousRequestId})=>{const admitted=await admission(token).admit(request,{operationId,previousRequestId});return actual(token).execute(admitted.request.request_id);},
      readMotion:(token,query)=>readerFor(createCommittedMotionPairReader,token)(query),readGate:(token,query)=>readerFor(createCommittedGateReader,token)(query)};
     assert.throws(()=>createIsolatedBrewHttpPort({...transportConfig,mode:"production"}),/BREW_HTTP_TEST_ONLY/);
@@ -271,6 +299,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
     const resultRecords=()=>ctx.client.runTransaction(async tx=>({m:await tx.getDocument({documentPath:measurementPath}),e:await tx.getDocument({documentPath:evaluationPath}),p:await tx.getDocument({documentPath:ctx.documentPath("prediction_snapshots",blendComputed.calculationResultRef.prediction_snapshot_id)})}));
     const actualRequest={sessionId:blendSessionId,inputHash:blendAdmitted.input.input_hash,input:{doseG:20,contactWaterG:300,bypassWaterG:0,beverageG:280,tdsPercent:1.4,scores:{acidity:3.7,sweetness:null,bitterness:3.7,body:4,balance:null,overall_rating:4},memo:"isolated blend measurement"}};
 
+    const readLibrary=account=>fetchPort(testRuntimeOrigin+"/v1/library?kind=results",{headers:{authorization:"Bearer "+account.idToken}});
     const submitResult=async(account,body=actualRequest)=>fetchPort(testRuntimeOrigin+"/v1/brew-sessions/"+blendSessionId+"/results",{method:"POST",headers:{authorization:"Bearer "+account.idToken,"content-type":"application/json"},body:JSON.stringify({inputHash:body.inputHash,input:body.input})});
     try{
      assert.equal((await fetchPort("https://firestore.googleapis.com/v1/brew-sessions",{method:"POST"})).status,404);
@@ -331,6 +360,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      assert.equal(finalBlend.gate.fields.status.stringValue,"START_COMMITTED");
      assert.deepEqual(await p.port.runTransaction(tx=>tx.get(cin,blendAdmitted.input.calculation_input_snapshot_id)),beforeBlend);
      const beforeResult=(await resultRecords()).result;
+     const emptyLibrary=await readLibrary(a);assert.equal(emptyLibrary.status,200);assert.ok(!(await emptyLibrary.json()).records.some(r=>r.id===blendSessionId));
      assert.equal(beforeResult.m,null);assert.equal(beforeResult.e,null);assert.ok(beforeResult.p);
      await assert.rejects(resultFor(b.idToken).save(actualRequest));
      assert.deepEqual((await resultRecords()).result,beforeResult);
@@ -343,6 +373,15 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      assert.equal(committed.comparison.find(x=>x.key==="EY").actual,19.6);
      assert.equal(committed.comparison.find(x=>x.key==="TDS").actual,1.4);
      const after=(await resultRecords()).result;
+     const beforeLibraryRead=p.commits;
+     const libraryResponse=await readLibrary(a);assert.equal(libraryResponse.status,200);
+     const library=await libraryResponse.json();assert.equal(library.status,"VERIFIED");
+     const row=library.records.find(r=>r.id===blendSessionId);assert.ok(row);assert.equal(row.label,"블렌딩");
+     assert.equal(row.metrics.tds.value,1.4);assert.equal(row.metrics.ey.value,19.6);assert.equal(row.metrics.beverage_mass.value,280);
+     assert.equal(row.scores.acidity,3.7);assert.equal(row.scores.sweetness,null);assert.equal(row.scores.overall_rating,4);
+     const otherLibrary=await readLibrary(b);assert.equal(otherLibrary.status,200);assert.ok(!(await otherLibrary.json()).records.some(r=>r.id===blendSessionId));
+     assert.equal(p.commits,beforeLibraryRead);
+     console.log("ISOLATED_BREWLOG_READBACK real_library=PASS exact_result=PASS missing_result_hidden=PASS foreign_hidden=PASS read_only=PASS");
      assert.ok(after.m&&after.e);assert.deepEqual(after.p,beforeResult.p);
      assert.equal(after.m.fields.brew_session_id.stringValue,blendSessionId);
      assert.equal(after.e.fields.evaluator_id.stringValue,a.actor);
