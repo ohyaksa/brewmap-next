@@ -53,6 +53,9 @@ jobs:
       - name: Install existing application engine build dependencies
         working-directory: .
         run: npm install --no-audit --no-fund
+      - name: Install Chromium for the integrated actual result browser journey
+        working-directory: .
+        run: npx playwright install --with-deps chromium
       - name: Bundle actual shared calculation engines for Node Emulator
         working-directory: .
         run: ./node_modules/.bin/esbuild src/features/brewiq/commonInputEngineReview.ts --bundle --platform=node --format=esm --outfile="${RUNNER_TEMP}/bm-common-engine.mjs"
@@ -67,4 +70,5 @@ jobs:
       - name: Firestore and Auth Emulator tests
         env:
           BM_REQUIRE_ACTUAL_ENGINE: "1"
+          BM_REQUIRE_BROWSER_JOURNEY: "1"
         run: BM_ACTUAL_ENGINE_BUNDLE="${RUNNER_TEMP}/bm-common-engine.mjs" npm run test:emulator
