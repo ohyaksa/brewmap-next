@@ -1,0 +1,156 @@
+name: E01 approved read-only Bootstrap preflight
+on:
+  push:
+    branches: [ops/00-29-cloudflare-readonly-audit-20261208]
+    paths: [.github/workflows/cloudflare-bootstrap-preflight-e01.yml]
+permissions: {}
+concurrency:
+  group: bm-bootstrap-disabled-20261209
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'ohyaksa/brewmap-next' && github.ref == 'refs/heads/ops/00-29-cloudflare-readonly-audit-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Build exact approved Main without cloud credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth 1 --branch main https://github.com/ohyaksa/brewmap-next.git "$RUNNER_TEMP/bm-main"
+          cd "$RUNNER_TEMP/bm-main"
+          test "$(git rev-parse HEAD)" = b89f4a4ef11d6f2756e1aed9b0c1dfae6a475da4
+          npm install --prefix "$RUNNER_TEMP/bm-build" --no-audit --no-fund --ignore-scripts esbuild@0.27.0
+          "$RUNNER_TEMP/bm-build/node_modules/.bin/esbuild" tools/database/src/first-account-bootstrap-worker.mjs --bundle --format=esm --platform=neutral --external:node:* --outfile="$RUNNER_TEMP/bootstrap.mjs"
+          echo "42c374ef790c025351e757343d7226dbd657e847037f8f1c8ec5d6f2cad5706a  $RUNNER_TEMP/bootstrap.mjs" | sha256sum --check
+          echo EXACT_PREVIOUSLY_VERIFIED_BUNDLE_MATCH
+          sha256sum "$RUNNER_TEMP/bootstrap.mjs"
+      - name: Prepare and deploy E01 read-only candidate; registration stays disabled
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os,re,json,uuid,urllib.request,urllib.error,pathlib
+          token=os.environ["CF_TOKEN"].strip()
+          account=os.environ["CF_ACCOUNT"].strip()
+          assert token and re.fullmatch(r"[a-fA-F0-9]{32}",account)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def api(worker,path,method="GET",data=None,ctype=None):
+              url=f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/{worker}/{path}"
+              h={"Authorization":"Bearer "+token,"Accept":"application/json"}
+              if ctype: h["Content-Type"]=ctype
+              try:
+                  with opener.open(urllib.request.Request(url,data=data,headers=h,method=method),timeout=25) as r: obj=json.load(r)
+              except urllib.error.HTTPError as e:
+                  codes=[]
+                  try: codes=[x["code"] for x in json.load(e).get("errors",[]) if isinstance(x.get("code"),int)]
+                  except Exception: pass
+                  raise SystemExit(f"Cloudflare {worker} {method} {path.split('?')[0].split('/')[0]} HTTP {e.code}, codes={codes}") from None
+              except Exception: raise SystemExit("Cloudflare transport/response failure; no blind retry") from None
+              if obj.get("success") is not True: raise SystemExit("Cloudflare API rejected request")
+              return obj["result"]
+          def bindings(obj):
+              rows=obj["bindings"]
+              assert isinstance(rows,list) and all(isinstance(b,dict) and isinstance(b.get("name"),str) for b in rows)
+              out={b["name"]:b for b in rows}
+              assert len(out)==len(rows)
+              return out
+          def current(worker):
+              d=api(worker,"deployments")
+              if isinstance(d,dict): d=d["deployments"]
+              v=d[0]["versions"]
+              assert len(v)==1 and v[0]["percentage"]==100
+              id=v[0]["version_id"]; uuid.UUID(id)
+              return id
+          def snapshot(worker,id):
+              v=api(worker,"versions/"+id)
+              assert v["id"]==id
+              return bindings(v["resources"])
+          def config(filename):
+              s=(pathlib.Path(os.environ["RUNNER_TEMP"])/"bm-main/tools/database"/filename).read_text()
+              return json.loads(re.sub(r"^\s*//.*$","",s,flags=re.M))
+          worker="brewmap-first-account-bootstrap"
+          old=current(worker)
+          assert old=="3d10efc9-81f1-4baa-9add-0092da2dfaf3","Active Bootstrap changed; review before upload"
+          assert api(worker,"subdomain")["enabled"] is True
+          oldb=snapshot(worker,old)
+          cfg=config("wrangler.bootstrap.jsonc")
+          assert cfg["name"]==worker
+          variables=cfg["vars"]
+          flags={n:v for n,v in variables.items() if n.startswith("BM_")}
+          assert len(flags)==5 and set(flags.values())=={"false"}
+          secret_names={"BM_BOOTSTRAP_OPERATOR_INTENT","BM_BOOTSTRAP_HMAC_KEY","BM_BOOTSTRAP_SERVICE_ACCOUNT_EMAIL","BM_BOOTSTRAP_SERVICE_ACCOUNT_PRIVATE_KEY","FIREBASE_WEB_API_KEY"}
+          actual_secrets={n for n,b in oldb.items() if b["type"]=="secret_text"}
+          assert actual_secrets==secret_names,"Existing secret name set differs from reviewed contract"
+          assert all(b["type"] in ("secret_text","plain_text") for b in oldb.values()),"Unexpected resource binding"
+          assert not (set(variables)&actual_secrets)
+          assert set(oldb)<=set(variables)|secret_names,"Unexpected nonsecret binding; review before upload"
+          assert set(oldb)==set(variables)|secret_names
+          assert all(oldb[n]["type"]=="plain_text" and oldb[n].get("text")==v for n,v in variables.items())
+          # E01 only: prior contract approval, user-confirmed key backup, existing IAM review.
+          # Actual registration remains false; source hash and all secret names are unchanged.
+          for n in ("BM_BOOTSTRAP_PREFLIGHT_ENABLED","BM_BOOTSTRAP_CONTRACT_REVIEWED","BM_BOOTSTRAP_IAM_REVIEWED","BM_BOOTSTRAP_KEY_RECOVERY_REVIEWED"):
+              variables[n]="true"
+          assert variables["BM_BOOTSTRAP_ENABLED"]=="false"
+          print("E01_OLD_DISABLED_VERSION_AND_SECRET_SET_VERIFIED")
+          # keep_bindings inherits from the most recently uploaded version. Require that
+          # this is exactly the audited live version, not an unknown staged version.
+          latest=api(worker,"versions")["items"][0]["id"]
+          assert latest==old,"Latest upload differs from active version; do not inherit"
+          print("LATEST_UPLOADED_EQUALS_AUDITED_ACTIVE_VERSION")
+          meta={"main_module":"bootstrap.mjs","compatibility_date":cfg["compatibility_date"],"compatibility_flags":cfg["compatibility_flags"],"annotations":{"workers/message":"E01 temporary read-only preflight; registration disabled"},"keep_bindings":["secret_text"],"bindings":[{"name":n,"type":"plain_text","text":v} for n,v in variables.items()]}
+          boundary="bm-"+uuid.uuid4().hex
+          def part(name,ctype,body,filename=None):
+              disp=f'Content-Disposition: form-data; name="{name}"'+(f'; filename="{filename}"' if filename else "")
+              return f"--{boundary}\r\n{disp}\r\nContent-Type: {ctype}\r\n\r\n".encode()+body+b"\r\n"
+          bundle=(pathlib.Path(os.environ["RUNNER_TEMP"])/"bootstrap.mjs").read_bytes()
+          body=part("metadata","application/json",json.dumps(meta).encode())+part("bootstrap.mjs","application/javascript+module",bundle,"bootstrap.mjs")+f"--{boundary}--\r\n".encode()
+          assert current(worker)==old
+          assert api(worker,"versions")["items"][0]["id"]==old
+          new=api(worker,"versions","POST",body,"multipart/form-data; boundary="+boundary)["id"]
+          uuid.UUID(new)
+          print("UPLOADED_CANDIDATE_VERSION="+new)
+          nb=snapshot(worker,new)
+          assert set(nb)==set(variables)|secret_names
+          assert all(nb[n]["type"]=="plain_text" and nb[n].get("text")==v for n,v in variables.items())
+          assert all(nb[n]["type"]=="secret_text" for n in secret_names)
+          assert current(worker)==old
+          assert api(worker,"subdomain")["enabled"] is True
+          print("E01_CANDIDATE_VERIFIED_REGISTRATION_FALSE_PREFLIGHT_TRUE")
+          assert api(worker,"versions")["items"][0]["id"]==new
+          assert current(worker)==old
+          payload={"strategy":"percentage","versions":[{"version_id":new,"percentage":100}],"annotations":{"workers/message":"E01 approved temporary read-only preflight; no registration"}}
+          api(worker,"deployments","POST",json.dumps(payload).encode(),"application/json")
+          assert current(worker)==new
+          assert api(worker,"subdomain")["enabled"] is True
+          print("E01_ACTIVE_VERSION="+new)
+          print("E01_RESTORE_DISABLED_VERSION="+old)
+          # Public no-auth checks: registration must be disabled, preflight must require auth.
+          origin="https://ohyaksa.github.io"
+          root="https://brewmap-first-account-bootstrap.ohchanwuk.workers.dev/v1/bootstrap/"
+          def probe(route):
+              req=urllib.request.Request(root+route,data=b"",headers={"Origin":origin,"User-Agent":"BrewMap-Deployment-Verification/1.0","Accept":"application/json"},method="POST")
+              try:
+                  res=opener.open(req,timeout=15)
+              except urllib.error.HTTPError as e: res=e
+              except Exception: return False
+              with res:
+                  try: status=json.loads(res.read(4096)).get("status")
+                  except Exception: status=None
+                  expected=(503,"BOOTSTRAP_DISABLED") if route=="existing-google" else (401,"DENIED")
+                  passed=(res.code,status)==expected and res.headers.get("Access-Control-Allow-Origin")==origin
+                  print(f"{route}: HTTP {res.code}; expected gate response={passed}")
+                  return passed
+          if not (probe("existing-google") and probe("preflight")):
+              # Fail closed: restore only the exact prior disabled version, if still ours.
+              assert current(worker)==new
+              payload={"strategy":"percentage","versions":[{"version_id":old,"percentage":100}],"annotations":{"workers/message":"E01 gate verification failed; restore prior disabled version"}}
+              api(worker,"deployments","POST",json.dumps(payload).encode(),"application/json")
+              assert current(worker)==old
+              print("E01_RESTORED_DISABLED_VERSION")
+              raise SystemExit("E01 endpoint check failed; do not execute user preflight")
+          print("E01_READ_ONLY_GATE_READY_REGISTRATION_BLOCKED")
+          PY
