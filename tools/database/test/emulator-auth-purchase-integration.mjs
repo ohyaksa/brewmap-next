@@ -315,6 +315,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
 
     const readLibrary=account=>fetchPort(testRuntimeOrigin+"/v1/library?kind=results",{headers:{authorization:"Bearer "+account.idToken}});
     const submitResult=async(account,body=actualRequest)=>fetchPort(testRuntimeOrigin+"/v1/brew-sessions/"+blendSessionId+"/results",{method:"POST",headers:{authorization:"Bearer "+account.idToken,"content-type":"application/json"},body:JSON.stringify({inputHash:body.inputHash,input:body.input})});
+    let browserJourney=null;
     try{
      assert.equal((await fetchPort("https://firestore.googleapis.com/v1/brew-sessions",{method:"POST"})).status,404);
      assert.equal((await fetchPort(testRuntimeOrigin+"/v1/brew-sessions",{method:"POST"})).status,401);
@@ -367,6 +368,11 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      assert.equal((await clientFor(a).createBrewSession(blendHostRequest)).replay,true);
      await assert.rejects(resultFor(a.idToken).save(actualRequest),/RESULT_TIMER_NOT_STOPPED/);
      assert.equal((await submitResult(a)).status,503);
+     if(process.env.BM_REQUIRE_BROWSER_JOURNEY==="1"){
+      const {openActualBrowserJourney}=await import("./actual-browser-journey.mjs");
+      browserJourney=await openActualBrowserJourney({account:a,journal:structuredClone(journal),start:coordinated,fetchPort,advanceClock:ms=>{clock+=ms;}});
+      await browserJourney.runTimer();
+     }else{
      const timer=createTimerCore({sessionId:blendSessionId,authority:motionFor(a)});
      try{
       assert.equal((await timer.reconcile()).status,"SERVER_CONFIRMED");
@@ -374,6 +380,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
       clock+=1000;
       assert.equal((await timer.stop("blend-stop")).status,"CONFIRMED");
      }finally{timer.dispose();}
+     }
      const finalBlend=(await readBlend()).result;
      const stoppedGate=await fetchPort(testRuntimeOrigin+"/v1/brew-sessions/"+blendSessionId+"/gate",{headers:{authorization:"Bearer "+a.idToken}});
      assert.equal(stoppedGate.status,200);assert.equal((await stoppedGate.json()).gateStatus,"START_COMMITTED");
@@ -386,7 +393,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      await assert.rejects(resultFor(b.idToken).save(actualRequest));
      assert.deepEqual((await resultRecords()).result,beforeResult);
      assert.equal((await submitResult(b)).status,503);
-     const resultResponse=await submitResult(a);
+     const resultResponse=browserJourney?await browserJourney.submit(actualRequest.input):await submitResult(a);
      assert.equal(resultResponse.status,200);assert.equal(resultResponse.headers.get("cache-control"),"no-store");
      const committed=await resultResponse.json();
      assert.equal(committed.status,"RESULT_COMMITTED");assert.equal(committed.replay,false);
@@ -416,11 +423,14 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      assert.deepEqual((await resultRecords()).result,after);assert.deepEqual((await readBlend()).result,finalBlend);
      assert.equal((await submitResult(a,{...actualRequest,input:{...actualRequest.input,stageObservations:actualRequest.input.stageObservations.map((r,i)=>i===0?{...r,amountG:40}:r)}})).status,409);
      assert.equal(await flow.releaseAfterResult(committed),true);assert.equal(await flow.hasPending(),false);assert.equal(phases.at(-1),null);
+     if(browserJourney)await browserJourney.verifyReadback();
+     if(browserJourney)console.log("ACTUAL_BROWSER_MOTION_RESULT real_chromium=PASS auth_emulator=PASS real_renderer=PASS timer_start_pause_resume_stop=PASS actual_stage_editor=PASS actual_result_form=PASS journal_release=PASS owner_library_server_readback=PASS");
      console.log("VERIFIED_RECIPE_STAGE_JOURNEY saved_version=PASS actual_coordinator=PASS lost_calculation_response=RECOVERED account_scope=BLOCKED stage_write_read=PASS stage_replay_conflict=BLOCKED result_release=PASS");
      console.log("ISOLATED_HTTP_SERVICE_BRIDGE fresh_calculation=PASS calculation_replay=PASS motion_pair=PASS gate_reader=PASS host_client=PASS timer_client=PASS result_request=PASS replay=PASS foreign=BLOCKED external_target=BLOCKED early_result=BLOCKED changed_result=BLOCKED");
      console.log("ACTUAL_BLEND_RESULT firestore_write_read=PASS owner=PASS stopped_timer=PASS prediction_immutable=PASS replay=PASS changed_payload=BLOCKED");
      console.log("ACTUAL_BLEND_HOST real_engine=PASS applied_purchase_lot_ratio=PASS failed_validation_atomic=PASS cross_owner=BLOCKED timer=PASS immutable_snapshot=PASS");
     }finally{
+     await browserJourney?.close();
      clock=Date.parse("2026-12-04T00:01:00Z");
      for(const relative of [measurementPath,evaluationPath]){const res=await fetch("http://"+process.env.FIRESTORE_EMULATOR_HOST+"/v1/projects/demo-brewmap-next/databases/(default)/documents/"+relative,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});assert.ok(res.ok||res.status===404);}
      const children=await ctx.client.runTransaction(async tx=>{
