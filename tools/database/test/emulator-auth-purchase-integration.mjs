@@ -215,7 +215,20 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
    try{
     // TC-073/077/078/079/084: a distinct real-engine blend request is
     // linked to the immutable applied purchase/LOT snapshot, never a guessed bean.
-    const resultValidator=(definition,record)=>createSchemaDefinitionValidator(rc4,definition)(record).valid===true;
+    // Same collection-item pointers and AJV options as the standalone Runtime
+    // validators. Recipe/RecipeVersion are not top-level $defs in RC4.
+    const runtimeAjv=new Ajv2020({strict:false,allErrors:true,multipleOfPrecision:8});addFormats(runtimeAjv);runtimeAjv.addSchema(rc4);
+    const runtimeValidationCache=new Map();
+    const runtimeCollections={Recipe:"recipes",RecipeVersion:"recipe_versions",Source:"sources",SourceEvidence:"source_evidence"};
+    const resultValidator=(definition,record)=>{
+     if(!runtimeValidationCache.has(definition)){
+      const col=Object.hasOwn(runtimeCollections,definition)?runtimeCollections[definition]:null;
+      const ref=rc4.$id+(col?"#/properties/collections/properties/"+col+"/items":"#/$defs/"+definition);
+      const validator=runtimeAjv.getSchema(ref);assert.equal(typeof validator,"function","missing runtime schema "+definition);
+      runtimeValidationCache.set(definition,validator);
+     }
+     return runtimeValidationCache.get(definition)(record)===true;
+    };
     const resultFor=token=>{
      const auth=identity(token);
      return createIsolatedActualResultWriter({mode:"isolated_test",context:ctx,projectId:"demo-brewmap-next",getAuthenticatedUid:auth.verifiedUid,resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(tx),authUid),validateDefinition:resultValidator,now:()=>clock});
