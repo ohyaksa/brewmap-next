@@ -107,7 +107,8 @@ test("missing actual TDS and sensory input do not become predicted or zero measu
 });
 
 test("stage observations preserve partial measurements, match committed plan and reject changed replay",async()=>{
- const f=fixture();const s=f.db.get(path);s.fields.plan_snapshot.mapValue.fields.pour_events=encode([{sequence:1,event_type:"POUR",timing:{duration_s:{value:10}},water:{added_g:{value:40}}}]);
+ const f=fixture();const s=f.db.get(path);const v=(value,unit=null)=>({value,status:value===null?"not_applicable":"user_entered",unit,raw_text:null});
+ s.fields.plan_snapshot.mapValue.fields.pour_events=encode([{event_id:"pour1",sequence:1,event_type:"POUR",label:"First pour",timing:{start_s:v(0,"s"),end_s:v(10,"s"),duration_s:v(10,"s"),target_reached_s:v(null),time_semantics:"duration"},water:{added_g:v(40,"g"),cumulative_g:v(40,"g")},motion:{status:"not_stated"},agitation:{type:v(null),duration_s:v(null),count:v(null)},trigger_condition:v(null),evidence_refs:[]}]);
  await f.timer.commitTransition({sessionId:sid,command:"START",operationId:"stage-start",expectedSequence:0});f.setClock(151000);await f.timer.commitTransition({sessionId:sid,command:"STOP",operationId:"stage-stop",expectedSequence:1});
  const rows=[{sequence:1,amountG:39.8,pourS:10,waitS:null}];const req={sessionId:sid,inputHash,input:{...input,stageObservations:rows}};
  assert.throws(()=>normalizeActualResult({...input,stageObservations:[{...rows[0],cumulativeG:39.8}]}),/RESULT_STAGE_INVALID/);
