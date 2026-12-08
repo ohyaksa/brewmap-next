@@ -1,4 +1,8 @@
 import {createCommitProbe} from "./commit-probe.mjs";
+import {createIsolatedBrewHttpPort,testRuntimeOrigin} from "./isolated-brew-http-port.mjs";
+import {createHostSessionHttpClient} from "../../host-session-client/src/host-session-http-client.mjs";
+import {createCommittedMotionHttpClient} from "../../../public/brewmotion/committed-motion-http-client.mjs";
+import {createCommittedMotionPairReader,createCommittedGateReader} from "../../timer-authority/src/committed-motion-pair-reader.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync,writeFileSync,mkdtempSync,rmSync} from "node:fs";
@@ -207,9 +211,54 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
    try{
     // TC-073/077/078/079/084: a distinct real-engine blend request is
     // linked to the immutable applied purchase/LOT snapshot, never a guessed bean.
+    const resultValidator=(definition,record)=>createSchemaDefinitionValidator(rc4,definition)(record).valid===true;
+    const resultFor=token=>{
+     const auth=identity(token);
+     return createIsolatedActualResultWriter({mode:"isolated_test",context:ctx,projectId:"demo-brewmap-next",getAuthenticatedUid:auth.verifiedUid,resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(tx),authUid),validateDefinition:resultValidator,now:()=>clock});
+    };
+    assert.throws(()=>createIsolatedActualResultWriter({mode:"isolated_test",context:ctx,projectId:"brewmap-next"}),/RESULT_WRITER_ISOLATED_DISABLED/);
+    assert.throws(()=>createActualResultWriter({projectId:"demo-brewmap-next",enabled:true}),/RESULT_WRITER_DISABLED/);
+    // Sessions/Gates are root emulator documents, but calculations and
+    // predictions live in this test run's catalog namespace. Project only
+    // an exact verified prediction document name to the reader's logical path.
+    // Keep the original transaction for identity checks and never stage writes.
+    const prefix="projects/demo-brewmap-next/databases/(default)/documents/";
+    const originalTx=new WeakMap();
+    const readerClient={runTransaction:work=>ctx.client.runTransaction(async tx=>{
+     const logical=Object.freeze({async getDocument({documentPath}){
+      const match=/^prediction_snapshots\/([-A-Za-z0-9_]{1,150})$/.exec(documentPath);
+      if(!match)return tx.getDocument({documentPath});
+      const physical=ctx.documentPath("prediction_snapshots",match[1]);
+      const doc=await tx.getDocument({documentPath:physical});
+      if(doc===null)return null;
+      assert.equal(doc.name,prefix+physical);
+      assert.equal(doc.fields?.prediction_snapshot_id?.stringValue,match[1]);
+      return Object.freeze({...doc,name:prefix+documentPath});
+     },stageWrite(){throw Error("TEST_MOTION_READ_ONLY");}});
+     originalTx.set(logical,tx);
+     return work(logical);
+    })};
+    const readerFor=(factory,token)=>{const auth=identity(token);return factory({client:readerClient,projectId:"demo-brewmap-next",resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(originalTx.get(tx)),authUid),validateDefinition:resultValidator});};
+    const transportConfig={mode:"isolated_test",verifyToken:token=>identity(token).verifiedUid(),hostFor,resultFor,
+     calculate:async(token,{request,operationId,previousRequestId})=>{const admitted=await admission(token).admit(request,{operationId,previousRequestId});return actual(token).execute(admitted.request.request_id);},
+     readMotion:(token,query)=>readerFor(createCommittedMotionPairReader,token)(query),readGate:(token,query)=>readerFor(createCommittedGateReader,token)(query)};
+    assert.throws(()=>createIsolatedBrewHttpPort({...transportConfig,mode:"production"}),/BREW_HTTP_TEST_ONLY/);
+    const fetchPort=createIsolatedBrewHttpPort(transportConfig);
+    const clientFor=account=>createHostSessionHttpClient({baseUrl:testRuntimeOrigin,getIdToken:async()=>account.idToken,fetchImpl:fetchPort});
+    const motionFor=account=>createCommittedMotionHttpClient({baseUrl:testRuntimeOrigin,authUid:account.localId,getCurrentUid:()=>account.localId,getIdToken:async()=>account.idToken,fetchImpl:fetchPort});
     const blendRequest={...request,selection:twentyBlend};
-    const blendAdmitted=await admission(a.idToken).admit(blendRequest,{operationId:"actual-blend-first"});
-    const blendComputed=await actual(a.idToken).execute(blendAdmitted.request.request_id);
+    const calcRequest={request:blendRequest,operationId:"actual-blend-first",previousRequestId:null};
+    const requestCalculation=()=>fetchPort(testRuntimeOrigin+"/v1/brewiq/calculations",{method:"POST",headers:{authorization:"Bearer "+a.idToken,"content-type":"application/json"},body:JSON.stringify(calcRequest)});
+    const beforeCalculation=p.commits;
+    const firstCalc=await requestCalculation();assert.equal(firstCalc.status,200);
+    const firstReceipt=await firstCalc.json();assert.equal(firstReceipt.status,"COMMITTED_SERVER_CANDIDATE");assert.equal(firstReceipt.executionEligible,false);
+    assert.equal(p.commits,beforeCalculation+2);
+    const blendAdmitted=await admission(a.idToken).admit(blendRequest,{operationId:"actual-blend-first"});assert.equal(blendAdmitted.replay,true);
+    const blendComputed=await actual(a.idToken).execute(blendAdmitted.request.request_id);assert.equal(blendComputed.replay,true);
+    assert.equal(p.commits,beforeCalculation+2);
+    assert.deepEqual(firstReceipt.calculationResultRef,blendComputed.calculationResultRef);
+    assert.deepEqual(firstReceipt.prediction,blendComputed.prediction);
+    assert.deepEqual(firstReceipt.recommendation,blendComputed.recommendation);
     assert.equal(blendComputed.prediction.prediction_status,"uncalibrated_research");
     assert.equal(blendComputed.calculationResultRef.input_hash,blendAdmitted.input.input_hash);
     assert.notEqual(blendAdmitted.input.input_hash,active.input.input_hash);
@@ -220,22 +269,34 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
     const resultKey=createHash("sha256").update(JSON.stringify({owner:a.actor,sessionId:blendSessionId}),"utf8").digest("hex");
     const measurementPath="extraction_measurements/BM-MEAS-"+resultKey,evaluationPath="tasting_evaluations/BM-EVAL-"+resultKey;
     const resultRecords=()=>ctx.client.runTransaction(async tx=>({m:await tx.getDocument({documentPath:measurementPath}),e:await tx.getDocument({documentPath:evaluationPath}),p:await tx.getDocument({documentPath:ctx.documentPath("prediction_snapshots",blendComputed.calculationResultRef.prediction_snapshot_id)})}));
-    const resultValidator=(definition,record)=>createSchemaDefinitionValidator(rc4,definition)(record).valid===true;
-    const resultFor=token=>{
-     const auth=identity(token);
-     return createIsolatedActualResultWriter({mode:"isolated_test",context:ctx,projectId:"demo-brewmap-next",getAuthenticatedUid:auth.verifiedUid,resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(tx),authUid),validateDefinition:resultValidator,now:()=>clock});
-    };
-    assert.throws(()=>createIsolatedActualResultWriter({mode:"isolated_test",context:ctx,projectId:"brewmap-next"}),/RESULT_WRITER_ISOLATED_DISABLED/);
-    assert.throws(()=>createActualResultWriter({projectId:"demo-brewmap-next",enabled:true}),/RESULT_WRITER_DISABLED/);
     const actualRequest={sessionId:blendSessionId,inputHash:blendAdmitted.input.input_hash,input:{doseG:20,contactWaterG:300,bypassWaterG:0,beverageG:280,tdsPercent:1.4,scores:{acidity:3.7,sweetness:null,bitterness:3.7,body:4,balance:null,overall_rating:4},memo:"isolated blend measurement"}};
 
+    const submitResult=async(account,body=actualRequest)=>fetchPort(testRuntimeOrigin+"/v1/brew-sessions/"+blendSessionId+"/results",{method:"POST",headers:{authorization:"Bearer "+account.idToken,"content-type":"application/json"},body:JSON.stringify({inputHash:body.inputHash,input:body.input})});
     try{
+     assert.equal((await fetchPort("https://firestore.googleapis.com/v1/brew-sessions",{method:"POST"})).status,404);
+     assert.equal((await fetchPort(testRuntimeOrigin+"/v1/brew-sessions",{method:"POST"})).status,401);
+     const calcResponse=await requestCalculation();
+     assert.equal(p.commits,beforeCalculation+2);
+     assert.equal(calcResponse.status,200);
+     const calcReceipt=await calcResponse.json();
+     assert.equal(calcReceipt.status,"COMMITTED_SERVER_CANDIDATE");assert.equal(calcReceipt.executionEligible,false);
+     assert.deepEqual(calcReceipt.calculationResultRef,blendComputed.calculationResultRef);
+     assert.deepEqual(calcReceipt.prediction,blendComputed.prediction);
+     assert.deepEqual(calcReceipt.recommendation,blendComputed.recommendation);
+     await assert.rejects(clientFor(b).createBrewSession(blendHostRequest));
      await assert.rejects(hostFor(b.idToken).host.createBrewSession(blendHostRequest),/CALCULATED_HOST_REQUEST_FORBIDDEN/);
      const invalidResolver=createIsolatedCalculatedHostResolver({mode:"isolated_test",context:ctx,validateItem:(c,r)=>c==="brew_sessions"?false:v(c,r),now:()=>clock});
      await assert.rejects(hostFor(a.idToken,invalidResolver).host.createBrewSession(blendHostRequest),/CALCULATED_HOST_SCHEMA_INVALID:brew_sessions/);
      assert.deepEqual((await readBlend()).result,{session:null,gate:null});
-     assert.equal((await hostFor(a.idToken).host.createBrewSession(blendHostRequest)).gateStatus,"OPEN");
+     assert.equal((await clientFor(a).createBrewSession(blendHostRequest)).gateStatus,"OPEN");
      const stored=(await readBlend()).result;
+     const motion=await motionFor(a).loadCommittedPair({sessionId:blendSessionId});
+     assert.equal(motion.session.plan_snapshot.calculation_result_ref.input_hash,blendAdmitted.input.input_hash);
+     assert.deepEqual(motion.prediction,blendComputed.prediction);
+     await assert.rejects(motionFor(b).loadCommittedPair({sessionId:blendSessionId}));
+     const gateResponse=await fetchPort(testRuntimeOrigin+"/v1/brew-sessions/"+blendSessionId+"/gate",{headers:{authorization:"Bearer "+a.idToken}});
+     assert.equal(gateResponse.status,200);
+     assert.deepEqual(await gateResponse.json(),{status:"VERIFIED",sessionId:blendSessionId,inputHash:blendAdmitted.input.input_hash,gateStatus:"OPEN"});
      const snapshot=stored.session.fields.plan_snapshot.mapValue.fields;
      assert.equal(stored.session.fields.brew_type.stringValue,"blend");
      assert.equal(stored.session.fields.owner_actor_id.stringValue,a.actor);
@@ -253,9 +314,10 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      }
      assert.equal(components[0].coffee_lot_id.stringValue,pr.coffee_lot_id);
      assert.ok(Object.hasOwn(components[1].coffee_lot_id,"nullValue"));
-     assert.equal((await hostFor(a.idToken).host.createBrewSession(blendHostRequest)).replay,true);
+     assert.equal((await clientFor(a).createBrewSession(blendHostRequest)).replay,true);
      await assert.rejects(resultFor(a.idToken).save(actualRequest),/RESULT_TIMER_NOT_STOPPED/);
-     const timer=createTimerCore({sessionId:blendSessionId,authority:hostFor(a.idToken).timerAuthority});
+     assert.equal((await submitResult(a)).status,503);
+     const timer=createTimerCore({sessionId:blendSessionId,authority:motionFor(a)});
      try{
       assert.equal((await timer.reconcile()).status,"SERVER_CONFIRMED");
       assert.equal((await timer.start("blend-start")).status,"CONFIRMED");
@@ -263,6 +325,8 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
       assert.equal((await timer.stop("blend-stop")).status,"CONFIRMED");
      }finally{timer.dispose();}
      const finalBlend=(await readBlend()).result;
+     const stoppedGate=await fetchPort(testRuntimeOrigin+"/v1/brew-sessions/"+blendSessionId+"/gate",{headers:{authorization:"Bearer "+a.idToken}});
+     assert.equal(stoppedGate.status,200);assert.equal((await stoppedGate.json()).gateStatus,"START_COMMITTED");
      assert.deepEqual(finalBlend.session.fields.plan_snapshot,stored.session.fields.plan_snapshot);
      assert.equal(finalBlend.gate.fields.status.stringValue,"START_COMMITTED");
      assert.deepEqual(await p.port.runTransaction(tx=>tx.get(cin,blendAdmitted.input.calculation_input_snapshot_id)),beforeBlend);
@@ -270,7 +334,10 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      assert.equal(beforeResult.m,null);assert.equal(beforeResult.e,null);assert.ok(beforeResult.p);
      await assert.rejects(resultFor(b.idToken).save(actualRequest));
      assert.deepEqual((await resultRecords()).result,beforeResult);
-     const committed=await resultFor(a.idToken).save(actualRequest);
+     assert.equal((await submitResult(b)).status,503);
+     const resultResponse=await submitResult(a);
+     assert.equal(resultResponse.status,200);assert.equal(resultResponse.headers.get("cache-control"),"no-store");
+     const committed=await resultResponse.json();
      assert.equal(committed.status,"RESULT_COMMITTED");assert.equal(committed.replay,false);
      assert.equal(committed.measurementId,measurementPath.split("/").at(-1));assert.equal(committed.evaluationId,evaluationPath.split("/").at(-1));
      assert.equal(committed.comparison.find(x=>x.key==="EY").actual,19.6);
@@ -281,9 +348,11 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      assert.equal(after.e.fields.evaluator_id.stringValue,a.actor);
      assert.equal(after.m.fields.measurements.mapValue.fields.ey.mapValue.fields.value.doubleValue,19.6);
      assert.ok([null,"NULL_VALUE"].includes(after.e.fields.fields.mapValue.fields.sweetness.mapValue.fields.value.nullValue));
-     assert.equal((await resultFor(a.idToken).save(actualRequest)).replay,true);
+     assert.equal((await (await submitResult(a)).json()).replay,true);
+     assert.equal((await submitResult(a,{...actualRequest,input:{...actualRequest.input,tdsPercent:1.5}})).status,409);
      await assert.rejects(resultFor(a.idToken).save({...actualRequest,input:{...actualRequest.input,tdsPercent:1.5}}),/RESULT_EXISTING_CONFLICT/);
      assert.deepEqual((await resultRecords()).result,after);assert.deepEqual((await readBlend()).result,finalBlend);
+     console.log("ISOLATED_HTTP_SERVICE_BRIDGE fresh_calculation=PASS calculation_replay=PASS motion_pair=PASS gate_reader=PASS host_client=PASS timer_client=PASS result_request=PASS replay=PASS foreign=BLOCKED external_target=BLOCKED early_result=BLOCKED changed_result=BLOCKED");
      console.log("ACTUAL_BLEND_RESULT firestore_write_read=PASS owner=PASS stopped_timer=PASS prediction_immutable=PASS replay=PASS changed_payload=BLOCKED");
      console.log("ACTUAL_BLEND_HOST real_engine=PASS applied_purchase_lot_ratio=PASS failed_validation_atomic=PASS cross_owner=BLOCKED timer=PASS immutable_snapshot=PASS");
     }finally{
