@@ -85,7 +85,15 @@ export async function openActualBrowserJourney({account,fetchPort,advanceClock})
    await page.getByRole("button",{name:"개인 4단계 참고 계획 적용",exact:true}).click();
    await expect(page.getByRole("table",{name:"단계별 추출 조건",exact:true})).toBeVisible();
    await expect(page.getByText("총 300g / 140초 · 미배정 시간 10초",{exact:true})).toBeVisible();
-   await expect(page.getByLabel("BrewMap 표준 D (1~40)",{exact:true})).toHaveValue("14");
+   // Select the actual stable option value, then verify controlled input and preview.
+   const grindSelect=page.locator(".iq-plan select");
+   await expect(grindSelect).toHaveCount(1);
+   await grindSelect.selectOption("standard_d");
+   await expect(grindSelect).toHaveValue("standard_d");
+   const grindInput=page.locator(".iq-plan label").filter({hasText:"BrewMap 표준 D"}).locator("input");
+   await grindInput.fill("14");
+   await expect(grindInput).toHaveValue("14");
+   await expect(page.locator(".iq-plan").getByText(/표준입자도: D14 \(raw D 14\)/)).toBeVisible();
    await page.getByRole("button",{name:"실제 구매 원두로 추출 계획",exact:true}).click();
    await page.getByLabel("1번 구매 원두",{exact:true}).selectOption(purchaseIds[0],{timeout:20000});
    await page.getByLabel("1번 계획 중량 (g)",{exact:true}).fill("15");
@@ -95,6 +103,10 @@ export async function openActualBrowserJourney({account,fetchPort,advanceClock})
    await expect(page.getByText("합계 20.0g · 100%",{exact:true})).toBeVisible();
    await page.getByRole("button",{name:"추출 예측 계산",exact:true}).click();
    await expect(page.getByRole("heading",{name:"분석 결과",exact:true})).toBeVisible();
+   const reviewed=page.getByText("검증한 추출 계획 (비저장)",{exact:true}).locator("..");
+   await expect(reviewed).toContainText("표준입자도: D14 · 단계 4개");
+   const actualDevice=page.locator(".data-panel label").filter({hasText:"실제 드리퍼"}).locator("select");
+   await expect(actualDevice).toHaveValue("DEV-BLUE-BOTTLE-DRIPPER");
    const confirm=page.getByRole("button",{name:"확정 계획 저장 및 실제 추출 준비",exact:true});
    try{await expect(confirm).toBeEnabled();}catch(e){
     const panel=page.locator(".data-panel").filter({has:confirm});
