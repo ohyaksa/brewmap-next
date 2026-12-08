@@ -211,19 +211,6 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
    try{
     // TC-073/077/078/079/084: a distinct real-engine blend request is
     // linked to the immutable applied purchase/LOT snapshot, never a guessed bean.
-    const blendRequest={...request,selection:twentyBlend};
-    const blendAdmitted=await admission(a.idToken).admit(blendRequest,{operationId:"actual-blend-first"});
-    const blendComputed=await actual(a.idToken).execute(blendAdmitted.request.request_id);
-    assert.equal(blendComputed.prediction.prediction_status,"uncalibrated_research");
-    assert.equal(blendComputed.calculationResultRef.input_hash,blendAdmitted.input.input_hash);
-    assert.notEqual(blendAdmitted.input.input_hash,active.input.input_hash);
-    const blendSessionId="calc-blend-"+randomUUID();
-    const blendHostRequest={sessionId:blendSessionId,operationId:"host-blend",sessionDraft:{calculation_request_id:blendAdmitted.request.request_id}};
-    const readBlend=()=>ctx.client.runTransaction(async tx=>({session:await tx.getDocument({documentPath:"brew_sessions/"+blendSessionId}),gate:await tx.getDocument({documentPath:"brew_sessions/"+blendSessionId+"/host_session_gate/current"})}));
-    const beforeBlend=structuredClone(blendAdmitted.input);
-    const resultKey=createHash("sha256").update(JSON.stringify({owner:a.actor,sessionId:blendSessionId}),"utf8").digest("hex");
-    const measurementPath="extraction_measurements/BM-MEAS-"+resultKey,evaluationPath="tasting_evaluations/BM-EVAL-"+resultKey;
-    const resultRecords=()=>ctx.client.runTransaction(async tx=>({m:await tx.getDocument({documentPath:measurementPath}),e:await tx.getDocument({documentPath:evaluationPath}),p:await tx.getDocument({documentPath:ctx.documentPath("prediction_snapshots",blendComputed.calculationResultRef.prediction_snapshot_id)})}));
     const resultValidator=(definition,record)=>createSchemaDefinitionValidator(rc4,definition)(record).valid===true;
     const resultFor=token=>{
      const auth=identity(token);
@@ -259,13 +246,37 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
     const fetchPort=createIsolatedBrewHttpPort(transportConfig);
     const clientFor=account=>createHostSessionHttpClient({baseUrl:testRuntimeOrigin,getIdToken:async()=>account.idToken,fetchImpl:fetchPort});
     const motionFor=account=>createCommittedMotionHttpClient({baseUrl:testRuntimeOrigin,authUid:account.localId,getCurrentUid:()=>account.localId,getIdToken:async()=>account.idToken,fetchImpl:fetchPort});
+    const blendRequest={...request,selection:twentyBlend};
+    const calcRequest={request:blendRequest,operationId:"actual-blend-first",previousRequestId:null};
+    const requestCalculation=()=>fetchPort(testRuntimeOrigin+"/v1/brewiq/calculations",{method:"POST",headers:{authorization:"Bearer "+a.idToken,"content-type":"application/json"},body:JSON.stringify(calcRequest)});
+    const beforeCalculation=p.commits;
+    const firstCalc=await requestCalculation();assert.equal(firstCalc.status,200);
+    const firstReceipt=await firstCalc.json();assert.equal(firstReceipt.status,"COMMITTED_SERVER_CANDIDATE");assert.equal(firstReceipt.executionEligible,false);
+    assert.equal(p.commits,beforeCalculation+2);
+    const blendAdmitted=await admission(a.idToken).admit(blendRequest,{operationId:"actual-blend-first"});assert.equal(blendAdmitted.replay,true);
+    const blendComputed=await actual(a.idToken).execute(blendAdmitted.request.request_id);assert.equal(blendComputed.replay,true);
+    assert.equal(p.commits,beforeCalculation+2);
+    assert.deepEqual(firstReceipt.calculationResultRef,blendComputed.calculationResultRef);
+    assert.deepEqual(firstReceipt.prediction,blendComputed.prediction);
+    assert.deepEqual(firstReceipt.recommendation,blendComputed.recommendation);
+    assert.equal(blendComputed.prediction.prediction_status,"uncalibrated_research");
+    assert.equal(blendComputed.calculationResultRef.input_hash,blendAdmitted.input.input_hash);
+    assert.notEqual(blendAdmitted.input.input_hash,active.input.input_hash);
+    const blendSessionId="calc-blend-"+randomUUID();
+    const blendHostRequest={sessionId:blendSessionId,operationId:"host-blend",sessionDraft:{calculation_request_id:blendAdmitted.request.request_id}};
+    const readBlend=()=>ctx.client.runTransaction(async tx=>({session:await tx.getDocument({documentPath:"brew_sessions/"+blendSessionId}),gate:await tx.getDocument({documentPath:"brew_sessions/"+blendSessionId+"/host_session_gate/current"})}));
+    const beforeBlend=structuredClone(blendAdmitted.input);
+    const resultKey=createHash("sha256").update(JSON.stringify({owner:a.actor,sessionId:blendSessionId}),"utf8").digest("hex");
+    const measurementPath="extraction_measurements/BM-MEAS-"+resultKey,evaluationPath="tasting_evaluations/BM-EVAL-"+resultKey;
+    const resultRecords=()=>ctx.client.runTransaction(async tx=>({m:await tx.getDocument({documentPath:measurementPath}),e:await tx.getDocument({documentPath:evaluationPath}),p:await tx.getDocument({documentPath:ctx.documentPath("prediction_snapshots",blendComputed.calculationResultRef.prediction_snapshot_id)})}));
     const actualRequest={sessionId:blendSessionId,inputHash:blendAdmitted.input.input_hash,input:{doseG:20,contactWaterG:300,bypassWaterG:0,beverageG:280,tdsPercent:1.4,scores:{acidity:3.7,sweetness:null,bitterness:3.7,body:4,balance:null,overall_rating:4},memo:"isolated blend measurement"}};
 
     const submitResult=async(account,body=actualRequest)=>fetchPort(testRuntimeOrigin+"/v1/brew-sessions/"+blendSessionId+"/results",{method:"POST",headers:{authorization:"Bearer "+account.idToken,"content-type":"application/json"},body:JSON.stringify({inputHash:body.inputHash,input:body.input})});
     try{
      assert.equal((await fetchPort("https://firestore.googleapis.com/v1/brew-sessions",{method:"POST"})).status,404);
      assert.equal((await fetchPort(testRuntimeOrigin+"/v1/brew-sessions",{method:"POST"})).status,401);
-     const calcResponse=await fetchPort(testRuntimeOrigin+"/v1/brewiq/calculations",{method:"POST",headers:{authorization:"Bearer "+a.idToken,"content-type":"application/json"},body:JSON.stringify({request:blendRequest,operationId:"actual-blend-first",previousRequestId:null})});
+     const calcResponse=await requestCalculation();
+     assert.equal(p.commits,beforeCalculation+2);
      assert.equal(calcResponse.status,200);
      const calcReceipt=await calcResponse.json();
      assert.equal(calcReceipt.status,"COMMITTED_SERVER_CANDIDATE");assert.equal(calcReceipt.executionEligible,false);
@@ -341,7 +352,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      assert.equal((await submitResult(a,{...actualRequest,input:{...actualRequest.input,tdsPercent:1.5}})).status,409);
      await assert.rejects(resultFor(a.idToken).save({...actualRequest,input:{...actualRequest.input,tdsPercent:1.5}}),/RESULT_EXISTING_CONFLICT/);
      assert.deepEqual((await resultRecords()).result,after);assert.deepEqual((await readBlend()).result,finalBlend);
-     console.log("ISOLATED_HTTP_SERVICE_BRIDGE calculation_replay=PASS motion_pair=PASS gate_reader=PASS host_client=PASS timer_client=PASS result_request=PASS replay=PASS foreign=BLOCKED external_target=BLOCKED early_result=BLOCKED changed_result=BLOCKED");
+     console.log("ISOLATED_HTTP_SERVICE_BRIDGE fresh_calculation=PASS calculation_replay=PASS motion_pair=PASS gate_reader=PASS host_client=PASS timer_client=PASS result_request=PASS replay=PASS foreign=BLOCKED external_target=BLOCKED early_result=BLOCKED changed_result=BLOCKED");
      console.log("ACTUAL_BLEND_RESULT firestore_write_read=PASS owner=PASS stopped_timer=PASS prediction_immutable=PASS replay=PASS changed_payload=BLOCKED");
      console.log("ACTUAL_BLEND_HOST real_engine=PASS applied_purchase_lot_ratio=PASS failed_validation_atomic=PASS cross_owner=BLOCKED timer=PASS immutable_snapshot=PASS");
     }finally{

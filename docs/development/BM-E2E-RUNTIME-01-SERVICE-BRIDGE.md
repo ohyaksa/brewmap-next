@@ -3,3 +3,6 @@ Test-only Request/Response adapter for Host, Timer and actual result. Reuse exis
 
 ## Extension
 The Host adapter now mirrors the existing Host HTTP receipt serialization after a verified service result. The first new CI exposed the missing status/replay mapping (HOST_CREATE_RESPONSE_UNVERIFIED). Extend the isolated port with actual calculation admission/result replay and the existing committed Motion/Gate readers. These operations use real emulator records and compare the original prediction/reference. This is not fresh calculation via browser or deployed runtime; owner-library and full browser remain open.
+
+## Fresh request and namespace mapping
+The prior Motion read failed because the test-run prediction record is stored under its isolated catalog namespace. The read-only test adapter checks exact physical document name and ID before logical projection, and uses the original transaction for identity checks. Initial blend calculation now enters through the HTTP adapter, asserts two committed transactions (admission and result), then checks direct and HTTP retries do not add commits. The actual receipt is compared to the persisted result and consumed by the existing Host flow. No production contract change; no full browser E2E claim.
