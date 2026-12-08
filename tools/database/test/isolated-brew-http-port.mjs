@@ -32,7 +32,13 @@ export function createIsolatedBrewHttpPort({mode,verifyToken,hostFor,resultFor}=
   }
   if(!guard())return fail(503,"TEST_ENV_CHANGED");
   try{
-   if(root)return reply(200,await hostFor(token).host.createBrewSession(body));
+   if(root){
+    const result=await hostFor(token).host.createBrewSession(body);
+    // Mirror the existing production HTTP serializer, not a fabricated receipt.
+    if(result?.sessionId!==body.sessionId||!["OPEN","START_COMMITTED","CANCEL_COMMITTED"].includes(result.gateStatus))throw Error("HOST_RESULT_UNVERIFIED");
+    const response={status:"COMMITTED",sessionId:result.sessionId,gateStatus:result.gateStatus,replay:result.replay===true};
+    return reply(response.replay?200:201,response);
+   }
    const sessionId=match[1];
    if(match[2]==="results")return reply(200,await resultFor(token).save({sessionId,...body}));
    const authority=hostFor(token).timerAuthority;
