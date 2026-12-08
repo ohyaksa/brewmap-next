@@ -423,6 +423,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      assert.deepEqual((await resultRecords()).result,after);assert.deepEqual((await readBlend()).result,finalBlend);
      assert.equal((await submitResult(a,{...actualRequest,input:{...actualRequest.input,stageObservations:actualRequest.input.stageObservations.map((r,i)=>i===0?{...r,amountG:40}:r)}})).status,409);
      assert.equal(await flow.releaseAfterResult(committed),true);assert.equal(await flow.hasPending(),false);assert.equal(phases.at(-1),null);
+     if(browserJourney)await browserJourney.verifyReadback();
      if(browserJourney)console.log("ACTUAL_BROWSER_MOTION_RESULT real_chromium=PASS auth_emulator=PASS real_renderer=PASS timer_start_pause_resume_stop=PASS actual_stage_editor=PASS actual_result_form=PASS journal_release=PASS owner_library_server_readback=PASS");
      console.log("VERIFIED_RECIPE_STAGE_JOURNEY saved_version=PASS actual_coordinator=PASS lost_calculation_response=RECOVERED account_scope=BLOCKED stage_write_read=PASS stage_replay_conflict=BLOCKED result_release=PASS");
      console.log("ISOLATED_HTTP_SERVICE_BRIDGE fresh_calculation=PASS calculation_replay=PASS motion_pair=PASS gate_reader=PASS host_client=PASS timer_client=PASS result_request=PASS replay=PASS foreign=BLOCKED external_target=BLOCKED early_result=BLOCKED changed_result=BLOCKED");

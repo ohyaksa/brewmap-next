@@ -1,6 +1,7 @@
 // Browser seam for the existing real Emulator service, not a deployed server.
 import assert from "node:assert/strict";
 import {fileURLToPath} from "node:url";
+import {resolve} from "node:path";
 import {createServer} from "vite";
 import react from "@vitejs/plugin-react";
 import {chromium,expect} from "@playwright/test";
@@ -17,7 +18,16 @@ export async function openActualBrowserJourney({account,journal,start,fetchPort,
  const close=async()=>{try{await browser?.close();}finally{try{await vite?.close();}finally{restore();}}};
  try{
   Object.assign(process.env,env);
-  vite=await createServer({root,configFile:false,mode:"development",base:"/brewmap-next/",plugins:[react()],publicDir:root+"public/brewmotion",server:{host:"127.0.0.1",port:0,strictPort:true},resolve:{dedupe:["react","react-dom","firebase","@firebase/app","@firebase/auth"]}});
+  vite=await createServer({root,configFile:false,mode:"development",base:"/brewmap-next/",plugins:[react(),{
+   name:"isolated-owner-library-test-origin",enforce:"pre",apply:"serve",
+   transform(code,id){
+    // Only this dev-server module is transformed, never production source/build.
+    if(id.split("?")[0]!==resolve(root,"src/features/brewlog/OwnerLibraryPanel.tsx"))return null;
+    const anchor='const endpoint="https://brewmap-runtime.ohchanwuk.workers.dev";';
+    assert.equal(code.split(anchor).length,2,"owner library test endpoint anchor changed");
+    return {code:code.replace(anchor,"const endpoint="+JSON.stringify(testRuntimeOrigin)+";"),map:null};
+   }
+  }],publicDir:root+"public/brewmotion",server:{host:"127.0.0.1",port:0,strictPort:true},resolve:{dedupe:["react","react-dom","firebase","@firebase/app","@firebase/auth"]}});
   await vite.listen();const address=vite.httpServer.address();assert.ok(address&&typeof address==="object");const origin="http://127.0.0.1:"+address.port;
   browser=await chromium.launch({headless:true,args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
   context=await browser.newContext({viewport:{width:412,height:915},isMobile:true,hasTouch:true,serviceWorkers:"block"});
@@ -45,10 +55,13 @@ export async function openActualBrowserJourney({account,journal,start,fetchPort,
   await page.getByRole("button",{name:"시험 확정 세션 복구"}).click();
   await expect(page.getByRole("heading",{name:"실제 추출 · 서버 확인"})).toBeVisible();
   await expect(page.getByRole("button",{name:"실제 추출 시작",exact:true})).toBeEnabled({timeout:20000});
-  const canvas=page.locator('canvas[aria-label="서버 확인 BrewMotion 3D"]');
+  const canvas=page.locator(".brewmotion-page .brewmotion-canvas-wrap > canvas");
+  await expect(canvas).toHaveCount(1);
   await expect(canvas).toBeVisible();
-  // Verify the actual renderer has acquired a live WebGL context, not merely a canvas placeholder.
-  assert.equal(await canvas.evaluate(c=>{const gl=c.getContext("webgl2")||c.getContext("webgl")||c.getContext("experimental-webgl");return !!gl&&!gl.isContextLost();}),true);
+  // OrbitCameraController.mount changes the accessible name; require the actual
+  // mounted camera/renderer instead of the initial JSX aria-label.
+  await expect(canvas).toHaveAttribute("aria-label","3D 장면 회전: 드래그, 확대/축소: 휠, 키보드 방향키");
+  assert.equal(await canvas.evaluate(c=>{const gl=c.getContext("webgl");return !!gl&&!gl.isContextLost()&&gl.drawingBufferWidth>0&&gl.drawingBufferHeight>0;}),true);
   console.log("ACTUAL_BROWSER_READY auth=PASS server_session=PASS webgl_context=PASS");
   return {close,async runTimer(){
    await page.getByRole("button",{name:"실제 추출 시작",exact:true}).click();
@@ -76,6 +89,21 @@ export async function openActualBrowserJourney({account,journal,start,fetchPort,
    // Every non-allowlisted request is aborted. No operational origin is allowed.
    assert.ok(blocked.every(o=>!permitted.has(o)&&o!==testRuntimeOrigin));
    return result;
+  },async verifyReadback(){
+   await page.getByRole("button",{name:"추출 기록 열기",exact:true}).click();
+   const panel=page.locator(".bm-owner-library");await expect(panel.getByRole("heading",{name:"서버 저장 추출 결과"})).toBeVisible();
+   await panel.getByRole("button",{name:"조회",exact:true}).click();
+   const row=panel.locator("details.recipe-detail").filter({has:page.locator("summary",{hasText:/^블렌딩$/})});
+   await expect(row).toHaveCount(1,{timeout:20000});
+   await row.locator("summary").first().click();
+   await expect(row.locator(".recipe-metrics")).toContainText("19.6 %");
+   await expect(row.locator(".recipe-metrics")).toContainText("1.4 %");
+   await row.getByText("서버 저장 단계별 실측",{exact:true}).click();
+   await expect(row.getByText(/1단계 · 주입 39.8g/)).toBeVisible();
+   await expect(row.getByText(/3단계 .* 대기 미측정초/)).toBeVisible();
+   await expect(row.getByText(/합계 300.0g · 미측정초/)).toBeVisible();
+   assert.deepEqual(errors,[]);
+   console.log("ACTUAL_BROWSER_LIBRARY owner_result=PASS tds_ey=PASS partial_stage_readback=PASS");
   }};
  }catch(e){await close();throw e;}
 }
