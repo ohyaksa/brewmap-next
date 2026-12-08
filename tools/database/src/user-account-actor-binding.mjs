@@ -1,3 +1,5 @@
+import {createFirestoreRestTransactionClient} from "./firestore-rest-transaction-client.mjs";
+import {deriveCandidateOwnerId} from "./identity-credential-policy-v2.mjs";
 const ACTOR_TYPES = new Set(["person", "organization", "system"]);
 const LOCAL_ACTOR_ID_PATTERN = /^local_[A-Za-z0-9_-]+$/;
 const OWNER_USER_ID_PATTERN = /^usr1_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
@@ -196,7 +198,9 @@ function requireActorBindingWrite(write, accountDocumentName, actorId) {
  * It is only an identity handle, never proof of owner scope. Do not mint a
  * replacement Cloud Actor ID; ownerUserId must come from trusted UID mapping.
  */
-export function createUserAccountActorBindingAdapter({
+export function createUserAccountActorBindingAdapter(options){return createBindingAdapter(options);}
+
+function createBindingAdapter({
   transactionClient,
   locators,
   mappers,
@@ -205,7 +209,7 @@ export function createUserAccountActorBindingAdapter({
   now = () => new Date(),
   writeMode = "disabled",
   verifyCandidateV2Identity
-} = {}) {
+} = {}, isolatedV2Proof) {
   if (typeof transactionClient?.runTransaction !== "function") {
     throw new TypeError("FIRESTORE_TRANSACTION_CLIENT_REQUIRED");
   }
@@ -235,7 +239,7 @@ export function createUserAccountActorBindingAdapter({
   // Optional candidate v2 read verification. All existing production callers
   // omit this port; v1-only validation and all writer behavior remain unchanged.
   if (verifyCandidateV2Identity !== undefined &&
-      (typeof verifyCandidateV2Identity !== "function" || writeMode !== "disabled")) {
+      (typeof verifyCandidateV2Identity !== "function" || (writeMode !== "disabled" && !(writeMode==="emulator-only"&&typeof isolatedV2Proof==="function")))) {
     throw new Error("CANDIDATE_V2_READ_ONLY_REQUIRED");
   }
   function validateOwnerId(value, code) {
@@ -308,6 +312,7 @@ export function createUserAccountActorBindingAdapter({
       // path. No field query or reverse Crosswalk query is allowed here.
       const identity = await resolveIdentityMappingInTransaction({ tx, authUid });
       const ownerUserId = identity.ownerUserId;
+      if(isolatedV2Proof)await isolatedV2Proof({tx,identity,localActorId,displayName});
       const account = Object.freeze({
         ownerUserId,
         actorId: identity.actorIdCandidate,
@@ -585,4 +590,51 @@ export function createUserAccountActorBindingAdapter({
       });
     }
   });
+}
+
+// Separate isolated candidate; default adapter remains v2 read-only. No HTTP
+// route or production writer. Caller cannot submit actor, owner or UID values.
+// Trusted synthetic fixture ports are not operational authorization.
+export function createIsolatedV2MemberActorConnection({mode,projectId,emulatorOrigin,keyBytes,getVerifiedMember,readApprovedIntent,now=()=>new Date(),fetchImpl=globalThis.fetch}={}){
+ const u=new URL(emulatorOrigin);
+ if(mode!=="isolated_test"||projectId!=="demo-brewmap-next"||u.protocol!=="http:"||!["127.0.0.1","localhost","[::1]"].includes(u.hostname)||!u.port||u.pathname!=="/"||u.search||u.hash||u.username||u.password||!(keyBytes instanceof Uint8Array)||keyBytes.byteLength!==32||typeof getVerifiedMember!=="function"||typeof readApprovedIntent!=="function")throw Error("V2_ACTOR_EMULATOR_ONLY");
+ const key=Uint8Array.from(keyBytes),root="projects/"+projectId+"/databases/(default)/documents/",str=(d,k)=>d?.fields?.[k]?.stringValue;
+ const valid=p=>p?.signInProvider==="password"&&p.liveAccountVerified===true&&p.disabled===false;
+ const client=createFirestoreRestTransactionClient({projectId,apiRoot:u.origin+"/v1",getAccessToken:async()=>"owner",fetchImpl:(url,init)=>{const target=new URL(url);if(target.origin!==u.origin||!target.pathname.startsWith("/v1/projects/"+projectId+"/databases/"))throw Error("V2_ACTOR_TARGET");return fetchImpl(url,{...init,redirect:"error"});}});
+ async function connect(...args){
+  if(args.length)throw Error("V2_ACTOR_NO_CLIENT_IDENTITY");
+  const principal=await getVerifiedMember();
+  if(!valid(principal))throw Error("V2_ACTOR_PRINCIPAL_UNVERIFIED");
+  const uid=assertFirebaseAuthUidDocumentId(principal.uid);
+  const intent=await readApprovedIntent({authUid:uid});
+  if(intent?.approved!==true||intent.kind!=="ADMIN_ISSUED_NEW_MEMBER"||intent.authUid!==uid||intent.noExistingActorVerified!==true||intent.inventoryReviewed!==true||intent.ownershipVerified!==true||intent.backupVerified!==true)throw Error("V2_ACTOR_CONTINUITY_UNVERIFIED");
+  const requestId=assertProvisioningRequestId(intent.requestId),actorId="local_member_"+requestId.slice(4);
+  if(uid!=="bma1_"+requestId.slice(4))throw Error("V2_ACTOR_REQUEST_UID_MISMATCH");
+  const canonical=requiredText(intent.canonicalUserId,"V2_ACTOR_CANONICAL_REQUIRED"),owner=deriveCandidateOwnerId({loginId:canonical,keyBytes:key});
+  if(!owner.startsWith("usr2_")||owner!==intent.ownerUserId)throw Error("V2_ACTOR_OWNER_UNVERIFIED");
+  const alias="id-"+Buffer.from(canonical,"utf8").toString("hex")+"@brewmap.local";
+  if(principal.email!==alias)throw Error("V2_ACTOR_ALIAS_MISMATCH");
+  const proof=async({tx,identity,localActorId,displayName})=>{
+   const again=await getVerifiedMember();
+   if(!valid(again)||again.uid!==uid||again.email!==alias||identity.authUid!==uid||identity.ownerUserId!==owner||identity.canonicalUserId!==canonical||identity.accountDocumentName!==root+"user_accounts/"+owner||identity.accountLifecycleStatus!=="ACTIVE"||localActorId!==actorId||displayName!==canonical)throw Error("V2_ACTOR_SCOPE_MISMATCH");
+   const cross=await tx.getDocument({documentPath:"identity_crosswalks/"+uid}),account=await tx.getDocument({documentPath:"user_accounts/"+owner}),receipt=await tx.getDocument({documentPath:"user_accounts/"+owner+"/provisioning_requests/"+requestId});
+   const isNull=(d,k)=>Object.hasOwn(d?.fields?.[k]??{},"nullValue")&&[null,"NULL_VALUE"].includes(d.fields[k].nullValue);
+   if(cross?.name!==root+"identity_crosswalks/"+uid||str(cross,"auth_uid")!==uid||str(cross,"owner_user_id")!==owner||str(cross,"provisioning_request_id")!==requestId||
+    account?.name!==root+"user_accounts/"+owner||str(account,"internal_alias")!==alias||!["active_provisioning_request_id","provisioning_lease_owner_id","provisioning_lease_expires_at"].every(k=>isNull(account,k))||
+    !(isNull(account,"actor_id")||str(account,"actor_id")===actorId)||
+    receipt?.name!==root+"user_accounts/"+owner+"/provisioning_requests/"+requestId||str(receipt,"request_id")!==requestId||str(receipt,"auth_uid")!==uid||str(receipt,"owner_user_id")!==owner||str(receipt,"canonical_user_id")!==canonical||str(receipt,"status")!=="COMPLETED"||Object.hasOwn(receipt.fields,"provisioning_kind")||!Number.isFinite(Date.parse(receipt.fields.completed_at?.timestampValue??"")))throw Error("V2_ACTOR_RECEIPT_UNVERIFIED");
+  };
+  const adapter=createBindingAdapter({transactionClient:client,writeMode:"emulator-only",assertEmulatorTarget:async()=>true,getAuthenticatedUid:async()=>uid,now,
+   verifyCandidateV2Identity:async({canonicalUserId,ownerUserId,authUid})=>authUid===uid&&canonicalUserId===canonical&&ownerUserId===owner&&deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes:key})===owner,
+   locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},
+   mappers:{userAccountFromDocument:d=>({ownerUserId:str(d,"owner_user_id"),canonicalUserId:str(d,"canonical_user_id"),authUid:str(d,"auth_uid"),actorId:str(d,"actor_id")??null,lifecycleStatus:str(d,"account_lifecycle_status")}),actorMasterFromDocument:d=>({actorId:str(d,"actor_id"),actorType:str(d,"actor_type"),status:str(d,"status")}),mapActorBindingUpdate:({accountDocumentName,actorId})=>({update:{name:accountDocumentName,fields:{actor_id:{stringValue:actorId}}},updateMask:{fieldPaths:["actor_id"]}})}
+  },proof);
+  const written=await adapter.ensureAndBindLocalActor({localActorId:actorId,displayName:canonical});
+  const again=await getVerifiedMember();
+  if(!valid(again)||again.uid!==uid||again.email!==alias)throw Error("V2_ACTOR_SCOPE_CHANGED_AFTER_COMMIT");
+  const result=(await adapter.resolveByAuthenticatedUid({authUid:uid})).result;
+  if(result.ownerActorId!==actorId||result.ownerUserId!==owner||result.oneToOneVerified!==true||result.actorOwnershipVerified!==true)throw Error("V2_ACTOR_LINK_UNVERIFIED");
+  return Object.freeze({status:"LINK_VERIFIED",replayed:written.result.replayed});
+ }
+ return Object.freeze({connect});
 }
