@@ -31,10 +31,12 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
  const repo=createFirestoreProvisioningRepository({firestore,isolatedV2,timestampFromMillis:ms=>Timestamp.fromMillis(ms),serverTimestamp:()=>FieldValue.serverTimestamp(),now:()=>Date.now(),verifyAuthUidForRequest:verify,verifyAuthEnabled:verify});
  let creates=0;
  const orch=createProvisioningOrchestrator({repository:repo,isolatedV2,ownerIdAllocator:{allocate:({canonicalUserId})=>deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes})},aliasResolver:{resolve:({canonicalUserId})=>"id-"+Buffer.from(canonicalUserId,"utf8").toString("hex")+"@brewmap.local"},authAdmin:{...adapter,async createUser(input){creates++;const result=await adapter.createUser(input);throw Error("synthetic lost create response");}},masterAuth:{async assertMasterMfa({actorId,proof}){assert.equal(actorId,"synthetic-master");assert.equal(proof,"emulator-only");}}});
- const input={userId:canonical.normalize("NFD").toUpperCase(),actorId:"synthetic-master",mfaProof:"emulator-only",temporaryPassword:"123456",requestId};
+ const input={userId:canonical.normalize("NFD").toUpperCase(),actorId:"synthetic-master",mfaProof:"emulator-only",temporaryPassword:"123456789012",requestId};
  try{
   await assert.rejects(repo.createOrReadRequest({ownerUserId:"usr2_"+"A".repeat(43),canonicalUserId:canonical,internalAlias:alias,requestId}),/V2_OWNER_HMAC_MISMATCH/);
   await assert.rejects(orch.provision({...input,mfaProof:"wrong"}),/MASTER_MFA_REQUIRED/);
+  assert.equal((await account.get()).exists,false);
+  for(const temporaryPassword of ["12345","1234567890123"])await assert.rejects(orch.provision({...input,temporaryPassword}),/PASSWORD_POLICY_INVALID/);
   assert.equal((await account.get()).exists,false);
   const first=await orch.provision(input);assert.equal(first.status,"COMPLETED");assert.equal(first.replay,false);
   assert.equal(creates,1);
@@ -49,7 +51,7 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   // Real password sign-in against the Auth Emulator; verified token and live
   // account readback. The administrator intent is synthetic approved evidence.
   const authOrigin="http://"+process.env.FIREBASE_AUTH_EMULATOR_HOST;
-  const login=await fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:alias,password:"123456",returnSecureToken:true}),redirect:"error"});
+  const login=await fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:alias,password:"123456789012",returnSecureToken:true}),redirect:"error"});
   assert.ok(login.ok);const token=(await login.json()).idToken;
   const getVerifiedMember=async()=>{const decoded=await auth.verifyIdToken(token,true),live=await adapter.getUserByUid(decoded.uid);return {uid:decoded.uid,email:live?.email,signInProvider:decoded.firebase.sign_in_provider,liveAccountVerified:live?.uid===decoded.uid,disabled:live?.disabled};};
   const approved={approved:true,kind:"ADMIN_ISSUED_NEW_MEMBER",authUid:uid,ownerUserId:owner,canonicalUserId:canonical,requestId,noExistingActorVerified:true,inventoryReviewed:true,ownershipVerified:true,backupVerified:true};
@@ -86,19 +88,20 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   masterEnabled=true;
   const signin=pwd=>fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:alias,password:pwd,returnSecureToken:true}),redirect:"error"});
   assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE",actorLinked:true});
-  assert.equal((await port.dispatch({action:"RESET_PASSWORD",userId:canonical,temporaryPassword:"654321"})).status,"PASSWORD_RESET");
-  assert.equal((await signin("123456")).ok,false);
-  const signed=await signin("654321");assert.ok(signed.ok);const fresh=await signed.json();assert.equal(fresh.localId,uid);
+  for(const temporaryPassword of ["12345","1234567890123"])assert.equal((await port.dispatch({action:"RESET_PASSWORD",userId:canonical,temporaryPassword})).status,"INVALID_CREDENTIAL_POLICY");
+  assert.equal((await port.dispatch({action:"RESET_PASSWORD",userId:canonical,temporaryPassword:"987654321012"})).status,"PASSWORD_RESET");
+  assert.equal((await signin("123456789012")).ok,false);
+  const signed=await signin("987654321012");assert.ok(signed.ok);const fresh=await signed.json();assert.equal(fresh.localId,uid);
   assert.equal((await port.dispatch({action:"SUSPEND",userId:canonical})).status,"ACCOUNT_SUSPENDED");
   assert.deepEqual(await row(),{userId:canonical,status:"SUSPENDED",actorLinked:true});
-  assert.equal((await signin("654321")).ok,false);
+  assert.equal((await signin("987654321012")).ok,false);
   // A previously issued token must not authorize another Actor operation
   // while the account is disabled: verifyIdToken(checkRevoked) plus live read.
   const suspendedConnection=createIsolatedV2MemberActorConnection({...config,getVerifiedMember:async()=>{const decoded=await auth.verifyIdToken(fresh.idToken,true),live=await adapter.getUserByUid(decoded.uid);return {uid:decoded.uid,email:live?.email,signInProvider:decoded.firebase.sign_in_provider,liveAccountVerified:live?.uid===decoded.uid,disabled:live?.disabled};}});
   await assert.rejects(suspendedConnection.connect());
   assert.equal((await port.dispatch({action:"REACTIVATE",userId:canonical})).status,"ACCOUNT_REACTIVATED");
   assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE",actorLinked:true});
-  const restored=await signin("654321");assert.ok(restored.ok);const current=await restored.json();assert.equal(current.localId,uid);
+  const restored=await signin("987654321012");assert.ok(restored.ok);const current=await restored.json();assert.equal(current.localId,uid);
   const restoredConnection=createIsolatedV2MemberActorConnection({...config,getVerifiedMember:async()=>{const decoded=await auth.verifyIdToken(current.idToken,true),live=await adapter.getUserByUid(decoded.uid);return {uid:decoded.uid,email:live?.email,signInProvider:decoded.firebase.sign_in_provider,liveAccountVerified:live?.uid===decoded.uid,disabled:live?.disabled};}});
   assert.deepEqual(await restoredConnection.connect(),{status:"LINK_VERIFIED",replayed:true});
   assert.deepEqual((await account.get()).data(),savedAccount);assert.deepEqual((await actor.get()).data(),savedActor);assert.deepEqual((await receipt.get()).data(),r);assert.deepEqual((await cross.get()).data(),c);

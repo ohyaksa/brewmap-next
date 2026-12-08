@@ -22,7 +22,7 @@ export function createIsolatedMemberLifecycle({mode,auth,masterUid,keyBytes,getV
    let id;
    try{
     id=normalizeNewLoginId(input.userId);
-    if(input.action==="RESET_PASSWORD"){validateNewPassword(input.temporaryPassword);if(input.temporaryPassword.length!==6||Array.from(input.temporaryPassword).length!==6)throw Error("PASSWORD");}
+    if(input.action==="RESET_PASSWORD")validateNewPassword(input.temporaryPassword);
    }catch{return status("INVALID_CREDENTIAL_POLICY");}
    const owner=deriveCandidateOwnerId({loginId:id,keyBytes:key}),alias="id-"+Buffer.from(id,"utf8").toString("hex")+"@brewmap.local";
    const t=await resolveVerifiedTarget({canonicalUserId:id,ownerUserId:owner});

@@ -29,13 +29,13 @@ test("isolated issuance rejects non-Master, missing MFA, stale authority and for
  let n=0;const f=fixture({principal:async()=>++n===1?master:{...master,uid:"other"}});
  assert.equal((await f.service.review(input)).status,"MASTER_VERIFICATION_REQUIRED");
 });
-test("isolated issuance accepts initial six digits only within existing password and ID policy, no caller identity injection",async()=>{
+test("isolated issuance accepts approved six to twelve character password and ID policy, no caller identity injection",async()=>{
  const f=fixture();
- for(const p of ["12345","1234567","",null,"😀".repeat(6)])assert.equal((await f.service.review({...input,temporaryPassword:p})).status,"INVALID_CREDENTIAL_POLICY");
+ for(const p of ["12345","1234567890123","",null,"\uD800".repeat(6)])assert.equal((await f.service.review({...input,temporaryPassword:p})).status,"INVALID_CREDENTIAL_POLICY");
  for(const id of ["가","a".repeat(9),"커 피","ＡＢ","a@b","ㄱㅏ"])assert.equal((await f.service.review({...input,userId:id})).status,"INVALID_CREDENTIAL_POLICY");
  for(const extra of [{authUid:"other"},{ownerUserId:"fake"},{actorId:"fake"},{role:"MASTER"},{email:"fake"}])assert.equal((await f.service.review({...input,...extra})).status,"INVALID_REQUEST");
  assert.equal(f.calls.length,0);
- assert.equal((await f.service.review({...input,temporaryPassword:"Ab12!?"})).status,"READY_FOR_ISOLATED_ISSUANCE_REVIEW");
+ for(const pwd of ["123456","1234567","123456789012","Ab12!?","한글비밀번호","😀".repeat(6)])assert.equal((await f.service.review({...input,temporaryPassword:pwd})).status,"READY_FOR_ISOLATED_ISSUANCE_REVIEW");
 });
 test("isolated issuance never creates or adopts a duplicate or treats incomplete read as absence",async()=>{
  for(const patch of [{canonicalMatches:1},{ownerMatches:1},{aliasMatches:1}]){
