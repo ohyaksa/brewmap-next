@@ -1,0 +1,80 @@
+name: Cloudflare existing Worker read-only audit
+on:
+  push:
+    branches: [ops/00-29-cloudflare-readonly-audit-20261208]
+    paths: [.github/workflows/cloudflare-readonly-audit.yml]
+permissions: {}
+jobs:
+  inspect:
+    if: github.repository == 'ohyaksa/brewmap-next' && github.ref == 'refs/heads/ops/00-29-cloudflare-readonly-audit-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Inspect only the two approved Workers
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os, re, json, urllib.request, urllib.error
+          token=os.environ.get("CF_TOKEN","")
+          account=os.environ.get("CF_ACCOUNT","")
+          if not token or not re.fullmatch(r"[a-fA-F0-9]{32}",account):
+              raise SystemExit("Missing or invalid configured credential")
+          expected=json.loads('{"brewmap-runtime":["BM_IDENTITY_V2_REVIEWED","BM_LIBRARY_ENABLED","BM_LIBRARY_ROOT_MAPPING_REVIEWED","BM_LIBRARY_IAM_REVIEWED","BM_LIBRARY_RECOVERY_REVIEWED","BM_LIBRARY_BEAN_WRITE_ENABLED","BM_LIBRARY_PURCHASE_WRITE_ENABLED","BM_LIBRARY_RECIPE_WRITE_ENABLED","BM_MASTER_READ_ENABLED","BM_MASTER_ROLE_REVIEWED","BM_MASTER_PRIVACY_REVIEWED","BM_MASTER_READ_IAM_REVIEWED","BM_CALC_ENABLED","BM_CALC_ROOT_MAPPING_REVIEWED","BM_CALC_IAM_REVIEWED","BM_CALC_RULES_REVIEWED","BM_CALC_RECOVERY_REVIEWED","BM_HOST_ENABLED","BM_HOST_ROOT_MAPPING_REVIEWED","BM_HOST_IAM_REVIEWED","BM_HOST_RULES_REVIEWED","BM_HOST_RECOVERY_REVIEWED","BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED","BM_RESULT_ENABLED","BM_RESULT_ROOT_MAPPING_REVIEWED","BM_RESULT_IAM_REVIEWED","BM_RESULT_RULES_REVIEWED","BM_RESULT_RECOVERY_REVIEWED","BM_MOTION_READ_ENABLED","BM_MOTION_ROOT_MAPPING_REVIEWED","BM_MOTION_SERVER_REVIEWED","BM_LIBRARY_LOT_WRITE_ENABLED","BM_LIBRARY_PRODUCT_WRITE_ENABLED","BM_LIBRARY_PROFILE_WRITE_ENABLED","BM_LIBRARY_ROAST_WRITE_ENABLED","BM_LIBRARY_SELECTED_PURCHASE_WRITE_ENABLED","BM_CALC_HISTORY_ENABLED","BM_CALC_HISTORY_REVIEWED","BM_GATE_READ_ENABLED","BM_GATE_READ_REVIEWED"],"brewmap-first-account-bootstrap":["BM_BOOTSTRAP_ENABLED","BM_BOOTSTRAP_PREFLIGHT_ENABLED","BM_BOOTSTRAP_CONTRACT_REVIEWED","BM_BOOTSTRAP_IAM_REVIEWED","BM_BOOTSTRAP_KEY_RECOVERY_REVIEWED"]}')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def read(worker, endpoint):
+              url=f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/{worker}/{endpoint}"
+              req=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,"Accept":"application/json"},method="GET")
+              try:
+                  with opener.open(req,timeout=15) as response:
+                      obj=json.load(response)
+              except urllib.error.HTTPError as e:
+                  print(f"{worker} {endpoint}: HTTP {e.code}")
+                  return None
+              except Exception:
+                  print(f"{worker} {endpoint}: transport or response failure")
+                  return None
+              if obj.get("success") is not True:
+                  print(f"{worker} {endpoint}: API rejected")
+                  return None
+              return obj.get("result")
+          ok=True
+          for worker,flags in expected.items():
+              settings=read(worker,"settings")
+              sub=read(worker,"subdomain")
+              deployments=read(worker,"deployments")
+              if not isinstance(settings,dict):
+                  ok=False
+              else:
+                  bindings=settings.get("bindings",[])
+                  known={b.get("name"):b for b in bindings if isinstance(b,dict)}
+                  correct=[n for n in flags if known.get(n,{}).get("type")=="plain_text" and known[n].get("text")=="false"]
+                  print(f"{worker}: expected disabled flags {len(correct)}/{len(flags)}")
+                  for n in flags:
+                      if n not in correct: print(f"  missing or not explicitly false: {n}")
+                  extra=sum(1 for n in known if isinstance(n,str) and n.startswith("BM_") and n not in flags)
+                  print(f"  additional BM bindings: {extra}")
+                  count=sum(b.get("type") in ("secret_text","secret_key") for b in known.values())
+                  print(f"  secret binding count: {count}")
+                  ok=ok and len(correct)==len(flags) and extra==0
+                  if worker=="brewmap-first-account-bootstrap": ok=ok and count==5
+              if isinstance(sub,dict):
+                  print(f"{worker}: workers.dev enabled={sub.get('enabled') is True}")
+                  ok=ok and sub.get("enabled") is True
+              else: ok=False
+              if isinstance(deployments,dict): deployments=deployments.get("deployments")
+              if isinstance(deployments,list) and deployments:
+                  for i,d in enumerate(deployments[:2]):
+                      if not isinstance(d,dict): continue
+                      ids=[v.get("version_id") for v in d.get("versions",[]) if isinstance(v,dict)]
+                      safe=[v for v in ids if isinstance(v,str) and re.fullmatch(r"[a-fA-F0-9-]{32,36}",v)]
+                      print(f"{worker}: deployment history index {i} version IDs {','.join(safe)}")
+              else:
+                  print(f"{worker}: deployment history unavailable")
+                  ok=False
+          if not ok: raise SystemExit("Audit requires review; no changes made")
+          print("READ_ONLY_AUDIT_PASS")
+          PY
