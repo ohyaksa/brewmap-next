@@ -6,6 +6,7 @@ import {canonicalJson} from "../../brewiq/recipe-value.js";
 import legacy from "../fixtures/legacy-catalog-d9d6813.json" with {type:"json"};
 import additional from "../../../src/features/recipes/additionalVendorBeans.json" with {type:"json"};
 import publicIds from "../../../src/features/recipes/verifiedPublicRecipeIds.json" with {type:"json"};
+import {historicalRecipeProof,checkHistoricalReference} from "./verified-history-recipe-source.mjs";
 import {recipeFormView} from "./owner-library-form-mapping.mjs";
 const need=(v,c="RECIPE_SOURCE_INVALID")=>{if(!v)throw Error(c);};
 const id=v=>typeof v==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(v);
@@ -57,6 +58,9 @@ export async function resolveRecipeSource({tx,owner,source,deviceId}){
   ({recipeId,recipeVersionId:versionId,versionNo}=source);kind="saved_recipe";
  }else if(source?.kind==="recommendation_reference"){
   const r=source.reference;
+  if(r?.candidateKind==="personal_history"){
+   const p=await historicalRecipeProof({tx,owner,candidateId:r.candidateId,family:deviceFamily(deviceId)});checkHistoricalReference(r,p);return p;
+  }
   if(r?.candidateKind==="public_reference"){
    const p=publicProof(r.candidateId,deviceId);
    need(r.sourceRevision===p.source_revision&&r.deviceFamily===p.device_family&&r.name===p.original_name&&r.originalDoseG===p.original_dose_g&&r.originalWater?.value===p.original_reference_water_g&&r.originalWater.unit==="g"&&r.originalWater.basis===p.original_water_basis,"RECIPE_SOURCE_REFERENCE_MISMATCH");
@@ -77,6 +81,9 @@ export async function resolveRecipeSource({tx,owner,source,deviceId}){
 }
 export async function reverifyRecipeSource({tx,owner,stored,deviceId}){
  need(stored?.contract==="BM-VERIFIED-RECIPE-SOURCE-1"&&deviceFamily(deviceId));
+ if(stored.kind==="recommended_private_history"){
+  const expected=await historicalRecipeProof({tx,owner,candidateId:stored.candidate_id,family:deviceFamily(deviceId)});need(canonicalJson(stored)===canonicalJson(expected),"RECIPE_SOURCE_CHANGED");return expected;
+ }
  if(["recommended_public_original","recommended_public_derived"].includes(stored.kind)){
   const expected=publicProof(stored.candidate_id,deviceId);
   need(canonicalJson(stored)===canonicalJson(expected),"RECIPE_SOURCE_CHANGED");return expected;
