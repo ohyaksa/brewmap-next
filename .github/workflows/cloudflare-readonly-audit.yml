@@ -17,10 +17,13 @@ jobs:
         run: |
           python3 - <<'PY'
           import os, re, json, urllib.request, urllib.error
-          token=os.environ.get("CF_TOKEN","")
-          account=os.environ.get("CF_ACCOUNT","")
-          if not token or not re.fullmatch(r"[a-fA-F0-9]{32}",account):
-              raise SystemExit("Missing or invalid configured credential")
+          token=os.environ.get("CF_TOKEN","").strip()
+          account=os.environ.get("CF_ACCOUNT","").strip()
+          token_present=bool(token)
+          account_valid=bool(re.fullmatch(r"[a-fA-F0-9]{32}",account))
+          print(f"Credential validation: token present={token_present}; account ID format valid={account_valid}")
+          if not token_present or not account_valid:
+              raise SystemExit("Configured credential missing or malformed; no API request sent")
           expected=json.loads('{"brewmap-runtime":["BM_IDENTITY_V2_REVIEWED","BM_LIBRARY_ENABLED","BM_LIBRARY_ROOT_MAPPING_REVIEWED","BM_LIBRARY_IAM_REVIEWED","BM_LIBRARY_RECOVERY_REVIEWED","BM_LIBRARY_BEAN_WRITE_ENABLED","BM_LIBRARY_PURCHASE_WRITE_ENABLED","BM_LIBRARY_RECIPE_WRITE_ENABLED","BM_MASTER_READ_ENABLED","BM_MASTER_ROLE_REVIEWED","BM_MASTER_PRIVACY_REVIEWED","BM_MASTER_READ_IAM_REVIEWED","BM_CALC_ENABLED","BM_CALC_ROOT_MAPPING_REVIEWED","BM_CALC_IAM_REVIEWED","BM_CALC_RULES_REVIEWED","BM_CALC_RECOVERY_REVIEWED","BM_HOST_ENABLED","BM_HOST_ROOT_MAPPING_REVIEWED","BM_HOST_IAM_REVIEWED","BM_HOST_RULES_REVIEWED","BM_HOST_RECOVERY_REVIEWED","BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED","BM_RESULT_ENABLED","BM_RESULT_ROOT_MAPPING_REVIEWED","BM_RESULT_IAM_REVIEWED","BM_RESULT_RULES_REVIEWED","BM_RESULT_RECOVERY_REVIEWED","BM_MOTION_READ_ENABLED","BM_MOTION_ROOT_MAPPING_REVIEWED","BM_MOTION_SERVER_REVIEWED","BM_LIBRARY_LOT_WRITE_ENABLED","BM_LIBRARY_PRODUCT_WRITE_ENABLED","BM_LIBRARY_PROFILE_WRITE_ENABLED","BM_LIBRARY_ROAST_WRITE_ENABLED","BM_LIBRARY_SELECTED_PURCHASE_WRITE_ENABLED","BM_CALC_HISTORY_ENABLED","BM_CALC_HISTORY_REVIEWED","BM_GATE_READ_ENABLED","BM_GATE_READ_REVIEWED"],"brewmap-first-account-bootstrap":["BM_BOOTSTRAP_ENABLED","BM_BOOTSTRAP_PREFLIGHT_ENABLED","BM_BOOTSTRAP_CONTRACT_REVIEWED","BM_BOOTSTRAP_IAM_REVIEWED","BM_BOOTSTRAP_KEY_RECOVERY_REVIEWED"]}')
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args,**kwargs): return None
