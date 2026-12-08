@@ -1,4 +1,5 @@
 // Isolated, read-only plan lineage integration. No Host Create or database writer.
+import {resolveRecipeSource} from "./verified-recipe-source.mjs";
 import {resolvePurchaseBrewLineageInTransaction} from "./purchase-brew-lineage.mjs";
 import {reviewManualPourSnapshot} from "../../host-session-client/src/plan-snapshot-mapping-review.mjs";
 const need=(ok,code)=>{if(!ok)throw Error(code);};
@@ -26,7 +27,12 @@ export async function reviewPlanLineageInTransaction({tx,actor,input}){
  need(input.plan?.analysis?.doseG===input.selection?.totalDoseG,"PLAN_LINEAGE_DOSE_MISMATCH");
    const lineage=await resolvePurchaseBrewLineageInTransaction({tx,ownerActorId:actor.actorId,selection:input.selection});
    const firstBean=lineage.brew_type==="single"?lineage.bean_id:lineage.blend_snapshot.components[0].bean_id;
-   const mapped=reviewManualPourSnapshot({mode:"isolated_review",confirmation:input.confirmation,stageOrigin:input.stageOrigin,plan:input.plan,deviceId:input.deviceId,selectedBeanId:firstBean});
+   const recipeSource=await resolveRecipeSource({tx,owner:actor.actorId,source:input.plan?.analysis?.source,deviceId:input.deviceId});
+   if(recipeSource)need(input.confirmation==="CONFIRMED_RECIPE_INPUT"&&input.stageOrigin==="explicit_manual"&&input.plan.grind?.choice==="standard_d","RECIPE_SOURCE_CONFIRMATION_REQUIRED");
+   // Only after server origin verification, reuse the numeric manual mapper.
+   // The verified source itself remains bound separately to the input hash.
+   const plan=recipeSource?{...input.plan,analysis:{...input.plan.analysis,source:{kind:"manual"}}}:input.plan;
+   const mapped=reviewManualPourSnapshot({mode:"isolated_review",confirmation:recipeSource?"CONFIRMED_MANUAL_INPUT":input.confirmation,stageOrigin:input.stageOrigin,plan,deviceId:input.deviceId,selectedBeanId:firstBean});
    const device=await tx.get("brewing_devices",input.deviceId);
    need(device?.device_id===input.deviceId,"PLAN_LINEAGE_DEVICE_NOT_FOUND");
    const snapshot=structuredClone(mapped.candidateSessionDraft.plan_snapshot);
@@ -41,5 +47,5 @@ export async function reviewPlanLineageInTransaction({tx,actor,input}){
    // the review result, do not silently drop or invent a persisted location.
    if(lineage.brew_type==="single"&&(lineage.purchase_record_id!==null||lineage.coffee_lot_id!==null))missing.push("single_purchase_lot_physical_mapping");
    if(device.status!=="active")missing.push("device_activation");
-   return freeze({status:"REVIEW_ONLY",executionEligible:false,mappingId:mapped.mappingId,ownerActorId:actor.actorId,deviceStatus:device.status??null,verifiedLineage:lineage,unallocatedTimeS:mapped.unallocatedTimeS,missing,candidateSessionDraft:{brew_type:lineage.brew_type,device_id:input.deviceId,plan_snapshot:snapshot}});
+   return freeze({status:"REVIEW_ONLY",executionEligible:false,mappingId:mapped.mappingId,ownerActorId:actor.actorId,deviceStatus:device.status??null,verifiedLineage:lineage,...(recipeSource?{verifiedRecipeSource:recipeSource}:{}),unallocatedTimeS:mapped.unallocatedTimeS,missing,candidateSessionDraft:{brew_type:lineage.brew_type,device_id:input.deviceId,plan_snapshot:snapshot}});
 }

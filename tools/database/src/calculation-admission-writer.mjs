@@ -92,7 +92,7 @@ export function createCalculationAdmissionWriter({mode,port,authenticatedIdentit
    const lineage=await reviewPlanLineageInTransaction({tx,actor,input:safe});
    const input=buildInput(lineage,revision);
    const requestRecord={request_id:requestId,owner_actor_id:owner,calculation_input_snapshot_id:inputId,requested_outputs:["recommendation","prediction"],created_at:createdAt,admission_status:"committed"};
-   const inputRecord={request_id:requestId,owner_actor_id:owner,calculation_input_snapshot_id:inputId,input_revision_no:revision,input_hash:input.input_hash,canonicalization_version:input.canonicalization_version,normalized_input:input.normalized_input,source_input:{operation_id:operationId,previous_request_id:previousRequestId,provenance:provenance(safe.plan,input)},created_at:createdAt};
+   const inputRecord={request_id:requestId,owner_actor_id:owner,calculation_input_snapshot_id:inputId,input_revision_no:revision,input_hash:input.input_hash,canonicalization_version:input.canonicalization_version,normalized_input:input.normalized_input,source_input:{operation_id:operationId,previous_request_id:previousRequestId,provenance:provenance(lineage.verifiedRecipeSource?{...safe.plan,analysis:{...safe.plan.analysis,source:{kind:"manual"}}}:safe.plan,input)},created_at:createdAt};
    const existingR=await tx.get(R,requestId),existingI=await tx.get(I,inputId);
    if(existingR||existingI){
     verifyPair(existingR,existingI,owner);

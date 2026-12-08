@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {createSchemaDefinitionValidator} from "../src/schema-validator.js";
 import {createCalculationAdmissionWriter} from "../src/calculation-admission-writer.mjs";
+import {recipeRecords} from "../src/owner-library-form-mapping.mjs";
+import {reverifyRecipeSource} from "../src/verified-recipe-source.mjs";
 import {fixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
 const old=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC3.json",import.meta.url),"utf8"));
@@ -34,4 +36,25 @@ test("request and immutable input commit atomically and exact replay adds no wri
 test("partial existing pair fails closed",async()=>{
  const p=make(),w=p.writer("actor-a"),a=await w.admit(input(),{operationId:"first"});p.db.delete(I+"/"+a.input.calculation_input_snapshot_id);
  await assert.rejects(w.admit(input(),{operationId:"first"}),/CALC_ADMISSION_PAIR_INVALID/);assert.equal(p.commits,1);
+});
+
+test("saved and saved-recommendation origin is verified, hash bound and isolated from user-confirmed plan",async()=>{
+ const p=make(),w=p.writer("actor-a");
+ const {parent,version}=recipeRecords({owner:"actor-a",operationId:"saved",publishedAt:"2026-12-04T00:00:00Z",input:{name:"Saved",brewMethod:"Pour-over",doseG:"18",contactWaterG:"270",bypassWaterG:"",waterTempC:"92",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"D",equipmentNote:""}});
+ p.db.set("recipes/"+parent.recipe_id,parent);p.db.set("recipe_versions/"+version.recipe_version_id,version);
+ const q=input();q.confirmation="CONFIRMED_RECIPE_INPUT";q.plan.analysis.source={kind:"saved_recipe",recipeId:parent.recipe_id,recipeVersionId:version.recipe_version_id,versionNo:1,name:"Saved"};
+ const a=await w.admit(q,{operationId:"saved-run"}),origin=a.input.normalized_input.verified_recipe_source;
+ assert.equal(origin.original_dose_g,18);assert.equal(a.input.normalized_input.parameters.dose.effective.value,20);assert.equal(origin.recipe_version_id,version.recipe_version_id);
+ assert.equal((await w.admit(q,{operationId:"saved-run"})).replay,true);
+ const tx={get:async(c,i)=>p.db.get(c+"/"+i)??null};
+ assert.deepEqual(await reverifyRecipeSource({tx,owner:"actor-a",stored:origin,deviceId:q.deviceId}),origin);
+ await assert.rejects(p.writer("actor-b").admit(q,{operationId:"foreign"}),/RECIPE_SOURCE_FORBIDDEN/);
+ const rec=structuredClone(q);rec.plan.analysis.source={kind:"recommendation_reference",reference:{candidateKind:"saved_recipe",candidateId:"saved:"+version.recipe_version_id,sourceRevision:parent.recipe_id+":"+version.recipe_version_id+":1",deviceFamily:"bluebottle",name:"Saved · v1",originalDoseG:18,originalWater:{value:270,unit:"g",basis:"saved_plan_reference"}}};
+ const b=await w.admit(rec,{operationId:"recommended"});assert.equal(b.input.normalized_input.verified_recipe_source.ranking_status,"not_server_verified");assert.notEqual(b.input.input_hash,a.input.input_hash);
+ const invalid=structuredClone(rec);invalid.plan.analysis.source.reference.originalDoseG=19;await assert.rejects(w.admit(invalid,{operationId:"forged"}),/RECIPE_SOURCE_REFERENCE_MISMATCH/);
+ invalid.plan.analysis.source.reference.candidateKind="public_reference";await assert.rejects(w.admit(invalid,{operationId:"unverified"}),/RECIPE_SOURCE_RECOMMENDATION_UNSUPPORTED/);
+ assert.equal(p.commits,2);
+ const changed=structuredClone(version);changed.testing_status="changed";p.db.set("recipe_versions/"+version.recipe_version_id,changed);
+ await assert.rejects(reverifyRecipeSource({tx,owner:"actor-a",stored:origin,deviceId:q.deviceId}),/RECIPE_SOURCE_CHANGED/);
+ await assert.rejects(w.admit(q,{operationId:"saved-run"}),/CALC_ADMISSION_REPLAY_CONFLICT/);assert.equal(p.commits,2);
 });

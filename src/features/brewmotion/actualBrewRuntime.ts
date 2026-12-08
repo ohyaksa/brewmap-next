@@ -48,14 +48,18 @@ export const runtimeDevices=[{id:"DEV-BLUE-BOTTLE-DRIPPER",name:"Blue Bottle"},{
 export function runtimeDevicesForReview(family:string){
  return runtimeDevices.filter(d=>family==="bluebottle"?d.id==="DEV-BLUE-BOTTLE-DRIPPER":family==="hario"?d.id==="DEV-HARIO-V60-CLASSIC":family==="kalita"?d.id.startsWith("DEV-KALITA-WAVE-"):false);
 }
+export function supportedRuntimeSource(source:PlanReview["analysis"]["source"]){return source.kind==="manual"||source.kind==="saved_recipe"||source.kind==="recommendation_reference"&&source.reference.candidateKind==="saved_recipe";}
+export function eligibleRuntimePlan(plan:PlanReview|null){return !!plan&&supportedRuntimeSource(plan.analysis.source)&&plan.analysis.brewMethod==="POUR_OVER"&&(plan.grind.choice==="standard_d"||plan.analysis.source.kind==="manual"&&plan.standardDConfirmed===true)&&Number.isInteger(plan.grind.standardD)&&plan.stageStatus==="complete";}
 export function reviewedManualRuntimeRequest(plan:PlanReview,reviewedDripper:string,deviceId:string,beanId:string){
  if(!runtimeDevicesForReview(reviewedDripper).some(d=>d.id===deviceId))throw Error("예측한 드리퍼와 실제 드리퍼를 일치시켜 주세요.");
  return manualRuntimeRequest(plan,deviceId,beanId);
 }
 export function manualRuntimeRequest(plan:PlanReview,deviceId:string,beanId:string){
  if(plan.standardDConfirmed===true)confirmStandardD(plan);
- if(plan.analysis.source.kind!=="manual"||plan.analysis.brewMethod!=="POUR_OVER"||(plan.grind.choice!=="standard_d"&&plan.standardDConfirmed!==true)||!Number.isInteger(plan.grind.standardD)||plan.stageStatus!=="complete"||!plan.stages.length||plan.analysis.waterTempC===null||plan.analysis.waterTempC<=0||plan.stages.some(s=>s.addedG/s.pourS>20)||!runtimeDevices.some(d=>d.id===deviceId)||!/^[-A-Za-z0-9_]{1,150}$/.test(beanId))throw Error("지원되는 수동 푸어오버 계획, 표준 D, 실제 원두 ID 및 드리퍼를 확인해 주세요.");
- return {confirmation:"CONFIRMED_MANUAL_INPUT",stageOrigin:"explicit_manual",plan,deviceId,selection:{brewType:"single",totalDoseG:plan.analysis.doseG,components:[{componentId:"single",beanId,ratioBp:10000,doseG:plan.analysis.doseG}]}};
+ if(!eligibleRuntimePlan(plan)||plan.analysis.brewMethod!=="POUR_OVER"||(plan.grind.choice!=="standard_d"&&plan.standardDConfirmed!==true)||!Number.isInteger(plan.grind.standardD)||plan.stageStatus!=="complete"||!plan.stages.length||plan.analysis.waterTempC===null||plan.analysis.waterTempC<=0||plan.stages.some(s=>s.addedG/s.pourS>20)||!runtimeDevices.some(d=>d.id===deviceId)||!/^[-A-Za-z0-9_]{1,150}$/.test(beanId))throw Error("지원되는 수동 푸어오버 계획, 표준 D, 실제 원두 ID 및 드리퍼를 확인해 주세요.");
+ const source=plan.analysis.source;
+ if(source.kind==="recommendation_reference"&&!runtimeDevicesForReview(source.reference.deviceFamily).some(d=>d.id===deviceId))throw Error("추천 출처의 드리퍼를 확인해 주세요.");
+ return {confirmation:source.kind==="manual"?"CONFIRMED_MANUAL_INPUT":"CONFIRMED_RECIPE_INPUT",stageOrigin:"explicit_manual",plan,deviceId,selection:{brewType:"single",totalDoseG:plan.analysis.doseG,components:[{componentId:"single",beanId,ratioBp:10000,doseG:plan.analysis.doseG}]}};
 }
 export function purchasedRuntimeRequest(plan:PlanReview,deviceId:string,selection:PurchasedBrewSelection){
  const verified=validatePurchasedSelection(selection,plan.analysis.doseG);
@@ -71,11 +75,11 @@ export function restoreRuntimePlan(raw:unknown):RestoredRuntimePlan{
  if(!raw||typeof raw!=="object")throw invalid();
  const x=raw as ReturnType<typeof manualRuntimeRequest>|ReturnType<typeof purchasedRuntimeRequest>;
  const p=x.plan,a=p?.analysis,selection=x.selection,c=selection?.components?.[0];
- if(x.confirmation!=="CONFIRMED_MANUAL_INPUT"||x.stageOrigin!=="explicit_manual"||p?.status!=="ANALYSIS_ONLY"||p.executionEligible!==false||a?.source?.kind!=="manual"||a.brewMethod!=="POUR_OVER"||(p.grind?.choice!=="standard_d"&&p.standardDConfirmed!==true)||!Array.isArray(p.stages)||p.stages.length>30||!Array.isArray(selection?.components)||typeof c?.beanId!=="string"||typeof x.deviceId!=="string")throw invalid();
+ if(!a?.source||!supportedRuntimeSource(a.source)||x.confirmation!==(a.source.kind==="manual"?"CONFIRMED_MANUAL_INPUT":"CONFIRMED_RECIPE_INPUT")||x.stageOrigin!=="explicit_manual"||p?.status!=="ANALYSIS_ONLY"||p.executionEligible!==false||a.brewMethod!=="POUR_OVER"||(p.grind?.choice!=="standard_d"&&p.standardDConfirmed!==true)||!Array.isArray(p.stages)||p.stages.length>30||!Array.isArray(selection?.components)||typeof c?.beanId!=="string"||typeof x.deviceId!=="string")throw invalid();
  const numberText=(n:unknown)=>{if(n===null)return "";if(typeof n!=="number"||!Number.isFinite(n))throw invalid();return String(n);};
  const optionalText=(v:unknown)=>{if(v===null)return "";if(typeof v!=="string")throw invalid();return v;};
  const rawInput=p.rawInput;
- const reviewed=buildFullPlanReview({values:{brewMethod:optionalText(a.rawBrewMethod),doseG:rawInput?.doseG??numberText(a.doseG),contactWaterG:rawInput?.contactWaterG??numberText(a.contactWaterG),bypassWaterG:rawInput?.bypassWaterG??numberText(a.bypassWaterG),waterTempC:rawInput?.waterTempC??numberText(a.waterTempC),brewTimeSeconds:rawInput?.brewTimeSeconds??numberText(a.brewTimeSeconds),grinderSetting:rawInput?.grinderSetting??optionalText(a.grinderSetting),grinderScale:optionalText(a.grinderScale),equipmentNote:optionalText(a.equipmentNote)},source:{kind:"manual"},grinderChoice:p.grind.choice,captureRaw:rawInput!==undefined,stages:rawInput?.stages??p.stages.map(row=>({amountG:numberText(row.addedG),pourS:numberText(row.pourS),waitS:numberText(row.waitS)}))});
+ const reviewed=buildFullPlanReview({values:{brewMethod:optionalText(a.rawBrewMethod),doseG:rawInput?.doseG??numberText(a.doseG),contactWaterG:rawInput?.contactWaterG??numberText(a.contactWaterG),bypassWaterG:rawInput?.bypassWaterG??numberText(a.bypassWaterG),waterTempC:rawInput?.waterTempC??numberText(a.waterTempC),brewTimeSeconds:rawInput?.brewTimeSeconds??numberText(a.brewTimeSeconds),grinderSetting:rawInput?.grinderSetting??optionalText(a.grinderSetting),grinderScale:optionalText(a.grinderScale),equipmentNote:optionalText(a.equipmentNote)},source:a.source,grinderChoice:p.grind.choice,captureRaw:rawInput!==undefined,stages:rawInput?.stages??p.stages.map(row=>({amountG:numberText(row.addedG),pourS:numberText(row.pourS),waitS:numberText(row.waitS)}))});
  const plan=p.standardDConfirmed===true?confirmStandardD(reviewed):reviewed;
  const purchased=c.componentId!=="single"?validatePurchasedSelection(selection,plan.analysis.doseG):undefined;
  const reconstructed=purchased?purchasedRuntimeRequest(plan,x.deviceId,purchased):manualRuntimeRequest(plan,x.deviceId,c.beanId);
