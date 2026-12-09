@@ -2,7 +2,12 @@ import {useEffect,useState} from "react";
 import type {User} from "firebase/auth";
 import {firebaseAuth,firebaseDemoEmulatorEnabled} from "../firebase";
 const BASE="https://brewmap-runtime.ohchanwuk.workers.dev";
-const enabled=()=>!firebaseDemoEmulatorEnabled&&window.location.origin==="https://ohyaksa.github.io"&&import.meta.env.VITE_BREWMAP_RUNTIME_UI_ENABLED==="true"&&import.meta.env.VITE_BREWMAP_RUNTIME_API_URL===BASE;
+// Account verification is independently deployable; never switch on the shared
+// library/calculation/actual extraction UI solely to connect an account.
+export function accountActorUiEnabled({origin,emulator,accountFlag,runtimeFlag,runtimeUrl}:{origin:string;emulator:boolean;accountFlag?:string;runtimeFlag?:string;runtimeUrl?:string}){
+ return !emulator&&origin==="https://ohyaksa.github.io"&&(accountFlag==="true"||(runtimeFlag==="true"&&runtimeUrl===BASE));
+}
+const enabled=()=>accountActorUiEnabled({origin:window.location.origin,emulator:firebaseDemoEmulatorEnabled,accountFlag:import.meta.env.VITE_BREWMAP_ACCOUNT_ACTOR_UI_ENABLED,runtimeFlag:import.meta.env.VITE_BREWMAP_RUNTIME_UI_ENABLED,runtimeUrl:import.meta.env.VITE_BREWMAP_RUNTIME_API_URL});
 type Status="checking"|"linked"|"pending"|"reauth"|"unavailable"|"hidden";
 // Server response is informational only; all protected operations still verify
 // the authenticated principal and its owner Actor on the server.
