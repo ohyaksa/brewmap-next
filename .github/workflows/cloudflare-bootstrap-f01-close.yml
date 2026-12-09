@@ -1,0 +1,84 @@
+name: F01 close temporary read-only preflight
+on:
+  push:
+    branches: [ops/00-29-cloudflare-readonly-audit-20261208]
+    paths: [.github/workflows/cloudflare-bootstrap-f01-close.yml]
+permissions: {}
+concurrency:
+  group: bm-bootstrap-disabled-20261209
+  cancel-in-progress: false
+jobs:
+  close:
+    if: github.repository == 'ohyaksa/brewmap-next' && github.ref == 'refs/heads/ops/00-29-cloudflare-readonly-audit-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Restore exact verified disabled version after successful user receipt readback
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os,re,json,time,urllib.request,urllib.error
+          token=os.environ["CF_TOKEN"].strip()
+          account=os.environ["CF_ACCOUNT"].strip()
+          assert token and re.fullmatch(r"[a-fA-F0-9]{32}",account)
+          root=f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/brewmap-first-account-bootstrap/"
+          disabled="3d10efc9-81f1-4baa-9add-0092da2dfaf3"
+          temporary="439f713a-42f0-4a8c-ac27-0f10762493df"
+          origin="https://ohyaksa.github.io"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def api(path,payload=None):
+              h={"Authorization":"Bearer "+token,"Accept":"application/json"}
+              body=None
+              if payload is not None:
+                  h["Content-Type"]="application/json"
+                  body=json.dumps(payload).encode()
+              try:
+                  with opener.open(urllib.request.Request(root+path,data=body,headers=h,method="POST" if body else "GET"),timeout=15) as r: obj=json.load(r)
+              except urllib.error.HTTPError as e: raise SystemExit(f"Cloudflare API HTTP {e.code}; inspect live state") from None
+              except Exception: raise SystemExit("Cloudflare transport failure; inspect live state before retry") from None
+              assert obj.get("success") is True
+              return obj["result"]
+          def active():
+              d=api("deployments")
+              if isinstance(d,dict): d=d["deployments"]
+              v=d[0]["versions"]
+              assert len(v)==1 and v[0]["percentage"]==100
+              return v[0]["version_id"]
+          def verify():
+              v=api("versions/"+disabled)
+              assert v["id"]==disabled
+              rows=v["resources"]["bindings"]
+              b={x["name"]:x for x in rows}
+              expected={"FIREBASE_PROJECT_ID":"brewmap-next","BREWMAP_ALLOWED_ORIGIN":origin,"BM_BOOTSTRAP_ENABLED":"false","BM_BOOTSTRAP_PREFLIGHT_ENABLED":"false","BM_BOOTSTRAP_CONTRACT_REVIEWED":"false","BM_BOOTSTRAP_IAM_REVIEWED":"false","BM_BOOTSTRAP_KEY_RECOVERY_REVIEWED":"false"}
+              names={"BM_BOOTSTRAP_OPERATOR_INTENT","BM_BOOTSTRAP_HMAC_KEY","BM_BOOTSTRAP_SERVICE_ACCOUNT_EMAIL","BM_BOOTSTRAP_SERVICE_ACCOUNT_PRIVATE_KEY","FIREBASE_WEB_API_KEY"}
+              assert len(b)==len(rows) and set(b)==set(expected)|names
+              assert all(b[n]["type"]=="plain_text" and b[n].get("text")==v for n,v in expected.items())
+              assert all(b[n]["type"]=="secret_text" for n in names)
+          verify()
+          before=active()
+          assert before in (disabled,temporary),"Unexpected live version; no mutation"
+          assert api("subdomain")["enabled"] is True
+          if before==temporary:
+              assert active()==temporary
+              api("deployments",{"strategy":"percentage","versions":[{"version_id":disabled,"percentage":100}],"annotations":{"workers/message":"F01 complete; restore previously verified fully disabled version"}})
+          assert active()==disabled
+          verify()
+          assert api("subdomain")["enabled"] is True
+          print("F01_CLOSED_ACTIVE_DISABLED_VERSION="+disabled)
+          print("F01_5_FALSE_5_SECRET_NAMES_URL_PRESERVED")
+          time.sleep(12)
+          for route in ("existing-google","preflight"):
+              q=urllib.request.Request("https://brewmap-first-account-bootstrap.ohchanwuk.workers.dev/v1/bootstrap/"+route,data=b"",headers={"Origin":origin,"User-Agent":"BrewMap-Deployment-Verification/1.0","Accept":"application/json"},method="POST")
+              try: res=opener.open(q,timeout=15)
+              except urllib.error.HTTPError as e: res=e
+              with res:
+                  try: status=json.loads(res.read(4096)).get("status")
+                  except Exception: status=None
+                  print(f"{route}: HTTP {res.code}; disabled={status=='BOOTSTRAP_DISABLED'}")
+                  assert res.code==503 and status=="BOOTSTRAP_DISABLED"
+          print("F01_BOTH_PUBLIC_GATES_DISABLED_PASS")
+          PY
