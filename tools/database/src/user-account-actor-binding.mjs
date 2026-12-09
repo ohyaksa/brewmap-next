@@ -307,7 +307,14 @@ function createBindingAdapter({
     // Acquire and validate the verified UID once, before a retryable callback
     // can run. Transaction retries reuse this immutable exact value.
     const authUid = assertFirebaseAuthUidDocumentId(await getAuthenticatedUid());
-    return transactionClient.runTransaction(async tx => {
+    return transactionClient.runTransaction(tx =>
+      prepareLocalActorBindingInTransaction({tx,authUid,localActorId,displayName}));
+  }
+
+  // Shared exact writer path; the review entry supplies a read-only façade
+  // with an in-memory staging collector. Only the guarded emulator entry
+  // receives the actual transaction's staging function.
+  async function prepareLocalActorBindingInTransaction({tx,authUid,localActorId,displayName}) {
       // Reuse the one deterministic Sidecar resolver for every Auth-to-owner
       // path. No field query or reverse Crosswalk query is allowed here.
       const identity = await resolveIdentityMappingInTransaction({ tx, authUid });
@@ -418,7 +425,51 @@ function createBindingAdapter({
         authUid, ownerUserId, actorId: localActorId,
         actorCreated: true, bindingCreated: true, replayed: false
       });
-    });
+  }
+
+  // Trusted server-side review seam only: not exposed by any HTTP route.
+  // Does not authorize issuance, prove ownership or enable production writes.
+  async function reviewLocalActorBindingWriteSet({expectedAuthUid,expectedOwnerUserId,localActorId,displayName}={}) {
+    const blocked=()=>Object.freeze({status:"BLOCKED",writeCount:0,plannedWriteCount:0,executionEligible:false});
+    try {
+      if(writeMode!=="disabled"||isolatedV2Proof||typeof getAuthenticatedUid!=="function")return blocked();
+      const uid=assertFirebaseAuthUidDocumentId(expectedAuthUid),owner=assertCanonicalOwnerUserId(expectedOwnerUserId);
+      requiredText(localActorId,"LOCAL_ACTOR_ID_REQUIRED");
+      if(!LOCAL_ACTOR_ID_PATTERN.test(localActorId))return blocked();
+      requiredText(displayName,"LOCAL_ACTOR_DISPLAY_NAME_REQUIRED");
+      if(await getAuthenticatedUid()!==uid)return blocked();
+      const out=await transactionClient.runTransaction(async tx=>{
+        const staged=[],root="projects/brewmap-next/databases/(default)/documents/";
+        const facade=Object.freeze({
+          async getDocument(q){
+            const d=await tx.getDocument(q);
+            if(d!==null&&d?.name!==root+q.documentPath)throw Error("REVIEW_DOCUMENT_SCOPE_MISMATCH");
+            return d;
+          },
+          async runQuery(q){
+            const docs=await tx.runQuery(q);
+            if(!Array.isArray(docs)||q.collectionId!=="user_accounts"||docs.some(d=>typeof d?.name!=="string"||!d.name.startsWith(root+"user_accounts/")||d.name.slice((root+"user_accounts/").length).includes("/")))throw Error("REVIEW_QUERY_SCOPE_MISMATCH");
+            return docs;
+          },
+          stageWrite:w=>{staged.push(structuredClone(w));return staged.length;}
+        });
+        const plan=await prepareLocalActorBindingInTransaction({tx:facade,authUid:uid,localActorId,displayName});
+        if(plan.authUid!==uid||plan.ownerUserId!==owner||plan.actorId!==localActorId)return blocked();
+        if(plan.replayed===true&&staged.length===0)return Object.freeze({status:"ALREADY_BOUND_REVIEW",writeCount:0,plannedWriteCount:0,executionEligible:false});
+        if(plan.actorCreated!==true||plan.bindingCreated!==true||staged.length!==2)return blocked();
+        const [actor,account]=staged;
+        if(actor.update?.name!==root+"actors/"+localActorId||
+           actor.currentDocument?.exists!==false||
+           account.update?.name!==root+"user_accounts/"+owner||
+           Object.keys(account.update?.fields??{}).join(",")!=="actor_id"||
+           account.update?.fields?.actor_id?.stringValue!==localActorId||
+           account.updateMask?.fieldPaths?.length!==1||
+           account.updateMask.fieldPaths[0]!=="actor_id")return blocked();
+        return Object.freeze({status:"TWO_DOCUMENT_PLAN_REVIEW",writeCount:0,plannedWriteCount:2,executionEligible:false});
+      });
+      if(out.commit!==null||await getAuthenticatedUid()!==uid)return blocked();
+      return out.result;
+    }catch{return blocked();}
   }
 
   async function resolveIdentityMappingInTransaction({ tx, authUid } = {}) {
@@ -526,6 +577,7 @@ function createBindingAdapter({
 
   return Object.freeze({
     ensureAndBindLocalActor,
+    reviewLocalActorBindingWriteSet,
     resolveIdentityMappingInTransaction,
     resolveOwnerActorInTransaction,
     async resolveByAuthenticatedUid({ authUid } = {}) {
