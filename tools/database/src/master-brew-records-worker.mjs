@@ -94,16 +94,21 @@ export function createMasterBrewRecordsWorker({validateDefinition,fetchImpl=glob
    need(reply.ok);const data=await reply.json(),u=data?.users?.length===1?data.users[0]:null;
    need(u&&u.localId===verified.uid&&u.disabled!==true&&typeof u.validSince==="string"&&/^\d+$/.test(u.validSince)&&Number.isSafeInteger(Number(u.validSince))&&Number.isSafeInteger(verified.claims?.auth_time)&&verified.claims.auth_time>=Number(u.validSince));
   }catch{return json(401,{status:"DENIED"},cors);}
+  // Reject malformed queries before any Firestore identity or record read.
+  const kind=url.searchParams.get("kind"),cursor=url.searchParams.get("cursor");
+  if(access){
+   if(url.search)return json(400,{status:"INVALID_REQUEST"},cors);
+  }else{
+   if(!Object.hasOwn(configs,kind??"")||[...url.searchParams.keys()].some(k=>!["kind","cursor"].includes(k))||url.searchParams.getAll("kind").length!==1||url.searchParams.getAll("cursor").length>1)return json(400,{status:"INVALID_REQUEST"},cors);
+   try{parseCursor(cursor,configs[kind].collection);}catch{return json(400,{status:"INVALID_REQUEST"},cors);}
+  }
   // Role gate alone is insufficient: require the designated Google identity
   // and its verified, active one-to-one server Actor through the no-write path.
   const proof=await verifyAccountActor(new Request("https://brewmap-runtime.ohchanwuk.workers.dev/v1/account/actor",{method:"GET",headers:{origin:ORIGIN,authorization:"Bearer "+token}}),env);
   if(!proof.ok)return json(proof.status===503?503:403,{status:"DENIED"},cors);
   const roleProof=await proof.json();
   if(roleProof.status!=="LINK_VERIFIED"||roleProof.replayed!==true)return json(403,{status:"DENIED"},cors);
-  if(access)return url.search?json(400,{status:"INVALID_REQUEST"},cors):json(200,{status:"MASTER_VERIFIED"},cors);
-  const kind=url.searchParams.get("kind"),cursor=url.searchParams.get("cursor");
-  if(!Object.hasOwn(configs,kind??"")||[...url.searchParams.keys()].some(k=>!["kind","cursor"].includes(k))||url.searchParams.getAll("kind").length!==1||url.searchParams.getAll("cursor").length>1)return json(400,{status:"INVALID_REQUEST"},cors);
-  try{parseCursor(cursor,configs[kind].collection);}catch{return json(400,{status:"INVALID_REQUEST"},cors);}
+  if(access)return json(200,{status:"MASTER_VERIFIED"},cors);
   try{
    const client=createClient({projectId:PROJECT,maxAttempts:1,getAccessToken:auth.getFirestoreAccessToken,fetchImpl:(url,init)=>{
     const u=new URL(url);
