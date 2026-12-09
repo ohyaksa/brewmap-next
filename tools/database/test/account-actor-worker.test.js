@@ -8,7 +8,7 @@ function fixture({claims={},user={}}={}){
  let calls=0,connections=0;
  const handler=createAccountActorWorker({now,createAuth:()=>({verifyFirebaseIdToken:async()=>({uid,claims:{sub:uid,email,email_verified:true,auth_time:authTime,firebase:{sign_in_provider:"google.com"},...claims}}),getFirestoreAccessToken:()=>{throw Error("LIVE_FORBIDDEN");}}),
  fetchImpl:async u=>{assert.match(String(u),/^https:\/\/identitytoolkit.googleapis.com\/v1\/accounts:lookup\?/);calls++;return Response.json({users:[{localId:uid,email,emailVerified:true,validSince:String(authTime),providerUserInfo:[{providerId:"google.com",email}],...user}]});},
- createClient:()=>({synthetic:true}),createConnection:opts=>{connections++;assert.deepEqual(opts.operatorIntent,intent);assert.equal(opts.mode,"production");return {connect:async(...args)=>{assert.equal(args.length,0);return {status:"LINK_VERIFIED",replayed:true};}};}});
+ createClient:()=>({synthetic:true}),createConnection:opts=>{connections++;assert.deepEqual(opts.operatorIntent,intent);assert.equal(opts.mode,opts.readOnly?"production_read":"production");return {connect:async(...args)=>{assert.equal(args.length,0);return {status:"LINK_VERIFIED",replayed:true};}};}});
  return {handler,calls:()=>calls,connections:()=>connections};
 }
 test("disabled gates and malformed request prevent any provider or database access",async()=>{
@@ -16,7 +16,8 @@ test("disabled gates and malformed request prevent any provider or database acce
  assert.equal((await f.handler(req("OPTIONS"),env)).status,204);
  for(const k of ["ENABLED","CONTRACT_REVIEWED","IAM_REVIEWED","RECOVERY_REVIEWED"])assert.equal((await f.handler(req(),{...env,["BM_ACCOUNT_ACTOR_"+k]:"false"})).status,503);
  assert.equal((await f.handler(req("POST","{}"),env)).status,400);
- assert.equal((await f.handler(req("GET"),env)).status,405);
+ assert.equal((await f.handler(req("GET"),env)).status,503);
+ assert.equal((await f.handler(req("PUT"),env)).status,405);
  assert.equal((await f.handler(req("POST",undefined,{origin:"https://other.invalid"}),env)).status,403);
  assert.equal(f.calls(),0);assert.equal(f.connections(),0);
 });
@@ -42,4 +43,12 @@ test("commit guard allows exactly actor create plus version-guarded account bind
  await assert.rejects(run(b,base+":batchWrite"),/FIRESTORE_SCOPE/);
  await assert.rejects(run(b,"https://other.invalid/v1/"+root+":commit"),/FIRESTORE_SCOPE/);
  assert.equal(calls,1);
+});
+
+test("returning GET does not need a writer credential; read guard never commits",async()=>{
+ const f=fixture(),readEnv={...env,BM_ACCOUNT_ACTOR_ENABLED:"false",BM_ACCOUNT_ACTOR_SERVICE_ACCOUNT_EMAIL:"",BM_ACCOUNT_ACTOR_SERVICE_ACCOUNT_PRIVATE_KEY:"",BM_ACCOUNT_ACTOR_READ_ENABLED:"true",BM_ACCOUNT_ACTOR_READ_IAM_REVIEWED:"true",FIRESTORE_SERVICE_ACCOUNT_EMAIL:"synthetic-viewer@example.invalid",FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY:"synthetic"};
+ const r=await f.handler(req("GET"),readEnv);assert.equal(r.status,200);assert.deepEqual(await r.json(),{status:"LINK_VERIFIED",replayed:true});
+ assert.equal((await f.handler(req(),readEnv)).status,503);
+ const guard=createAccountActorFirestoreGuard({intent,readOnly:true,fetchImpl:async()=>{throw Error("MUST_NOT_CALL");}});
+ await assert.rejects(guard("https://firestore.googleapis.com/v1/projects/brewmap-next/databases/(default)/documents:commit",{method:"POST",body:"{}"}),/READ_ONLY_COMMIT_FORBIDDEN/);
 });
