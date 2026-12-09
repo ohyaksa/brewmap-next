@@ -439,17 +439,24 @@ function createBindingAdapter({
       requiredText(displayName,"LOCAL_ACTOR_DISPLAY_NAME_REQUIRED");
       if(await getAuthenticatedUid()!==uid)return blocked();
       const out=await transactionClient.runTransaction(async tx=>{
-        const staged=[];
+        const staged=[],root="projects/brewmap-next/databases/(default)/documents/";
         const facade=Object.freeze({
-          getDocument:q=>tx.getDocument(q),
-          runQuery:q=>tx.runQuery(q),
+          async getDocument(q){
+            const d=await tx.getDocument(q);
+            if(d!==null&&d?.name!==root+q.documentPath)throw Error("REVIEW_DOCUMENT_SCOPE_MISMATCH");
+            return d;
+          },
+          async runQuery(q){
+            const docs=await tx.runQuery(q);
+            if(!Array.isArray(docs)||q.collectionId!=="user_accounts"||docs.some(d=>typeof d?.name!=="string"||!d.name.startsWith(root+"user_accounts/")||d.name.slice((root+"user_accounts/").length).includes("/")))throw Error("REVIEW_QUERY_SCOPE_MISMATCH");
+            return docs;
+          },
           stageWrite:w=>{staged.push(structuredClone(w));return staged.length;}
         });
         const plan=await prepareLocalActorBindingInTransaction({tx:facade,authUid:uid,localActorId,displayName});
         if(plan.authUid!==uid||plan.ownerUserId!==owner||plan.actorId!==localActorId)return blocked();
         if(plan.replayed===true&&staged.length===0)return Object.freeze({status:"ALREADY_BOUND_REVIEW",writeCount:0,plannedWriteCount:0,executionEligible:false});
         if(plan.actorCreated!==true||plan.bindingCreated!==true||staged.length!==2)return blocked();
-        const root="projects/brewmap-next/databases/(default)/documents/";
         const [actor,account]=staged;
         if(actor.update?.name!==root+"actors/"+localActorId||
            actor.currentDocument?.exists!==false||
