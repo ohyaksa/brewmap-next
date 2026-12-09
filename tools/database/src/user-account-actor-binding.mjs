@@ -610,6 +610,22 @@ function createBindingAdapter({
     });
   }
 
+  // Account-only identity proof for the Actor removal path. This is NOT an
+  // Actor proof and must never be supplied to legacy Actor-gated consumers.
+  // Use only the verified account owner; never accept a client-selected owner.
+  async function resolveAccountOwnerInTransaction({ tx, authUid } = {}) {
+    const identity = await resolveIdentityMappingInTransaction({ tx, authUid });
+    if (identity.accountLifecycleStatus !== "ACTIVE") {
+      throw new Error("USER_ACCOUNT_NOT_ACTIVE");
+    }
+    return Object.freeze({
+      authUid: identity.authUid,
+      ownerUserId: identity.ownerUserId,
+      lifecycleStatus: "ACTIVE",
+      identityMappingVerified: true
+    });
+  }
+
   async function resolveOwnerActorInTransaction({ tx, authUid, requirePersonActor = false } = {}) {
     assertFirebaseAuthUidDocumentId(authUid);
     if (typeof tx?.runQuery !== "function" || typeof tx?.getDocument !== "function") {
@@ -652,6 +668,7 @@ function createBindingAdapter({
     connectAccountCenteredActor,
     reviewLocalActorBindingWriteSet,
     resolveIdentityMappingInTransaction,
+    resolveAccountOwnerInTransaction,
     resolveOwnerActorInTransaction,
     async resolveByAuthenticatedUid({ authUid } = {}) {
       // Complete synchronous validation before runTransaction() and before
