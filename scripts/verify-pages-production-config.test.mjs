@@ -43,3 +43,18 @@ test("production library screen cannot be enabled without the verified runtime e
  assert.notEqual(run("--env",{VITE_BREWMAP_LIBRARY_SCREEN_ENABLED:"yes"}).status,0);
  assert.equal(run("--env",{VITE_BREWMAP_LIBRARY_SCREEN_ENABLED:"true",VITE_BREWMAP_RUNTIME_UI_ENABLED:"true",VITE_BREWMAP_RUNTIME_API_URL:runtime}).status,0);
 });
+
+test("account-only production UI flag is independent of shared runtime and requires the designated endpoint in the bundle",()=>{
+ const account={VITE_BREWMAP_ACCOUNT_ACTOR_UI_ENABLED:"true",VITE_BREWMAP_RUNTIME_UI_ENABLED:"false"};
+ assert.equal(run("--env",account).status,0);
+ assert.notEqual(run("--env",{...account,VITE_BREWMAP_ACCOUNT_ACTOR_UI_ENABLED:"yes"}).status,0);
+ const dir=mkdtempSync(join(tmpdir(),"bm-account-ui-"));
+ try{
+  mkdirSync(join(dir,"dist","assets"),{recursive:true});
+  writeFileSync(join(dir,"dist","index.html"),'<script src="/brewmap-next/assets/index.js"></script>');
+  const js=join(dir,"dist","assets","index.js");
+  writeFileSync(js,JSON.stringify(cfg));assert.notEqual(run("--bundle",account,dir).status,0);
+  writeFileSync(js,JSON.stringify(cfg)+" https://brewmap-runtime.ohchanwuk.workers.dev/v1/account/actor");
+  assert.equal(run("--bundle",account,dir).status,0);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
