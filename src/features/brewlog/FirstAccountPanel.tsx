@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import type {User} from "firebase/auth";
 import {firebaseAuth} from "../../firebase";
 import {inspectLocalActor} from "./localActorInspection";
+import {exportLocalActorBackup} from "../../../tools/local-actor/src/local-actor-browser-backup.mjs";
 const allowedEndpoint="https://brewmap-first-account-bootstrap.ohchanwuk.workers.dev/v1/bootstrap/existing-google";
 const preflightEndpoint="https://brewmap-first-account-bootstrap.ohchanwuk.workers.dev/v1/bootstrap/preflight";
 const phases=new Set(["IDENTITY_PREPARE","SERVICE_ACCOUNT_OAUTH","TRANSACTION_BEGIN","DOCUMENT_READ","DUPLICATE_QUERY","TRANSACTION_COMMIT","TRANSACTION_ROLLBACK"]);
@@ -14,6 +15,19 @@ export default function FirstAccountPanel({user}:{user:User}){
  function inspect(){
   const r=inspectLocalActor(()=>window.localStorage.getItem("brewmap_local_actors_v1"));
   setLocal(r==="PRESENT"?"기존 Local Actor 발견 (소유권 연결은 별도 검증)":r==="MISSING"?"이 브라우저에 Local Actor 없음 · 다른 기기/백업 확인 필요":"Local Actor 확인 불가 · 원본 유지");
+ }
+ async function downloadActorBackup(){
+  if(active.current||firebaseAuth?.currentUser?.uid!==user.uid)return;
+  const ctrl=new AbortController();active.current=ctrl;setBusy(true);
+  try{
+   const pkg=await exportLocalActorBackup({storage:window.localStorage});
+   if(ctrl.signal.aborted||firebaseAuth?.currentUser?.uid!==user.uid)return;
+   const url=URL.createObjectURL(new Blob([JSON.stringify(pkg,null,2)],{type:"application/json"}));
+   try{const a=document.createElement("a");a.href=url;a.download="brewmap-local-actor-backup.json";a.click();}
+   finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
+   setLocal("Local Actor 백업 파일 내보내기 요청 완료 · 소유권과 복원 검증은 별도");
+  }catch{if(!ctrl.signal.aborted)setLocal("Local Actor 백업 불가 · 원본 유지");}
+  finally{if(active.current===ctrl){active.current=null;setBusy(false);}}
  }
  async function register(preflight=false){
   if(!configured||active.current||firebaseAuth?.currentUser?.uid!==user.uid)return;
@@ -30,5 +44,5 @@ export default function FirstAccountPanel({user}:{user:User}){
   }catch{if(active.current===ctrl)setStatus("등록 확인 불가 · 새 ID를 만들지 말고 동일 요청을 재확인하세요.");}
   finally{clearTimeout(timeout);if(active.current===ctrl){active.current=null;setBusy(false);}}
  }
- return <div className="recipe-detail"><h3>내부 사용자 연결 준비</h3><button className="secondary-action" type="button" onClick={inspect}>이 기기의 기존 Local Actor 확인</button>{local&&<p role="status">{local}</p>}{configured?<><p className="form-guidance">관리자가 지정한 기존 Google 계정만 등록할 수 있습니다. 기존 UID를 유지하며 이 작업은 Actor 연결 또는 데이터 이전이 아닙니다.</p><button className="secondary-action" type="button" disabled={busy} onClick={()=>void register(true)}>등록 전 읽기 진단</button><button className="secondary-action" type="button" disabled={busy} onClick={()=>void register()}>{busy?"등록 확인 중":"기존 Google 계정 등록"}</button>{status&&<p role="status">{status}</p>}</>:<p className="form-guidance">운영 등록 서비스 미활성화 · 읽기 확인만 가능</p>}</div>;
+ return <div className="recipe-detail"><h3>내부 사용자 연결 준비</h3><button className="secondary-action" type="button" onClick={inspect}>이 기기의 기존 Local Actor 확인</button><button className="secondary-action" type="button" disabled={busy} onClick={()=>void downloadActorBackup()}>Local Actor 백업 파일 저장</button><p className="form-guidance">이 브라우저의 Actor 정보만 별도로 저장합니다. 새 Actor를 발급하거나 서버에 보내지 않습니다. 개인 백업 파일은 공개 저장소에 올리지 마세요.</p>{local&&<p role="status">{local}</p>}{configured?<><p className="form-guidance">관리자가 지정한 기존 Google 계정만 등록할 수 있습니다. 기존 UID를 유지하며 이 작업은 Actor 연결 또는 데이터 이전이 아닙니다.</p><button className="secondary-action" type="button" disabled={busy} onClick={()=>void register(true)}>등록 전 읽기 진단</button><button className="secondary-action" type="button" disabled={busy} onClick={()=>void register()}>{busy?"등록 확인 중":"기존 Google 계정 등록"}</button>{status&&<p role="status">{status}</p>}</>:<p className="form-guidance">운영 등록 서비스 미활성화 · 읽기 확인만 가능</p>}</div>;
 }
