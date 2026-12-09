@@ -1,0 +1,90 @@
+name: G10 close temporary Actor writer
+on:
+  push:
+    branches: [ops/00-29-cloudflare-readonly-audit-20261208]
+    paths: [.github/workflows/cloudflare-runtime-g10-close.yml]
+permissions: {}
+concurrency:
+  group: bm-runtime-g10-20261210
+  cancel-in-progress: false
+jobs:
+  close:
+    if: github.repository == 'ohyaksa/brewmap-next' && github.ref == 'refs/heads/ops/00-29-cloudflare-readonly-audit-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Restore previously verified read-only version; no new bundle or database writes
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os,re,json,time,urllib.request,urllib.error
+          token=os.environ["CF_TOKEN"].strip()
+          account=os.environ["CF_ACCOUNT"].strip()
+          assert token and re.fullmatch(r"[a-fA-F0-9]{32}",account)
+          root=f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/brewmap-runtime/"
+          read_only="03e3dada-8a24-4c14-b81b-2f81619a965d"
+          temporary="efaae43e-6aa8-4648-b9b4-f1a1b0e770a3"
+          origin="https://ohyaksa.github.io"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def api(path,payload=None):
+              h={"Authorization":"Bearer "+token,"Accept":"application/json"}
+              body=None
+              if payload is not None:
+                  h["Content-Type"]="application/json"
+                  body=json.dumps(payload).encode()
+              try:
+                  with opener.open(urllib.request.Request(root+path,data=body,headers=h,method="POST" if body else "GET"),timeout=15) as r: obj=json.load(r)
+              except urllib.error.HTTPError as e: raise SystemExit(f"Cloudflare API HTTP {e.code}; inspect live state") from None
+              except Exception: raise SystemExit("Cloudflare transport failure; inspect live state before retry") from None
+              assert obj.get("success") is True
+              return obj["result"]
+          def active():
+              d=api("deployments")
+              if isinstance(d,dict): d=d["deployments"]
+              v=d[0]["versions"]
+              assert len(v)==1 and v[0]["percentage"]==100
+              return v[0]["version_id"]
+          def verify(ident):
+              v=api("versions/"+ident)
+              assert v["id"]==ident
+              rows=v["resources"]["bindings"]
+              b={x["name"]:x for x in rows}
+              assert len(b)==len(rows)
+              names={"BM_DIAGNOSTIC_OWNER_UID","FIREBASE_WEB_API_KEY","FIRESTORE_SERVICE_ACCOUNT_EMAIL","FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY","BM_MASTER_AUTH_UID","BM_ACCOUNT_ACTOR_OPERATOR_INTENT","BM_ACCOUNT_ACTOR_SERVICE_ACCOUNT_EMAIL","BM_ACCOUNT_ACTOR_SERVICE_ACCOUNT_PRIVATE_KEY"}
+              assert {n for n,x in b.items() if x["type"]=="secret_text"}==names
+              f={n:x.get("text") for n,x in b.items() if n.startswith("BM_") and x["type"]=="plain_text"}
+              read={"BM_ACCOUNT_ACTOR_CONTRACT_REVIEWED","BM_ACCOUNT_ACTOR_READ_IAM_REVIEWED","BM_ACCOUNT_ACTOR_READ_ENABLED"}
+              writer={"BM_ACCOUNT_ACTOR_ENABLED","BM_ACCOUNT_ACTOR_IAM_REVIEWED","BM_ACCOUNT_ACTOR_RECOVERY_REVIEWED"}
+              assert len(f)==46 and set(f.values())<={"true","false"}
+              assert {n for n,value in f.items() if value=="true"}==(read if ident==read_only else read|writer)
+              assert b["FIREBASE_PROJECT_ID"].get("text")=="brewmap-next" and b["BREWMAP_ALLOWED_ORIGIN"].get("text")==origin
+              return f
+          target=verify(read_only)
+          before=active()
+          assert before in (temporary,read_only),"Unexpected live version; no mutation"
+          old=verify(before)
+          assert set(target)==set(old) and api("subdomain")["enabled"] is True
+          if before==temporary:
+              assert active()==temporary
+              api("deployments",{"strategy":"percentage","versions":[{"version_id":read_only,"percentage":100}],"annotations":{"workers/message":"G10 linked; restore approved read-only runtime"}})
+          assert active()==read_only
+          verify(read_only)
+          assert api("subdomain")["enabled"] is True
+          print("G10_CLOSED_ACTIVE_READ_ONLY="+read_only)
+          print("G10_3_READ_TRUE_43_FALSE_8_SECRET_NAMES_URL_PRESERVED")
+          time.sleep(10)
+          for method in ("GET","POST"):
+              req=urllib.request.Request("https://brewmap-runtime.ohchanwuk.workers.dev/v1/account/actor",data=b"" if method=="POST" else None,headers={"Origin":origin,"User-Agent":"BrewMap-Deployment-Verification/1.0","Accept":"application/json"},method=method)
+              try: res=opener.open(req,timeout=15)
+              except urllib.error.HTTPError as e: res=e
+              with res:
+                  assert res.headers.get("Access-Control-Allow-Origin")==origin
+                  status=json.loads(res.read(4096)).get("status")
+                  print(f"G10_CLOSED_{method}={res.code}")
+                  assert (res.code,status)==((401,"DENIED") if method=="GET" else (503,"DISABLED"))
+          print("G10_WRITER_CLOSED_PASS")
+          PY
