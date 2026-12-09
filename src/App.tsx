@@ -5,6 +5,7 @@ import LoginPage from "./auth/LoginPage";
 import MemberLoginForm from "./auth/MemberLoginForm";
 import {signInDemoMember} from "./auth/memberLoginCandidate";
 import { useAuth } from "./auth/AuthProvider";
+import AccountActorStatus from "./auth/AccountActorStatus";
 import { firebaseAuth, firebaseDemoEmulatorEnabled } from "./firebase";
 import { useSlice1Runtime } from "./features/slice1/Slice1RuntimeProvider";
 import { isPageId, navigationItems, type PageId } from "./lib/navigation";
@@ -156,6 +157,7 @@ export default function App() {
         <div className="account-area">{user ? <><span className="account-email">{firebaseDemoEmulatorEnabled&&/^id-[0-9a-f]+@brewmap\.local$/.test(user.email??"")?"Demo 회원":user.email??"Google 계정"}</span>{!firebaseDemoEmulatorEnabled && <button className="logout-action" type="button" onClick={() => {if(canLeaveActual())void logout();}}>로그아웃</button>}</> : <span className="account-email">LOCAL DEMO</span>}</div>
       </header>
       <div className="content">
+        {user&&<AccountActorStatus key={user.uid} user={user}/>}
         {firebaseDemoEmulatorEnabled && <section className="data-panel demo-auth-panel">
           <div className="panel-heading"><div><p className="eyebrow">LOCAL AUTH EMULATOR</p><h2>Demo Emulator 로그인</h2></div><span className="count-pill">운영 Firebase 미사용</span></div>
           {user ? <div className="form-actions"><span>인증 UID: {user.uid}</span><button className="secondary-action" type="button" onClick={leaveDemo}>로그아웃</button><button className="secondary-action" type="button" onClick={slice1.retry}>소유자 연결 재확인</button></div> :

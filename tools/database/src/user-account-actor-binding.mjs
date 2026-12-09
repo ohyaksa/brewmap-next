@@ -209,7 +209,7 @@ function createBindingAdapter({
   now = () => new Date(),
   writeMode = "disabled",
   verifyCandidateV2Identity
-} = {}, isolatedV2Proof) {
+} = {}, isolatedV2Proof, serverActorScope) {
   if (typeof transactionClient?.runTransaction !== "function") {
     throw new TypeError("FIRESTORE_TRANSACTION_CLIENT_REQUIRED");
   }
@@ -307,7 +307,14 @@ function createBindingAdapter({
     // Acquire and validate the verified UID once, before a retryable callback
     // can run. Transaction retries reuse this immutable exact value.
     const authUid = assertFirebaseAuthUidDocumentId(await getAuthenticatedUid());
-    return transactionClient.runTransaction(async tx => {
+    return transactionClient.runTransaction(tx =>
+      prepareLocalActorBindingInTransaction({tx,authUid,localActorId,displayName}));
+  }
+
+  // Shared exact writer path; the review entry supplies a read-only façade
+  // with an in-memory staging collector. Only the guarded emulator entry
+  // receives the actual transaction's staging function.
+  async function prepareLocalActorBindingInTransaction({tx,authUid,localActorId,displayName}) {
       // Reuse the one deterministic Sidecar resolver for every Auth-to-owner
       // path. No field query or reverse Crosswalk query is allowed here.
       const identity = await resolveIdentityMappingInTransaction({ tx, authUid });
@@ -418,7 +425,123 @@ function createBindingAdapter({
         authUid, ownerUserId, actorId: localActorId,
         actorCreated: true, bindingCreated: true, replayed: false
       });
+  }
+
+  // Trusted server-side review seam only: not exposed by any HTTP route.
+  // Does not authorize issuance, prove ownership or enable production writes.
+  async function reviewLocalActorBindingWriteSet({expectedAuthUid,expectedOwnerUserId,localActorId,displayName}={}) {
+    const blocked=()=>Object.freeze({status:"BLOCKED",writeCount:0,plannedWriteCount:0,executionEligible:false});
+    try {
+      if(writeMode!=="disabled"||isolatedV2Proof||typeof getAuthenticatedUid!=="function")return blocked();
+      const uid=assertFirebaseAuthUidDocumentId(expectedAuthUid),owner=assertCanonicalOwnerUserId(expectedOwnerUserId);
+      requiredText(localActorId,"LOCAL_ACTOR_ID_REQUIRED");
+      if(!LOCAL_ACTOR_ID_PATTERN.test(localActorId))return blocked();
+      requiredText(displayName,"LOCAL_ACTOR_DISPLAY_NAME_REQUIRED");
+      if(await getAuthenticatedUid()!==uid)return blocked();
+      const out=await transactionClient.runTransaction(async tx=>{
+        const staged=[],root="projects/brewmap-next/databases/(default)/documents/";
+        const facade=Object.freeze({
+          async getDocument(q){
+            const d=await tx.getDocument(q);
+            if(d!==null&&d?.name!==root+q.documentPath)throw Error("REVIEW_DOCUMENT_SCOPE_MISMATCH");
+            return d;
+          },
+          async runQuery(q){
+            const docs=await tx.runQuery(q);
+            if(!Array.isArray(docs)||q.collectionId!=="user_accounts"||docs.some(d=>typeof d?.name!=="string"||!d.name.startsWith(root+"user_accounts/")||d.name.slice((root+"user_accounts/").length).includes("/")))throw Error("REVIEW_QUERY_SCOPE_MISMATCH");
+            return docs;
+          },
+          stageWrite:w=>{staged.push(structuredClone(w));return staged.length;}
+        });
+        const plan=await prepareLocalActorBindingInTransaction({tx:facade,authUid:uid,localActorId,displayName});
+        if(plan.authUid!==uid||plan.ownerUserId!==owner||plan.actorId!==localActorId)return blocked();
+        if(plan.replayed===true&&staged.length===0)return Object.freeze({status:"ALREADY_BOUND_REVIEW",writeCount:0,plannedWriteCount:0,executionEligible:false});
+        if(plan.actorCreated!==true||plan.bindingCreated!==true||staged.length!==2)return blocked();
+        const [actor,account]=staged;
+        if(actor.update?.name!==root+"actors/"+localActorId||
+           actor.currentDocument?.exists!==false||
+           account.update?.name!==root+"user_accounts/"+owner||
+           Object.keys(account.update?.fields??{}).join(",")!=="actor_id"||
+           account.update?.fields?.actor_id?.stringValue!==localActorId||
+           account.updateMask?.fieldPaths?.length!==1||
+           account.updateMask.fieldPaths[0]!=="actor_id")return blocked();
+        return Object.freeze({status:"TWO_DOCUMENT_PLAN_REVIEW",writeCount:0,plannedWriteCount:2,executionEligible:false});
+      });
+      if(out.commit!==null||await getAuthenticatedUid()!==uid)return blocked();
+      return out.result;
+    }catch{return blocked();}
+  }
+
+  // Account-centered Actor: a server-approved exact Google principal owns
+  // one durable Actor regardless of browser. Existing bindings are immutable.
+  // No Local Actor or device proof is used as a login prerequisite.
+  async function connectAccountCenteredActor(...args) {
+    if (!serverActorScope || args.length) throw Error("SERVER_ACTOR_CONNECTION_DISABLED");
+    const {projectId,uid,owner,canonical,requestId,verifyPrincipal,readOnly}=serverActorScope;
+    const root="projects/"+projectId+"/databases/(default)/documents/";
+    const str=(d,k)=>d?.fields?.[k]?.stringValue;
+    const nil=(d,k)=>Object.hasOwn(d?.fields?.[k]??{},"nullValue")&&[null,"NULL_VALUE"].includes(d.fields[k].nullValue);
+    const timestamp=(d,k)=>typeof d?.fields?.[k]?.timestampValue==="string"&&Number.isFinite(Date.parse(d.fields[k].timestampValue));
+    await verifyPrincipal(false);
+    const written=await transactionClient.runTransaction(async tx=>{
+      const staged=[];
+      const read=async q=>{
+        const d=await tx.getDocument(q);
+        if(d!==null&&d?.name!==root+q.documentPath)throw Error("SERVER_ACTOR_DOCUMENT_SCOPE");
+        return d;
+      };
+      const query=async q=>{
+        const docs=await tx.runQuery(q);
+        if(!Array.isArray(docs)||!["user_accounts","identity_crosswalks"].includes(q.collectionId)||
+          docs.some(d=>!d?.name?.startsWith(root+q.collectionId+"/")||d.name.slice((root+q.collectionId+"/").length).includes("/")))throw Error("SERVER_ACTOR_QUERY_SCOPE");
+        return docs;
+      };
+      const facade=Object.freeze({getDocument:read,runQuery:query,stageWrite:w=>{staged.push(structuredClone(w));return staged.length;}});
+      const identity=await resolveIdentityMappingInTransaction({tx:facade,authUid:uid});
+      if(identity.authUid!==uid||identity.ownerUserId!==owner||identity.canonicalUserId!==canonical||identity.accountLifecycleStatus!=="ACTIVE")throw Error("SERVER_ACTOR_ACCOUNT_SCOPE");
+      const cp="identity_crosswalks/"+uid,ap="user_accounts/"+owner,rp=ap+"/provisioning_requests/"+requestId;
+      const cross=await read({documentPath:cp}),account=await read({documentPath:ap}),receipt=await read({documentPath:rp});
+      if(!cross||!account||!receipt||[cross,account,receipt].some(d=>str(d,"auth_uid")!==uid||str(d,"owner_user_id")!==owner)||
+         str(cross,"provisioning_request_id")!==requestId||str(receipt,"request_id")!==requestId||
+         str(receipt,"canonical_user_id")!==canonical||str(receipt,"provisioning_kind")!=="EXISTING_GOOGLE"||
+         str(receipt,"status")!=="COMPLETED"||!timestamp(receipt,"completed_at")||!timestamp(account,"created_at")||!timestamp(account,"updated_at")||
+         !["internal_alias","active_provisioning_request_id","provisioning_lease_owner_id","provisioning_lease_expires_at"].every(k=>nil(account,k))||
+         !(nil(account,"actor_id")||str(account,"actor_id")===identity.actorIdCandidate&&typeof identity.actorIdCandidate==="string"))throw Error("SERVER_ACTOR_RECEIPT_UNVERIFIED");
+      for(const [collectionId,field,value,path] of [["user_accounts","auth_uid",uid,ap],["user_accounts","canonical_user_id",canonical,ap],["identity_crosswalks","owner_user_id",owner,cp]]){
+        const docs=await query({collectionId,structuredQuery:{from:[{collectionId}],where:{fieldFilter:{field:{fieldPath:field},op:"EQUAL",value:{stringValue:value}}}}});
+        if(docs.length!==1||docs[0].name!==root+path||str(docs[0],field)!==value)throw Error("SERVER_ACTOR_IDENTITY_CONFLICT");
+      }
+      if(identity.actorIdCandidate!==null){
+        const p=await resolveOwnerActorInTransaction({tx:facade,authUid:uid,requirePersonActor:true});
+        if(p.ownerUserId!==owner||p.ownerActorId!==identity.actorIdCandidate||p.oneToOneVerified!==true)throw Error("SERVER_ACTOR_LINK_UNVERIFIED");
+        await verifyPrincipal(false);
+        return {actorId:p.ownerActorId,replayed:true};
+      }
+      // Stable ID from the existing opaque owner key, not an email, UID or
+      // device identifier. Same account/concurrent retries choose same ID.
+      const actorId="actor_"+owner;
+      const plan=await prepareLocalActorBindingInTransaction({tx:facade,authUid:uid,localActorId:actorId,displayName:canonical});
+      if(plan.ownerUserId!==owner||plan.actorId!==actorId||plan.replayed!==false||staged.length!==2)throw Error("SERVER_ACTOR_PLAN_INVALID");
+      const [actor,link]=staged;
+      if(actor.update?.name!==root+"actors/"+actorId||actor.currentDocument?.exists!==false||
+        link.update?.name!==root+ap||Object.keys(link.update?.fields??{}).join(",")!=="actor_id"||
+        link.update.fields.actor_id?.stringValue!==actorId||link.updateMask?.fieldPaths?.join(",")!=="actor_id")throw Error("SERVER_ACTOR_PLAN_SCOPE");
+      if(readOnly){await verifyPrincipal(false);return {actorId:null,replayed:false};}
+      await verifyPrincipal(true);
+      // Transaction reads plus update-time precondition prevent lost updates.
+      if(!timestamp(account,"updated_at")||typeof account.updateTime!=="string"||!Number.isFinite(Date.parse(account.updateTime)))throw Error("SERVER_ACTOR_ACCOUNT_VERSION_MISSING");
+      tx.stageWrite(actor);
+      tx.stageWrite({...link,currentDocument:{updateTime:account.updateTime}});
+      return {actorId,replayed:false};
     });
+    await verifyPrincipal(false);
+    if(readOnly){
+      if(written.commit!==null)throw Error("SERVER_ACTOR_READ_ONLY_VIOLATION");
+      return Object.freeze(written.result.actorId===null?{status:"ACTOR_LINK_REQUIRED",replayed:false}:{status:"LINK_VERIFIED",replayed:true});
+    }
+    const verified=(await transactionClient.runTransaction(tx=>resolveOwnerActorInTransaction({tx,authUid:uid,requirePersonActor:true}))).result;
+    if(verified.ownerUserId!==owner||verified.ownerActorId!==written.result.actorId||verified.oneToOneVerified!==true)throw Error("SERVER_ACTOR_READBACK_FAILED");
+    return Object.freeze({status:"LINK_VERIFIED",replayed:written.result.replayed});
   }
 
   async function resolveIdentityMappingInTransaction({ tx, authUid } = {}) {
@@ -526,6 +649,8 @@ function createBindingAdapter({
 
   return Object.freeze({
     ensureAndBindLocalActor,
+    connectAccountCenteredActor,
+    reviewLocalActorBindingWriteSet,
     resolveIdentityMappingInTransaction,
     resolveOwnerActorInTransaction,
     async resolveByAuthenticatedUid({ authUid } = {}) {
@@ -637,4 +762,30 @@ export function createIsolatedV2MemberActorConnection({mode,projectId,emulatorOr
   return Object.freeze({status:"LINK_VERIFIED",replayed:written.result.replayed});
  }
  return Object.freeze({connect});
+}
+
+// BM-DEC account-centered policy: dedicated first-Master connection service.
+// Not mounted in any Worker or UI. Production requires separate activation
+// approval and dedicated IAM/recovery review. All inputs are trusted server ports.
+export function createAccountCenteredActorConnection({mode,projectId,enabled=false,approval,operatorIntent,transactionClient,getVerifiedGooglePrincipal,now=()=>new Date(),readOnly=false}={}){
+ const isolated=mode==="isolated_test"&&projectId==="demo-brewmap-next";
+ const production=mode==="production"&&projectId==="brewmap-next"&&approval?.operationApproved===true&&approval?.iamReviewed===true&&approval?.recoveryReviewed===true&&approval?.contractReviewed===true;
+ const productionRead=mode==="production_read"&&projectId==="brewmap-next"&&readOnly===true&&approval?.readReviewed===true&&approval?.contractReviewed===true;
+ if(enabled!==true||(!isolated&&!production&&!productionRead)||typeof getVerifiedGooglePrincipal!=="function"||typeof now!=="function")throw Error("SERVER_ACTOR_CONNECTION_DISABLED");
+ const uid=assertFirebaseAuthUidDocumentId(operatorIntent?.uid),owner=assertCanonicalOwnerUserId(operatorIntent?.ownerUserId),requestId=assertProvisioningRequestId(operatorIntent?.requestId),canonical=operatorIntent?.canonicalUserId,email=operatorIntent?.email;
+ if(!CANONICAL_USER_ID_PATTERN.test(canonical??"")||typeof email!=="string"||email!==email.toLowerCase()||!email.endsWith("@gmail.com"))throw Error("SERVER_ACTOR_INTENT_INVALID");
+ const verifyPrincipal=async fresh=>{
+   const p=await getVerifiedGooglePrincipal();
+   const clock=Math.floor(now().getTime()/1000);
+   if(p?.uid!==uid||p.email!==email||p.emailVerified!==true||p.signInProvider!=="google.com"||p.liveAccountVerified!==true||p.disabled!==false||
+      !Number.isSafeInteger(p.authTime)||!Number.isSafeInteger(clock)||p.authTime>clock+30||(fresh&&clock-p.authTime>600))throw Error("SERVER_ACTOR_GOOGLE_PRINCIPAL_UNVERIFIED");
+ };
+ const str=(d,k)=>d?.fields?.[k]?.stringValue;
+ const adapter=createBindingAdapter({transactionClient,writeMode:"disabled",now,
+  locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},
+  mappers:{userAccountFromDocument:d=>({ownerUserId:str(d,"owner_user_id"),canonicalUserId:str(d,"canonical_user_id"),authUid:str(d,"auth_uid"),actorId:str(d,"actor_id")??null,lifecycleStatus:str(d,"account_lifecycle_status")}),
+   actorMasterFromDocument:d=>({actorId:str(d,"actor_id"),actorType:str(d,"actor_type"),status:str(d,"status")}),
+   mapActorBindingUpdate:({accountDocumentName,actorId})=>({update:{name:accountDocumentName,fields:{actor_id:{stringValue:actorId}}},updateMask:{fieldPaths:["actor_id"]}})}
+ },undefined,Object.freeze({projectId,uid,owner,canonical,requestId,verifyPrincipal,readOnly:readOnly===true}));
+ return Object.freeze({connect:adapter.connectAccountCenteredActor});
 }

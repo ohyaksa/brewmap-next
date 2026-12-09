@@ -9,6 +9,12 @@
   "vars": {
     "FIREBASE_PROJECT_ID": "brewmap-next",
     "BM_IDENTITY_V2_REVIEWED": "false",
+    "BM_ACCOUNT_ACTOR_ENABLED": "false",
+    "BM_ACCOUNT_ACTOR_READ_ENABLED": "false",
+    "BM_ACCOUNT_ACTOR_READ_IAM_REVIEWED": "false",
+    "BM_ACCOUNT_ACTOR_CONTRACT_REVIEWED": "false",
+    "BM_ACCOUNT_ACTOR_IAM_REVIEWED": "false",
+    "BM_ACCOUNT_ACTOR_RECOVERY_REVIEWED": "false",
     "BREWMAP_ALLOWED_ORIGIN": "https://ohyaksa.github.io",
     "BM_LIBRARY_ENABLED": "false",
     "BM_LIBRARY_ROOT_MAPPING_REVIEWED": "false",
