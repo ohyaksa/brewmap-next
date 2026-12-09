@@ -626,6 +626,24 @@ function createBindingAdapter({
     });
   }
 
+  // Read-only compatibility for existing record IDs and hashes. The account
+  // is authoritative; its historical reference is not an Actor identity proof.
+  // Never create or infer a reference for a member without a legacy binding.
+  async function resolveLegacyRecordOwnerInTransaction({ tx, authUid } = {}) {
+    const identity = await resolveIdentityMappingInTransaction({ tx, authUid });
+    if (identity.accountLifecycleStatus !== "ACTIVE") throw Error("USER_ACCOUNT_NOT_ACTIVE");
+    if (identity.actorIdCandidate === null) throw Error("LEGACY_RECORD_REFERENCE_UNAVAILABLE");
+    const legacyRecordOwnerId = assertFirestoreDocumentIdSegment(identity.actorIdCandidate, "LEGACY_RECORD_REFERENCE_INVALID");
+    if (typeof tx.runQuery !== "function") throw Error("LEGACY_RECORD_REFERENCE_UNVERIFIED");
+    const bindings = await readActorBindings(tx, legacyRecordOwnerId);
+    if (bindings.length !== 1 || bindings[0].ownerUserId !== identity.ownerUserId ||
+        bindings[0].documentName !== identity.accountDocumentName ||
+        bindings[0].lifecycleStatus !== "ACTIVE") throw Error("LEGACY_RECORD_REFERENCE_UNVERIFIED");
+    return Object.freeze({authUid: identity.authUid, ownerUserId: identity.ownerUserId,
+      lifecycleStatus: "ACTIVE", identityMappingVerified: true,
+      legacyRecordOwnerId, legacyRecordReferenceVerified: true});
+  }
+
   async function resolveOwnerActorInTransaction({ tx, authUid, requirePersonActor = false } = {}) {
     assertFirebaseAuthUidDocumentId(authUid);
     if (typeof tx?.runQuery !== "function" || typeof tx?.getDocument !== "function") {
@@ -669,6 +687,7 @@ function createBindingAdapter({
     reviewLocalActorBindingWriteSet,
     resolveIdentityMappingInTransaction,
     resolveAccountOwnerInTransaction,
+    resolveLegacyRecordOwnerInTransaction,
     resolveOwnerActorInTransaction,
     async resolveByAuthenticatedUid({ authUid } = {}) {
       // Complete synchronous validation before runTransaction() and before

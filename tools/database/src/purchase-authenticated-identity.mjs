@@ -30,5 +30,9 @@ export function createPurchaseAuthenticatedIdentity({mode,projectId,authEmulator
   return p;
  }
  async function resolveInTransaction(tx,uid){const p=await resolveHostIdentityInTransaction(tx,uid);return {actorId:p.ownerActorId,lifecycleStatus:p.lifecycleStatus,bindingVerified:true};}
- return Object.freeze({verifiedUid,resolveInTransaction,resolveHostIdentityInTransaction});
+ async function resolveLegacyRecordOwnerInTransaction(tx,uid){
+  must(tx?.identityTransaction&&await verifiedUid()===uid,"PURCHASE_IDENTITY_TRANSACTION_REQUIRED");
+  return adapter.resolveLegacyRecordOwnerInTransaction({tx:tx.identityTransaction,authUid:uid});
+ }
+ return Object.freeze({verifiedUid,resolveInTransaction,resolveHostIdentityInTransaction,resolveLegacyRecordOwnerInTransaction});
 }

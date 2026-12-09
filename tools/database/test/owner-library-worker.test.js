@@ -10,6 +10,7 @@ const validateDefinition=(name,value)=>ajv.getSchema(schema.$id+(name==="Source"
 const root="projects/brewmap-next/databases/(default)/documents/",owner="actor_a",uid="uid_a",now=()=>Date.parse("2026-12-06T00:00:00Z");
 const proof={authUid:uid,ownerActorId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,actorOwnershipVerified:true,actorStatusVerified:true,oneToOneVerified:true};
 const accountProof={authUid:uid,ownerUserId:"usr1_"+"A".repeat(43),lifecycleStatus:"ACTIVE",identityMappingVerified:true};
+const legacyProof=actor=>({...accountProof,legacyRecordOwnerId:actor,legacyRecordReferenceVerified:true});
 const input={name:"테스트 원두",country:"케냐",region:"",farm:"",producer:"",varieties:"SL28",process:"워시드",altitude:"1800~2000m"};
 const encode=v=>v===null?{nullValue:null}:typeof v==="string"?{stringValue:v}:typeof v==="boolean"?{booleanValue:v}:typeof v==="number"?{doubleValue:v}:Array.isArray(v)?{arrayValue:{values:v.map(encode)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};
 const doc=(r)=>({name:root+"bean_masters/"+r.bean_id,fields:encode(r).mapValue.fields});
@@ -23,7 +24,7 @@ test("RC4 private bean map preserves reported text, separates owners, never chan
 function fixture({rows=[],existing=null,ownerProof=proof}={}){
  const writes=[],queries=[];
  const client={runTransaction:async work=>({result:await work({getDocument:async()=>existing,runQuery:async q=>{queries.push(q);return rows;},stageWrite:w=>writes.push(w)})})};
- const lib=createOwnerLibrary({client,uid,resolveOwner:async()=>ownerProof,validateDefinition,now});
+ const lib=createOwnerLibrary({client,uid,resolveOwner:async()=>ownerProof,resolveLegacyRecordOwner:async()=>legacyProof(owner),validateDefinition,now});
  return {lib,writes,queries};
 }
 test("bean create uses exact create-only record; identical retry does not write; changed retry rejected",async()=>{
@@ -55,7 +56,7 @@ test("disabled runtime never authenticates or reads; arbitrary owner is not a re
 const recipeInput={name:"나의 드립",brewMethod:"Blue Bottle",doseG:"20",contactWaterG:"300",bypassWaterG:"",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"Encore",equipmentNote:"메모"};
 const publishedAt="2026-12-06T00:00:00.000Z";
 function memoryLibrary(){
- const db=new Map(),batches=[];let actorProof=proof,account=accountProof,actorCalls=0,serial=0;
+ const db=new Map(),batches=[];let actorProof=proof,account=accountProof,legacy=legacyProof(owner),actorCalls=0,serial=0;
  const client={async runTransaction(work){
   const writes=[];
   const tx={getDocument:async({documentPath})=>{assert.equal(writes.length,0);return structuredClone(db.get(documentPath)??null);},runQuery:async({collectionId,structuredQuery})=>{
@@ -67,7 +68,7 @@ function memoryLibrary(){
   for(const w of writes)db.set(w.update.name.slice(root.length),{...w.update,updateTime:"2026-12-06T00:00:"+String(++serial).padStart(2,"0")+"Z"});
   if(writes.length)batches.push(writes);return {result};
  }};
- return {db,batches,lib:createOwnerLibrary({client,uid,resolveOwner:async()=>{actorCalls++;if(!actorProof)throw Error("ACTOR_LOOKUP_FORBIDDEN");return actorProof;},resolveAccountOwner:async()=>account,validateDefinition,now}),setActor:actor=>{actorProof=actor===null?null:{...proof,ownerActorId:actor};},setAccount:p=>{account=p;},actorCalls:()=>actorCalls};
+ return {db,batches,lib:createOwnerLibrary({client,uid,resolveOwner:async()=>{actorCalls++;if(!actorProof)throw Error("ACTOR_LOOKUP_FORBIDDEN");return actorProof;},resolveAccountOwner:async()=>account,resolveLegacyRecordOwner:async()=>legacy,validateDefinition,now}),setActor:actor=>{actorProof=actor===null?null:{...proof,ownerActorId:actor};legacy=actor===null?null:legacyProof(actor);},disableActorProof:()=>{actorProof=null;},setLegacy:p=>{legacy=p;},setAccount:p=>{account=p;},actorCalls:()=>actorCalls};
 }
 test("purchase form round trips all reported fields, g/kg conversion and one atomic three-record commit",async()=>{
  const f=memoryLibrary(),bean=await f.lib.createBean({operationId:"bean1",input});
@@ -141,7 +142,7 @@ test("catalog list exposes only catalog records and latest published profile; pu
   f.setAccount(bad);await assert.rejects(f.lib.list("catalogBeans"),/LIBRARY_ACCOUNT_UNVERIFIED/);await assert.rejects(f.lib.list("catalogProducts"),/LIBRARY_ACCOUNT_UNVERIFIED/);
  }
  f.setAccount(accountProof);assert.equal(f.actorCalls(),beforeActorCalls);
- await assert.rejects(f.lib.list("beans"),/ACTOR_LOOKUP_FORBIDDEN/);
+ await assert.rejects(f.lib.list("beans"),/LIBRARY_LEGACY_REFERENCE_UNVERIFIED/);
  f.setActor(owner);
  const prior=structuredClone([...f.db.entries()]);
  const purchase={beanId:b.bean_id,coffeeLotId:null,date:"2026-12-06",quantity:200,unit:"g",seller:v.vendor_name,product:p.product_name,amount:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""};
@@ -276,4 +277,25 @@ test("profile read preserves source status and private evidence without exposing
  f.db.get("source_evidence/"+evidenceId).fields.owner_actor_id.stringValue="actor_b";
  const restricted=(await f.lib.list("products")).records[0];assert.equal(restricted.evidenceCount,1);assert.deepEqual(restricted.evidence,[]);
  await assert.rejects(f.lib.createLot({operationId:"unknown-lot",input:{beanId:b.id,code:"미확인",harvestYear:"",harvestPeriod:"",producerLotRef:"",processingLotRef:"",process:""}}));
+});
+
+test("existing private beans, purchases and recipes remain readable without an Actor proof; writes stay gated",async()=>{
+ const f=memoryLibrary();
+ const bean=await f.lib.createBean({operationId:"legacy-bean",input});
+ const purchase={beanId:bean.id,coffeeLotId:null,date:"2026-12-05",quantity:200,unit:"g",seller:"seller",product:"coffee",amount:"",currency:"KRW",roastDate:"",bestBefore:"",memo:"personal"};
+ const p=await f.lib.createPurchase({operationId:"legacy-purchase",input:purchase});
+ const recipe=await f.lib.saveRecipe({operationId:"legacy-recipe",input:recipeInput,publishedAt});
+ const snapshot=structuredClone([...f.db]),batchCount=f.batches.length,actorCalls=f.actorCalls();
+ f.disableActorProof();
+ assert.equal((await f.lib.list("beans")).records[0].id,bean.id);
+ assert.equal((await f.lib.list("purchases")).records[0].id,p.id);
+ assert.equal((await f.lib.list("recipes")).records[0].id,recipe.id);
+ assert.equal(f.actorCalls(),actorCalls);
+ for(const bad of [null,{...legacyProof(owner),authUid:"foreign"},{...legacyProof(owner),lifecycleStatus:"DISABLED"},{...legacyProof(owner),legacyRecordReferenceVerified:false}]){
+  f.setLegacy(bad);await assert.rejects(f.lib.list("beans"),/LIBRARY_LEGACY_REFERENCE_UNVERIFIED/);
+ }
+ f.setLegacy(legacyProof("actor_b"));
+ assert.equal((await f.lib.list("beans")).records.length,0);
+ await assert.rejects(f.lib.createBean({operationId:"new-bean",input}),/ACTOR_LOOKUP_FORBIDDEN/);
+ assert.deepEqual([...f.db],snapshot);assert.equal(f.batches.length,batchCount);
 });

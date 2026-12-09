@@ -282,7 +282,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
       });
       original.set(mapped,tx);return work(mapped);
      })};
-     const lib=createOwnerLibrary({client,uid,resolveOwner:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(original.get(tx)),authUid),validateDefinition:resultValidator});
+     const lib=createOwnerLibrary({client,uid,resolveOwner:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(original.get(tx)),authUid),resolveLegacyRecordOwner:({tx,authUid})=>auth.resolveLegacyRecordOwnerInTransaction(ctx.readTransaction(original.get(tx)),authUid),validateDefinition:resultValidator});
      return lib.list(kind);
     };
     const transportConfig={mode:"isolated_test",verifyToken:token=>identity(token).verifiedUid(),hostFor,resultFor,readResults:libraryResults,
