@@ -1,0 +1,30 @@
+name: G08 account connection configuration readiness
+on:
+  push:
+    branches: [ops/00-29-cloudflare-readonly-audit-20261208]
+    paths: [.github/workflows/account-actor-g08-config-read.yml]
+permissions: {}
+jobs:
+  inspect:
+    if: github.repository == 'ohyaksa/brewmap-next' && github.ref == 'refs/heads/ops/00-29-cloudflare-readonly-audit-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check current public UI flags only, without changing anything
+        env:
+          RUNTIME_UI: ${{ vars.BM_NEXT_RUNTIME_UI_ENABLED || 'false' }}
+          RUNTIME_URL: ${{ vars.BM_NEXT_RUNTIME_API_URL }}
+          LIBRARY_UI: ${{ vars.BM_NEXT_LIBRARY_SCREEN_ENABLED || 'false' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          runtime=os.environ["RUNTIME_UI"]
+          url=os.environ["RUNTIME_URL"]
+          library=os.environ["LIBRARY_UI"]
+          assert runtime in ("true","false") and library in ("true","false")
+          assert (runtime=="true" and url=="https://brewmap-runtime.ohchanwuk.workers.dev") or (runtime=="false" and url=="")
+          assert library=="false" or runtime=="true"
+          print("G08_RUNTIME_UI_ENABLED="+runtime)
+          print("G08_LIBRARY_UI_ENABLED="+library)
+          print("G08_RUNTIME_ENDPOINT_POLICY_PASS")
+          PY
