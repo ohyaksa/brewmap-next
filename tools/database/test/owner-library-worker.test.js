@@ -9,6 +9,7 @@ const ajv=new Ajv2020({strict:false,allErrors:true,multipleOfPrecision:8});addFo
 const validateDefinition=(name,value)=>ajv.getSchema(schema.$id+(name==="Source"?"#/properties/collections/properties/sources/items":name==="SourceEvidence"?"#/properties/collections/properties/source_evidence/items":name==="Recipe"?"#/properties/collections/properties/recipes/items":name==="RecipeVersion"?"#/properties/collections/properties/recipe_versions/items":"#/$defs/"+name))?.(value)===true;
 const root="projects/brewmap-next/databases/(default)/documents/",owner="actor_a",uid="uid_a",now=()=>Date.parse("2026-12-06T00:00:00Z");
 const proof={authUid:uid,ownerActorId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,actorOwnershipVerified:true,actorStatusVerified:true,oneToOneVerified:true};
+const accountProof={authUid:uid,ownerUserId:"usr1_"+"A".repeat(43),lifecycleStatus:"ACTIVE",identityMappingVerified:true};
 const input={name:"테스트 원두",country:"케냐",region:"",farm:"",producer:"",varieties:"SL28",process:"워시드",altitude:"1800~2000m"};
 const encode=v=>v===null?{nullValue:null}:typeof v==="string"?{stringValue:v}:typeof v==="boolean"?{booleanValue:v}:typeof v==="number"?{doubleValue:v}:Array.isArray(v)?{arrayValue:{values:v.map(encode)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};
 const doc=(r)=>({name:root+"bean_masters/"+r.bean_id,fields:encode(r).mapValue.fields});
@@ -54,7 +55,7 @@ test("disabled runtime never authenticates or reads; arbitrary owner is not a re
 const recipeInput={name:"나의 드립",brewMethod:"Blue Bottle",doseG:"20",contactWaterG:"300",bypassWaterG:"",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"Encore",equipmentNote:"메모"};
 const publishedAt="2026-12-06T00:00:00.000Z";
 function memoryLibrary(){
- const db=new Map(),batches=[];let actorProof=proof,serial=0;
+ const db=new Map(),batches=[];let actorProof=proof,account=accountProof,actorCalls=0,serial=0;
  const client={async runTransaction(work){
   const writes=[];
   const tx={getDocument:async({documentPath})=>{assert.equal(writes.length,0);return structuredClone(db.get(documentPath)??null);},runQuery:async({collectionId,structuredQuery})=>{
@@ -66,7 +67,7 @@ function memoryLibrary(){
   for(const w of writes)db.set(w.update.name.slice(root.length),{...w.update,updateTime:"2026-12-06T00:00:"+String(++serial).padStart(2,"0")+"Z"});
   if(writes.length)batches.push(writes);return {result};
  }};
- return {db,batches,lib:createOwnerLibrary({client,uid,resolveOwner:async()=>actorProof,validateDefinition,now}),setActor:actor=>{actorProof={...proof,ownerActorId:actor};}};
+ return {db,batches,lib:createOwnerLibrary({client,uid,resolveOwner:async()=>{actorCalls++;if(!actorProof)throw Error("ACTOR_LOOKUP_FORBIDDEN");return actorProof;},resolveAccountOwner:async()=>account,validateDefinition,now}),setActor:actor=>{actorProof=actor===null?null:{...proof,ownerActorId:actor};},setAccount:p=>{account=p;},actorCalls:()=>actorCalls};
 }
 test("purchase form round trips all reported fields, g/kg conversion and one atomic three-record commit",async()=>{
  const f=memoryLibrary(),bean=await f.lib.createBean({operationId:"bean1",input});
@@ -131,8 +132,17 @@ test("catalog list exposes only catalog records and latest published profile; pu
  const p={vendor_product_id:"catalog-product",vendor_id:v.vendor_id,product_name:"Catalog product",bean_id:b.bean_id,coffee_lot_id:null,product_status:"active",created_at:createdAt,access_scope:"catalog",owner_actor_id:null};
  const profile=(id,version,status,scope="catalog",actor=null)=>({vendor_product_profile_version_id:id,vendor_product_id:p.vendor_product_id,version,profile_status:status,created_at:createdAt,source_evidence_refs:[],access_scope:scope,owner_actor_id:actor});
  for(const [col,id,row] of [["bean_masters",b.bean_id,b],["vendors",v.vendor_id,v],["vendor_products",p.vendor_product_id,p],["vendor_product_profile_versions","pub1",profile("pub1",1,"published")],["vendor_product_profile_versions","pub2",profile("pub2",2,"published")],["vendor_product_profile_versions","draft3",profile("draft3",3,"pending_review")],["vendor_product_profile_versions","foreign",profile("foreign",4,"published","private","actor_b")]])f.db.set(col+"/"+id,{name:root+col+"/"+id,fields:encode(row).mapValue.fields});
- assert.equal((await f.lib.list("beans")).records.length,0);assert.equal((await f.lib.list("catalogBeans")).records[0].id,b.bean_id);
+ assert.equal((await f.lib.list("beans")).records.length,0);
+ const beforeActorCalls=f.actorCalls();f.setActor(null);
+ assert.equal((await f.lib.list("catalogBeans")).records[0].id,b.bean_id);
  const result=(await f.lib.list("catalogProducts")).records[0];assert.equal(result.profileVersionId,"pub2");assert.equal(result.accessScope,"catalog");
+ assert.equal(f.actorCalls(),beforeActorCalls);assert.equal(f.batches.length,0);
+ for(const bad of [null,{...accountProof,lifecycleStatus:"DISABLED"},{...accountProof,authUid:"foreign"},{...accountProof,identityMappingVerified:false},{...accountProof,ownerUserId:null}]){
+  f.setAccount(bad);await assert.rejects(f.lib.list("catalogBeans"),/LIBRARY_ACCOUNT_UNVERIFIED/);await assert.rejects(f.lib.list("catalogProducts"),/LIBRARY_ACCOUNT_UNVERIFIED/);
+ }
+ f.setAccount(accountProof);assert.equal(f.actorCalls(),beforeActorCalls);
+ await assert.rejects(f.lib.list("beans"),/ACTOR_LOOKUP_FORBIDDEN/);
+ f.setActor(owner);
  const prior=structuredClone([...f.db.entries()]);
  const purchase={beanId:b.bean_id,coffeeLotId:null,date:"2026-12-06",quantity:200,unit:"g",seller:v.vendor_name,product:p.product_name,amount:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""};
  const inputV2={vendorProductId:p.vendor_product_id,profileVersionId:"pub2",packageCount:null,purchase};

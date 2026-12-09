@@ -1,7 +1,8 @@
 import {purchaseForm,purchaseRecords,purchaseFormView,recipeForm,recipeRecords,recipeFormView} from "./owner-library-form-mapping.mjs";
 import {productRegistrationForm,productRegistrationRecords,firstProfileId,selectedPurchaseForm,selectedPurchaseRecord,selectedPurchaseFormView,selectedPurchaseFormat,profileAppendForm,appendProfileRecord,newSelectedRoast,assertSelectedRoast,productProfileDetailsView} from "./owner-library-product-mapping.mjs";
 // Production library adapter. The trusted Firebase UID and existing Actor
-// resolver are mandatory. No alternate collection or owner from the browser.
+// resolver remains mandatory for legacy private records. Catalog reads require
+// only verified active account ownership. No owner input from the browser.
 import {createCloudflareFirebaseAuth} from "../../timer-authority/src/cloudflare-worker-auth.mjs";
 import {createFirestoreRestTransactionClient} from "./firestore-rest-transaction-client.mjs";
 import {createUserAccountActorBindingAdapter} from "./user-account-actor-binding.mjs";
@@ -76,10 +77,15 @@ export function mapPrivateLot({owner,operationId,input,createdAt}){
  const reportedYear=v=>({source:{value:Number(v),status:"user_entered",unit:null,raw_text:v,evidence_refs:[]},effective:{value:Number(v),status:"user_override",unit:null,policy_id:null}});
  return {coffee_lot_id:"BM-LOT-"+hash([owner,operationId]),bean_id:i.beanId,lot_code:i.code||null,producer_lot_ref:i.producerLotRef||null,processing_lot_ref:i.processingLotRef||null,...(i.harvestYear?{harvest_year:reportedYear(i.harvestYear)}:{}),...(i.harvestPeriod?{harvest_period:fv(i.harvestPeriod)}:{}),...(i.process?{process:fv(i.process)}:{}),lot_status:"user_reported_review",source_evidence_refs:[],created_at:createdAt,access_scope:"private",owner_actor_id:owner};
 }
-export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,now=()=>Date.now()}){
+export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,validateDefinition,now=()=>Date.now()}){
  need(typeof client?.runTransaction==="function"&&typeof resolveOwner==="function"&&typeof validateDefinition==="function");
  async function get(tx,col,key,keyField,def){need(id(key));const d=await tx.getDocument({documentPath:col+"/"+key});return d===null?null:document(d,col,key,keyField,def,validateDefinition);}
  async function owner(tx){return proofOwner(await resolveOwner({tx,authUid:uid,requirePersonActor:true}),uid);}
+ async function assertCatalogAccount(tx){
+  need(typeof resolveAccountOwner==="function","LIBRARY_ACCOUNT_UNVERIFIED");
+  const p=await resolveAccountOwner({tx,authUid:uid});
+  need(p?.authUid===uid&&p.lifecycleStatus==="ACTIVE"&&p.identityMappingVerified===true&&id(p.ownerUserId),"LIBRARY_ACCOUNT_UNVERIFIED");
+ }
  async function catalogProfile(tx,product){
   const docs=await tx.runQuery({collectionId:"vendor_product_profile_versions",structuredQuery:{from:[{collectionId:"vendor_product_profile_versions"}],where:{compositeFilter:{op:"AND",filters:[{fieldFilter:{field:{fieldPath:"vendor_product_id"},op:"EQUAL",value:{stringValue:product.vendor_product_id}}},{fieldFilter:{field:{fieldPath:"access_scope"},op:"EQUAL",value:{stringValue:"catalog"}}}]}},limit:101}});
   need(Array.isArray(docs)&&docs.length<=100);
@@ -105,7 +111,10 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
  async function list(kind,cursor=null){
   need(Object.hasOwn(kinds,kind)&&(cursor===null||id(cursor)));const [col,keyField,def,ownerField]=kinds[kind];
   return (await client.runTransaction(async tx=>{
-   const actor=await owner(tx),catalog=kind==="catalogBeans"||kind==="catalogProducts";
+   const catalog=kind==="catalogBeans"||kind==="catalogProducts";
+   // Catalog documents have no private owner. Never request Actor proof here.
+   const actor=catalog?null:await owner(tx);
+   if(catalog)await assertCatalogAccount(tx);
    const docs=await tx.runQuery({collectionId:col,structuredQuery:{from:[{collectionId:col}],where:{fieldFilter:{field:{fieldPath:catalog?"access_scope":ownerField},op:"EQUAL",value:{stringValue:catalog?"catalog":actor}}},orderBy:[{field:{fieldPath:"__name__"},direction:"ASCENDING"}],limit:21,...(cursor?{startAt:{values:[{referenceValue:ROOT+col+"/"+cursor}],before:false}}:{})}});
    need(Array.isArray(docs)&&docs.length<=21);
    const records=[];let last=null;
@@ -114,10 +123,10 @@ export function createOwnerLibrary({client,uid,resolveOwner,validateDefinition,n
     if(kind==="beans"||kind==="catalogBeans"){need(r.access_scope===(catalog?"catalog":"private"));records.push({id:key,label:r.canonical_name,country:observed(r.origin?.country),region:observed(r.origin?.region),farm:observed(r.origin?.farm),producer:observed(r.origin?.producer),subregion:observed(r.origin?.subregion),cooperative:observed(r.origin?.cooperative),mill:observed(r.origin?.mill),species:observed(r.species),altitude:observed(r.origin?.altitude_m),varieties:(r.variety??[]).map(observed),process:(r.process??[]).map(observed)});}
     else if(kind==="vendors"){need(r.access_scope==="private");records.push({id:key,label:r.vendor_name});}
     else if(kind==="products"||kind==="catalogProducts"){
-     need(r.access_scope===(catalog?"catalog":"private"));const vendor=await get(tx,"vendors",r.vendor_id,"vendor_id","Vendor");need(scoped(vendor,actor)&&(!catalog||vendor.access_scope==="catalog"));
+     need(r.access_scope===(catalog?"catalog":"private"));const vendor=await get(tx,"vendors",r.vendor_id,"vendor_id","Vendor");need(catalog?vendor?.access_scope==="catalog"&&vendor.owner_actor_id===null:scoped(vendor,actor));
      if(catalog&&r.bean_id){const b=await get(tx,"bean_masters",r.bean_id,"bean_id","BeanMaster");need(b?.access_scope==="catalog"&&b.owner_actor_id===null);}
      const profile=catalog?await catalogProfile(tx,r):await privateProfile(tx,r,actor);
-     need(!profile||scoped(profile,actor)&&profile.vendor_product_id===key&&(catalog?profile.access_scope==="catalog"&&profile.profile_status==="published":profile.profile_status!=="withdrawn"));
+     need(!profile||profile.vendor_product_id===key&&(catalog?profile.access_scope==="catalog"&&profile.owner_actor_id===null&&profile.profile_status==="published":scoped(profile,actor)&&profile.profile_status!=="withdrawn"));
      const evidenceRefs=profile?.source_evidence_refs??[],evidence=[];
      // Private user-supplied evidence only; never expose an unrelated owner or unscoped legacy source.
      if(!catalog)for(const eid of evidenceRefs.slice(0,3)){
@@ -410,7 +419,7 @@ export function createOwnerLibraryWorker({validateDefinition,fetchImpl=globalThi
     userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
     actorMasterFromDocument:d=>({actorId:d.fields?.actor_id?.stringValue,actorType:d.fields?.actor_type?.stringValue,status:d.fields?.status?.stringValue}),mapActorBindingUpdate:()=>{throw Error("LIBRARY_IDENTITY_WRITE_FORBIDDEN");}
    }});
-   const lib=createLibrary({client,uid,resolveOwner:args=>binding.resolveOwnerActorInTransaction(args),validateDefinition,now});
+   const lib=createLibrary({client,uid,resolveOwner:args=>binding.resolveOwnerActorInTransaction(args),resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),validateDefinition,now});
    return json(200,{status:"VERIFIED",...(!create&&kind==="products"?{productCapabilities:{productWriteEnabled:env.BM_LIBRARY_PRODUCT_WRITE_ENABLED==="true",profileWriteEnabled:env.BM_LIBRARY_PROFILE_WRITE_ENABLED==="true",lotWriteEnabled:env.BM_LIBRARY_LOT_WRITE_ENABLED==="true",roastWriteEnabled:env.BM_LIBRARY_ROAST_WRITE_ENABLED==="true",selectedPurchaseWriteEnabled:env.BM_LIBRARY_SELECTED_PURCHASE_WRITE_ENABLED==="true"}}:{}),...(create==="bean"?await lib.createBean(body):create==="purchase"?await lib.createPurchase(body):create==="recipe"?await lib.saveRecipe(body):create==="product"?await lib.createProduct(body):create==="selected_purchase"?await lib.createSelectedPurchase(body):create==="profile"?await lib.appendProductProfile(body):create==="lot"?await lib.createLot(body):await lib.list(kind,cursor))},cors);
   }catch(e){if(create==="profile"&&e?.message==="LIBRARY_CONFLICT_PROFILE_SLOT")return json(409,{status:"REJECTED_NO_WRITE",error:"PROFILE_SLOT_CONFLICT",operationId:body.operationId,expectedProfileId:body.input.expectedProfileId},cors);return json(e?.message==="LIBRARY_CONFLICT"?409:503,{status:"UNVERIFIED"},cors);}
  };

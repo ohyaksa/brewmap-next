@@ -74,7 +74,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
    userAccountFromDocument:d=>({ownerUserId:d.fields.owner_user_id.stringValue,canonicalUserId:d.fields.canonical_user_id.stringValue,authUid:d.fields.auth_uid.stringValue,actorId:d.fields.actor_id.stringValue,lifecycleStatus:d.fields.account_lifecycle_status.stringValue}),
    actorMasterFromDocument:d=>({actorId:d.fields.actor_id.stringValue,actorType:d.fields.actor_type.stringValue,status:d.fields.status.stringValue}),mapActorBindingUpdate:()=>{throw Error("NO_IDENTITY_WRITES");}
   }});
-  return createOwnerLibrary({client:transactionClient,uid:a.uid,resolveOwner:args=>binding.resolveOwnerActorInTransaction(args),validateDefinition:validate,now:()=>Date.parse(date)});
+  return createOwnerLibrary({client:transactionClient,uid:a.uid,resolveOwner:args=>binding.resolveOwnerActorInTransaction(args),resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),validateDefinition:validate,now:()=>Date.parse(date)});
  }
  async function snapshot(n){
   return (await client.runTransaction(async tx=>{
