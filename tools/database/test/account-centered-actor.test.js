@@ -68,3 +68,12 @@ test("trusted Google verifier rejects revoked or wrong-provider credentials",asy
  await assert.rejects(verifier(claims,{...user,validSince:String(authTime+1)})(),/GOOGLE_LIVE_ACCOUNT_INVALID/);
  await assert.rejects(verifier(claims,{...user,emailVerified:false})(),/GOOGLE_LIVE_ACCOUNT_INVALID/);
 });
+
+test("read-only session inspection preserves missing and existing actor states without commit",async()=>{
+ for(const boundId of [null,"local_existing"]){
+  const f=fixture({boundId});
+  const r=await createAccountCenteredActorConnection({...f.options,readOnly:true}).connect();
+  assert.deepEqual(r,boundId?{status:"LINK_VERIFIED",replayed:true}:{status:"ACTOR_LINK_REQUIRED",replayed:false});
+  assert.equal(f.commits(),0);
+ }
+});
