@@ -36,12 +36,13 @@ export default function AccountActorStatus({user}:{user:User}){
  const [status,setStatus]=useState<Status>("hidden"),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
   if(!enabled())return;
-  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),25000);
+  let mounted=true;
+  const ctrl=new AbortController(),timer=setTimeout(()=>{ctrl.abort();if(mounted&&firebaseAuth?.currentUser?.uid===user.uid)setStatus("unavailable");},25000);
   setStatus("checking");
   void connectGoogleAccountActor({user,signal:ctrl.signal,currentUid:()=>firebaseAuth?.currentUser?.uid??null}).then(result=>{
    if(firebaseAuth?.currentUser?.uid===user.uid&&!ctrl.signal.aborted)setStatus(result);
-  }).finally(()=>{clearTimeout(timer);if(ctrl.signal.aborted&&firebaseAuth?.currentUser?.uid===user.uid)setStatus("unavailable");});
-  return ()=>{clearTimeout(timer);ctrl.abort();};
+  }).finally(()=>clearTimeout(timer));
+  return ()=>{mounted=false;clearTimeout(timer);ctrl.abort();};
  },[user,attempt]);
  if(!enabled()||status==="hidden"||firebaseAuth?.currentUser?.uid!==user.uid)return null;
  const labels={checking:"서버 계정 연결 확인 중…",linked:"서버 계정 연결 완료",pending:"서버 계정 연결 준비 중",reauth:"Google 로그아웃 후 다시 로그인해 주세요.",unavailable:"서버 계정 연결 미확인 · 기존 계정 유지"};
