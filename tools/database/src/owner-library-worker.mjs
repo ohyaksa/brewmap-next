@@ -78,7 +78,7 @@ export function mapPrivateLot({owner,operationId,input,createdAt}){
  const reportedYear=v=>({source:{value:Number(v),status:"user_entered",unit:null,raw_text:v,evidence_refs:[]},effective:{value:Number(v),status:"user_override",unit:null,policy_id:null}});
  return {coffee_lot_id:"BM-LOT-"+hash([owner,operationId]),bean_id:i.beanId,lot_code:i.code||null,producer_lot_ref:i.producerLotRef||null,processing_lot_ref:i.processingLotRef||null,...(i.harvestYear?{harvest_year:reportedYear(i.harvestYear)}:{}),...(i.harvestPeriod?{harvest_period:fv(i.harvestPeriod)}:{}),...(i.process?{process:fv(i.process)}:{}),lot_status:"user_reported_review",source_evidence_refs:[],created_at:createdAt,access_scope:"private",owner_actor_id:owner};
 }
-export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,resolveLegacyRecordOwner,validateDefinition,now=()=>Date.now(),accountNativeBeans=false}){
+export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,resolveLegacyRecordOwner,validateDefinition,now=()=>Date.now(),accountNativeLibrary=false}){
  need(typeof client?.runTransaction==="function"&&typeof resolveOwner==="function"&&typeof validateDefinition==="function");
  async function get(tx,col,key,keyField,def){need(id(key));const d=await tx.getDocument({documentPath:col+"/"+key});return d===null?null:document(d,col,key,keyField,def,validateDefinition);}
  async function owner(tx){return proofOwner(await resolveOwner({tx,authUid:uid,requirePersonActor:true}),uid);}
@@ -116,11 +116,11 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
   need(Array.isArray(docs)&&docs.length<=100);
   return docs.map(d=>document(d,col,d.name?.split("/").at(-1),keyField,def,validateDefinition)).map(r=>{need(r.access_scope==="private"&&r.owner_actor_id===actor&&filters.every(([k,v])=>r[k]===v));return r;});
  }
- // Native bean storage uses only the existing member owner ID. Legacy records
+ // Native library storage uses only the existing member owner ID. Legacy records
  // retain their original ID/hash and are read via the verified existing reference.
  // The candidate is deliberately not enabled on the runtime route until the
  // remaining purchase/recipe/session consumers accept the new data contract.
- async function beanOwner(tx){
+ async function accountScope(tx){
   const account=await assertCatalogAccount(tx);
   let legacy=null;
   need(typeof resolveLegacyRecordOwner==="function","LIBRARY_LEGACY_REFERENCE_UNVERIFIED");
@@ -132,33 +132,40 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
   return {account,legacy};
  }
  const beanView=r=>({id:r.bean_id,label:r.canonical_name,country:observed(r.origin?.country),region:observed(r.origin?.region),farm:observed(r.origin?.farm),producer:observed(r.origin?.producer),subregion:observed(r.origin?.subregion),cooperative:observed(r.origin?.cooperative),mill:observed(r.origin?.mill),species:observed(r.species),altitude:observed(r.origin?.altitude_m),varieties:(r.variety??[]).map(observed),process:(r.process??[]).map(observed)});
- function assertBeanScope(r,field,value){
-  const other=field==="owner_user_id"?"owner_actor_id":"owner_user_id";
-  need(r.access_scope==="private"&&r[field]===value&&!Object.hasOwn(r,other),"LIBRARY_OWNER_MISMATCH");
+ function assertAccountRecordScope(r,field,value,legacyField="owner_actor_id",requirePrivate=true){
+  const other=field==="owner_user_id"?legacyField:"owner_user_id";
+  need(r&&(!requirePrivate||r.access_scope==="private")&&r[field]===value&&!Object.hasOwn(r,other),"LIBRARY_OWNER_MISMATCH");
   return r;
  }
- async function beanRows(tx,scope,{cursor=null,name=null,limit=21}={}){
-  const out=[];
-  for(const [field,value] of [["owner_user_id",scope.account],["owner_actor_id",scope.legacy]]){
+ function accountRecordScoped(r,scope,legacyField="owner_actor_id",requirePrivate=true){
+  return !!r&&(!requirePrivate||r.access_scope==="private")&&(
+   r.owner_user_id===scope.account&&!Object.hasOwn(r,legacyField)||
+   scope.legacy!==null&&r[legacyField]===scope.legacy&&!Object.hasOwn(r,"owner_user_id"));
+ }
+ const accountReferenceScoped=(r,scope)=>!!r&&(r.access_scope==="catalog"&&r.owner_actor_id===null&&!Object.hasOwn(r,"owner_user_id")||accountRecordScoped(r,scope));
+ async function accountRows(tx,scope,kind,{cursor=null,name=null,limit=21}={}){
+  const [col,keyField,def,legacyField]=kinds[kind],out=[];
+  for(const [field,value] of [["owner_user_id",scope.account],[legacyField,scope.legacy]]){
    if(value===null)continue;
    const filters=[[field,value],...(name===null?[]:[["canonical_name",name]])].map(([fieldPath,stringValue])=>({fieldFilter:{field:{fieldPath},op:"EQUAL",value:{stringValue}}}));
-   const docs=await tx.runQuery({collectionId:"bean_masters",structuredQuery:{from:[{collectionId:"bean_masters"}],where:filters.length===1?filters[0]:{compositeFilter:{op:"AND",filters}},orderBy:[{field:{fieldPath:"__name__"},direction:"ASCENDING"}],limit,...(cursor?{startAt:{values:[{referenceValue:ROOT+"bean_masters/"+cursor}],before:false}}:{})}});
+   const docs=await tx.runQuery({collectionId:col,structuredQuery:{from:[{collectionId:col}],where:filters.length===1?filters[0]:{compositeFilter:{op:"AND",filters}},orderBy:[{field:{fieldPath:"__name__"},direction:"ASCENDING"}],limit,...(cursor?{startAt:{values:[{referenceValue:ROOT+col+"/"+cursor}],before:false}}:{})}});
    need(Array.isArray(docs)&&docs.length<=limit&&(name===null||docs.length<limit));
-   for(const d of docs){const r=assertBeanScope(document(d,"bean_masters",d.name?.split("/").at(-1),"bean_id","BeanMaster",validateDefinition),field,value);need((cursor===null||r.bean_id>cursor)&&(name===null||r.canonical_name===name));out.push(r);}
+   for(const d of docs){const r=assertAccountRecordScope(document(d,col,d.name?.split("/").at(-1),keyField,def,validateDefinition),field,value,legacyField,col!=="purchase_records");need((cursor===null||r[keyField]>cursor)&&(name===null||r.canonical_name===name));out.push(r);}
   }
-  need(new Set(out.map(r=>r.bean_id)).size===out.length,"LIBRARY_CONFLICT");
-  return out.sort((a,b)=>a.bean_id<b.bean_id?-1:a.bean_id>b.bean_id?1:0);
+  need(new Set(out.map(r=>r[keyField])).size===out.length,"LIBRARY_CONFLICT");
+  return out.sort((a,b)=>a[keyField]<b[keyField]?-1:a[keyField]>b[keyField]?1:0);
  }
+ const beanRows=(tx,scope,options)=>accountRows(tx,scope,"beans",options);
  async function listAccountBeans(cursor){
   return (await client.runTransaction(async tx=>{
-   const scope=await beanOwner(tx),rows=await beanRows(tx,scope,{cursor});
+   const scope=await accountScope(tx),rows=await beanRows(tx,scope,{cursor});
    return {records:rows.slice(0,20).map(beanView),nextCursor:rows.length>20?rows[19].bean_id:null};
   })).result;
  }
  async function createAccountBean({operationId,input}){
   need(id(operationId));
   return (await client.runTransaction(async tx=>{
-   const scope=await beanOwner(tx),createdAt=new Date(now()).toISOString();
+   const scope=await accountScope(tx),createdAt=new Date(now()).toISOString();
    const candidate=mapPrivateBean({owner:scope.account,ownerField:"owner_user_id",operationId,input,createdAt});
    const legacy=scope.legacy===null?null:mapPrivateBean({owner:scope.legacy,operationId,input,createdAt});
    const old=await get(tx,"bean_masters",candidate.bean_id,"bean_id","BeanMaster");
@@ -166,7 +173,7 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
    need(!(old&&prior),"LIBRARY_CONFLICT");
    if(old||prior){
     const r=old??prior,expected=old?candidate:legacy;
-    assertBeanScope(r,old?"owner_user_id":"owner_actor_id",old?scope.account:scope.legacy);
+    assertAccountRecordScope(r,old?"owner_user_id":"owner_actor_id",old?scope.account:scope.legacy);
     need(canonicalJson(r)===canonicalJson({...expected,created_at:r.created_at}),"LIBRARY_CONFLICT");
     return {id:r.bean_id,replayed:true};
    }
@@ -181,17 +188,20 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
   })).result;
  }
  async function list(kind,cursor=null){
-  need(Object.hasOwn(kinds,kind)&&(cursor===null||id(cursor)));if(accountNativeBeans&&kind==="beans")return listAccountBeans(cursor);const [col,keyField,def,ownerField]=kinds[kind];
+  need(Object.hasOwn(kinds,kind)&&(cursor===null||id(cursor)));if(accountNativeLibrary&&kind==="beans")return listAccountBeans(cursor);const [col,keyField,def,ownerField]=kinds[kind];
   return (await client.runTransaction(async tx=>{
    const catalog=kind==="catalogBeans"||kind==="catalogProducts";
    // Catalog documents have no private owner. Never request Actor proof here.
-   const actor=catalog?null:await existingRecordOwner(tx);
+   const native=accountNativeLibrary&&["purchases","inventoryPurchases","recipes","vendors"].includes(kind);
+   const scope=native?await accountScope(tx):null;
+   const actor=catalog||native?null:await existingRecordOwner(tx);
    if(catalog)await assertCatalogAccount(tx);
-   const docs=await tx.runQuery({collectionId:col,structuredQuery:{from:[{collectionId:col}],where:{fieldFilter:{field:{fieldPath:catalog?"access_scope":ownerField},op:"EQUAL",value:{stringValue:catalog?"catalog":actor}}},orderBy:[{field:{fieldPath:"__name__"},direction:"ASCENDING"}],limit:21,...(cursor?{startAt:{values:[{referenceValue:ROOT+col+"/"+cursor}],before:false}}:{})}});
-   need(Array.isArray(docs)&&docs.length<=21);
+   const docs=native?await accountRows(tx,scope,kind,{cursor}):await tx.runQuery({collectionId:col,structuredQuery:{from:[{collectionId:col}],where:{fieldFilter:{field:{fieldPath:catalog?"access_scope":ownerField},op:"EQUAL",value:{stringValue:catalog?"catalog":actor}}},orderBy:[{field:{fieldPath:"__name__"},direction:"ASCENDING"}],limit:21,...(cursor?{startAt:{values:[{referenceValue:ROOT+col+"/"+cursor}],before:false}}:{})}});
+   need(Array.isArray(docs)&&docs.length<=(native?42:21));
    const records=[];let last=null;
    for(const d of docs.slice(0,20)){
-    const key=d.name?.split("/").at(-1);const r=document(d,col,key,keyField,def,validateDefinition);need(catalog?r.access_scope==="catalog"&&r.owner_actor_id===null:r[ownerField]===actor,"LIBRARY_OWNER_MISMATCH");last=key;
+    const key=native?d[keyField]:d.name?.split("/").at(-1);const r=native?d:document(d,col,key,keyField,def,validateDefinition);
+    need(native?accountRecordScoped(r,scope,ownerField,col!=="purchase_records"):catalog?r.access_scope==="catalog"&&r.owner_actor_id===null:r[ownerField]===actor,"LIBRARY_OWNER_MISMATCH");last=key;
     if(kind==="beans"||kind==="catalogBeans"){need(r.access_scope===(catalog?"catalog":"private"));records.push({id:key,label:r.canonical_name,country:observed(r.origin?.country),region:observed(r.origin?.region),farm:observed(r.origin?.farm),producer:observed(r.origin?.producer),subregion:observed(r.origin?.subregion),cooperative:observed(r.origin?.cooperative),mill:observed(r.origin?.mill),species:observed(r.species),altitude:observed(r.origin?.altitude_m),varieties:(r.variety??[]).map(observed),process:(r.process??[]).map(observed)});}
     else if(kind==="vendors"){need(r.access_scope==="private");records.push({id:key,label:r.vendor_name});}
     else if(kind==="products"||kind==="catalogProducts"){
@@ -235,8 +245,10 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
      // Do not return seller/product records across a private owner boundary.
      const vendor=await get(tx,"vendors",r.vendor_id,"vendor_id","Vendor");
      const product=r.vendor_product_id?await get(tx,"vendor_products",r.vendor_product_id,"vendor_product_id","VendorProduct"):null;
-     need(scoped(vendor,actor)&&(!r.vendor_product_id||scoped(product,actor)&&product.vendor_id===r.vendor_id&&product.bean_id===(r.bean_id??null)));
+     const visible=x=>native?accountReferenceScoped(x,scope):scoped(x,actor);
+     need(visible(vendor)&&(!r.vendor_product_id||visible(product)&&product.vendor_id===r.vendor_id&&product.bean_id===(r.bean_id??null)));
      const roast=r.user_reported_form?.format===selectedPurchaseFormat&&r.roast_batch_id?await get(tx,"roast_batches",r.roast_batch_id,"roast_batch_id","RoastBatch"):null;
+     if(native&&roast)need(accountReferenceScoped(roast,scope));
      records.push({id:key,label:product?.product_name??vendor.vendor_name,beanId:r.bean_id??null,lotId:r.coffee_lot_id??null,date:r.purchase_date??null,seller:vendor.vendor_name,weight:observed(r.purchased_weight_g),price:observed(r.purchase_price),quantity:observed(r.quantity),form:r.user_reported_form?.format===selectedPurchaseFormat?selectedPurchaseFormView(r,vendor,product,roast):purchaseFormView(r,vendor,product)});
     }else if(kind==="recipes"){
      need(r.access_scope==="private");
@@ -268,7 +280,7 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
   })).result;
  }
  async function createBean({operationId,input}){
-  if(accountNativeBeans)return createAccountBean({operationId,input});
+  if(accountNativeLibrary)return createAccountBean({operationId,input});
   need(id(operationId));
   return (await client.runTransaction(async tx=>{
    const actor=await owner(tx),candidate=mapPrivateBean({owner:actor,operationId,input,createdAt:new Date(now()).toISOString()});
@@ -289,7 +301,38 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
    return {id:candidate.bean_id,replayed:false};
   })).result;
  }
+ async function createAccountPurchase({operationId,input}){
+  purchaseForm(input);need(id(operationId));
+  return (await client.runTransaction(async tx=>{
+   const scope=await accountScope(tx),createdAt=new Date(now()).toISOString();
+   const bean=await get(tx,"bean_masters",input.beanId,"bean_id","BeanMaster");need(accountReferenceScoped(bean,scope));
+   const lot=input.coffeeLotId?await get(tx,"coffee_lots",input.coffeeLotId,"coffee_lot_id","CoffeeLot"):null;
+   need(!input.coffeeLotId||accountReferenceScoped(lot,scope)&&lot.bean_id===input.beanId);
+   const candidate=purchaseRecords({owner:scope.account,operationId,input,createdAt,accountOwned:true});
+   const prior=scope.legacy===null?null:purchaseRecords({owner:scope.legacy,operationId,input,createdAt});
+   const entries=r=>[["vendors","Vendor","vendor_id",r.vendor],["vendor_products","VendorProduct","vendor_product_id",r.product],["purchase_records","PurchaseRecord","purchase_record_id",r.purchase]];
+   const read=async r=>{const items=entries(r);return Promise.all(items.map(([col,def,k,x])=>get(tx,col,x[k],k,def)));};
+   const same=prior&&prior.purchase.purchase_record_id===candidate.purchase.purchase_record_id;
+   const current=await read(candidate),old=prior&&!same?await read(prior):[null,null,null];
+   need(!current.some(Boolean)||!old.some(Boolean),"LIBRARY_CONFLICT");
+   for(const [actual,expected] of [[current,candidate],[old,prior]]){
+    if(!actual.some(Boolean))continue;
+    need(expected&&actual.every(Boolean),"LIBRARY_CONFLICT");
+    const expectedRows=entries(expected);
+    need(actual.every((r,i)=>canonicalJson(r)===canonicalJson({...expectedRows[i][3],created_at:r.created_at})),"LIBRARY_CONFLICT");
+    const [vendor,product,purchase]=actual;
+    need(accountRecordScoped(vendor,scope)&&accountRecordScoped(product,scope)&&accountRecordScoped(purchase,scope,"purchaser_actor_id",false),"LIBRARY_CONFLICT");
+    return {id:purchase.purchase_record_id,replayed:true,form:purchaseFormView(purchase,vendor,product)};
+   }
+   const refs=new Map([["vendors/"+candidate.vendor.vendor_id,candidate.vendor],["vendor_products/"+candidate.product.vendor_product_id,candidate.product],["coffee_lots/"+input.coffeeLotId,lot]]);
+   const context={ownerUserId:scope.account,legacyRecordOwnerId:scope.legacy,resolve:(c,i)=>refs.get(c+"/"+i)};
+   for(const [col,def,k,r] of entries(candidate))need(validateDefinition(def,r)&&validateNewRecordRc3(col,r,context).length===0);
+   for(const [col,def,k,r] of entries(candidate))tx.stageWrite({update:{name:ROOT+col+"/"+r[k],fields:fields(r,encode)},currentDocument:{exists:false}});
+   return {id:candidate.purchase.purchase_record_id,replayed:false,form:purchaseFormView(candidate.purchase,candidate.vendor,candidate.product)};
+  })).result;
+ }
  async function createPurchase({operationId,input}){
+  if(accountNativeLibrary)return createAccountPurchase({operationId,input});
   purchaseForm(input);need(id(operationId));
   return (await client.runTransaction(async tx=>{
    const actor=await owner(tx),r=purchaseRecords({owner:actor,operationId,input,createdAt:new Date(now()).toISOString()});
@@ -422,7 +465,53 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
    return {id:r.purchase_record_id,replayed:false,form:selectedPurchaseFormView(r,vendor,product,roast)};
   })).result;
  }
+ async function saveAccountRecipe({operationId,input,publishedAt,parentId=null}){
+  recipeForm(input);need(id(operationId)&&typeof publishedAt==="string"&&Number.isFinite(Date.parse(publishedAt))&&(parentId===null||id(parentId)));
+  return (await client.runTransaction(async tx=>{
+   const scope=await accountScope(tx);
+   let namespace=scope.account,native=true;
+   const initial=recipeRecords({owner:namespace,operationId,input,publishedAt,parentId,accountOwned:true});
+   let key=initial.parent.recipe_id,raw=await tx.getDocument({documentPath:"recipes/"+key});
+   if(parentId===null&&scope.legacy!==null){
+    const legacyKey=recipeRecords({owner:scope.legacy,operationId,input,publishedAt}).parent.recipe_id;
+    if(legacyKey!==key){
+     const prior=await tx.getDocument({documentPath:"recipes/"+legacyKey});
+     need(!(raw&&prior),"LIBRARY_CONFLICT");
+     if(prior){raw=prior;key=legacyKey;}
+    }
+   }
+   const old=raw===null?null:document(raw,"recipes",key,"recipe_id","Recipe",validateDefinition);
+   if(old){
+    need(accountRecordScoped(old,scope)&&old.recipe_family==="user_manual"&&old.recipe_name===input.name.trim(),"LIBRARY_CONFLICT");
+    native=Object.hasOwn(old,"owner_user_id");namespace=native?scope.account:scope.legacy;
+   }
+   need(parentId===null||old!==null,"LIBRARY_CONFLICT");
+   const make=versionNo=>recipeRecords({owner:namespace,operationId,input,publishedAt,parentId:old?key:parentId,versionNo,accountOwned:native});
+   const base=make(1),vid=base.version.recipe_version_id;
+   need(base.parent.recipe_id===key,"LIBRARY_CONFLICT");
+   const replay=await get(tx,"recipe_versions",vid,"recipe_version_id","RecipeVersion");
+   if(replay){
+    need(old&&recipeFormView(old,replay)&&canonicalJson(replay)===canonicalJson(make(Number(replay.version)).version),"LIBRARY_CONFLICT");
+    return {id:key,replayed:true,form:recipeFormView(old,replay)};
+   }
+   need(parentId===null?old===null:old!==null,"LIBRARY_CONFLICT");
+   let versionNo=1;
+   if(old){
+    const current=await get(tx,"recipe_versions",old.current_version_id,"recipe_version_id","RecipeVersion"),view=recipeFormView(old,current);
+    need(view&&view.versionNo<100&&typeof raw.updateTime==="string","LIBRARY_CONFLICT");versionNo=view.versionNo+1;
+   }
+   const r=make(versionNo),parent=old?{...old,current_version_id:vid}:r.parent;
+   // The existing legacy recipe namespace is used only to preserve version
+   // IDs; authority came exclusively from the verified account mapping above.
+   const context=native?{ownerUserId:scope.account}:{ownerActorId:scope.legacy};
+   need(validateDefinition("Recipe",parent)&&validateDefinition("RecipeVersion",r.version)&&validateNewRecordRc3("recipes",parent,context).length===0&&validateNewRecordRc3("recipe_versions",r.version,context).length===0);
+   tx.stageWrite({update:{name:ROOT+"recipe_versions/"+vid,fields:fields(r.version,encode)},currentDocument:{exists:false}});
+   tx.stageWrite({update:{name:ROOT+"recipes/"+key,fields:fields(parent,encode)},currentDocument:old?{updateTime:raw.updateTime}:{exists:false}});
+   return {id:key,replayed:false,form:recipeFormView(parent,r.version)};
+  })).result;
+ }
  async function saveRecipe({operationId,input,publishedAt,parentId=null}){
+  if(accountNativeLibrary)return saveAccountRecipe({operationId,input,publishedAt,parentId});
   recipeForm(input);need(id(operationId)&&typeof publishedAt==="string"&&Number.isFinite(Date.parse(publishedAt))&&(parentId===null||id(parentId)));
   return (await client.runTransaction(async tx=>{
    const actor=await owner(tx),base=recipeRecords({owner:actor,operationId,input,publishedAt,parentId}),key=base.parent.recipe_id,vid=base.version.recipe_version_id;
