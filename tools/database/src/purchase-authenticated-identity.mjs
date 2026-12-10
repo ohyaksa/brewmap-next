@@ -3,7 +3,7 @@
 import {createUserAccountActorBindingAdapter,assertFirebaseAuthUidDocumentId} from "./user-account-actor-binding.mjs";
 import {deriveCandidateOwnerId} from "./identity-credential-policy-v2.mjs";
 const must=(ok,c)=>{if(!ok)throw Error(c);};
-export function createPurchaseAuthenticatedIdentity({mode,projectId,authEmulatorOrigin,getIdToken,port,candidateV2KeyBytes}={}){
+export function createPurchaseAuthenticatedIdentity({mode,projectId,authEmulatorOrigin,getIdToken,port,candidateV2KeyBytes,accountNative=false}={}){
  must(mode==="isolated_test"&&projectId==="demo-brewmap-next"&&typeof getIdToken==="function"&&typeof port?.runTransaction==="function","PURCHASE_AUTH_DISABLED");
  const o=new URL(authEmulatorOrigin);
  must(o.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(o.hostname)&&o.port&&!o.username&&!o.password&&o.pathname==="/"&&!o.search&&!o.hash,"PURCHASE_AUTH_NON_LOOPBACK");
@@ -34,5 +34,9 @@ export function createPurchaseAuthenticatedIdentity({mode,projectId,authEmulator
   must(tx?.identityTransaction&&await verifiedUid()===uid,"PURCHASE_IDENTITY_TRANSACTION_REQUIRED");
   return adapter.resolveLegacyRecordOwnerInTransaction({tx:tx.identityTransaction,authUid:uid});
  }
- return Object.freeze({verifiedUid,resolveInTransaction,resolveHostIdentityInTransaction,resolveLegacyRecordOwnerInTransaction});
+ async function resolveAccountRecordScopeInTransaction(tx,uid){
+  must(tx?.identityTransaction&&await verifiedUid()===uid,"PURCHASE_IDENTITY_TRANSACTION_REQUIRED");
+  return adapter.resolveAccountRecordScopeInTransaction({tx:tx.identityTransaction,authUid:uid});
+ }
+ return Object.freeze(accountNative?{verifiedUid,resolveAccountRecordScopeInTransaction}:{verifiedUid,resolveInTransaction,resolveHostIdentityInTransaction,resolveLegacyRecordOwnerInTransaction});
 }
