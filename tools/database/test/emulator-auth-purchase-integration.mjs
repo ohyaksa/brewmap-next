@@ -34,11 +34,11 @@ import {mapEquipmentRc3,EQUIPMENT_ID_FIELDS} from "../src/equipment-catalog-rc3.
 import {createEquipmentReviewWriter} from "../src/equipment-review-writer.mjs";
 input.conversionSpec=load(dir+"grinderConversionSpec.json");
 const expected=mapUnifiedCatalogRc3(input,validate),eq=mapEquipmentRc3(input,validate);
-const fields={brewiq_calculation_requests:"request_id",brewiq_calculation_input_snapshots:"calculation_input_snapshot_id",brewiq_calculation_runs:"calculation_run_id",recommendation_snapshots:"recommendation_snapshot_id",prediction_snapshots:"prediction_snapshot_id",...IDS,...EQUIPMENT_ID_FIELDS,staging_receipts:"receipt_id",actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id",identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"};
+const fields={vendor_product_profile_versions:"vendor_product_profile_version_id",brewiq_calculation_requests:"request_id",brewiq_calculation_input_snapshots:"calculation_input_snapshot_id",brewiq_calculation_runs:"calculation_run_id",recommendation_snapshots:"recommendation_snapshot_id",prediction_snapshots:"prediction_snapshot_id",...IDS,...EQUIPMENT_ID_FIELDS,staging_receipts:"receipt_id",actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id",identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"};
 function make(){
  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
  const probe=createCommitProbe();
- const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,runId:"equip_"+randomUUID(),stagedReview:true,equipmentReview:true,purchaseReview:true,identityReview:true,calculationReview:true,fetchImpl:probe.fetch});
+ const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,runId:"equip_"+randomUUID(),stagedReview:true,equipmentReview:true,purchaseReview:true,identityReview:true,calculationReview:true,accountLibraryReview:true,fetchImpl:probe.fetch});
  return {port,probe,get commits(){return probe.commits;}};
 }
 const eqWriter=p=>createEquipmentReviewWriter({mode:"isolated_test",port:p.port,input,validateItem:validate});

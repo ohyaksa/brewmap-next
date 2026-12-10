@@ -1,3 +1,4 @@
+import {masterManagementAuthorized} from "../../database/src/master-management-authorization.mjs";
 // Isolated HTTP-shaped boundary for the existing management port.
 // No listener, production route, CORS grant, logging, or live configuration.
 import {createIsolatedMasterManagementPort} from "./master-management-port-emulator.js";
@@ -38,9 +39,10 @@ export function createIsolatedMasterHttpBoundary(config={}){
    const getVerifiedMaster=()=>verifyRequestMaster(header.slice(7));
    let principal;
    try{principal=await getVerifiedMaster();}catch{return reply(401,{status:"AUTH_REQUIRED"});}
-   if(principal?.uid!==config.masterUid||principal.signInProvider!=="google.com"||principal.liveAccountVerified!==true||principal.disabled!==false||principal.masterRoleVerified!==true||principal.mfaVerified!==true||principal.recentAuthenticationVerified!==true||principal.identityMappingVerified!==true)return reply(403,{status:"REQUEST_DENIED"});
+   if(!masterManagementAuthorized(principal,config.masterUid))return reply(403,{status:"REQUEST_DENIED"});
    let body;
    try{body=await parse(request);}catch{return reply(400,{status:"INVALID_REQUEST"});}
+   if(["RESET_PASSWORD","SUSPEND","REACTIVATE"].includes(body?.action)&&!masterManagementAuthorized(principal,config.masterUid,{sensitive:true}))return reply(403,{status:"REQUEST_DENIED"});
    const port=createIsolatedMasterManagementPort({...config,getVerifiedMaster});
    const out=await port.dispatch(body);
    if(["DIRECTORY_READY","PASSWORD_RESET","ACCOUNT_SUSPENDED","ACCOUNT_REACTIVATED"].includes(out.status))return reply(200,out);

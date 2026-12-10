@@ -11,7 +11,7 @@ test("isolated member directory reads real Firestore and Auth, exposes only memb
  const project="demo-brewmap-next",local=/^(127\.0\.0\.1|localhost):\d+$/;
  assert.equal(process.env.GCLOUD_PROJECT,project);assert.ok(local.test(process.env.FIRESTORE_EMULATOR_HOST??"")&&local.test(process.env.FIREBASE_AUTH_EMULATOR_HOST??""));
  const app=initializeApp({projectId:project},"directory-"+randomUUID()),auth=getAuth(app),db=new Firestore({projectId:project,ssl:false});
- const keyBytes=Uint8Array.from({length:32},(_,i)=>255-i),masterUid="synthetic_master_"+randomUUID(),master={uid:masterUid,signInProvider:"google.com",liveAccountVerified:true,disabled:false,masterRoleVerified:true,mfaVerified:true,recentAuthenticationVerified:true,identityMappingVerified:true};
+ const keyBytes=Uint8Array.from({length:32},(_,i)=>255-i),masterUid="synthetic_master_"+randomUUID(),master={uid:masterUid,signInProvider:"google.com",liveAccountVerified:true,disabled:false,masterRoleVerified:true,emailVerified:true,authTime:Math.floor(Date.now()/1000),identityMappingVerified:true};
  const ids=["목록"+randomBytes(3).toString("hex"),"대기"+randomBytes(3).toString("hex")],fixtures=[];
  const config={mode:"isolated_test",auth,masterUid,keyBytes,getVerifiedMaster:async()=>master};
  const directory=createIsolatedMemberDirectory(config);
@@ -42,7 +42,10 @@ test("isolated member directory reads real Firestore and Auth, exposes only memb
   assert.equal((await lifecycle.apply({action:"REACTIVATE",userId:ids[1]})).status,"ACCOUNT_REACTIVATED");
   assert.equal((await auth.getUser(fixtures[1].uid)).disabled,false);
   assert.equal((await fixtures[1].actor.get()).exists,false);
-  await assert.rejects(createIsolatedMemberDirectory({...config,getVerifiedMaster:async()=>({...master,mfaVerified:false})}).list(),/MEMBER_DIRECTORY_UNVERIFIED/);
+  const stale=createIsolatedMemberDirectory({...config,getVerifiedMaster:async()=>({...master,authTime:Math.floor(Date.now()/1000)-601,mfaVerified:false})});
+  assert.deepEqual((await stale.list()).members,(await directory.list()).members);
+  await assert.rejects(stale.resolveVerifiedTarget({canonicalUserId:ids[0],ownerUserId:fixtures[0].owner}),/MEMBER_DIRECTORY_UNVERIFIED/);
+  await assert.rejects(createIsolatedMemberDirectory({...config,getVerifiedMaster:async()=>({...master,masterRoleVerified:false})}).list(),/MEMBER_DIRECTORY_UNVERIFIED/);
   await assert.rejects(directory.list({uid:"foreign"}),/DIRECTORY_NO_CLIENT_QUERY/);
   assert.deepEqual(await Promise.all(fixtures.map(async f=>(await f.account.get()).data())),before);
   console.log("MEMBER_DIRECTORY real_auth=PASS real_firestore=PASS limited_projection=PASS unlinked_target_management=PASS master_gate=PASS read_only=PASS");

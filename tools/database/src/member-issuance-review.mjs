@@ -1,3 +1,4 @@
+import {masterManagementAuthorized} from "./master-management-authorization.mjs";
 // Isolated member issuance preflight: no Auth or Firestore writer.
 // Trusted server dependencies must provide exact principal verification and
 // a read-only conflict scan. This is not a production enrollment endpoint.
@@ -8,7 +9,7 @@ const keys=(v,w)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).sort
 export function createIsolatedMemberIssuanceReview({mode,projectId,masterUid,keyBytes,getVerifiedMaster,inspectIdentityConflicts}={}){
  if(mode!=="isolated_test"||projectId!=="demo-brewmap-next"||typeof getVerifiedMaster!=="function"||typeof inspectIdentityConflicts!=="function"||!(keyBytes instanceof Uint8Array)||keyBytes.byteLength!==32)throw Error("MEMBER_ISSUANCE_REVIEW_DISABLED");
  const uid=assertFirebaseAuthUidDocumentId(masterUid),key=Uint8Array.from(keyBytes);
- const trusted=p=>p?.uid===uid&&p.signInProvider==="google.com"&&p.liveAccountVerified===true&&p.disabled===false&&p.masterRoleVerified===true&&p.mfaVerified===true&&p.recentAuthenticationVerified===true&&p.identityMappingVerified===true;
+ const trusted=p=>masterManagementAuthorized(p,uid,{sensitive:true});
  async function review(input){
   if(!keys(input,["userId","temporaryPassword"]))return status("INVALID_REQUEST");
   try{

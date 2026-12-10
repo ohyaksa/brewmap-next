@@ -1,3 +1,4 @@
+import {masterManagementAuthorized} from "../../database/src/master-management-authorization.mjs";
 // Isolated administrative credential/lifecycle candidate. No production route,
 // new database state, record deletion, or role grant. Actual Master proof and
 // target binding proof are injected trusted server ports, not browser claims.
@@ -11,7 +12,7 @@ export function createIsolatedMemberLifecycle({mode,auth,masterUid,keyBytes,getV
  const host=process.env.FIREBASE_AUTH_EMULATOR_HOST;
  if(mode!=="isolated_test"||auth?.app?.options?.projectId!=="demo-brewmap-next"||process.env.GCLOUD_PROJECT!=="demo-brewmap-next"||!loop.test(host??"")||!(keyBytes instanceof Uint8Array)||keyBytes.byteLength!==32||typeof getVerifiedMaster!=="function"||typeof resolveVerifiedTarget!=="function"||typeof auth?.revokeRefreshTokens!=="function")throw Error("LIFECYCLE_EMULATOR_ONLY");
  const master=assertFirebaseAuthUidDocumentId(masterUid),key=Uint8Array.from(keyBytes),adapter=createFirebaseAdminAuthProvisioningAdapter({auth});
- const trusted=p=>p?.uid===master&&p.signInProvider==="google.com"&&p.liveAccountVerified===true&&p.disabled===false&&p.masterRoleVerified===true&&p.mfaVerified===true&&p.recentAuthenticationVerified===true&&p.identityMappingVerified===true;
+ const trusted=p=>masterManagementAuthorized(p,master,{sensitive:true});
  let busy=false;
  async function apply(input){
   if(!["RESET_PASSWORD","SUSPEND","REACTIVATE"].includes(input?.action)||!keys(input,input.action==="RESET_PASSWORD"?["action","userId","temporaryPassword"]:["action","userId"]))return status("INVALID_REQUEST");

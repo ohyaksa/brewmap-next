@@ -28,14 +28,14 @@ function decode(v){
  fail("CATALOG_FIRESTORE_VALUE_INVALID");
 }
 function decodeFields(f){if(!f||typeof f!=="object"||Array.isArray(f))fail("CATALOG_FIRESTORE_FIELDS_INVALID");return Object.fromEntries(Object.entries(f).map(([k,v])=>[k,decode(v)]));}
-export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,runId,enabled=false,stagedReview=false,equipmentReview=false,purchaseReview=false,identityReview=false,calculationReview=false,fetchImpl=globalThis.fetch}={}){
+export function createCatalogFirestoreEmulatorPort({projectId,emulatorOrigin,runId,enabled=false,stagedReview=false,equipmentReview=false,purchaseReview=false,identityReview=false,calculationReview=false,accountLibraryReview=false,fetchImpl=globalThis.fetch}={}){
  if(enabled!==true)fail("CATALOG_EMULATOR_DISABLED");
  if(projectId!=="demo-brewmap-next")fail("CATALOG_EMULATOR_NON_DEMO_FORBIDDEN");
  const origin=new URL(emulatorOrigin);
  if(origin.protocol!=="http:"||!["127.0.0.1","localhost","[::1]"].includes(origin.hostname)||!origin.port||origin.username||origin.password||origin.pathname!=="/"||origin.search||origin.hash)fail("CATALOG_EMULATOR_NON_LOOPBACK_FORBIDDEN");
  if(typeof fetchImpl!=="function")fail("CATALOG_EMULATOR_FETCH_REQUIRED");
  const CALC_FIELDS=Object.freeze({"brewiq_calculation_requests":"request_id","brewiq_calculation_input_snapshots":"calculation_input_snapshot_id","brewiq_calculation_runs":"calculation_run_id","recommendation_snapshots":"recommendation_snapshot_id","prediction_snapshots":"prediction_snapshot_id"});
- const FIELDS=Object.freeze({...BASE_FIELDS,...(calculationReview===true?{...CALC_FIELDS,historical_brew_records:"historical_brew_id"}:{}),...(stagedReview===true?{staging_receipts:"receipt_id"}:{}),...(equipmentReview===true?{grinders:"grinder_id",grinder_conversion_profiles:"conversion_profile_id"}:{}),...(purchaseReview===true?{actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id"}:{}),...(identityReview===true?{identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"}:{})});
+ const FIELDS=Object.freeze({...BASE_FIELDS,...(accountLibraryReview===true?{vendor_product_profile_versions:"vendor_product_profile_version_id"}:{}),...(calculationReview===true?{...CALC_FIELDS,historical_brew_records:"historical_brew_id"}:{}),...(stagedReview===true?{staging_receipts:"receipt_id"}:{}),...(equipmentReview===true?{grinders:"grinder_id",grinder_conversion_profiles:"conversion_profile_id"}:{}),...(purchaseReview===true?{actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id"}:{}),...(identityReview===true?{identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"}:{})});
  function collection(c){if(!Object.hasOwn(FIELDS,c))fail("CATALOG_EMULATOR_COLLECTION_FORBIDDEN");return c;}
  const parent="catalog_emulator_runs/"+segment(runId);
  const prefix="projects/"+projectId+"/databases/(default)/documents/";

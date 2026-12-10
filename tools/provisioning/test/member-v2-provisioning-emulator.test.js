@@ -75,14 +75,14 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   // Compose actual directory proof with lifecycle writer instead of a mocked
   // target. The Master authority remains a synthetic verified test fixture.
   const masterUid="synthetic_master_"+randomUUID();
-  const master={uid:masterUid,signInProvider:"google.com",liveAccountVerified:true,disabled:false,masterRoleVerified:true,mfaVerified:true,recentAuthenticationVerified:true,identityMappingVerified:true};
+  const master={uid:masterUid,signInProvider:"google.com",liveAccountVerified:true,disabled:false,masterRoleVerified:true,emailVerified:true,authTime:Math.floor(Date.now()/1000),identityMappingVerified:true};
   let masterEnabled=true;
-  const masterConfig={mode:"isolated_test",auth,masterUid,keyBytes,getVerifiedMaster:async()=>({...master,mfaVerified:masterEnabled})};
+  const masterConfig={mode:"isolated_test",auth,masterUid,keyBytes,getVerifiedMaster:async()=>({...master,masterRoleVerified:masterEnabled})};
   const port=createIsolatedMasterManagementPort(masterConfig);
   assert.throws(()=>createIsolatedMasterManagementPort({...masterConfig,mode:"production"}),/MANAGEMENT_PORT_EMULATOR_ONLY/);
   const endpoint="http://127.0.0.1:4173/__isolated/master-management";
   let trustedCalls=0;
-  const http=createIsolatedMasterHttpBoundary({...masterConfig,verifyRequestMaster:async token=>{trustedCalls++;if(token!=="synthetic-test-token")throw Error("DENIED");return {...master,mfaVerified:masterEnabled};}});
+  const http=createIsolatedMasterHttpBoundary({...masterConfig,verifyRequestMaster:async token=>{trustedCalls++;if(token!=="synthetic-test-token")throw Error("DENIED");return {...master,masterRoleVerified:masterEnabled};}});
   const send=(body,overrides={})=>http.handle(new Request(endpoint,{method:"POST",headers:{"content-type":"application/json",origin:"http://127.0.0.1:4173",authorization:"Bearer synthetic-test-token"},body:JSON.stringify(body),...overrides}));
   assert.throws(()=>createIsolatedMasterHttpBoundary({...masterConfig,mode:"production"}),/MASTER_HTTP_EMULATOR_ONLY/);
   assert.equal((await send({action:"LIST"},{headers:{"content-type":"application/json",origin:"https://foreign.invalid",authorization:"Bearer synthetic-test-token"}})).status,403);
@@ -141,7 +141,7 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   const restoredConnection=createIsolatedV2MemberActorConnection({...config,getVerifiedMember:async()=>{const decoded=await auth.verifyIdToken(current.idToken,true),live=await adapter.getUserByUid(decoded.uid);return {uid:decoded.uid,email:live?.email,signInProvider:decoded.firebase.sign_in_provider,liveAccountVerified:live?.uid===decoded.uid,disabled:live?.disabled};}});
   assert.deepEqual(await restoredConnection.connect(),{status:"LINK_VERIFIED",replayed:true});
   assert.deepEqual((await account.get()).data(),savedAccount);assert.deepEqual((await actor.get()).data(),savedActor);assert.deepEqual((await receipt.get()).data(),r);assert.deepEqual((await cross.get()).data(),c);
-  console.log("MEMBER_MANAGEMENT_CHAIN isolated_port=PASS forged_request=BLOCKED missing_mfa=BLOCKED real_directory_target=PASS reset=PASS suspended_prior_token_actor_call=BLOCKED reactivated_same_actor=PASS reset_prior_token=BLOCKED reactivated_prior_token=BLOCKED distinct_provider_seconds=PASS identity_immutable=PASS");
+  console.log("MEMBER_MANAGEMENT_CHAIN isolated_port=PASS forged_request=BLOCKED unverified_master_role=BLOCKED real_directory_target=PASS reset=PASS suspended_prior_token_actor_call=BLOCKED reactivated_same_actor=PASS reset_prior_token=BLOCKED reactivated_prior_token=BLOCKED distinct_provider_seconds=PASS identity_immutable=PASS");
  }finally{
   for(const id of [uid,otherUid])try{await auth.deleteUser(id);}catch(e){if(e?.code!=="auth/user-not-found")throw e;}
   await actor.delete();await firestore.recursiveDelete(account);await cross.delete();await firestore.doc("identity_crosswalks/"+otherUid).delete();await firestore.terminate();await deleteApp(app);

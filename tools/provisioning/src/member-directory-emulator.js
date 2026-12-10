@@ -1,3 +1,4 @@
+import {masterManagementAuthorized} from "../../database/src/master-management-authorization.mjs";
 // Isolated read-only directory and trusted target resolver. No production API,
 // account mutations, credential disclosure or access grant.
 import {createFirestoreRestTransactionClient} from "../../database/src/firestore-rest-transaction-client.mjs";
@@ -13,8 +14,8 @@ export function createIsolatedMemberDirectory({mode,auth,masterUid,keyBytes,getV
  const project="demo-brewmap-next",host=process.env.FIRESTORE_EMULATOR_HOST,authHost=process.env.FIREBASE_AUTH_EMULATOR_HOST;
  if(mode!=="isolated_test"||auth?.app?.options?.projectId!==project||process.env.GCLOUD_PROJECT!==project||!loop.test(host??"")||!loop.test(authHost??"")||!(keyBytes instanceof Uint8Array)||keyBytes.byteLength!==32||typeof getVerifiedMaster!=="function")throw Error("DIRECTORY_EMULATOR_ONLY");
  const root="projects/"+project+"/databases/(default)/documents",origin="http://"+host,key=Uint8Array.from(keyBytes),master=assertFirebaseAuthUidDocumentId(masterUid);
- const trusted=p=>p?.uid===master&&p.signInProvider==="google.com"&&p.liveAccountVerified===true&&p.disabled===false&&p.masterRoleVerified===true&&p.mfaVerified===true&&p.recentAuthenticationVerified===true&&p.identityMappingVerified===true;
- async function assertMaster(){need(trusted(await getVerifiedMaster())&&process.env.GCLOUD_PROJECT===project&&process.env.FIRESTORE_EMULATOR_HOST===host&&process.env.FIREBASE_AUTH_EMULATOR_HOST===authHost);}
+ const trusted=(p,sensitive=false)=>masterManagementAuthorized(p,master,{sensitive});
+ async function assertMaster(sensitive=false){need(trusted(await getVerifiedMaster(),sensitive)&&process.env.GCLOUD_PROJECT===project&&process.env.FIRESTORE_EMULATOR_HOST===host&&process.env.FIREBASE_AUTH_EMULATOR_HOST===authHost);}
  const client=createFirestoreRestTransactionClient({projectId:project,apiRoot:origin+"/v1",getAccessToken:async()=>"owner",fetchImpl:(url,init)=>{const u=new URL(url);need(u.origin===origin&&u.pathname.startsWith("/v1/projects/"+project+"/databases/")&&/:(beginTransaction|batchGet|runQuery|rollback)$/.test(u.pathname));return fetchImpl(url,{...init,redirect:"error"});}});
  const binding=createUserAccountActorBindingAdapter({transactionClient:client,writeMode:"disabled",verifyCandidateV2Identity:async({canonicalUserId,ownerUserId})=>deriveStoredOwnerId({canonicalUserId,keyBytes:key})===ownerUserId,
  locators:{userAccountsByActorIdQuery:()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");}},mappers:{userAccountFromDocument:d=>({ownerUserId:str(d,"owner_user_id"),canonicalUserId:str(d,"canonical_user_id"),authUid:str(d,"auth_uid"),actorId:str(d,"actor_id")??null,lifecycleStatus:str(d,"account_lifecycle_status")}),actorMasterFromDocument:()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");},mapActorBindingUpdate:()=>{throw Error("READ_ONLY");}}});
@@ -65,11 +66,11 @@ export function createIsolatedMemberDirectory({mode,auth,masterUid,keyBytes,getV
  // Trusted server-to-server port, never expose this identity-bearing result
  // directly in a member-management UI. Target must be a verified existing account.
  async function resolveVerifiedTarget({canonicalUserId,ownerUserId}={}){
-  await assertMaster();
+  await assertMaster(true);
   need(normalizeNewLoginId(canonicalUserId)===canonicalUserId&&deriveStoredOwnerId({canonicalUserId,keyBytes:key})===ownerUserId);
   const out=await client.runTransaction(async tx=>inspect(tx,await tx.getDocument({documentPath:"user_accounts/"+ownerUserId})));
   need(out.commit===null&&out.result.accountUniquenessVerified===true);
-  await liveProof(out.result);await assertMaster();
+  await liveProof(out.result);await assertMaster(true);
   return Object.freeze(out.result);
  }
  return Object.freeze({list,resolveVerifiedTarget});

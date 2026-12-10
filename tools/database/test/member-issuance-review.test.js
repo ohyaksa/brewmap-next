@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {createIsolatedMemberIssuanceReview} from "../src/member-issuance-review.mjs";
 import {deriveCandidateOwnerId} from "../src/identity-credential-policy-v2.mjs";
 import {deriveOwnerUserIdV1} from "../src/owner-id-allocator-v1.mjs";
-const master={uid:"synthetic_master",signInProvider:"google.com",liveAccountVerified:true,disabled:false,masterRoleVerified:true,mfaVerified:true,recentAuthenticationVerified:true,identityMappingVerified:true};
+const master={uid:"synthetic_master",signInProvider:"google.com",liveAccountVerified:true,disabled:false,masterRoleVerified:true,emailVerified:true,authTime:Math.floor(Date.now()/1000),identityMappingVerified:true};
 const keyBytes=Uint8Array.from({length:32},(_,i)=>i);
 const absent={canonicalMatches:0,ownerMatches:0,aliasMatches:0,complete:true};
 const input={userId:"커피AB",temporaryPassword:"123456"};
@@ -20,8 +20,8 @@ test("isolated issuance preflight maps new NFC Hangul ID to the same demo login 
  const g=fixture();await g.service.review({...input,userId:"TestUser"});
  assert.equal(g.calls[0].ownerUserId,deriveOwnerUserIdV1({canonicalUserId:"testuser",keyBytes}));
 });
-test("isolated issuance rejects non-Master, missing MFA, stale authority and foreign UID before conflict scan",async()=>{
- for(const patch of [{uid:"other"},{signInProvider:"password"},{masterRoleVerified:false},{mfaVerified:false},{recentAuthenticationVerified:false},{identityMappingVerified:false},{disabled:true}]){
+test("isolated issuance rejects non-Master, unverified email, stale authority and foreign UID before conflict scan",async()=>{
+ for(const patch of [{uid:"other"},{signInProvider:"password"},{masterRoleVerified:false},{emailVerified:false},{authTime:Math.floor(Date.now()/1000)-601},{authTime:undefined},{authTime:Math.floor(Date.now()/1000)+1},{identityMappingVerified:false},{disabled:true}]){
   const f=fixture({principal:async()=>({...master,...patch})});
   assert.equal((await f.service.review(input)).status,"MASTER_VERIFICATION_REQUIRED");
   assert.equal(f.calls.length,0);
