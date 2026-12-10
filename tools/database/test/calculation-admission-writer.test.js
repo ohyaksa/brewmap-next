@@ -6,6 +6,7 @@ import {createCalculationAdmissionWriter} from "../src/calculation-admission-wri
 import {verifiedGrinderConversion} from "../../host-session-client/src/verified-grinder-conversion.mjs";
 import {recipeRecords} from "../src/owner-library-form-mapping.mjs";
 import {historicalRecordId,historicalContentHash} from "../src/historical-brew-import-rc2.mjs";
+import {historicalRecipeProof} from "../src/verified-history-recipe-source.mjs";
 import {reverifyRecipeSource} from "../src/verified-recipe-source.mjs";
 import {fixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
@@ -119,4 +120,19 @@ test("private historical source is owner and content bound, does not reuse old a
  const bad=structuredClone(q);bad.plan.analysis.source.reference.originalComponents[0].ratioBp=7000;await assert.rejects(w.admit(bad,{operationId:"forged-components"}),/RECIPE_SOURCE_REFERENCE_MISMATCH/);
  const changed=structuredClone(row);changed.content.water.value=301;p.db.set("historical_brew_records/"+row.historical_brew_id,changed);await assert.rejects(reverifyRecipeSource({tx,owner:"actor-a",stored:s,deviceId:q.deviceId}),/RECIPE_HISTORY_INTEGRITY_INVALID/);
  const alias=structuredClone(row);alias.content.bean_label_raw="코케/코체레";alias.record_content_sha256=historicalContentHash(alias.content);p.db.set("historical_brew_records/"+row.historical_brew_id,alias);await assert.rejects(w.admit(q,{operationId:"alias"}),/RECIPE_HISTORY_COMPOSITION_UNVERIFIED/);assert.equal(p.commits,1);
+});
+
+test("account-native historical recipe proof preserves original content namespace and rejects foreign or mixed ownership",async()=>{
+ const owner="usr2_"+"A".repeat(43),legacy="actor-a",docHash="a".repeat(64),accountOwner={authUid:"synthetic-uid",ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:null,legacyRecordReferenceVerified:false};
+ const content={source_record_key:"synthetic-history-native",recorded_date:"2026-01-01",bean_label_raw:"코케 허니 + 콜롬비아 슈프리모",device_label_raw:"Blue Bottle",dose:{value:20,unit:"g",value_origin:"recorded"},water:{value:300,unit:"g",value_origin:"reported_actual"},components_recorded:{koke_g:15,colombia_g:5}};
+ const native={historical_brew_id:historicalRecordId(owner,docHash,content.source_record_key),owner_user_id:owner,access_scope:"private",record_origin:"historical_import",record_status:"historical",execution_eligible:false,linked_brew_session_id:null,hash_contract:"BM-HISTORICAL-CANONICAL-JSON-V1",recorded_date:content.recorded_date,source_document_sha256:docHash,record_content_sha256:historicalContentHash(content),content};
+ const tx={get:async(c,id)=>c==="historical_brew_records"&&id===native.historical_brew_id?native:null};
+ const args={tx,accountOwner,candidateId:"history:"+native.historical_brew_id,family:"bluebottle"};
+ assert.equal((await historicalRecipeProof(args)).kind,"recommended_private_history");
+ await assert.rejects(historicalRecipeProof({...args,accountOwner:{...accountOwner,ownerUserId:"usr2_"+"B".repeat(42)+"A"}}),/RECIPE_HISTORY_SOURCE_FORBIDDEN/);
+ native.owner_actor_id=legacy;await assert.rejects(historicalRecipeProof(args),/RECIPE_HISTORY_SOURCE_FORBIDDEN/);delete native.owner_actor_id;
+ const previous={...native,historical_brew_id:historicalRecordId(legacy,docHash,content.source_record_key),owner_actor_id:legacy};delete previous.owner_user_id;
+ const oldArgs={...args,tx:{get:async()=>previous},candidateId:"history:"+previous.historical_brew_id};
+ await assert.rejects(historicalRecipeProof(oldArgs),/RECIPE_HISTORY_SOURCE_FORBIDDEN/);
+ assert.equal((await historicalRecipeProof({...oldArgs,accountOwner:{...accountOwner,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true}})).historical_brew_id,previous.historical_brew_id);
 });
