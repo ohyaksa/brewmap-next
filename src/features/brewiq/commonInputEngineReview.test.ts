@@ -2,7 +2,7 @@ import {describe,it,expect} from "vitest";
 import {createHash} from "node:crypto";
 // @ts-expect-error Existing canonical JSON implementation.
 import {canonicalJson} from "../../../tools/brewiq/recipe-value.js";
-import {recommendCommonInput,predictCommonInput,type CommonInputReview} from "./commonInputEngineReview";
+import {recommendCommonInput,predictCommonInput,projectConfirmedResearch,projectConfirmedRendererFrame,type CommonInputReview} from "./commonInputEngineReview";
 import {buildFullPlanReview,confirmStandardD,type GrinderChoice} from "./fullPlanReview";
 import {manualRuntimeRequest,restoreRuntimePlan} from "../brewmotion/actualBrewRuntime";
 import {distinctHistory,historyDraft,verifiedHistoryPage} from "./CalculationHistoryPanel";
@@ -123,6 +123,10 @@ describe("request-first real engine result persistence",()=>{
   expect(mapped.owner_user_id).toBe(owner);expect(Object.hasOwn(mapped,"owner_actor_id")).toBe(false);
   expect(mapped.plan_snapshot.calculation_result_ref).toEqual(result.calculationResultRef);
   expect(await resolver({...params,existingRecord:mapped})).toEqual(mapped);
+  const runtime={sessionId:mapped.brew_session_id,status:"RUNNING",verification:"SERVER_CONFIRMED",elapsedMs:10000,runtimeToken:1,lastSequence:1};
+  expect(projectConfirmedResearch(mapped,result.prediction,runtime)?.expected).toBeDefined();
+  expect(projectConfirmedRendererFrame(mapped,result.prediction,runtime)?.enabled).toBe(true);
+  expect(projectConfirmedResearch(mapped,{...result.prediction,owner_actor_id:"foreign"},runtime)).toBeNull();
   await expect(resolver({...params,accountOwner:{...accountOwner,ownerUserId:"usr1_"+"B".repeat(42)+"A",legacyRecordOwnerId:null,legacyRecordReferenceVerified:false}})).rejects.toThrow("CALCULATED_HOST_REQUEST_FORBIDDEN");
   await expect(resolver({...params,sessionDraft:{calculation_request_id:old.request.request_id}})).rejects.toThrow("CALCULATED_HOST_ACCOUNT_REVISION_REQUIRED");
   expect(p.db.has("brew_sessions/account-session")).toBe(false);

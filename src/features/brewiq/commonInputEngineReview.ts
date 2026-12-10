@@ -97,12 +97,18 @@ export function predictCommonInput(input:CommonInputReview){
 // Pure read-only projection for a caller that has already verified committed
 // Session and Prediction records. Does not grant Host or Timer authority.
 type ConfirmedPlanRef=Readonly<{request_id:string;calculation_input_snapshot_id:string;input_revision_no:number;input_hash:string;calculation_run_id:string;prediction_snapshot_id:string}>;
-type ConfirmedSession=Readonly<{brew_session_id:string;owner_actor_id:string;plan_snapshot:{calculation_result_ref:ConfirmedPlanRef}}>;
-type StoredResearchPrediction=ConfirmedPlanRef&Readonly<{owner_actor_id:string;prediction_status:string;predicted_outputs:{temporal_research:TemporalReview|null}}>;
+type ConfirmedSession=InputOwner&Readonly<{brew_session_id:string;plan_snapshot:{calculation_result_ref:ConfirmedPlanRef}}>;
+type StoredResearchPrediction=ConfirmedPlanRef&InputOwner&Readonly<{prediction_status:string;predicted_outputs:{temporal_research:TemporalReview|null}}>;
 type RuntimeProjection=Readonly<{sessionId:string;status:string;verification:string;elapsedMs:number|null;runtimeToken:number;lastSequence:number}>;
+function sameStoredOwner(a:InputOwner,b:InputOwner){
+ if(!a||!b)return false;
+ const native=Object.hasOwn(a,"owner_user_id"),legacy=Object.hasOwn(a,"owner_actor_id");
+ if(native===legacy)return false;
+ return native?typeof a.owner_user_id==="string"&&/^usr[12]_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(a.owner_user_id)&&a.owner_user_id===b.owner_user_id&&!Object.hasOwn(b,"owner_actor_id"):typeof a.owner_actor_id==="string"&&!!a.owner_actor_id&&a.owner_actor_id===b.owner_actor_id&&!Object.hasOwn(b,"owner_user_id");
+}
 export function projectConfirmedResearch(session:ConfirmedSession,prediction:StoredResearchPrediction,runtime:RuntimeProjection|null){
  const ref=session?.plan_snapshot?.calculation_result_ref;
- if(!ref||!prediction||!runtime||!session.brew_session_id||!session.owner_actor_id||runtime.sessionId!==session.brew_session_id||prediction.owner_actor_id!==session.owner_actor_id||runtime.verification!=="SERVER_CONFIRMED"||!["RUNNING","PAUSED","STOPPED"].includes(runtime.status)||!Number.isSafeInteger(runtime.elapsedMs)||runtime.elapsedMs===null||runtime.elapsedMs<0||!Number.isSafeInteger(runtime.runtimeToken)||runtime.runtimeToken<1||!Number.isSafeInteger(runtime.lastSequence)||runtime.lastSequence<1||prediction.prediction_status!=="uncalibrated_research")return null;
+ if(!ref||!prediction||!runtime||!session.brew_session_id||!sameStoredOwner(session,prediction)||runtime.sessionId!==session.brew_session_id||runtime.verification!=="SERVER_CONFIRMED"||!["RUNNING","PAUSED","STOPPED"].includes(runtime.status)||!Number.isSafeInteger(runtime.elapsedMs)||runtime.elapsedMs===null||runtime.elapsedMs<0||!Number.isSafeInteger(runtime.runtimeToken)||runtime.runtimeToken<1||!Number.isSafeInteger(runtime.lastSequence)||runtime.lastSequence<1||prediction.prediction_status!=="uncalibrated_research")return null;
  for(const k of ["request_id","calculation_input_snapshot_id","input_revision_no","input_hash","calculation_run_id","prediction_snapshot_id"] as const){if(ref[k]==null||ref[k]!==prediction[k])return null;}
  const review=prediction.predicted_outputs?.temporal_research;
  if(!review||![TEMPORAL_MODEL_ID,LEGACY_TEMPORAL_MODEL_ID].includes(review.modelId)||review.executionEligible!==false||!Number.isFinite(review.durationS)||review.durationS<=0)return null;

@@ -78,3 +78,15 @@ test("Gate route disabled independently, forbids POST and rejects revoked authen
  assert.equal((await handle(req("POST"),enabled)).status,405);assert.equal(authCalls,0);
  assert.equal((await handle(req(),enabled)).status,401);assert.equal(clientCalls,0);
 });
+
+test("account-owned committed Motion and Gate use account proof and reject mixed owner fields",async()=>{
+ const owner="usr1_"+"A".repeat(43),proof={authUid:"uid1",ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:null,legacyRecordReferenceVerified:false};
+ const enable=f=>{f.options.resolveOwnerActorInTransaction=async()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");};f.options.resolveAccountRecordScopeInTransaction=async()=>proof;for(const row of [f.s,f.p,f.g].filter(Boolean)){delete row.owner_actor_id;row.owner_user_id=owner;}};
+ const f=fixture();enable(f);const read=createCommittedMotionPairReader(f.options);
+ assert.equal((await read({verifiedUid:"uid1",sessionId:"s1"})).prediction.owner_user_id,owner);
+ f.p.owner_actor_id="foreign";await assert.rejects(read({verifiedUid:"uid1",sessionId:"s1"}),/MOTION_READ_REFERENCE_INVALID/);
+ const g=gateFixture("OPEN");enable(g);const gate=createCommittedGateReader(g.options);
+ assert.equal((await gate({verifiedUid:"uid1",sessionId:"s1"})).gateStatus,"OPEN");
+ g.g.owner_user_id="usr1_"+"B".repeat(42)+"A";await assert.rejects(gate({verifiedUid:"uid1",sessionId:"s1"}));
+ assert.equal(g.writeCount(),0);
+});

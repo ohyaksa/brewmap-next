@@ -88,3 +88,11 @@ test("running Timer loses verified projection offline and resumes only from serv
   assert.equal(f.counts().writes,writes+1);
  }finally{runtime.dispose();}
 });
+
+test("account-owned pair attaches and rejects mismatched or mixed owner fields before timer",async()=>{
+ const f=fixture(),owner="usr1_"+"A".repeat(43);
+ for(const r of [f.pair.session,f.pair.prediction]){delete r.owner_actor_id;r.owner_user_id=owner;}
+ const runtime=await attachCommittedMotionRuntime(f.options);try{assert.equal((await runtime.command("start","op1")).status,"CONFIRMED");}finally{runtime.dispose();}
+ const counts=f.counts();f.pair.prediction.owner_actor_id="foreign";await assert.rejects(attachCommittedMotionRuntime(f.options),/PAIR_UNVERIFIED/);
+ assert.equal(f.counts().reads,counts.reads);assert.equal(f.counts().writes,counts.writes);
+});
