@@ -629,10 +629,10 @@ function createBindingAdapter({
   // Read-only compatibility for existing record IDs and hashes. The account
   // is authoritative; its historical reference is not an Actor identity proof.
   // Never create or infer a reference for a member without a legacy binding.
-  async function resolveLegacyRecordOwnerInTransaction({ tx, authUid } = {}) {
+  async function resolveAccountRecordScopeInTransaction({ tx, authUid } = {}) {
     const identity = await resolveIdentityMappingInTransaction({ tx, authUid });
     if (identity.accountLifecycleStatus !== "ACTIVE") throw Error("USER_ACCOUNT_NOT_ACTIVE");
-    if (identity.actorIdCandidate === null) throw Error("LEGACY_RECORD_REFERENCE_UNAVAILABLE");
+    if (identity.actorIdCandidate === null) return Object.freeze({authUid:identity.authUid,ownerUserId:identity.ownerUserId,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:null,legacyRecordReferenceVerified:false});
     const legacyRecordOwnerId = assertFirestoreDocumentIdSegment(identity.actorIdCandidate, "LEGACY_RECORD_REFERENCE_INVALID");
     if (typeof tx.runQuery !== "function") throw Error("LEGACY_RECORD_REFERENCE_UNVERIFIED");
     const bindings = await readActorBindings(tx, legacyRecordOwnerId);
@@ -642,6 +642,12 @@ function createBindingAdapter({
     return Object.freeze({authUid: identity.authUid, ownerUserId: identity.ownerUserId,
       lifecycleStatus: "ACTIVE", identityMappingVerified: true,
       legacyRecordOwnerId, legacyRecordReferenceVerified: true});
+  }
+
+  async function resolveLegacyRecordOwnerInTransaction(args={}) {
+    const scope=await resolveAccountRecordScopeInTransaction(args);
+    if(scope.legacyRecordOwnerId===null)throw Error("LEGACY_RECORD_REFERENCE_UNAVAILABLE");
+    return scope;
   }
 
   async function resolveOwnerActorInTransaction({ tx, authUid, requirePersonActor = false } = {}) {
@@ -688,6 +694,7 @@ function createBindingAdapter({
     resolveIdentityMappingInTransaction,
     resolveAccountOwnerInTransaction,
     resolveLegacyRecordOwnerInTransaction,
+    resolveAccountRecordScopeInTransaction,
     resolveOwnerActorInTransaction,
     async resolveByAuthenticatedUid({ authUid } = {}) {
       // Complete synchronous validation before runTransaction() and before

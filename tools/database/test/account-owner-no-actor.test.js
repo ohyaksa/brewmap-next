@@ -28,7 +28,7 @@ function fixture({actorId=null,status="ACTIVE",accountUid=uid,omitCrosswalk=fals
    userAccountFromDocument:d=>({ownerUserId:str(d,"owner_user_id"),authUid:str(d,"auth_uid"),canonicalUserId:str(d,"canonical_user_id"),lifecycleStatus:str(d,"account_lifecycle_status"),actorId:str(d,"actor_id")??null}),
    actorMasterFromDocument:forbidden,mapActorBindingUpdate:forbidden
  }});
- return {resolve:()=>adapter.resolveAccountOwnerInTransaction({tx,authUid:uid}),legacy:()=>adapter.resolveLegacyRecordOwnerInTransaction({tx,authUid:uid}),calls};
+ return {resolve:()=>adapter.resolveAccountOwnerInTransaction({tx,authUid:uid}),legacy:()=>adapter.resolveLegacyRecordOwnerInTransaction({tx,authUid:uid}),scope:()=>adapter.resolveAccountRecordScopeInTransaction({tx,authUid:uid}),calls};
 }
 
 test("active member without Actor receives verified account owner; only two reads",async()=>{
@@ -63,4 +63,10 @@ test("legacy read reference rejects missing, duplicate or inactive binding witho
  await assert.rejects(fixture({actorId:"legacy-actor",allowLegacyQuery:true,duplicate:true}).legacy(),/LEGACY_RECORD_REFERENCE_UNVERIFIED/);
  await assert.rejects(fixture({actorId:"legacy-actor",status:"DISABLED"}).legacy(),/USER_ACCOUNT_NOT_ACTIVE/);
  await assert.rejects(fixture({actorId:"legacy-actor",accountUid:"other"}).legacy(),/USER_ACCOUNT_AUTH_UID_MISMATCH/);
+});
+
+test("combined account scope has a null legacy reference for new users and verifies an existing reference only once",async()=>{
+ const f=fixture();const p=await f.scope();assert.equal(p.ownerUserId,owner);assert.equal(p.legacyRecordOwnerId,null);assert.equal(p.legacyRecordReferenceVerified,false);assert.equal(f.calls.length,2);
+ const g=fixture({actorId:"legacy-actor",allowLegacyQuery:true});const q=await g.scope();assert.equal(q.legacyRecordOwnerId,"legacy-actor");assert.equal(q.legacyRecordReferenceVerified,true);assert.equal(g.calls.length,3);
+ await assert.rejects(fixture({actorId:"legacy-actor",allowLegacyQuery:true,duplicate:true}).scope(),/LEGACY_RECORD_REFERENCE_UNVERIFIED/);
 });

@@ -11,6 +11,8 @@ import {estimatePourReview} from "./pourResearchEstimate";
 import {createCalculationInputReview} from "../../../tools/database/src/calculation-input-review.mjs";
 // @ts-expect-error Existing test-only JavaScript fixture.
 import {fixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
+// @ts-expect-error Existing server-side JavaScript mapping module.
+import {recipeRecords} from "../../../tools/database/src/owner-library-form-mapping.mjs";
 const rows:Record<string,unknown>={"bean_masters/legacy_bean_geisha":{bean_id:"legacy_bean_geisha",access_scope:"catalog",owner_actor_id:null},"bean_masters/BM-CAND-BEAN-yirgacheffe_g2":{bean_id:"BM-CAND-BEAN-yirgacheffe_g2",access_scope:"catalog",owner_actor_id:null},"bean_masters/private-a":{bean_id:"private-a",access_scope:"private",owner_actor_id:"actor-a"},"brewing_devices/DEV-BLUE-BOTTLE-DRIPPER":{device_id:"DEV-BLUE-BOTTLE-DRIPPER",status:"pending_registration"}};
 function request(beanId="legacy_bean_geisha"){
  const {confirmation,stageOrigin,plan,deviceId}=fixture();
@@ -33,6 +35,24 @@ describe("common input real review engine adapters",()=>{
   const expected=estimatePourReview(buildFullPlanReview({values:{brewMethod:"POUR_OVER",doseG:"20",contactWaterG:"300",bypassWaterG:"",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"",equipmentNote:""},source:{kind:"manual"},grinderChoice:"standard_d",stages:[]}),"bluebottle");
   expect(r.prediction.result.estimate).toEqual(expected);expect(r.prediction.result.temporal.points.at(-1).cupMassG).toBeCloseTo(expected!.beverageBeforeBypassG);
   expect(r.prediction.result.trend.length).toBe(r.prediction.result.temporal.points.length);expect(r.executionEligible).toBe(false);
+ });
+ it("uses actual engines on verified account-owned purchases and saved recipe, without Actor identity",async()=>{
+  const owner="usr1_"+"A".repeat(43),uid="account-member";
+  const {parent,version}=recipeRecords({owner,accountOwned:true,operationId:"saved",publishedAt:"2026-12-10T00:00:00Z",input:{name:"Account saved",brewMethod:"Pour-over",doseG:"18",contactWaterG:"270",bypassWaterG:"",waterTempC:"92",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"D",equipmentNote:""}});
+  const records:Record<string,unknown>={...rows,"bean_masters/native-bean":{bean_id:"native-bean",access_scope:"private",owner_user_id:owner},"purchase_records/native-purchase":{purchase_record_id:"native-purchase",owner_user_id:owner,bean_id:"native-bean",coffee_lot_id:null},["recipes/"+parent.recipe_id]:parent,["recipe_versions/"+version.recipe_version_id]:version};
+  const tx={get:async(c:string,id:string)=>records[c+"/"+id]??null};
+  const port={runTransaction:async(work:(t:typeof tx)=>Promise<unknown>)=>work(tx)};
+  const accountProof={authUid:uid,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:null,legacyRecordReferenceVerified:false};
+  const make=(proof=accountProof)=>createCalculationInputReview({mode:"isolated_test",port,authenticatedIdentity:{verifiedUid:async()=>uid,resolveInTransaction:async()=>{throw Error("ACTOR_ACCESS_FORBIDDEN");},resolveAccountRecordScopeInTransaction:async(t:typeof tx,u:string)=>{expect(t).toBe(tx);expect(u).toBe(uid);return proof;}},recommendationReview:recommendCommonInput,predictionReview:predictCommonInput});
+  const q=request("native-bean");Object.assign(q.selection.components[0],{purchaseRecordId:"native-purchase"});
+  q.confirmation="CONFIRMED_RECIPE_INPUT";q.plan.analysis.source={kind:"saved_recipe",recipeId:parent.recipe_id,recipeVersionId:version.recipe_version_id,versionNo:1,name:"Account saved"};
+  const result=await make().review(q,{inputRevisionNo:1});
+  expect(result.input.owner_user_id).toBe(owner);expect(result.prediction.owner_user_id).toBe(owner);expect(result.recommendation.owner_user_id).toBe(owner);expect(Object.hasOwn(result.input,"owner_actor_id")).toBe(false);
+  expect(result.input.normalized_input.verified_lineage.purchase_record_id).toBe("native-purchase");expect(result.input.normalized_input.verified_recipe_source.recipe_version_id).toBe(version.recipe_version_id);
+  expect(result.prediction.result.estimate).not.toBeNull();expect(result.executionEligible).toBe(false);
+  await expect(make({...accountProof,ownerUserId:"usr1_"+"B".repeat(42)+"A"}).review(q,{inputRevisionNo:1})).rejects.toThrow("BREW_PURCHASE_BEAN_FORBIDDEN");
+  await expect(make({...accountProof,lifecycleStatus:"DISABLED"}).review(q,{inputRevisionNo:1})).rejects.toThrow("ACCOUNT_RECORD_SCOPE_UNVERIFIED");
+  await expect(make().review(request("private-a"),{inputRevisionNo:1})).rejects.toThrow("BREW_PURCHASE_BEAN_FORBIDDEN");
  });
  it("does not identify a private bean by name or map G2 to G1",async()=>{
   const {calculator}=setup();

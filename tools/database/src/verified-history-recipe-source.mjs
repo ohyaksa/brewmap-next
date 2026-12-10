@@ -3,13 +3,16 @@
 // provenance. Local review links and aliases are not server authority.
 import {historicalContentHash,historicalRecordId} from "./historical-brew-import-rc2.mjs";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
+import {requireAccountRecordScope,accountOwnsRecord} from "./account-record-scope.mjs";
 const need=(v,c="RECIPE_HISTORY_SOURCE_INVALID")=>{if(!v)throw Error(c);};
 const hash=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
 const mass=m=>m?.unit==="g"&&typeof m.value==="number"&&Number.isFinite(m.value)&&m.value>0&&["recorded","reported_measured","reported_actual","reported_execution"].includes(m.value_origin);
-export async function historicalRecipeProof({tx,owner,candidateId,family}){
+export async function historicalRecipeProof({tx,owner,accountOwner,candidateId,family}){
+ const account=accountOwner===undefined?null:requireAccountRecordScope(accountOwner);
+ if(account)need(account.legacyRecordReferenceVerified===true&&owner===account.legacyRecordOwnerId,"RECIPE_HISTORY_SOURCE_FORBIDDEN");
  need(typeof candidateId==="string"&&/^history:hbr1_[a-f0-9]{64}$/.test(candidateId));
  const recordId=candidateId.slice(8),r=await tx.get("historical_brew_records",recordId);
- need(r?.owner_actor_id===owner&&r.access_scope==="private","RECIPE_HISTORY_SOURCE_FORBIDDEN");
+ need(r?.owner_actor_id===owner&&r.access_scope==="private"&&(!account||accountOwnsRecord(r,account)),"RECIPE_HISTORY_SOURCE_FORBIDDEN");
  const c=r.content;
  need(c&&r.historical_brew_id===recordId&&r.record_origin==="historical_import"&&r.record_status==="historical"&&r.execution_eligible===false&&r.linked_brew_session_id===null&&r.hash_contract==="BM-HISTORICAL-CANONICAL-JSON-V1"&&hash(r.source_document_sha256)&&hash(r.record_content_sha256)&&r.recorded_date===c.recorded_date&&historicalContentHash(c)===r.record_content_sha256&&historicalRecordId(owner,r.source_document_sha256,c.source_record_key)===recordId,"RECIPE_HISTORY_INTEGRITY_INVALID");
  const device=({"Blue Bottle":"bluebottle","HARIO V60":"hario","HARIO V60 플라스틱":"hario"})[c.device_label_raw];

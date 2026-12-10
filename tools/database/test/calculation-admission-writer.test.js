@@ -21,10 +21,13 @@ function make(){
  return {writer,db,get commits(){return commits;}};
 }
 function input(){const {confirmation,stageOrigin,plan,deviceId}=fixture();return {confirmation,stageOrigin,plan,deviceId,selection:{brewType:"single",totalDoseG:20,components:[{componentId:"c1",beanId:"bean-a",ratioBp:10000,doseG:20}]}};}
-test("RC4 preserves every RC3 collection and definition and adds exactly three existing definition bindings",()=>{
+test("RC4 preserves every RC3 collection and definition except the five explicitly approved account-owner additions",()=>{
  assert.equal(Object.keys(old.properties.collections.properties).length,34);assert.equal(Object.keys(schema.properties.collections.properties).length,37);
- for(const [k,v] of Object.entries(old.properties.collections.properties))assert.deepEqual(schema.properties.collections.properties[k],v);
- assert.deepEqual(schema.$defs,old.$defs);assert.deepEqual(schema.properties.collections.required,old.properties.collections.required);
+ const compatible=structuredClone(schema),ownerProperty={type:"string",pattern:"^usr[12]_[A-Za-z0-9_-]{43}$"};
+ const allowed=[...["BeanMaster","Vendor","VendorProduct","PurchaseRecord"].map(k=>compatible.$defs[k].properties),compatible.properties.collections.properties.recipes.items.properties];
+ for(const properties of allowed){assert.deepEqual(properties.owner_user_id,ownerProperty);delete properties.owner_user_id;}
+ for(const [k,v] of Object.entries(old.properties.collections.properties))assert.deepEqual(compatible.properties.collections.properties[k],v);
+ assert.deepEqual(compatible.$defs,old.$defs);assert.deepEqual(compatible.properties.collections.required,old.properties.collections.required);
 });
 test("request and immutable input commit atomically and exact replay adds no writes",async()=>{
  const p=make(),w=p.writer("actor-a"),a=await w.admit(input(),{operationId:"first"});
