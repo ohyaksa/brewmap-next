@@ -1,6 +1,7 @@
 // Shared server-only historical import persistence. Use reviewed target-specific wrappers.
 import {assertFirebaseAuthUidDocumentId,assertFirestoreDocumentIdSegment,createUserAccountActorBindingAdapter} from "./user-account-actor-binding.mjs";
 import {createHistoricalImportService,historicalRecordId} from "./historical-brew-import-rc2.mjs";
+import {requireAccountRecordScope,accountOwnsRecord} from "./account-record-scope.mjs";
 const COL="historical_brew_records";
 function fail(code){throw Error(code);}
 function encode(v){
@@ -27,7 +28,7 @@ function decode(v){
 function decodeFields(f){if(!f||typeof f!=="object"||Array.isArray(f))fail("HISTORICAL_FIELDS_INVALID");return Object.fromEntries(Object.entries(f).map(([k,v])=>[k,decode(v)]));}
 const query=(collectionId,fieldPath,value)=>({collectionId,structuredQuery:{from:[{collectionId}],where:{fieldFilter:{field:{fieldPath},op:"EQUAL",value:{stringValue:value}}}}});
 // Internal server-only persistence. Target/credentials are fixed by the caller's reviewed wrapper.
-export function createHistoricalFirestoreRestCore({projectId,databaseId="(default)",client,verifyIdToken,validateDefinition,now=()=>new Date(),allowCreate=false,verifyCandidateV2Identity}={}){
+export function createHistoricalFirestoreRestCore({projectId,databaseId="(default)",client,verifyIdToken,validateDefinition,now=()=>new Date(),allowCreate=false,accountNative=false,verifyCandidateV2Identity}={}){
  if(typeof client?.runTransaction!=="function"||typeof verifyIdToken!=="function"||typeof validateDefinition!=="function"||typeof now!=="function")fail("HISTORICAL_SERVER_DEPENDENCY_REQUIRED");
  const prefix="projects/"+projectId+"/databases/"+databaseId+"/documents/";
  const binding=createUserAccountActorBindingAdapter({transactionClient:client,verifyCandidateV2Identity,locators:{userAccountsByActorIdQuery:({actorId})=>query("user_accounts","actor_id",actorId)},mappers:{
@@ -36,11 +37,11 @@ export function createHistoricalFirestoreRestCore({projectId,databaseId="(defaul
   mapActorBindingUpdate:()=>fail("HISTORICAL_IDENTITY_WRITE_FORBIDDEN")
  },writeMode:"disabled"});
  function path(id){if(typeof id!=="string"||!/^hbr1_[a-f0-9]{64}$/.test(id))fail("HISTORICAL_ID_INVALID");return COL+"/"+id;}
- function stored(d,id,owner){
+ function stored(d,id,owner,scope=null){
   if(d===null)return null;
   const record=decodeFields(d.fields);
   const actual=record.historical_brew_id;
-  if(d.name!==prefix+path(actual)||(id!==undefined&&id!==actual)||record.owner_actor_id!==owner)fail("HISTORICAL_STORED_SCOPE_MISMATCH");
+  if(d.name!==prefix+path(actual)||(id!==undefined&&id!==actual)||!(scope?accountOwnsRecord(record,scope):record.owner_actor_id===owner&&!Object.hasOwn(record,"owner_user_id")))fail("HISTORICAL_STORED_SCOPE_MISMATCH");
   return record;
  }
  async function invoke({idToken,pkg},kind){
@@ -50,10 +51,12 @@ export function createHistoricalFirestoreRestCore({projectId,databaseId="(defaul
   const uid=assertFirebaseAuthUidDocumentId(verified?.uid,"AUTHENTICATED_UID_INVALID");
   const port={runTransaction:async work=>{
    const outcome=await client.runTransaction(async restTx=>{
-    let owner=null,batchBytes=0;const absent=new Set(),created=new Set();
+    let owner=null,scope=null,batchBytes=0;const absent=new Set(),created=new Set();
     function requireOwner(){if(!owner)fail("HISTORICAL_OWNER_NOT_RESOLVED");return owner;}
     return work(Object.freeze({
+     ...(accountNative?{async resolveAccountRecordScope(authUid){if(authUid!==uid)fail("HISTORICAL_AUTH_MISMATCH");scope=requireAccountRecordScope(await binding.resolveAccountRecordScopeInTransaction({tx:restTx,authUid:uid}),uid);owner=scope.ownerUserId;return scope;}}:{}),
      async resolveActiveOwner(authUid){
+      if(accountNative)fail("HISTORICAL_ACTOR_ROUTE_DISABLED");
       if(authUid!==uid)fail("HISTORICAL_AUTH_MISMATCH");
       const identity=await binding.resolveOwnerActorInTransaction({tx:restTx,authUid:uid,requirePersonActor:true});
       if(identity.authUid!==uid||identity.lifecycleStatus!=="ACTIVE"||identity.identityMappingVerified!==true||identity.actorOwnershipVerified!==true||identity.actorStatusVerified!==true||identity.oneToOneVerified!==true)fail("OWNER_ACTOR_MAPPING_UNVERIFIED");
@@ -61,12 +64,12 @@ export function createHistoricalFirestoreRestCore({projectId,databaseId="(defaul
       return {actorId:owner,status:"active",actorType:"person"};
      },
      async serverNow(){requireOwner();return now().toISOString();},
-     async getHistorical(id){const o=requireOwner();const d=await restTx.getDocument({documentPath:path(id)});if(d===null){absent.add(id);return null;}return stored(d,id,o);},
-     async listHistoricalByOwner(requested){const o=requireOwner();if(requested!==o)fail("HISTORICAL_QUERY_SCOPE_INVALID");const docs=await restTx.runQuery(query(COL,"owner_actor_id",o));return docs.map(d=>stored(d,undefined,o));},
+     async getHistorical(id){const o=requireOwner();const d=await restTx.getDocument({documentPath:path(id)});if(d===null){absent.add(id);return null;}return stored(d,id,o,scope);},
+     async listHistoricalByOwner(requested){const o=requireOwner();if(requested!==o)fail("HISTORICAL_QUERY_SCOPE_INVALID");const fields=scope?[["owner_user_id",o],...(scope.legacyRecordOwnerId?[["owner_actor_id",scope.legacyRecordOwnerId]]:[])]:[["owner_actor_id",o]];const rows=[];for(const [field,value] of fields){const docs=await restTx.runQuery(query(COL,field,value));for(const d of docs){const record=stored(d,undefined,o,scope);if(record[field]!==value)fail("HISTORICAL_QUERY_SCOPE_INVALID");rows.push(record);}}return rows;},
      async createHistorical(id,record){
       if(allowCreate!==true)fail("HISTORICAL_CREATE_DISABLED");
       const o=requireOwner();
-      if(!absent.has(id)||created.has(id)||record.owner_actor_id!==o||record.historical_brew_id!==id||id!==historicalRecordId(o,record.source_document_sha256,record.content.source_record_key)||record.access_scope!=="private"||record.execution_eligible!==false||record.linked_brew_session_id!==null)fail("HISTORICAL_CREATE_SCOPE_INVALID");
+      if(!absent.has(id)||created.has(id)||!(scope?record.owner_user_id===o&&!Object.hasOwn(record,"owner_actor_id"):record.owner_actor_id===o&&!Object.hasOwn(record,"owner_user_id"))||record.historical_brew_id!==id||id!==historicalRecordId(o,record.source_document_sha256,record.content.source_record_key)||record.access_scope!=="private"||record.execution_eligible!==false||record.linked_brew_session_id!==null)fail("HISTORICAL_CREATE_SCOPE_INVALID");
       const fields=encodeFields(record);
       // Conservative request size ceiling, before any staging; no oversized record write.
       const write={update:{name:prefix+path(id),fields},currentDocument:{exists:false}};
@@ -81,7 +84,7 @@ export function createHistoricalFirestoreRestCore({projectId,databaseId="(defaul
    });
    return outcome.result;
   }};
-  const service=createHistoricalImportService({port,validateDefinition,enabled:true});
+  const service=createHistoricalImportService({port,validateDefinition,enabled:true,accountNative});
   if(kind==="import"){if(allowCreate!==true)fail("HISTORICAL_CREATE_DISABLED");return service.importPackage({verifiedAuth:uid,pkg});}
   if(kind==="preview")return service.previewPackage({verifiedAuth:uid,pkg});
   return service.listRecords({verifiedAuth:uid});

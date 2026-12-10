@@ -62,7 +62,7 @@ export async function resolveRecipeSource({tx,owner,accountOwner,source,deviceId
  }else if(source?.kind==="recommendation_reference"){
   const r=source.reference;
   if(r?.candidateKind==="personal_history"){
-   const p=await historicalRecipeProof({tx,owner:account?account.legacyRecordOwnerId:owner,accountOwner:account??undefined,candidateId:r.candidateId,family:deviceFamily(deviceId)});checkHistoricalReference(r,p);return p;
+   const p=await historicalRecipeProof({tx,owner:account?undefined:owner,accountOwner:account??undefined,candidateId:r.candidateId,family:deviceFamily(deviceId)});checkHistoricalReference(r,p);return p;
   }
   if(r?.candidateKind==="public_reference"){
    const p=publicProof(r.candidateId,deviceId);
@@ -87,7 +87,7 @@ export async function reverifyRecipeSource({tx,owner,accountOwner,stored,deviceI
  need(!account||owner===undefined);
  need(stored?.contract==="BM-VERIFIED-RECIPE-SOURCE-1"&&deviceFamily(deviceId));
  if(stored.kind==="recommended_private_history"){
-  const expected=await historicalRecipeProof({tx,owner:account?account.legacyRecordOwnerId:owner,accountOwner:account??undefined,candidateId:stored.candidate_id,family:deviceFamily(deviceId)});need(canonicalJson(stored)===canonicalJson(expected),"RECIPE_SOURCE_CHANGED");return expected;
+  const expected=await historicalRecipeProof({tx,owner:account?undefined:owner,accountOwner:account??undefined,candidateId:stored.candidate_id,family:deviceFamily(deviceId)});need(canonicalJson(stored)===canonicalJson(expected),"RECIPE_SOURCE_CHANGED");return expected;
  }
  if(["recommended_public_original","recommended_public_derived"].includes(stored.kind)){
   const expected=publicProof(stored.candidate_id,deviceId);

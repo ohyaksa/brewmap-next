@@ -51,8 +51,9 @@ export async function listMasterBrewRecords({client,kind,cursor,validateDefiniti
    const key=d.name?.split("/").at(-1);need(id(key)&&d.name===ROOT+collection+"/"+key);
    if(kind==="historical"){
     const r=document(d,collection,key,"HistoricalBrewRecord",validateDefinition),c=r.content;
-    need(r.historical_brew_id===key&&id(r.owner_actor_id)&&r.access_scope==="private"&&r.execution_eligible===false&&r.recorded_date===c.recorded_date&&date(r.recorded_date)&&r.record_content_sha256===historicalContentHash(c)&&key===historicalRecordId(r.owner_actor_id,r.source_document_sha256,c.source_record_key));
-    rows.push({recordId:key,userRef:r.owner_actor_id,kind,date:r.recorded_date,bean:text(c.bean_label_raw),device:text(c.device_label_raw),dose:metric(c.dose),water:metric(c.water),bypass:metric(c.bypass_water),cup:metric(c.measurements.initial_beverage_g),tds:metric(c.measurements.tds),ey:metric(c.measurements.ey),scores:Object.fromEntries(scoreKeys.map(k=>[k,number(c.sensory[k]?.value)]))});
+    const owner=Object.hasOwn(r,"owner_user_id")?storedMemberId(r.owner_user_id):r.owner_actor_id;
+    need(r.historical_brew_id===key&&id(owner)&&!(Object.hasOwn(r,"owner_user_id")&&Object.hasOwn(r,"owner_actor_id"))&&r.access_scope==="private"&&r.execution_eligible===false&&r.recorded_date===c.recorded_date&&date(r.recorded_date)&&r.record_content_sha256===historicalContentHash(c)&&key===historicalRecordId(owner,r.source_document_sha256,c.source_record_key));
+    rows.push({recordId:key,userRef:owner,kind,date:r.recorded_date,bean:text(c.bean_label_raw),device:text(c.device_label_raw),dose:metric(c.dose),water:metric(c.water),bypass:metric(c.bypass_water),cup:metric(c.measurements.initial_beverage_g),tds:metric(c.measurements.tds),ey:metric(c.measurements.ey),scores:Object.fromEntries(scoreKeys.map(k=>[k,number(c.sensory[k]?.value)]))});
     last=[r.recorded_date,key];
    }else{
     const m=document(d,collection,key,"ExtractionMeasurement",validateDefinition);

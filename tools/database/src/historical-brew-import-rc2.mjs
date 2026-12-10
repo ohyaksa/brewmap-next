@@ -3,6 +3,7 @@
 // All records read before any create. No Host Session/Timer or update/delete methods.
 import {createHash} from "node:crypto";
 import {assertFirestoreDocumentIdSegment} from "./user-account-actor-binding.mjs";
+import {requireAccountRecordScope,accountOwnsRecord} from "./account-record-scope.mjs";
 const HASH_CONTRACT="BM-HISTORICAL-CANONICAL-JSON-V1";
 const sha256=s=>createHash("sha256").update(s,"utf8").digest("hex");
 function fail(code){throw Error(code);}
@@ -66,27 +67,30 @@ export function validateHistoricalPackage(pkg,validateDefinition){
  * get/create against only historical_brew_records, create-if-absent semantics.
  * An approved production adapter is NOT included. Require explicit enablement.
  */
-export function createHistoricalImportService({port,validateDefinition,enabled=false}={}){
+export function createHistoricalImportService({port,validateDefinition,enabled=false,accountNative=false}={}){
  if(enabled!==true)fail("HISTORICAL_IMPORT_DISABLED");
  if(typeof port?.runTransaction!=="function"||typeof validateDefinition!=="function")fail("TRUSTED_PORT_REQUIRED");
  async function ownerFor(tx,verifiedAuth){
+  if(accountNative){if(!verifiedAuth||typeof tx?.resolveAccountRecordScope!=="function")fail("VERIFIED_AUTH_REQUIRED");return requireAccountRecordScope(await tx.resolveAccountRecordScope(verifiedAuth),verifiedAuth);}
   if(!verifiedAuth||typeof tx?.resolveActiveOwner!=="function")fail("VERIFIED_AUTH_REQUIRED");
   const identity=await tx.resolveActiveOwner(verifiedAuth);
   if(identity?.status!=="active"||identity?.actorType!=="person")fail("ACTIVE_PERSON_OWNER_REQUIRED");
   return assertFirestoreDocumentIdSegment(identity.actorId,"OWNER_ACTOR_INVALID");
  }
+ const namespace=(r,scope)=>accountNative?(accountOwnsRecord(r,scope)?r.owner_user_id??r.owner_actor_id:null):r.owner_actor_id===scope&&!Object.hasOwn(r,"owner_user_id")?scope:null;
  return Object.freeze({
   async listRecords({verifiedAuth}={}){
    if(!verifiedAuth)fail("VERIFIED_AUTH_REQUIRED");
    return port.runTransaction(async tx=>{
     const owner=await ownerFor(tx,verifiedAuth);
     if(typeof tx.listHistoricalByOwner!=="function")fail("OWNER_SCOPED_QUERY_REQUIRED");
-    const rows=await tx.listHistoricalByOwner(owner);
+    const rows=await tx.listHistoricalByOwner(accountNative?owner.ownerUserId:owner);
     if(!Array.isArray(rows))fail("OWNER_SCOPED_QUERY_INVALID");
     const seen=new Set();
     for(const row of rows){
      requireValid(validateDefinition,"HistoricalBrewRecord",row);
-     if(row.owner_actor_id!==owner||row.recorded_date!==row.content.recorded_date||row.record_content_sha256!==historicalContentHash(row.content)||row.historical_brew_id!==historicalRecordId(owner,row.source_document_sha256,row.content.source_record_key)||seen.has(row.historical_brew_id))fail("OWNER_SCOPE_OR_INTEGRITY_VIOLATION");
+     const storedOwner=namespace(row,owner);
+     if(!storedOwner||row.recorded_date!==row.content.recorded_date||row.record_content_sha256!==historicalContentHash(row.content)||row.historical_brew_id!==historicalRecordId(storedOwner,row.source_document_sha256,row.content.source_record_key)||seen.has(row.historical_brew_id))fail("OWNER_SCOPE_OR_INTEGRITY_VIOLATION");
      seen.add(row.historical_brew_id);
     }
     return safeCopy(rows).sort((a,b)=>a.recorded_date.localeCompare(b.recorded_date)||a.content.original_experiment_no-b.content.original_experiment_no||a.historical_brew_id.localeCompare(b.historical_brew_id));
@@ -99,22 +103,24 @@ export function createHistoricalImportService({port,validateDefinition,enabled=f
    if(!verifiedAuth)fail("VERIFIED_AUTH_REQUIRED");
    const p=validateHistoricalPackage(pkg,validateDefinition);
    return port.runTransaction(async tx=>{
-    if(typeof tx?.resolveActiveOwner!=="function"||typeof tx?.getHistorical!=="function"||typeof tx?.createHistorical!=="function"||typeof tx?.serverNow!=="function")fail("TRANSACTION_PORT_INVALID");
+    if(typeof tx?.[accountNative?"resolveAccountRecordScope":"resolveActiveOwner"]!=="function"||typeof tx?.getHistorical!=="function"||typeof tx?.createHistorical!=="function"||typeof tx?.serverNow!=="function")fail("TRANSACTION_PORT_INVALID");
     // verifiedAuth is supplied by trusted server, never a client-provided owner ID.
-    const owner=await ownerFor(tx,verifiedAuth);
+    const scope=await ownerFor(tx,verifiedAuth),owner=accountNative?scope.ownerUserId:scope;
     const importedAt=await tx.serverNow();
     if(typeof importedAt!=="string"||!Number.isFinite(Date.parse(importedAt)))fail("SERVER_TIME_INVALID");
     const create=[],skipped=[];
     for(const e of p.entries){
      const content=e.content,documentHash=p.source.sha256;
      const id=historicalRecordId(owner,documentHash,e.source_record_key);
-     const record={historical_brew_id:id,owner_actor_id:owner,access_scope:"private",record_origin:"historical_import",record_status:"historical",execution_eligible:false,source_document_sha256:documentHash,record_content_sha256:e.record_content_sha256,hash_contract:HASH_CONTRACT,recorded_date:content.recorded_date,imported_at:importedAt,linked_brew_session_id:null,content};
+     const record={historical_brew_id:id,[accountNative?"owner_user_id":"owner_actor_id"]:owner,access_scope:"private",record_origin:"historical_import",record_status:"historical",execution_eligible:false,source_document_sha256:documentHash,record_content_sha256:e.record_content_sha256,hash_contract:HASH_CONTRACT,recorded_date:content.recorded_date,imported_at:importedAt,linked_brew_session_id:null,content};
      requireValid(validateDefinition,"HistoricalBrewRecord",record);
-     const old=await tx.getHistorical(id);
+     let old=await tx.getHistorical(id),existingId=id;
+     if(accountNative&&scope.legacyRecordOwnerId){const legacyId=historicalRecordId(scope.legacyRecordOwnerId,documentHash,e.source_record_key),legacy=legacyId===id?null:await tx.getHistorical(legacyId);if(old&&legacy)fail("HISTORICAL_IMPORT_CONFLICT");if(legacy){old=legacy;existingId=legacyId;}}
      if(old!==null){
       requireValid(validateDefinition,"HistoricalBrewRecord",old);
-      if(old.owner_actor_id!==owner||old.historical_brew_id!==id||old.source_document_sha256!==documentHash||old.recorded_date!==old.content.recorded_date||old.content.source_record_key!==e.source_record_key||old.record_content_sha256!==historicalContentHash(old.content)||old.record_content_sha256!==record.record_content_sha256||sortedJson(old.content)!==sortedJson(content))fail("HISTORICAL_IMPORT_CONFLICT");
-      skipped.push(id);
+      const oldOwner=namespace(old,scope);
+      if(!oldOwner||old.historical_brew_id!==existingId||historicalRecordId(oldOwner,documentHash,e.source_record_key)!==existingId||old.source_document_sha256!==documentHash||old.recorded_date!==old.content.recorded_date||old.content.source_record_key!==e.source_record_key||old.record_content_sha256!==historicalContentHash(old.content)||old.record_content_sha256!==record.record_content_sha256||sortedJson(old.content)!==sortedJson(content))fail("HISTORICAL_IMPORT_CONFLICT");
+      skipped.push(existingId);
      }else create.push(record);
     }
     // Entire batch preflight completes before staging creates; conflict => zero writes.

@@ -12483,11 +12483,14 @@
         },
         "content": {
           "$ref": "#/$defs/HistoricalBrewContent"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "required": [
         "historical_brew_id",
-        "owner_actor_id",
         "access_scope",
         "record_origin",
         "record_status",
@@ -12500,7 +12503,29 @@
         "linked_brew_session_id",
         "content"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "owner_actor_id"
+          ],
+          "not": {
+            "required": [
+              "owner_user_id"
+            ]
+          }
+        },
+        {
+          "required": [
+            "owner_user_id"
+          ],
+          "not": {
+            "required": [
+              "owner_actor_id"
+            ]
+          }
+        }
+      ]
     },
     "HistoricalPendingEntry": {
       "type": "object",
