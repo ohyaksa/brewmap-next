@@ -1,0 +1,156 @@
+name: Release 016 approved account-native read-only transition
+on:
+  push:
+    branches: [ops/00-29-cloudflare-readonly-audit-20261208]
+    paths: [.github/workflows/cloudflare-runtime-release-016-readonly.yml]
+permissions: {}
+concurrency:
+  group: bm-runtime-release-016
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'ohyaksa/brewmap-next' && github.ref == 'refs/heads/ops/00-29-cloudflare-readonly-audit-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build exact approved PR candidate without cloud credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth 1 --branch main https://github.com/ohyaksa/brewmap-next.git "$RUNNER_TEMP/bm-main"
+          cd "$RUNNER_TEMP/bm-main"
+          test "$(git rev-parse HEAD)" = 9fe495cefb73c5149189aee33576be25b1ae312b
+          git fetch --quiet --depth 1 origin e8cde20244d801b9e57e428732b0cbe044ed60ec
+          git checkout --quiet --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = e8cde20244d801b9e57e428732b0cbe044ed60ec
+          npm install --no-audit --no-fund
+          cd tools/database
+          npm install --no-audit --no-fund
+          node scripts/build-runtime-validators.mjs
+          npx --yes wrangler@4 deploy --dry-run --config wrangler.runtime.jsonc --outdir "$RUNNER_TEMP/bm-runtime-bundle"
+          python3 - <<'PY'
+          import os,pathlib,hashlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"bm-runtime-bundle"
+          files=[x for x in p.rglob("*") if x.is_file()]
+          modules=[x for x in files if x.suffix in (".js",".mjs")]
+          assert len(modules)==1 and all(x in modules or x.suffix in (".map",".md",".txt") for x in files),"Unexpected bundle module layout"
+          data=modules[0].read_bytes()
+          assert b"/v1/account/actor" in data and b"/v1/account/access" in data and b"ACCOUNT_VERIFIED" in data and b"BM_ACCOUNT_ACTOR_READ_ENABLED" in data
+          (pathlib.Path(os.environ["RUNNER_TEMP"])/"runtime.mjs").write_bytes(data)
+          print("G08_BUNDLE_SHA256="+hashlib.sha256(data).hexdigest())
+          PY
+      - name: Upload and activate only the three approved account-read flags
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os,re,json,uuid,pathlib,hashlib,urllib.request,urllib.error,time
+          token=os.environ["CF_TOKEN"].strip()
+          account=os.environ["CF_ACCOUNT"].strip()
+          assert token and re.fullmatch(r"[a-fA-F0-9]{32}",account)
+          temp=pathlib.Path(os.environ["RUNNER_TEMP"])
+          cfg=json.loads(re.sub(r"^\s*//.*$","",(temp/"bm-main/tools/database/wrangler.runtime.jsonc").read_text(),flags=re.M))
+          worker="brewmap-runtime"; sha="e8cde20244d801b9e57e428732b0cbe044ed60ec"
+          assert cfg["name"]==worker and cfg["workers_dev"] is True and cfg["preview_urls"] is False
+          expected=cfg["vars"]
+          flags={n:v for n,v in expected.items() if n.startswith("BM_")}
+          assert len(flags)==46 and set(flags.values())=={"false"}
+          names={"BM_DIAGNOSTIC_OWNER_UID","FIREBASE_WEB_API_KEY","FIRESTORE_SERVICE_ACCOUNT_EMAIL","FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY","BM_MASTER_AUTH_UID","BM_ACCOUNT_ACTOR_OPERATOR_INTENT","BM_ACCOUNT_ACTOR_SERVICE_ACCOUNT_EMAIL","BM_ACCOUNT_ACTOR_SERVICE_ACCOUNT_PRIVATE_KEY"}
+          root=f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/{worker}/"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def api(path,method="GET",body=None,ctype=None):
+              h={"Authorization":"Bearer "+token,"Accept":"application/json"}
+              if ctype: h["Content-Type"]=ctype
+              try:
+                  with opener.open(urllib.request.Request(root+path,data=body,headers=h,method=method),timeout=30) as r: obj=json.load(r)
+              except urllib.error.HTTPError as e: raise SystemExit(f"Cloudflare {method} {path.split('/')[0]} HTTP {e.code}; inspect before retry") from None
+              except Exception: raise SystemExit("Transport failure; inspect before retry") from None
+              assert obj.get("success") is True
+              return obj["result"]
+          def active():
+              d=api("deployments")
+              if isinstance(d,dict): d=d["deployments"]
+              vs=d[0]["versions"]
+              assert len(vs)==1 and vs[0]["percentage"]==100
+              ident=vs[0]["version_id"]; uuid.UUID(ident)
+              return ident
+          def snapshot(ident):
+              v=api("versions/"+ident); assert v["id"]==ident
+              rows=v["resources"]["bindings"]; b={x["name"]:x for x in rows}; assert len(b)==len(rows)
+              return b
+          def matches(b,vars):
+              return set(b)==set(vars)|names and all(b[n]["type"]=="secret_text" for n in names) and all(b[n]["type"]=="plain_text" and b[n].get("text")==v for n,v in vars.items())
+          prior="03e3dada-8a24-4c14-b81b-2f81619a965d"
+          known_latest="efaae43e-6aa8-4648-b9b4-f1a1b0e770a3"
+          enabled={"BM_ACCOUNT_ACTOR_CONTRACT_REVIEWED","BM_ACCOUNT_ACTOR_READ_IAM_REVIEWED","BM_ACCOUNT_ACTOR_READ_ENABLED"}
+          assert enabled<=set(flags)
+          expected.update({n:"true" for n in enabled})
+          assert sum(expected[n]=="true" for n in flags)==3
+          assert sum(expected[n]=="false" for n in flags)==43
+          assert active()==prior and matches(snapshot(prior),expected),"Live baseline differs; stop"
+          assert api("subdomain")["enabled"] is True
+          latest=api("versions")["items"][0]["id"]
+          assert latest in (prior,known_latest),"Unreviewed staged version; stop"
+          # The old temporary version must have the identical secret-name inventory.
+          assert {n for n,x in snapshot(latest).items() if x["type"]=="secret_text"}==names
+          bundle=(temp/"runtime.mjs").read_bytes()
+          digest=hashlib.sha256(bundle).hexdigest()
+          meta={"main_module":"runtime.mjs","compatibility_date":cfg["compatibility_date"],"compatibility_flags":cfg["compatibility_flags"],"annotations":{"workers/message":"Release016 read-only PR198 "+sha+" bundle "+digest},"keep_bindings":["secret_text"],"bindings":[{"name":n,"type":"plain_text","text":v} for n,v in expected.items()]}
+          boundary="bm-"+uuid.uuid4().hex
+          def part(name,ctype,body,filename=None):
+              disp=f'Content-Disposition: form-data; name="{name}"'+(f'; filename="{filename}"' if filename else "")
+              return f"--{boundary}\r\n{disp}\r\nContent-Type: {ctype}\r\n\r\n".encode()+body+b"\r\n"
+          body=part("metadata","application/json",json.dumps(meta).encode())+part("runtime.mjs","application/javascript+module",bundle,"runtime.mjs")+f"--{boundary}--\r\n".encode()
+          new=None
+          def activate(ident,message):
+              api("deployments","POST",json.dumps({"strategy":"percentage","versions":[{"version_id":ident,"percentage":100}],"annotations":{"workers/message":message}}).encode(),"application/json")
+          def probe(path,method,status,expected_body=None):
+              origin="https://ohyaksa.github.io"
+              h={"Origin":origin,"User-Agent":"BrewMap-Deployment-Verification/1.0","Accept":"application/json"}
+              if method=="OPTIONS": h.update({"Access-Control-Request-Method":"GET","Access-Control-Request-Headers":"authorization"})
+              req=urllib.request.Request("https://brewmap-runtime.ohchanwuk.workers.dev"+path,headers=h,method=method,data=b"" if method=="POST" else None)
+              try: res=opener.open(req,timeout=15)
+              except urllib.error.HTTPError as e: res=e
+              with res:
+                  assert res.headers.get("Access-Control-Allow-Origin")==origin
+                  assert res.code==status,(path,method,res.code,status)
+                  if expected_body: assert json.loads(res.read(4096)).get("status")==expected_body
+                  print("RELEASE016_PROBE",path,method,res.code)
+          try:
+              assert active()==prior and api("versions")["items"][0]["id"]==latest
+              new=api("versions","POST",body,"multipart/form-data; boundary="+boundary)["id"];uuid.UUID(new)
+              print("RELEASE016_UPLOADED="+new)
+              assert matches(snapshot(new),expected)
+              assert active()==prior and api("versions")["items"][0]["id"]==new
+              activate(new,"Release016 approved read-only "+sha)
+              assert active()==new and matches(snapshot(new),expected)
+              assert api("subdomain")["enabled"] is True
+              time.sleep(12)
+              for path in ("/v1/account/access","/v1/account/actor"):
+                  probe(path,"OPTIONS",204)
+                  probe(path,"GET",401,"DENIED")
+                  probe(path,"POST",405,"DENIED")
+              assert active()==new and matches(snapshot(new),expected)
+              print("RELEASE016_ACTIVE="+new)
+              print("RELEASE016_READONLY_PASS_3_TRUE_43_FALSE_8_SECRETS")
+          except BaseException:
+              # Never overwrite a third-party version. Reconcile a possibly
+              # committed deployment response before the approved rollback.
+              live=active()
+              if new and live==new:
+                  assert matches(snapshot(prior),expected)
+                  activate(prior,"Release016 rollback after failed verification")
+                  assert active()==prior and matches(snapshot(prior),expected)
+                  print("RELEASE016_ROLLBACK_PASS="+prior)
+              elif live==prior:
+                  print("RELEASE016_PRIOR_STILL_ACTIVE="+prior)
+              else:
+                  print("RELEASE016_UNEXPECTED_ACTIVE_STOP_MANUAL_REVIEW")
+              raise
+          PY
