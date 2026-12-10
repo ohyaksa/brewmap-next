@@ -5,14 +5,28 @@ import {createFirestoreRestTransactionClient} from "./firestore-rest-transaction
 import {createExistingMasterAccountVerifier} from "./user-account-actor-binding.mjs";
 import {createAccountCenteredGooglePrincipalVerifier} from "./account-centered-google-principal.mjs";
 import {parseAccountActorIntent,createAccountActorFirestoreGuard} from "./account-actor-worker.mjs";
+import {masterManagementAuthorized} from "./master-management-authorization.mjs";
 const PROJECT="brewmap-next",ORIGIN="https://ohyaksa.github.io";
 const json=(status,data,cors={})=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff",...cors}});
-export async function verifyExistingMasterAccount({client,env,auth,token,fetchImpl=globalThis.fetch,now=()=>Date.now()}){
+async function verifiedAccount({client,env,auth,token,fetchImpl=globalThis.fetch,now=()=>Date.now()}){
  const intent=parseAccountActorIntent(env);
- const getVerifiedGooglePrincipal=createAccountCenteredGooglePrincipalVerifier({idToken:token,verifyFirebaseIdToken:auth.verifyFirebaseIdToken,webApiKey:env.FIREBASE_WEB_API_KEY,fetchImpl});
+ const verifyGoogle=createAccountCenteredGooglePrincipalVerifier({idToken:token,verifyFirebaseIdToken:auth.verifyFirebaseIdToken,webApiKey:env.FIREBASE_WEB_API_KEY,fetchImpl});
+ let principal=null;
+ const getVerifiedGooglePrincipal=async()=>{principal=await verifyGoogle();return principal;};
  const verifier=createExistingMasterAccountVerifier({mode:"production_read",projectId:PROJECT,enabled:true,approval:{readReviewed:true,contractReviewed:true},operatorIntent:intent,transactionClient:client,getVerifiedGooglePrincipal,now:()=>new Date(now())});
- const proof=await verifier.verify();if(proof.status!=="ACCOUNT_VERIFIED")throw Error("MASTER_ACCOUNT_UNVERIFIED");
- return proof;
+ const proof=await verifier.verify();if(proof.status!=="ACCOUNT_VERIFIED"||!principal||principal.uid!==intent.uid||principal.email!==intent.email)throw Error("MASTER_ACCOUNT_UNVERIFIED");
+ return {proof,principal};
+}
+export async function verifyExistingMasterAccount(config){return (await verifiedAccount(config)).proof;}
+// Server-only composition. No route exposure or write authorization: a future
+// reviewed management adapter must call this again at its mutation boundary.
+export async function verifyMasterManagementPrincipal(config,{sensitive=false}={}){
+ const {env,now=()=>Date.now()}=config;
+ if(env?.FIREBASE_PROJECT_ID!==PROJECT||env.BM_MASTER_ROLE_REVIEWED!=="true")throw Error("MASTER_MANAGEMENT_ROLE_UNVERIFIED");
+ const {principal}=await verifiedAccount(config);
+ const p=Object.freeze({...principal,masterRoleVerified:true,identityMappingVerified:true});
+ if(!masterManagementAuthorized(p,env.BM_MASTER_AUTH_UID,{sensitive,nowMs:now()}))throw Error("MASTER_MANAGEMENT_REAUTH_REQUIRED");
+ return p;
 }
 export function createMasterAccountAccessWorker({fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,createClient=createFirestoreRestTransactionClient,now=()=>Date.now()}={}){
  return async(request,env={})=>{

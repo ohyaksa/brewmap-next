@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createMasterBrewRecordsWorker,listMasterBrewRecords} from "../src/master-brew-records-worker.mjs";
+import {verifyMasterManagementPrincipal} from "../src/master-account-access-worker.mjs";
 import {historicalContentHash,historicalRecordId} from "../src/historical-brew-import-rc2.mjs";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {createHash} from "node:crypto";
@@ -20,15 +21,17 @@ function fixture({verifiedUid=uid,disabled=false,validSince="100",authTime=120,p
   [rp]:{name:root+rp,fields:{...common,canonical_user_id:S(canonical),request_id:S(requestId),provisioning_kind:S("EXISTING_GOOGLE"),status:S(receiptStatus),completed_at:T}},
   ...(bound?{[actorPath]:{name:root+actorPath,fields:{actor_id:S(actorId),actor_type:S("person"),status:S(actorStatus)}}}:{})
  };
- const worker=createMasterBrewRecordsWorker({validateDefinition:()=>true,createAuth:()=>{authCalls++;return {verifyFirebaseIdToken:async()=>({uid:verifiedUid,claims:{sub:verifiedUid,email,email_verified:true,auth_time:authTime,firebase:{sign_in_provider:provider}}}),getFirestoreAccessToken:async()=>{throw Error("NO_NETWORK");}};},
+ const deps={validateDefinition:()=>true,createAuth:()=>{authCalls++;return {verifyFirebaseIdToken:async()=>({uid:verifiedUid,claims:{sub:verifiedUid,email,email_verified:true,auth_time:authTime,firebase:{sign_in_provider:provider}}}),getFirestoreAccessToken:async()=>{throw Error("NO_NETWORK");}};},
  fetchImpl:async()=>Response.json({users:[{localId:verifiedUid,disabled,validSince,email,emailVerified:true,providerUserInfo:[{providerId:"google.com",email}]}]}),
  createClient:options=>{clientCalls++;return {recordsOnly:true,runTransaction:async work=>({result:await work({
   getDocument:async({documentPath})=>{identityReads++;assert.ok(!documentPath.startsWith("actors/"),"Actor access forbidden");return structuredClone(rows[documentPath]??null);},
   runQuery:async({collectionId,structuredQuery})=>{identityReads++;const f=structuredQuery.where.fieldFilter;const results=Object.entries(rows).filter(([path,d])=>path.startsWith(collectionId+"/")&&path.split("/").length===2&&d.fields[f.field.fieldPath]?.stringValue===f.value.stringValue).map(([,d])=>structuredClone(d));return duplicate&&f.field.fieldPath==="auth_uid"&&results.length?[...results,{...results[0],name:root+"user_accounts/other"}]:results;},
   stageWrite:()=>assert.fail("identity read must not write")
  }),commit:null})};},
- listRecords:async({client})=>{assert.equal(client.recordsOnly,true);read++;return {records:[],nextCursor:null};}});
- return {worker,get read(){return read;},get authCalls(){return authCalls;},get clientCalls(){return clientCalls;},get identityReads(){return identityReads;}};
+ listRecords:async({client})=>{assert.equal(client.recordsOnly,true);read++;return {records:[],nextCursor:null};}};
+ const worker=createMasterBrewRecordsWorker(deps);
+ const management=(settings=env,now=()=>720000,sensitive=false)=>verifyMasterManagementPrincipal({env:settings,auth:deps.createAuth(),client:deps.createClient({maxAttempts:1}),token:"test.token",fetchImpl:deps.fetchImpl,now},{sensitive});
+ return {worker,management,get read(){return read;},get authCalls(){return authCalls;},get clientCalls(){return clientCalls;},get identityReads(){return identityReads;}};
 }
 test("disabled master role, normal user, revoked or disabled master never access Firestore",async()=>{
  const f=fixture();assert.equal((await f.worker(req(),{...env,BM_MASTER_READ_ENABLED:"false"})).status,503);assert.equal(f.authCalls,0);
@@ -77,4 +80,11 @@ test("MASTER record projection accepts v2 account-owned measurements and rejects
  const client={runTransaction:async work=>({result:await work({runQuery:async()=>[doc("extraction_measurements",key,m)],getDocument:async({documentPath})=>documentPath==="brew_sessions/"+sessionId?doc("brew_sessions",sessionId,s):doc("tasting_evaluations",eid,e)})})};
  const out=await listMasterBrewRecords({client,kind:"actual",validateDefinition:()=>true});assert.equal(out.records[0].userRef,owner);assert.equal(out.records[0].scores.overall_rating,4);assert.equal(JSON.stringify(out).includes("private"),false);
  e.evaluator_id="foreign";await assert.rejects(listMasterBrewRecords({client,kind:"actual",validateDefinition:()=>true}));
+});
+
+test("Google MASTER management server principal uses existing verified account, not client-supplied MFA or Actor",async()=>{
+ const f=fixture({bound:false});const p=await f.management(env,()=>720000,true);assert.equal(p.uid,uid);assert.equal(p.authTime,120);assert.equal(p.masterRoleVerified,true);assert.equal(p.identityMappingVerified,true);assert.equal(Object.hasOwn(p,"mfaVerified"),false);
+ await assert.rejects(f.management(env,()=>721000,true),/MASTER_MANAGEMENT_REAUTH_REQUIRED/);assert.equal((await f.management(env,()=>721000)).uid,uid);
+ await assert.rejects(f.management({...env,BM_MASTER_ROLE_REVIEWED:"false"}),/MASTER_MANAGEMENT_ROLE_UNVERIFIED/);
+ for(const opt of [{verifiedUid:"foreign"},{disabled:true},{validSince:"121"},{receiptStatus:"PENDING"},{duplicate:true},{accountStatus:"SUSPENDED"},{provider:"password"}])await assert.rejects(fixture(opt).management());
 });
