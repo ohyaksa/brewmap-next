@@ -21,11 +21,14 @@ function make(){
  return {writer,db,get commits(){return commits;}};
 }
 function input(){const {confirmation,stageOrigin,plan,deviceId}=fixture();return {confirmation,stageOrigin,plan,deviceId,selection:{brewType:"single",totalDoseG:20,components:[{componentId:"c1",beanId:"bean-a",ratioBp:10000,doseG:20}]}};}
-test("RC4 preserves every RC3 collection and definition except the five explicitly approved account-owner additions",()=>{
+test("RC4 preserves every RC3 collection and definition except the explicitly approved account-owner additions",()=>{
  assert.equal(Object.keys(old.properties.collections.properties).length,34);assert.equal(Object.keys(schema.properties.collections.properties).length,37);
  const compatible=structuredClone(schema),ownerProperty={type:"string",pattern:"^usr[12]_[A-Za-z0-9_-]{43}$"};
  const allowed=[...["BeanMaster","Vendor","VendorProduct","PurchaseRecord"].map(k=>compatible.$defs[k].properties),compatible.properties.collections.properties.recipes.items.properties];
  for(const properties of allowed){assert.deepEqual(properties.owner_user_id,ownerProperty);delete properties.owner_user_id;}
+ for(const k of ["BrewIQCalculationRequest","BrewIQCalculationInputSnapshot","BrewIQCalculationRun","RecommendationSnapshot","PredictionSnapshot"]){const d=compatible.$defs[k],prior=old.$defs[k];assert.deepEqual(d.properties.owner_user_id,ownerProperty);delete d.properties.owner_user_id;
+  if(prior.required.includes("owner_actor_id")){assert.deepEqual(d.oneOf,[{required:["owner_actor_id"],not:{required:["owner_user_id"]}},{required:["owner_user_id"],not:{required:["owner_actor_id"]}}]);assert.deepEqual(d.required,prior.required.filter(x=>x!=="owner_actor_id"));delete d.oneOf;d.required=[...prior.required];}else{assert.deepEqual(d.not,{required:["owner_actor_id","owner_user_id"]});delete d.not;}
+ }
  for(const [k,v] of Object.entries(old.properties.collections.properties))assert.deepEqual(compatible.properties.collections.properties[k],v);
  assert.deepEqual(compatible.$defs,old.$defs);assert.deepEqual(compatible.properties.collections.required,old.properties.collections.required);
 });

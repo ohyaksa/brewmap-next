@@ -18,10 +18,11 @@ const documents=new Map([
  ["user_accounts/"+owner,account],["actors/"+actor,doc("actors/"+actor,{actor_id:str(actor),actor_type:str("person"),status:str("active")})],
  ["purchase_records/foreign",doc("purchase_records/foreign",{purchase_record_id:str("foreign"),purchaser_actor_id:str("someone_else")})]
 ]);
-function fixture({candidateId=null}={}){
+function fixture({candidateId=null,noActor=false}={}){
  let current=uid;const requests=[],db=new Map(documents);
  const ownerV2=candidateId===null?null:deriveCandidateOwnerId({loginId:candidateId,keyBytes:Buffer.alloc(32,17)});
- const activeAccount=ownerV2===null?account:doc("user_accounts/"+ownerV2,{...account.fields,owner_user_id:str(ownerV2),canonical_user_id:str(candidateId)});
+ const activeAccount=ownerV2===null?(noActor?doc("user_accounts/"+owner,{...account.fields,actor_id:{nullValue:null}}):account):doc("user_accounts/"+ownerV2,{...account.fields,owner_user_id:str(ownerV2),canonical_user_id:str(candidateId),...(noActor?{actor_id:{nullValue:null}}:{})});
+ if(noActor){db.delete("actors/"+actor);db.set("user_accounts/"+(ownerV2??owner),activeAccount);}
  if(ownerV2!==null){db.delete("user_accounts/"+owner);db.set("user_accounts/"+ownerV2,activeAccount);db.set("identity_crosswalks/"+uid,doc("identity_crosswalks/"+uid,{...documents.get("identity_crosswalks/"+uid).fields,owner_user_id:str(ownerV2)}));}
  const config={projectId:PROJECT,enabled:true,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},getAccessToken:async()=>"fake-server-token",verifyCurrentUid:async()=>current,validateItem:()=>true,fetchImpl:async(url,init)=>{
   const u=new URL(url),body=JSON.parse(init.body??"{}");requests.push({url,body,redirect:init.redirect});assert.equal(u.origin,"https://firestore.googleapis.com");assert.equal(init.redirect,"error");assert.equal(init.headers.authorization,"Bearer fake-server-token");
@@ -30,8 +31,8 @@ function fixture({candidateId=null}={}){
   else if(u.pathname.endsWith(":runQuery")){
    const q=body.structuredQuery;
    if(q?.from?.[0]?.collectionId==="brewiq_calculation_requests"){
-    assert.equal(q.where.fieldFilter.field.fieldPath,"owner_actor_id");assert.equal(q.where.fieldFilter.value.stringValue,actor);assert.equal(q.limit,21);
-    result=[...db.entries()].filter(([k,d])=>k.startsWith("brewiq_calculation_requests/")&&d.fields.owner_actor_id?.stringValue===actor).map(([,document])=>({document}));
+    const field=q.where.fieldFilter.field.fieldPath,value=q.where.fieldFilter.value.stringValue;assert.ok(["owner_actor_id","owner_user_id"].includes(field));assert.equal(value,field==="owner_actor_id"?actor:ownerV2??owner);assert.equal(q.limit,21);
+    result=[...db.entries()].filter(([k,d])=>k.startsWith("brewiq_calculation_requests/")&&d.fields[field]?.stringValue===value&&(!q.startAt||d.name>q.startAt.values[0].referenceValue)).sort(([,a],[,b])=>a.name<b.name?-1:1).slice(0,21).map(([,document])=>({document}));
    }else result=[{document:activeAccount}];
   }
   else if(u.pathname.endsWith(":commit")){for(const w of body.writes){assert.equal(db.has(w.update.name.slice(prefix.length)),false);db.set(w.update.name.slice(prefix.length),w.update);}result={writeResults:body.writes.map(()=>({}))};}
@@ -145,4 +146,41 @@ test("history endpoint requires separate read approval, verified auth and exact 
  assert.equal((await handler(req("","POST"),env)).status,405);
  validSince="101";assert.equal((await handler(req(),env)).status,401);assert.equal(services,0);
  validSince="100";const ok=await handler(req("?cursor=r1"),env);assert.equal(ok.status,200);assert.equal((await ok.json()).nextCursor,"r1");assert.equal(services,1);
+});
+
+test("account-native server admission, result, revision and read-only history; no Actor lookup or forged owner",async()=>{
+ const f=fixture({noActor:true});
+ const rc4=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
+ const defs={brewiq_calculation_requests:"BrewIQCalculationRequest",brewiq_calculation_input_snapshots:"BrewIQCalculationInputSnapshot",brewiq_calculation_runs:"BrewIQCalculationRun",recommendation_snapshots:"RecommendationSnapshot",prediction_snapshots:"PredictionSnapshot"};
+ const validators=new Map(),validateItem=(c,r)=>{if(!validators.has(c))validators.set(c,createSchemaDefinitionValidator(rc4,defs[c]));return validators.get(c)(r).valid===true;};
+ const p=createCalculationServerCandidate({...f.config,accountNativeCalculations:true,validateItem});
+ const {confirmation,stageOrigin,plan,deviceId,selectedBeanId}=planFixture();
+ f.db.set("bean_masters/"+selectedBeanId,doc("bean_masters/"+selectedBeanId,{bean_id:str(selectedBeanId),access_scope:str("private"),owner_user_id:str(owner)}));
+ f.db.set("purchase_records/native",doc("purchase_records/native",{purchase_record_id:str("native"),owner_user_id:str(owner),bean_id:str(selectedBeanId),coffee_lot_id:{nullValue:null}}));
+ f.db.set("brewing_devices/"+deviceId,doc("brewing_devices/"+deviceId,{device_id:str(deviceId),status:str("active")}));
+ const request={confirmation,stageOrigin,plan,deviceId,selection:{brewType:"single",totalDoseG:20,components:[{componentId:"c1",beanId:selectedBeanId,purchaseRecordId:"native",doseG:20,ratioBp:10000}]}};
+ const options={mode:"server_candidate",...p,now:()=>new Date("2026-12-10T00:00:00Z")};
+ const admission=createCalculationAdmissionWriter(options);
+ let calls=0;const adapter=(kind,version,result)=>input=>{calls++;assert.equal(input.owner_user_id,owner);assert.equal(Object.hasOwn(input,"owner_actor_id"),false);return {status:"REVIEW_ONLY",executionEligible:false,kind,engine_version:version,owner_user_id:owner,input_hash:input.input_hash,input_revision_no:input.input_revision_no,result};};
+ const engines={recommendationReview:adapter("recommendation","BRI-0.1.0-review",{mode:"REVIEW_ONLY",rankingPolicy:"BRI-0.1.0-review",similarityPolicy:"SIM-0.1.0-review",scope:"PUBLIC_REFERENCE_ONLY",ranked:[]}),predictionReview:adapter("prediction","BM-POUR-RESEARCH-0.1.0",{scope:"MANUAL_DIRECT_D_RESEARCH",blendSpecificCorrectionApplied:false,estimate:null,temporal:null,trend:null})};
+ const writer=createCalculationResultWriter({...options,...engines});
+ const a=await admission.admit(request,{operationId:"first"});
+ assert.equal(a.request.owner_user_id,owner);assert.equal(a.input.normalized_input.verified_lineage.purchase_record_id,"native");
+ const result=await writer.execute(a.request.request_id);
+ for(const row of [a.request,a.input,result.run,result.prediction,result.recommendation]){assert.equal(row.owner_user_id,owner);assert.equal(Object.hasOwn(row,"owner_actor_id"),false);}
+ assert.equal((await admission.admit(request,{operationId:"first"})).replay,true);
+ assert.equal((await writer.execute(a.request.request_id)).replay,true);assert.equal(calls,2);
+ assert.equal(Object.hasOwn(result.calculationResultRef,"owner_user_id"),false);
+ const modified=structuredClone(request);modified.plan.analysis.waterTempC=94;
+ const b=await admission.admit(modified,{operationId:"next",previousRequestId:a.request.request_id});assert.equal(b.input.input_revision_no,2);
+ await assert.rejects(writer.execute(a.request.request_id),/CALC_RESULT_STALE_REVISION/);
+ await writer.execute(b.request.request_id);
+ const read=createCalculationServerCandidate({...f.config,accountNativeCalculations:true,readOnly:true,validateItem});
+ const history=await createCalculationResultWriter({...options,...read,...engines}).history();
+ assert.equal(history.records.length,2);assert.equal(calls,4);
+ const foreign=structuredClone(request);foreign.selection.components[0].purchaseRecordId="foreign";
+ await assert.rejects(admission.admit(foreign,{operationId:"foreign"}),/CALC_SERVER_OWNER_MISMATCH/);
+ await assert.rejects(p.port.runTransaction(async tx=>{await p.authenticatedIdentity.resolveAccountRecordScopeInTransaction(tx,uid);await tx.get("brewiq_calculation_requests","forged");await tx.create("brewiq_calculation_requests","forged",{request_id:"forged",owner_actor_id:owner});}),/CALC_SERVER_CREATE_FORBIDDEN/);
+ assert.equal(f.requests.some(x=>x.body.documents?.some(n=>n.includes("/actors/"))),false);
+ assert.deepEqual(f.requests.filter(x=>x.url.endsWith(":commit")).map(x=>x.body.writes.length),[2,3,2,3]);
 });

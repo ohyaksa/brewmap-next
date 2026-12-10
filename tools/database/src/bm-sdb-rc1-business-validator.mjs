@@ -115,7 +115,8 @@ export function validateNewRecord(collection, record, context={}) {
     if(record.is_immutable!==true)fail("RECIPE_IMMUTABILITY_REQUIRED","is_immutable");
   }
   if(collection==="prediction_snapshots"||collection==="recommendation_snapshots"){
-    isOwned(record,"owner_actor_id","owner_actor_id");
+    if(accountMode){if(!accountOwned(record))fail("OWNER_MISMATCH","owner_user_id");}
+    else isOwned(record,"owner_actor_id","owner_actor_id");
     const pair=["request_id","calculation_input_snapshot_id","input_revision_no","input_hash","calculation_run_id"];
     const expected=context.calculationPair;
     if(!expected||pair.some(k=>record[k]===undefined||record[k]!==expected[k]))fail("CALCULATION_PAIR_MISMATCH","");

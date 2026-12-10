@@ -6,6 +6,7 @@ import {canonicalJson,cloneJsonValue,deepFreeze} from "../../brewiq/recipe-value
 import {hashNormalizedInput,INPUT_CANONICALIZATION_VERSION} from "./calculation-input-review.mjs";
 import {verifiedSourceProvenance} from "./calculation-admission-writer.mjs";
 import {validateNewRecordRc3} from "./bm-sdb-rc3-business-validator.mjs";
+import {hasCalculationIdentity,resolveCalculationIdentity,calculationRecordOwner,sameCalculationOwner,ownerFields} from "./calculation-record-owner.mjs";
 const R="brewiq_calculation_requests",I="brewiq_calculation_input_snapshots",U="brewiq_calculation_runs",A="recommendation_snapshots",P="prediction_snapshots";
 export const RESULT_ENGINE_VERSION="BM-COMMON-RESEARCH-RUN-0.1.0";
 export const METRIC_VERSION="BM-UNCALIBRATED-METRICS-0.1.0";
@@ -16,11 +17,11 @@ const finite=v=>typeof v==="number"&&Number.isFinite(v);
 const near=(a,b)=>finite(a)&&finite(b)&&Math.abs(a-b)<=1e-7*Math.max(1,Math.abs(a),Math.abs(b));
 const sha=x=>createHash("sha256").update(canonicalJson(x),"utf8").digest("hex");
 const copy=x=>cloneJsonValue(x,"calculation result");
-const keys=["request_id","calculation_input_snapshot_id","input_revision_no","input_hash","calculation_run_id","owner_actor_id"];
-const matches=(r,p)=>r&&keys.every(k=>r[k]===p[k]);
+const keys=["request_id","calculation_input_snapshot_id","input_revision_no","input_hash","calculation_run_id"];
+const matches=(r,p)=>r&&keys.every(k=>r[k]===p[k])&&canonicalJson(ownerFields(r))===canonicalJson(ownerFields(p));
 function output(raw,kind,version,input){
  const o=copy(raw);
- need(o?.status==="REVIEW_ONLY"&&o.executionEligible===false&&o.kind===kind&&o.engine_version===version&&o.owner_actor_id===input.owner_actor_id&&o.input_hash===input.input_hash&&o.input_revision_no===input.input_revision_no&&o.result&&typeof o.result==="object","CALC_RESULT_ADAPTER_MISMATCH");
+ need(o?.status==="REVIEW_ONLY"&&o.executionEligible===false&&o.kind===kind&&o.engine_version===version&&canonicalJson(ownerFields(o))===canonicalJson(ownerFields(input))&&o.input_hash===input.input_hash&&o.input_revision_no===input.input_revision_no&&o.result&&typeof o.result==="object","CALC_RESULT_ADAPTER_MISMATCH");
  return o.result;
 }
 function makeMetrics(result,input){
@@ -45,20 +46,20 @@ function makeMetrics(result,input){
  return entries.map(([metric_id,value,unit])=>({metric_id,metric_contract_version:METRIC_VERSION,value,unit,value_state:value===null?"unavailable":"estimated",computation_outcome:value===null?"not_computed":"computed",validation_outcome:"uncalibrated_research",reason:value===null?"missing_input_or_model_unavailable":"research_estimate_not_measured",formula_version:PRED,engine_version:RESULT_ENGINE_VERSION,candidate_id:null}));
 }
 export function createCalculationResultWriter({mode,port,authenticatedIdentity,validateItem,recommendationReview,predictionReview,now=()=>new Date()}={}){
- need((mode==="isolated_test"||(mode==="server_candidate"&&isCalculationServerCandidate(port,authenticatedIdentity,validateItem)))&&typeof port?.runTransaction==="function"&&typeof authenticatedIdentity?.verifiedUid==="function"&&typeof authenticatedIdentity?.resolveInTransaction==="function"&&typeof validateItem==="function"&&typeof recommendationReview==="function"&&typeof predictionReview==="function"&&typeof now==="function","CALC_RESULT_DISABLED");
+ need((mode==="isolated_test"||(mode==="server_candidate"&&isCalculationServerCandidate(port,authenticatedIdentity,validateItem)))&&typeof port?.runTransaction==="function"&&typeof authenticatedIdentity?.verifiedUid==="function"&&hasCalculationIdentity(authenticatedIdentity)&&typeof validateItem==="function"&&typeof recommendationReview==="function"&&typeof predictionReview==="function"&&typeof now==="function","CALC_RESULT_DISABLED");
  function checkRecord(c,r){need(validateItem(c,r)===true,"CALC_RESULT_SCHEMA_INVALID:"+c);}
- async function load(tx,uid,requestId,{historical=false,verifiedActor}={}){
-  const actor=verifiedActor??await authenticatedIdentity.resolveInTransaction(tx,uid);
-  need(actor?.bindingVerified===true&&actor.lifecycleStatus==="ACTIVE"&&id(actor.actorId),"CALC_RESULT_ACTOR_UNVERIFIED");
-  const owner=actor.actorId,r=await tx.get(R,requestId);
-  need(r?.request_id===requestId&&r.owner_actor_id===owner&&r.admission_status==="committed"&&id(r.calculation_input_snapshot_id),"CALC_RESULT_REQUEST_FORBIDDEN");
+ async function load(tx,uid,requestId,{historical=false,verifiedAuthority}={}){
+  const authority=verifiedAuthority??await resolveCalculationIdentity(authenticatedIdentity,tx,uid);
+  const r=await tx.get(R,requestId),ref=calculationRecordOwner(r,authority);
+  need(r?.request_id===requestId&&ref&&r.admission_status==="committed"&&id(r.calculation_input_snapshot_id),"CALC_RESULT_REQUEST_FORBIDDEN");
+  const owner=ref.owner;
   const i=await tx.get(I,r.calculation_input_snapshot_id);
-  need(i?.request_id===requestId&&i.calculation_input_snapshot_id===r.calculation_input_snapshot_id&&i.owner_actor_id===owner&&i.canonicalization_version===INPUT_CANONICALIZATION_VERSION&&Number.isSafeInteger(i.input_revision_no)&&i.input_revision_no>=1&&hashNormalizedInput(i.normalized_input)===i.input_hash&&canonicalJson(r.requested_outputs)===canonicalJson(["recommendation","prediction"]),"CALC_RESULT_INPUT_INVALID");
+  need(i?.request_id===requestId&&i.calculation_input_snapshot_id===r.calculation_input_snapshot_id&&sameCalculationOwner(i,ref)&&i.canonicalization_version===INPUT_CANONICALIZATION_VERSION&&Number.isSafeInteger(i.input_revision_no)&&i.input_revision_no>=1&&hashNormalizedInput(i.normalized_input)===i.input_hash&&canonicalJson(r.requested_outputs)===canonicalJson(["recommendation","prediction"]),"CALC_RESULT_INPUT_INVALID");
   checkRecord(R,r);checkRecord(I,i);verifiedSourceProvenance(i);
   const successor="BM-CREQ-"+sha({owner,first_operation:null,previous_request:requestId});
   if(!historical)need(await tx.get(R,successor)===null,"CALC_RESULT_STALE_REVISION");
   const key=sha({owner,requestId,engine:RESULT_ENGINE_VERSION});
-  const pair={request_id:requestId,calculation_input_snapshot_id:i.calculation_input_snapshot_id,input_revision_no:i.input_revision_no,input_hash:i.input_hash,calculation_run_id:"BM-CRUN-"+key,owner_actor_id:owner};
+  const pair={request_id:requestId,calculation_input_snapshot_id:i.calculation_input_snapshot_id,input_revision_no:i.input_revision_no,input_hash:i.input_hash,calculation_run_id:"BM-CRUN-"+key,[ref.field]:owner};
   const ids={run:pair.calculation_run_id,recommendation:"BM-REC-"+key,prediction:"BM-PRED-"+key};
   const u=await tx.get(U,ids.run),a=await tx.get(A,ids.recommendation),p=await tx.get(P,ids.prediction);
   let existing=null;
@@ -67,24 +68,24 @@ export function createCalculationResultWriter({mode,port,authenticatedIdentity,v
    checkRecord(U,u);checkRecord(A,a);checkRecord(P,p);
    existing={run:u,recommendation:a,prediction:p};
   }
-  return {r,i,pair,ids,existing};
+  return {r,i,pair,ids,existing,legacyIncomplete:!!authority.accountOwner&&ref.field==="owner_actor_id"&&!existing};
  }
  function response(records,replay){
   const {run,recommendation,prediction}=records;
-  const ref=Object.fromEntries(keys.filter(k=>k!=="owner_actor_id").map(k=>[k,run[k]]));
+  const ref=Object.fromEntries(keys.map(k=>[k,run[k]]));
   return deepFreeze(copy({status:mode==="server_candidate"?"COMMITTED_SERVER_CANDIDATE":"COMMITTED_ISOLATED",executionEligible:false,replay,...records,calculationResultRef:{...ref,recommendation_snapshot_id:recommendation.recommendation_snapshot_id,prediction_snapshot_id:prediction.prediction_snapshot_id,candidate_id:null}}));
  }
  return Object.freeze({async history({cursor=null}={}){
   need(cursor===null||id(cursor),"CALC_HISTORY_CURSOR_INVALID");
   const uid=await authenticatedIdentity.verifiedUid();
   return port.runTransaction(async tx=>{
-   const actor=await authenticatedIdentity.resolveInTransaction(tx,uid);
-   need(actor?.bindingVerified===true&&actor.lifecycleStatus==="ACTIVE"&&id(actor.actorId)&&typeof tx.listRequestIds==="function","CALC_HISTORY_OWNER_UNVERIFIED");
+   const authority=await resolveCalculationIdentity(authenticatedIdentity,tx,uid);
+   need(typeof tx.listRequestIds==="function","CALC_HISTORY_OWNER_UNVERIFIED");
    const ids=await tx.listRequestIds(cursor);
    need(Array.isArray(ids)&&ids.length<=21&&ids.every(id)&&new Set(ids).size===ids.length,"CALC_HISTORY_LIST_INVALID");
    const records=[];
    for(const requestId of ids.slice(0,20)){
-    const v=await load(tx,uid,requestId,{historical:true,verifiedActor:actor});
+    const v=await load(tx,uid,requestId,{historical:true,verifiedAuthority:authority});
     if(!v.existing)continue; // admitted but unfinished is not a prediction
     const {prediction:p}=v.existing,n=v.i.normalized_input,e=p.predicted_outputs?.research_estimate;
     const out=p.predicted_outputs;
@@ -104,8 +105,11 @@ export function createCalculationResultWriter({mode,port,authenticatedIdentity,v
   const uid=await authenticatedIdentity.verifiedUid();
   const initial=await port.runTransaction(tx=>load(tx,uid,requestId));
   if(initial.existing)return response(initial.existing,true);
+  // Do not create new Actor-owned records. An unfinished historical request
+  // can be resumed by admitting its account-owned successor revision.
+  need(!initial.legacyIncomplete,"CALC_LEGACY_REVISION_REQUIRED");
   const i=initial.i;
-  const input=deepFreeze(copy({status:"INPUT_REVIEW_ONLY",executionEligible:false,owner_actor_id:i.owner_actor_id,input_revision_no:i.input_revision_no,input_hash:i.input_hash,canonicalization_version:i.canonicalization_version,normalized_input:i.normalized_input}));
+  const input=deepFreeze(copy({status:"INPUT_REVIEW_ONLY",executionEligible:false,...ownerFields(i),input_revision_no:i.input_revision_no,input_hash:i.input_hash,canonicalization_version:i.canonicalization_version,normalized_input:i.normalized_input}));
   const createdAt=new Date(now()).toISOString();
   const rec=output(await recommendationReview(input),"recommendation",REC,input);
   const pred=output(await predictionReview(input),"prediction",PRED,input);
@@ -119,7 +123,7 @@ export function createCalculationResultWriter({mode,port,authenticatedIdentity,v
   const recommendation={...pair,recommendation_snapshot_id:ids.recommendation,created_at:finishedAt,target_context:context,recommendations:rec.ranked,engine_version:REC,input_refs:[i.calculation_input_snapshot_id],status:"research_review_only",notes:"Public reference only; no execution authorization",review_metadata:{similarity_policy:rec.similarityPolicy,scope:rec.scope,unmapped_bean_keys:rec.unmappedBeanKeys??[]}};
   const prediction={...pair,prediction_snapshot_id:ids.prediction,recommendation_snapshot_id:ids.recommendation,created_at:finishedAt,input_context:context,predicted_outputs:{metrics,research_estimate:pred.estimate,temporal_research:pred.temporal,taste_trend:pred.trend},engine_version:RESULT_ENGINE_VERSION,model_version:PRED,prediction_status:pred.estimate===null?"unavailable":"uncalibrated_research",brew_session_id:null,actual_comparison_ref:null};
   for(const [c,r] of [[U,run],[A,recommendation],[P,prediction]])checkRecord(c,r);
-  const business={ownerActorId:pair.owner_actor_id,calculationPair:pair,approvedMetric:m=>metrics.some(x=>canonicalJson(x)===canonicalJson(m))};
+  const business={...(Object.hasOwn(pair,"owner_user_id")?{ownerUserId:pair.owner_user_id}:{ownerActorId:pair.owner_actor_id}),calculationPair:pair,approvedMetric:m=>metrics.some(x=>canonicalJson(x)===canonicalJson(m))};
   need(validateNewRecordRc3(A,recommendation,business).length===0&&validateNewRecordRc3(P,prediction,business).length===0,"CALC_RESULT_BUSINESS_INVALID");
   need(await authenticatedIdentity.verifiedUid()===uid,"CALC_RESULT_AUTH_CHANGED");
   return port.runTransaction(async tx=>{

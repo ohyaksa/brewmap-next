@@ -9860,9 +9860,19 @@
         "owner_actor_id": {
           "type": "string",
           "minLength": 1
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
-      "additionalProperties": true
+      "additionalProperties": true,
+      "not": {
+        "required": [
+          "owner_actor_id",
+          "owner_user_id"
+        ]
+      }
     },
     "PredictionSnapshot": {
       "type": "object",
@@ -9959,9 +9969,19 @@
             "null"
           ],
           "minLength": 1
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
-      "additionalProperties": true
+      "additionalProperties": true,
+      "not": {
+        "required": [
+          "owner_actor_id",
+          "owner_user_id"
+        ]
+      }
     },
     "AuditEvent": {
       "type": "object",
@@ -11425,17 +11445,42 @@
         },
         "admission_status": {
           "const": "committed"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "required": [
         "request_id",
-        "owner_actor_id",
         "calculation_input_snapshot_id",
         "requested_outputs",
         "created_at",
         "admission_status"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "owner_actor_id"
+          ],
+          "not": {
+            "required": [
+              "owner_user_id"
+            ]
+          }
+        },
+        {
+          "required": [
+            "owner_user_id"
+          ],
+          "not": {
+            "required": [
+              "owner_actor_id"
+            ]
+          }
+        }
+      ]
     },
     "BrewIQCalculationInputSnapshot": {
       "type": "object",
@@ -11473,11 +11518,14 @@
         "created_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "required": [
         "request_id",
-        "owner_actor_id",
         "calculation_input_snapshot_id",
         "input_revision_no",
         "input_hash",
@@ -11485,7 +11533,29 @@
         "normalized_input",
         "created_at"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "owner_actor_id"
+          ],
+          "not": {
+            "required": [
+              "owner_user_id"
+            ]
+          }
+        },
+        {
+          "required": [
+            "owner_user_id"
+          ],
+          "not": {
+            "required": [
+              "owner_actor_id"
+            ]
+          }
+        }
+      ]
     },
     "BrewIQCalculationRun": {
       "type": "object",
@@ -11533,6 +11603,10 @@
         "finished_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "required": [
@@ -11541,12 +11615,33 @@
         "input_revision_no",
         "input_hash",
         "calculation_run_id",
-        "owner_actor_id",
         "execution_status",
         "engine_version",
         "created_at"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "owner_actor_id"
+          ],
+          "not": {
+            "required": [
+              "owner_user_id"
+            ]
+          }
+        },
+        {
+          "required": [
+            "owner_user_id"
+          ],
+          "not": {
+            "required": [
+              "owner_actor_id"
+            ]
+          }
+        }
+      ]
     },
     "BrewIQParameterSnapshot": {
       "type": "object",
