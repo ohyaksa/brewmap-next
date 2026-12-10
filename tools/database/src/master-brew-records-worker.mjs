@@ -2,7 +2,7 @@
 import {createCloudflareFirebaseAuth} from "../../timer-authority/src/cloudflare-worker-auth.mjs";
 import {createFirestoreRestTransactionClient} from "./firestore-rest-transaction-client.mjs";
 import {verifyExistingMasterAccount} from "./master-account-access-worker.mjs";
-import {assertCanonicalOwnerUserId} from "./user-account-actor-binding.mjs";
+
 import {historicalContentHash,historicalRecordId} from "./historical-brew-import-rc2.mjs";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {createHash} from "node:crypto";
@@ -10,6 +10,7 @@ const PROJECT="brewmap-next",ROOT="projects/"+PROJECT+"/databases/(default)/docu
 const flags=["BM_MASTER_READ_ENABLED","BM_MASTER_ROLE_REVIEWED","BM_MASTER_PRIVACY_REVIEWED","BM_MASTER_READ_IAM_REVIEWED"];
 const need=(v)=>{if(!v)throw Error("MASTER_RECORD_INVALID");};
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
+const storedMemberId=x=>{need(typeof x==="string"&&/^usr[12]_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(x));return x;};
 const date=x=>typeof x==="string"&&x.length<=40&&Number.isFinite(Date.parse(x));
 const json=(status,body,cors={})=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer",...cors}});
 function decode(v){
@@ -57,12 +58,12 @@ export async function listMasterBrewRecords({client,kind,cursor,validateDefiniti
     const m=document(d,collection,key,"ExtractionMeasurement",validateDefinition);
     need(m.measurement_id===key&&id(m.brew_session_id)&&date(m.created_at));
     const s=document(await tx.getDocument({documentPath:"brew_sessions/"+m.brew_session_id}),"brew_sessions",m.brew_session_id,"BrewSession",validateDefinition);
-    const native=Object.hasOwn(s,"owner_user_id"),owner=native?assertCanonicalOwnerUserId(s.owner_user_id):s.owner_actor_id;
+    const native=Object.hasOwn(s,"owner_user_id"),owner=native?storedMemberId(s.owner_user_id):s.owner_actor_id;
     need(s.brew_session_id===m.brew_session_id&&id(owner)&&!(native&&Object.hasOwn(s,"owner_actor_id"))&&s.session_status==="committed"&&key==="BM-MEAS-"+hash({owner,sessionId:m.brew_session_id}));
     const accountResult=Object.hasOwn(m,"owner_user_id");
     need(!Object.hasOwn(m,"owner_actor_id")&&(!native||accountResult&&m.owner_user_id===owner));
     if(accountResult&&!native){
-     const member=assertCanonicalOwnerUserId(m.owner_user_id),path="user_accounts/"+member,doc=await tx.getDocument({documentPath:path});
+     const member=storedMemberId(m.owner_user_id),path="user_accounts/"+member,doc=await tx.getDocument({documentPath:path});
      need(doc?.name===ROOT+path&&doc.fields?.owner_user_id?.stringValue===member&&doc.fields?.actor_id?.stringValue===owner);
      const matches=await tx.runQuery({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:owner}}},limit:2}});
      need(matches.length===1&&matches[0].name===doc.name&&matches[0].fields?.owner_user_id?.stringValue===member);

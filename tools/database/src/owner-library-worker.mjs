@@ -7,6 +7,7 @@ import {createCloudflareFirebaseAuth} from "../../timer-authority/src/cloudflare
 import {createFirestoreRestTransactionClient} from "./firestore-rest-transaction-client.mjs";
 import {createUserAccountActorBindingAdapter} from "./user-account-actor-binding.mjs";
 import {runtimeOwnerVerification} from "./runtime-owner-verification.mjs";
+import {requireAccountRecordScope} from "./account-record-scope.mjs";
 import {validateNewRecordRc3} from "./bm-sdb-rc3-business-validator.mjs";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {createHash} from "node:crypto";
@@ -78,7 +79,7 @@ export function mapPrivateLot({owner,operationId,input,createdAt,accountOwned=fa
  const reportedYear=v=>({source:{value:Number(v),status:"user_entered",unit:null,raw_text:v,evidence_refs:[]},effective:{value:Number(v),status:"user_override",unit:null,policy_id:null}});
  return {coffee_lot_id:"BM-LOT-"+hash([owner,operationId]),bean_id:i.beanId,lot_code:i.code||null,producer_lot_ref:i.producerLotRef||null,processing_lot_ref:i.processingLotRef||null,...(i.harvestYear?{harvest_year:reportedYear(i.harvestYear)}:{}),...(i.harvestPeriod?{harvest_period:fv(i.harvestPeriod)}:{}),...(i.process?{process:fv(i.process)}:{}),lot_status:"user_reported_review",source_evidence_refs:[],created_at:createdAt,access_scope:"private",[accountOwned?"owner_user_id":"owner_actor_id"]:owner};
 }
-export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,resolveLegacyRecordOwner,validateDefinition,now=()=>Date.now(),accountNativeLibrary=false}){
+export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,resolveLegacyRecordOwner,resolveAccountRecordScope,validateDefinition,now=()=>Date.now(),accountNativeLibrary=false}){
  need(typeof client?.runTransaction==="function"&&typeof resolveOwner==="function"&&typeof validateDefinition==="function");
  async function get(tx,col,key,keyField,def){need(id(key));const d=await tx.getDocument({documentPath:col+"/"+key});return d===null?null:document(d,col,key,keyField,def,validateDefinition);}
  async function owner(tx){return proofOwner(await resolveOwner({tx,authUid:uid,requirePersonActor:true}),uid);}
@@ -123,6 +124,7 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
  // The candidate is deliberately not enabled on the runtime route until the
  // remaining purchase/recipe/session consumers accept the new data contract.
  async function accountScope(tx){
+  if(typeof resolveAccountRecordScope==="function"){const p=requireAccountRecordScope(await resolveAccountRecordScope({tx,authUid:uid}),uid);return {account:p.ownerUserId,legacy:p.legacyRecordOwnerId};}
   const account=await assertCatalogAccount(tx);
   let legacy=null;
   need(typeof resolveLegacyRecordOwner==="function","LIBRARY_LEGACY_REFERENCE_UNVERIFIED");
@@ -605,7 +607,7 @@ export function createOwnerLibraryWorker({validateDefinition,fetchImpl=globalThi
     userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
     actorMasterFromDocument:d=>({actorId:d.fields?.actor_id?.stringValue,actorType:d.fields?.actor_type?.stringValue,status:d.fields?.status?.stringValue}),mapActorBindingUpdate:()=>{throw Error("LIBRARY_IDENTITY_WRITE_FORBIDDEN");}
    }});
-   const lib=createLibrary({client,uid,accountNativeLibrary,resolveOwner:args=>binding.resolveOwnerActorInTransaction(args),resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),resolveLegacyRecordOwner:args=>binding.resolveLegacyRecordOwnerInTransaction(args),validateDefinition,now});
+   const lib=createLibrary({client,uid,accountNativeLibrary,resolveOwner:accountNativeLibrary?()=>{throw Error("LIBRARY_ACTOR_ROUTE_DISABLED");}:args=>binding.resolveOwnerActorInTransaction(args),resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),resolveLegacyRecordOwner:args=>binding.resolveLegacyRecordOwnerInTransaction(args),resolveAccountRecordScope:args=>binding.resolveAccountRecordScopeInTransaction(args),validateDefinition,now});
    return json(200,{status:"VERIFIED",...(!create&&kind==="products"?{productCapabilities:{productWriteEnabled:env.BM_LIBRARY_PRODUCT_WRITE_ENABLED==="true",profileWriteEnabled:env.BM_LIBRARY_PROFILE_WRITE_ENABLED==="true",lotWriteEnabled:env.BM_LIBRARY_LOT_WRITE_ENABLED==="true",roastWriteEnabled:env.BM_LIBRARY_ROAST_WRITE_ENABLED==="true",selectedPurchaseWriteEnabled:env.BM_LIBRARY_SELECTED_PURCHASE_WRITE_ENABLED==="true"}}:{}),...(create==="bean"?await lib.createBean(body):create==="purchase"?await lib.createPurchase(body):create==="recipe"?await lib.saveRecipe(body):create==="product"?await lib.createProduct(body):create==="selected_purchase"?await lib.createSelectedPurchase(body):create==="profile"?await lib.appendProductProfile(body):create==="lot"?await lib.createLot(body):await lib.list(kind,cursor))},cors);
   }catch(e){if(create==="profile"&&e?.message==="LIBRARY_CONFLICT_PROFILE_SLOT")return json(409,{status:"REJECTED_NO_WRITE",error:"PROFILE_SLOT_CONFLICT",operationId:body.operationId,expectedProfileId:body.input.expectedProfileId},cors);return json(e?.message==="LIBRARY_CONFLICT"?409:503,{status:"UNVERIFIED"},cors);}
  };

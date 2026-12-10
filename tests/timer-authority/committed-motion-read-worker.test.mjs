@@ -85,7 +85,7 @@ test("account-owned committed Motion and Gate use account proof and reject mixed
  const f=fixture();enable(f);const read=createCommittedMotionPairReader(f.options);
  assert.equal((await read({verifiedUid:"uid1",sessionId:"s1"})).prediction.owner_user_id,owner);
  f.p.owner_actor_id="foreign";await assert.rejects(read({verifiedUid:"uid1",sessionId:"s1"}),/MOTION_READ_REFERENCE_INVALID/);
- const g=gateFixture("OPEN");enable(g);const gate=createCommittedGateReader(g.options);
+ const g=gateFixture("OPEN");enable(g);g.g.extension_version="1.1.0";const gate=createCommittedGateReader(g.options);
  assert.equal((await gate({verifiedUid:"uid1",sessionId:"s1"})).gateStatus,"OPEN");
  g.g.owner_user_id="usr1_"+"B".repeat(42)+"A";await assert.rejects(gate({verifiedUid:"uid1",sessionId:"s1"}));
  assert.equal(g.writeCount(),0);

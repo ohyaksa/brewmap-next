@@ -277,3 +277,8 @@ A local unit test or a green Emulator test alone is not evidence of Cloudflare F
 This extension version is additive. Do not modify BM-SDB Schema v1.1.0, DB Design v2.4, DEC decisions, BrewSession semantics, localStorage records or existing production data. Any incompatible change requires a new extension version and explicit 00_10 approval.
 
 No Production Rules, Indexes, Firebase data, migrations, merges or deployments are authorized by this extension.
+
+
+## 2026-12-10 — BM-DEC-OWNER-001 account ownership amendment (development candidate v1.1.0)
+
+The preceding v1.0.0 field definitions remain the exact historical contract. Under the approved existing-account ownership simplification, new BrewSessions use `owner_user_id`; their four runtime child types carry **exactly** `owner_user_id` equal to the parent, never `owner_actor_id`, and `extension_version = "1.1.0"`. Existing Actor-owned sessions and their children retain v1.0.0 and the original `owner_actor_id` values, paths, event keys, operation keys, fingerprints and ordering. An active account may access such historical sessions only through its unique verified stored legacy reference; no Actor master document is required and no replacement identity is issued. Readers reject mixed owner fields, version/field mismatch, mismatched parent/child owner, malformed or incomplete histories. The same atomic Gate/Head/Event/Operation and Cancel-versus-Start contracts apply. No migration or rewriting of existing runtime records is authorized. Production activation remains separately gated; this amendment records the isolated implementation contract and requires same-commit CI and recovery evidence before release.

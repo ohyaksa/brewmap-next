@@ -405,7 +405,7 @@ test("account-native Host parent and Gate, Timer lifecycle, replay, cancellation
  clock+=1000;await timer.commitTransition({sessionId:"native",command:"RESUME",operationId:"resume",expectedSequence:2});
  clock+=2000;await timer.commitTransition({sessionId:"native",command:"STOP",operationId:"stop",expectedSequence:3});
  const stopped=await memory.client.runTransaction(tx=>persistence.readStoppedSessionInTransaction(tx,{ownerId:owner,sessionId:"native"}));assert.equal(stopped.result.terminal.elapsedMs,3000);assert.equal(stopped.result.ownerUserId,owner);
- for(const [name,document] of memory.documents)if(name.includes("/brew_sessions/native")){assert.equal(document.fields.owner_user_id.stringValue,owner);assert.equal(Object.hasOwn(document.fields,"owner_actor_id"),false);}
+ for(const [name,document] of memory.documents)if(name.includes("/brew_sessions/native")){assert.equal(document.fields.owner_user_id.stringValue,owner);assert.equal(Object.hasOwn(document.fields,"owner_actor_id"),false);if(name.includes("/brew_sessions/native/"))assert.equal(document.fields.extension_version.stringValue,"1.1.0");}
  current=foreign;await assert.rejects(timer.readLifecycle({sessionId:"native"}),/SESSION_ACCESS_DENIED/);await assert.rejects(host.createBrewSession(create),/SESSION_ACCESS_DENIED/);current=owner;
  status="SUSPENDED";await assert.rejects(timer.readLifecycle({sessionId:"native"}),/ACCOUNT_RECORD_SCOPE_UNVERIFIED/);status="ACTIVE";
  await host.createBrewSession({...create,sessionId:"cancel-native"});await host.cancelSession({sessionId:"cancel-native",operationId:"cancel"});

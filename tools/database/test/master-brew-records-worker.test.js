@@ -68,3 +68,13 @@ test("historical page maintains provenance and pagination, excludes memo",async(
  const first=await listMasterBrewRecords({client,kind:"historical",validateDefinition:()=>true});assert.equal(first.records.length,10);assert.ok(first.nextCursor);assert.equal(first.records[0].dose.status,"reported_measured");assert.equal(JSON.stringify(first).includes("memo_raw"),false);
  await listMasterBrewRecords({client,kind:"historical",cursor:first.nextCursor,validateDefinition:()=>true});assert.equal(query.structuredQuery.startAt.before,false);assert.equal(query.structuredQuery.startAt.values[1].referenceValue,docs[9].name);
 });
+
+test("MASTER record projection accepts v2 account-owned measurements and rejects mixed ownership",async()=>{
+ const owner="usr2_"+Buffer.alloc(32,7).toString("base64url"),sessionId="native_session",key="BM-MEAS-"+hash({owner,sessionId}),eid="BM-EVAL-"+hash({owner,sessionId});
+ const m={measurement_id:key,brew_session_id:sessionId,owner_user_id:owner,created_at:stamp,measurements:{dose:metric},measurement_protocol:{evaluation_id:eid}};
+ const s={brew_session_id:sessionId,owner_user_id:owner,session_status:"committed",bean_id:"bean",device_id:"DEV"};
+ const e={evaluation_id:eid,brew_session_id:sessionId,owner_user_id:owner,fields:{overall_rating:{value:4},memo:{value:"private"}}};
+ const client={runTransaction:async work=>({result:await work({runQuery:async()=>[doc("extraction_measurements",key,m)],getDocument:async({documentPath})=>documentPath==="brew_sessions/"+sessionId?doc("brew_sessions",sessionId,s):doc("tasting_evaluations",eid,e)})})};
+ const out=await listMasterBrewRecords({client,kind:"actual",validateDefinition:()=>true});assert.equal(out.records[0].userRef,owner);assert.equal(out.records[0].scores.overall_rating,4);assert.equal(JSON.stringify(out).includes("private"),false);
+ e.evaluator_id="foreign";await assert.rejects(listMasterBrewRecords({client,kind:"actual",validateDefinition:()=>true}));
+});

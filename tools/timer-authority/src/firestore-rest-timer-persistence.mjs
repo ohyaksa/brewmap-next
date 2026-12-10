@@ -12,6 +12,7 @@ import {requireAccountRecordScope,accountOwnsRecord} from "../../database/src/ac
 
 const EXTENSION_ID = "BM-SDB-RAE";
 const EXTENSION_VERSION = "1.0.0";
+const extensionVersion=field=>field==="owner_user_id"?"1.1.0":EXTENSION_VERSION;
 const CONFIRMED = "SERVER_CONFIRMED";
 const GATE_OPEN = "OPEN";
 
@@ -122,7 +123,7 @@ function mapHead(document, sessionId, ownerId, ownerField="owner_actor_id") {
     runningSinceServerUtcMs: fields.running_since_server_utc_ms,
     lastConfirmedServerUtcMs: fields.last_confirmed_server_utc_ms,
   };
-  if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== EXTENSION_VERSION ||
+  if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== extensionVersion(ownerField) ||
       fields.brew_session_id !== sessionId || !ownerMatches(fields,ownerId,ownerField) ||
       fields.authority !== CONFIRMED ||
       !["IDLE", "RUNNING", "PAUSED", "STOPPED"].includes(result.status)) {
@@ -135,7 +136,7 @@ function mapHead(document, sessionId, ownerId, ownerField="owner_actor_id") {
   return result;
 }
 
-function mapEvent(document, sessionId) {
+function mapEvent(document, sessionId,ownerField="owner_actor_id") {
   const fields = documentFields(document);
   const event = {
     sessionId: fields.brew_session_id,
@@ -146,7 +147,7 @@ function mapEvent(document, sessionId) {
     authority: fields.authority,
     operationId: fields.operation_id,
   };
-  if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== EXTENSION_VERSION ||
+  if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== extensionVersion(ownerField) ||
       event.sessionId !== sessionId || event.authority !== CONFIRMED ||
       !["START", "PAUSE", "RESUME", "STOP"].includes(event.type)) {
     throw fail("TIMER_EVENT_UNVERIFIED");
@@ -170,7 +171,7 @@ function mapOperation(document, sessionId, scopeId, ownerField="owner_actor_id",
     requestFingerprint: fields.request_fingerprint,
     result: fields.result,
   };
-  if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== EXTENSION_VERSION ||
+  if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== extensionVersion(ownerField) ||
       operation.sessionId !== sessionId || !ownerMatches(fields,scopeId,ownerField)) {
     throw fail("TIMER_OPERATION_UNVERIFIED");
   }
@@ -194,7 +195,7 @@ function mapOperation(document, sessionId, scopeId, ownerField="owner_actor_id",
 function mapGate(document, sessionId, scopeId, ownerField="owner_actor_id") {
   if (!document) throw fail("HOST_SESSION_GATE_UNAVAILABLE");
   const fields = documentFields(document);
-  if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== EXTENSION_VERSION ||
+  if (fields.extension_id !== EXTENSION_ID || fields.extension_version !== extensionVersion(ownerField) ||
       fields.brew_session_id !== sessionId || !ownerMatches(fields,scopeId,ownerField)) {
     throw fail("HOST_SESSION_GATE_UNVERIFIED");
   }
@@ -225,7 +226,7 @@ function mapGate(document, sessionId, scopeId, ownerField="owner_actor_id") {
 function serializeGate(nextGate, scopeId, sessionId, revision, ownerField="owner_actor_id") {
   return {
     extension_id: EXTENSION_ID,
-    extension_version: EXTENSION_VERSION,
+    extension_version: extensionVersion(ownerField),
     brew_session_id: sessionId,
     [ownerField]: scopeId,
     gate_revision: integer(revision, "HOST_SESSION_GATE_REVISION_INVALID", 0),
@@ -241,7 +242,7 @@ function serializeGate(nextGate, scopeId, sessionId, revision, ownerField="owner
 function serializeHead(head, scopeId, ownerField="owner_actor_id") {
   return {
     extension_id: EXTENSION_ID,
-    extension_version: EXTENSION_VERSION,
+    extension_version: extensionVersion(ownerField),
     brew_session_id: head.sessionId,
     [ownerField]: scopeId,
     authority: CONFIRMED,
@@ -257,7 +258,7 @@ function serializeHead(head, scopeId, ownerField="owner_actor_id") {
 function serializeEvent(event, scopeId, ownerField="owner_actor_id") {
   return {
     extension_id: EXTENSION_ID,
-    extension_version: EXTENSION_VERSION,
+    extension_version: extensionVersion(ownerField),
     brew_session_id: event.sessionId,
     [ownerField]: scopeId,
     event_id: event.eventId,
@@ -272,7 +273,7 @@ function serializeEvent(event, scopeId, ownerField="owner_actor_id") {
 function serializeOperation(operation,scopeId=operation.ownerId,ownerField="owner_actor_id") {
   return {
     extension_id: EXTENSION_ID,
-    extension_version: EXTENSION_VERSION,
+    extension_version: extensionVersion(ownerField),
     brew_session_id: operation.sessionId,
     [ownerField]: scopeId,
     operation_id: operation.operationId,
@@ -503,7 +504,7 @@ export function createFirestoreRestTimerPersistence({
     if(headDocument&&!ownerMatches(documentFields(headDocument),scopeId,ownerField))throw fail("TIMER_HEAD_OWNER_MISMATCH");
     const head = mapHead(headDocument, sessionId,scopeId,ownerField);
     const events = eventDocuments.map((document) => {
-      const event = mapEvent(document, sessionId);
+      const event = mapEvent(document, sessionId,ownerField);
       if (!ownerMatches(documentFields(document),scopeId,ownerField)) throw fail("TIMER_EVENT_OWNER_MISMATCH");
       return event;
     });
