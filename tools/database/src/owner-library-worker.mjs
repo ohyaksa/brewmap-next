@@ -56,12 +56,13 @@ const recordKeys=["name","country","region","farm","producer","varieties","proce
 const optionalBeanKeys=["subregion","cooperative","mill","species"];
 const reportedFact=v=>typeof v==="string"&&!["","unknown","미확인","미상","not stated","n/a","-"].includes(v.trim().toLowerCase());
 const completeReportedBean=i=>["country","region","varieties","process"].every(k=>reportedFact(i[k]))&&(reportedFact(i.farm)||reportedFact(i.producer));
-export function mapPrivateBean({owner,operationId,input,createdAt}){
+export function mapPrivateBean({owner,operationId,input,createdAt,ownerField="owner_actor_id"}){
+ need(["owner_actor_id","owner_user_id"].includes(ownerField));
  need(id(owner)&&id(operationId)&&input&&typeof input==="object"&&!Array.isArray(input)&&recordKeys.every(k=>Object.hasOwn(input,k))&&Object.keys(input).every(k=>[...recordKeys,...optionalBeanKeys].includes(k)&&typeof input[k]==="string"&&input[k].length<=200)&&input.name.trim().length>0&&typeof createdAt==="string"&&Number.isFinite(Date.parse(createdAt)));
  const raw=input;
  // Preserve free-text altitude as a reported raw string, not an inferred number.
  const origin=Object.fromEntries([["country","country"],["region","region"],["farm","farm"],["producer","producer"],["altitude","altitude_m"],["subregion","subregion"],["cooperative","cooperative"],["mill","mill"]].filter(([k])=>raw[k]?.trim()).map(([k,d])=>[d,fv(raw[k])]));
- return {bean_id:"BM-BEAN-"+hash([owner,operationId]),canonical_name:raw.name.trim(),origin,...(raw.species?.trim()?{species:fv(raw.species)}:{}),variety:raw.varieties.trim()?[fv(raw.varieties)]:[],process:raw.process.trim()?[fv(raw.process)]:[],verification_status:"user_reported_unverified",source_evidence_refs:[],created_at:createdAt,status:"active",access_scope:"private",owner_actor_id:owner};
+ return {bean_id:"BM-BEAN-"+hash([owner,operationId]),canonical_name:raw.name.trim(),origin,...(raw.species?.trim()?{species:fv(raw.species)}:{}),variety:raw.varieties.trim()?[fv(raw.varieties)]:[],process:raw.process.trim()?[fv(raw.process)]:[],verification_status:"user_reported_unverified",source_evidence_refs:[],created_at:createdAt,status:"active",access_scope:"private",[ownerField]:owner};
 }
 export function lotRegistrationForm(input){
  const keys=["beanId","code","harvestYear","harvestPeriod","producerLotRef","processingLotRef","process"];
@@ -77,7 +78,7 @@ export function mapPrivateLot({owner,operationId,input,createdAt}){
  const reportedYear=v=>({source:{value:Number(v),status:"user_entered",unit:null,raw_text:v,evidence_refs:[]},effective:{value:Number(v),status:"user_override",unit:null,policy_id:null}});
  return {coffee_lot_id:"BM-LOT-"+hash([owner,operationId]),bean_id:i.beanId,lot_code:i.code||null,producer_lot_ref:i.producerLotRef||null,processing_lot_ref:i.processingLotRef||null,...(i.harvestYear?{harvest_year:reportedYear(i.harvestYear)}:{}),...(i.harvestPeriod?{harvest_period:fv(i.harvestPeriod)}:{}),...(i.process?{process:fv(i.process)}:{}),lot_status:"user_reported_review",source_evidence_refs:[],created_at:createdAt,access_scope:"private",owner_actor_id:owner};
 }
-export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,resolveLegacyRecordOwner,validateDefinition,now=()=>Date.now()}){
+export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,resolveLegacyRecordOwner,validateDefinition,now=()=>Date.now(),accountNativeBeans=false}){
  need(typeof client?.runTransaction==="function"&&typeof resolveOwner==="function"&&typeof validateDefinition==="function");
  async function get(tx,col,key,keyField,def){need(id(key));const d=await tx.getDocument({documentPath:col+"/"+key});return d===null?null:document(d,col,key,keyField,def,validateDefinition);}
  async function owner(tx){return proofOwner(await resolveOwner({tx,authUid:uid,requirePersonActor:true}),uid);}
@@ -90,7 +91,8 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
  async function assertCatalogAccount(tx){
   need(typeof resolveAccountOwner==="function","LIBRARY_ACCOUNT_UNVERIFIED");
   const p=await resolveAccountOwner({tx,authUid:uid});
-  need(p?.authUid===uid&&p.lifecycleStatus==="ACTIVE"&&p.identityMappingVerified===true&&id(p.ownerUserId),"LIBRARY_ACCOUNT_UNVERIFIED");
+  need(p?.authUid===uid&&p.lifecycleStatus==="ACTIVE"&&p.identityMappingVerified===true&&/^usr[12]_[A-Za-z0-9_-]{43}$/.test(p.ownerUserId),"LIBRARY_ACCOUNT_UNVERIFIED");
+  return p.ownerUserId;
  }
  async function catalogProfile(tx,product){
   const docs=await tx.runQuery({collectionId:"vendor_product_profile_versions",structuredQuery:{from:[{collectionId:"vendor_product_profile_versions"}],where:{compositeFilter:{op:"AND",filters:[{fieldFilter:{field:{fieldPath:"vendor_product_id"},op:"EQUAL",value:{stringValue:product.vendor_product_id}}},{fieldFilter:{field:{fieldPath:"access_scope"},op:"EQUAL",value:{stringValue:"catalog"}}}]}},limit:101}});
@@ -114,8 +116,72 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
   need(Array.isArray(docs)&&docs.length<=100);
   return docs.map(d=>document(d,col,d.name?.split("/").at(-1),keyField,def,validateDefinition)).map(r=>{need(r.access_scope==="private"&&r.owner_actor_id===actor&&filters.every(([k,v])=>r[k]===v));return r;});
  }
+ // Native bean storage uses only the existing member owner ID. Legacy records
+ // retain their original ID/hash and are read via the verified existing reference.
+ // The candidate is deliberately not enabled on the runtime route until the
+ // remaining purchase/recipe/session consumers accept the new data contract.
+ async function beanOwner(tx){
+  const account=await assertCatalogAccount(tx);
+  let legacy=null;
+  need(typeof resolveLegacyRecordOwner==="function","LIBRARY_LEGACY_REFERENCE_UNVERIFIED");
+  try{
+   const p=await resolveLegacyRecordOwner({tx,authUid:uid});
+   need(p?.authUid===uid&&p.lifecycleStatus==="ACTIVE"&&p.identityMappingVerified===true&&p.ownerUserId===account&&p.legacyRecordReferenceVerified===true&&id(p.legacyRecordOwnerId),"LIBRARY_LEGACY_REFERENCE_UNVERIFIED");
+   legacy=p.legacyRecordOwnerId;
+  }catch(e){if(e?.message!=="LEGACY_RECORD_REFERENCE_UNAVAILABLE")throw e;}
+  return {account,legacy};
+ }
+ const beanView=r=>({id:r.bean_id,label:r.canonical_name,country:observed(r.origin?.country),region:observed(r.origin?.region),farm:observed(r.origin?.farm),producer:observed(r.origin?.producer),subregion:observed(r.origin?.subregion),cooperative:observed(r.origin?.cooperative),mill:observed(r.origin?.mill),species:observed(r.species),altitude:observed(r.origin?.altitude_m),varieties:(r.variety??[]).map(observed),process:(r.process??[]).map(observed)});
+ function assertBeanScope(r,field,value){
+  const other=field==="owner_user_id"?"owner_actor_id":"owner_user_id";
+  need(r.access_scope==="private"&&r[field]===value&&!Object.hasOwn(r,other),"LIBRARY_OWNER_MISMATCH");
+  return r;
+ }
+ async function beanRows(tx,scope,{cursor=null,name=null,limit=21}={}){
+  const out=[];
+  for(const [field,value] of [["owner_user_id",scope.account],["owner_actor_id",scope.legacy]]){
+   if(value===null)continue;
+   const filters=[[field,value],...(name===null?[]:[["canonical_name",name]])].map(([fieldPath,stringValue])=>({fieldFilter:{field:{fieldPath},op:"EQUAL",value:{stringValue}}}));
+   const docs=await tx.runQuery({collectionId:"bean_masters",structuredQuery:{from:[{collectionId:"bean_masters"}],where:filters.length===1?filters[0]:{compositeFilter:{op:"AND",filters}},orderBy:[{field:{fieldPath:"__name__"},direction:"ASCENDING"}],limit,...(cursor?{startAt:{values:[{referenceValue:ROOT+"bean_masters/"+cursor}],before:false}}:{})}});
+   need(Array.isArray(docs)&&docs.length<=limit&&(name===null||docs.length<limit));
+   for(const d of docs){const r=assertBeanScope(document(d,"bean_masters",d.name?.split("/").at(-1),"bean_id","BeanMaster",validateDefinition),field,value);need((cursor===null||r.bean_id>cursor)&&(name===null||r.canonical_name===name));out.push(r);}
+  }
+  need(new Set(out.map(r=>r.bean_id)).size===out.length,"LIBRARY_CONFLICT");
+  return out.sort((a,b)=>a.bean_id<b.bean_id?-1:a.bean_id>b.bean_id?1:0);
+ }
+ async function listAccountBeans(cursor){
+  return (await client.runTransaction(async tx=>{
+   const scope=await beanOwner(tx),rows=await beanRows(tx,scope,{cursor});
+   return {records:rows.slice(0,20).map(beanView),nextCursor:rows.length>20?rows[19].bean_id:null};
+  })).result;
+ }
+ async function createAccountBean({operationId,input}){
+  need(id(operationId));
+  return (await client.runTransaction(async tx=>{
+   const scope=await beanOwner(tx),createdAt=new Date(now()).toISOString();
+   const candidate=mapPrivateBean({owner:scope.account,ownerField:"owner_user_id",operationId,input,createdAt});
+   const legacy=scope.legacy===null?null:mapPrivateBean({owner:scope.legacy,operationId,input,createdAt});
+   const old=await get(tx,"bean_masters",candidate.bean_id,"bean_id","BeanMaster");
+   const prior=legacy&&legacy.bean_id!==candidate.bean_id?await get(tx,"bean_masters",legacy.bean_id,"bean_id","BeanMaster"):null;
+   need(!(old&&prior),"LIBRARY_CONFLICT");
+   if(old||prior){
+    const r=old??prior,expected=old?candidate:legacy;
+    assertBeanScope(r,old?"owner_user_id":"owner_actor_id",old?scope.account:scope.legacy);
+    need(canonicalJson(r)===canonicalJson({...expected,created_at:r.created_at}),"LIBRARY_CONFLICT");
+    return {id:r.bean_id,replayed:true};
+   }
+   need(validateDefinition("BeanMaster",candidate)&&validateNewRecordRc3("bean_masters",candidate,{ownerUserId:scope.account}).length===0);
+   if(completeReportedBean(input)){
+    const rows=await beanRows(tx,scope,{name:candidate.canonical_name,limit:101});
+    const match=rows.find(r=>{const expected=Object.hasOwn(r,"owner_user_id")?candidate:legacy;return expected&&canonicalJson(r)===canonicalJson({...expected,bean_id:r.bean_id,created_at:r.created_at});});
+    if(match)return {id:match.bean_id,replayed:false,duplicateCandidate:true};
+   }
+   tx.stageWrite({update:{name:ROOT+"bean_masters/"+candidate.bean_id,fields:fields(candidate,encode)},currentDocument:{exists:false}});
+   return {id:candidate.bean_id,replayed:false};
+  })).result;
+ }
  async function list(kind,cursor=null){
-  need(Object.hasOwn(kinds,kind)&&(cursor===null||id(cursor)));const [col,keyField,def,ownerField]=kinds[kind];
+  need(Object.hasOwn(kinds,kind)&&(cursor===null||id(cursor)));if(accountNativeBeans&&kind==="beans")return listAccountBeans(cursor);const [col,keyField,def,ownerField]=kinds[kind];
   return (await client.runTransaction(async tx=>{
    const catalog=kind==="catalogBeans"||kind==="catalogProducts";
    // Catalog documents have no private owner. Never request Actor proof here.
@@ -202,6 +268,7 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
   })).result;
  }
  async function createBean({operationId,input}){
+  if(accountNativeBeans)return createAccountBean({operationId,input});
   need(id(operationId));
   return (await client.runTransaction(async tx=>{
    const actor=await owner(tx),candidate=mapPrivateBean({owner:actor,operationId,input,createdAt:new Date(now()).toISOString()});

@@ -299,3 +299,35 @@ test("existing private beans, purchases and recipes remain readable without an A
  await assert.rejects(f.lib.createBean({operationId:"new-bean",input}),/ACTOR_LOOKUP_FORBIDDEN/);
  assert.deepEqual([...f.db],snapshot);assert.equal(f.batches.length,batchCount);
 });
+
+test("account-native bean candidate creates and reads without Actor; legacy replay and foreign isolation preserved",async()=>{
+ const db=new Map(),writes=[],accountId=accountProof.ownerUserId,otherId="usr1_"+"B".repeat(42)+"A";
+ let account=accountProof,legacy=null;
+ const lib=createOwnerLibrary({client:{async runTransaction(work){
+  const pending=[];const tx={getDocument:async({documentPath})=>db.get(documentPath)??null,runQuery:async({collectionId,structuredQuery:q})=>{
+   assert.equal(collectionId,"bean_masters");const filters=q.where.compositeFilter?.filters.map(f=>f.fieldFilter)??[q.where.fieldFilter];
+   return [...db.values()].filter(d=>filters.every(f=>d.fields[f.field.fieldPath]?.stringValue===f.value.stringValue)&&(!q.startAt||d.name>q.startAt.values[0].referenceValue)).sort((a,b)=>a.name<b.name?-1:1).slice(0,q.limit);
+  },stageWrite:w=>pending.push(w)};
+  const result=await work(tx);
+  for(const w of pending){const path=w.update.name.slice(root.length);assert.equal(db.has(path),false);assert.deepEqual(w.currentDocument,{exists:false});db.set(path,w.update);writes.push(w);}
+  return {result};
+ }},uid,resolveOwner:async()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");},resolveAccountOwner:async()=>account,resolveLegacyRecordOwner:async()=>{if(legacy===null)throw Error("LEGACY_RECORD_REFERENCE_UNAVAILABLE");return {...account,legacyRecordReferenceVerified:true,legacyRecordOwnerId:legacy};},validateDefinition,now,accountNativeBeans:true});
+ const a=await lib.createBean({operationId:"native-bean",input});
+ const stored=db.get("bean_masters/"+a.id).fields;
+ assert.equal(stored.owner_user_id.stringValue,accountId);assert.equal(Object.hasOwn(stored,"owner_actor_id"),false);
+ assert.equal((await lib.createBean({operationId:"native-bean",input})).replayed,true);
+ await assert.rejects(lib.createBean({operationId:"native-bean",input:{...input,name:"changed"}}),/LIBRARY_CONFLICT/);
+ assert.equal(writes.length,1);
+ assert.deepEqual((await lib.list("beans")).records.map(r=>r.id),[a.id]);
+ account={...accountProof,ownerUserId:otherId};
+ assert.equal((await lib.list("beans")).records.length,0);
+ account={...accountProof,lifecycleStatus:"DISABLED"};
+ await assert.rejects(lib.createBean({operationId:"blocked",input}),/LIBRARY_ACCOUNT_UNVERIFIED/);
+ account=accountProof;legacy=owner;
+ const old=mapPrivateBean({owner,operationId:"legacy-bean",input,createdAt:new Date(now()).toISOString()});
+ db.set("bean_masters/"+old.bean_id,doc(old));
+ const before=structuredClone(db);
+ assert.equal((await lib.createBean({operationId:"legacy-bean",input})).id,old.bean_id);
+ assert.deepEqual(new Set((await lib.list("beans")).records.map(r=>r.id)),new Set([a.id,old.bean_id]));
+ assert.deepEqual(db,before);assert.equal(writes.length,1);
+});

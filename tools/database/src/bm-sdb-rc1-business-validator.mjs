@@ -17,7 +17,11 @@ export function validateNewRecord(collection, record, context={}) {
   const scoped=new Set(["bean_masters","coffee_lots","vendors","vendor_products","sources","source_evidence","recipes","vendor_product_profile_versions","vendor_grade_scheme_versions"]);
   if(!record||typeof record!=="object"||Array.isArray(record))return [{code:"RECORD_INVALID",path:""}];
   if(scoped.has(collection)){
-    if(record.access_scope==="private")isOwned(record,"owner_actor_id","owner_actor_id");
+    if(record.access_scope==="private"){
+      if(collection==="bean_masters"&&Object.hasOwn(context,"ownerUserId")){
+        if(!/^usr[12]_[A-Za-z0-9_-]{43}$/.test(context.ownerUserId??"")||record.owner_user_id!==context.ownerUserId||Object.hasOwn(record,"owner_actor_id"))fail("OWNER_MISMATCH","owner_user_id");
+      }else isOwned(record,"owner_actor_id","owner_actor_id");
+    }
     else if(record.access_scope==="catalog"){if(context.trustedCatalogWriter!==true)fail("CATALOG_WRITE_FORBIDDEN","access_scope");if(record.owner_actor_id!=null)fail("CATALOG_OWNER_NOT_ALLOWED","owner_actor_id")}
     else fail("ACCESS_SCOPE_REQUIRED","access_scope");
   }
