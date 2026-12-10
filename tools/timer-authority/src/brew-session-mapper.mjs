@@ -45,9 +45,12 @@ function cloneJson(value) {
  */
 export function createBrewSessionDraftMapper({ now = () => Date.now() } = {}) {
   if (typeof now !== "function") throw new TypeError("BREW_SESSION_SERVER_CLOCK_REQUIRED");
-  return function mapBrewSessionDraft({ sessionId, ownerActorId, sessionDraft } = {}) {
+  return function mapBrewSessionDraft({ sessionId, ownerActorId, ownerUserId, sessionDraft } = {}) {
     requiredText(sessionId);
-    requiredText(ownerActorId);
+    const accountOwned=ownerUserId!==undefined;
+    if(accountOwned){
+      if(ownerActorId!==undefined||typeof ownerUserId!=="string"||!/^usr[12]_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(ownerUserId))throw fail("HOST_CREATE_SESSION_DRAFT_INVALID");
+    }else requiredText(ownerActorId);
     if (!sessionDraft || typeof sessionDraft !== "object" || Array.isArray(sessionDraft) ||
         (Object.getPrototypeOf(sessionDraft) !== Object.prototype &&
          Object.getPrototypeOf(sessionDraft) !== null)) {
@@ -73,7 +76,7 @@ export function createBrewSessionDraftMapper({ now = () => Date.now() } = {}) {
     if (!Number.isFinite(serverDate.getTime())) throw fail("HOST_SESSION_SERVER_TIME_INVALID");
     const record = {
       brew_session_id: sessionId,
-      owner_actor_id: ownerActorId,
+      ...(accountOwned?{owner_user_id:ownerUserId}:{owner_actor_id:ownerActorId}),
       brew_type: sessionDraft.brew_type,
       device_id: deviceId,
       plan_snapshot: cloneJson(planSnapshot),

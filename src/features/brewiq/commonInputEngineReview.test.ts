@@ -78,6 +78,8 @@ import {createCalculationResultWriter} from "../../../tools/database/src/calcula
 // @ts-expect-error Server-side JS schema validator.
 import {createSchemaDefinitionValidator} from "../../../tools/database/src/schema-validator.js";
 import rc4 from "../../../tools/database/schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json";
+// @ts-expect-error Server-side JS calculated Host mapping.
+import {createIsolatedCalculatedHostResolver} from "../../../tools/database/src/calculated-host-session-resolver.mjs";
 const sharedValidators=new Map<string,ReturnType<typeof createSchemaDefinitionValidator>>();
 function persistentSetup(onPredict?:(input:CommonInputReview)=>Promise<void>, beforeCommit?:()=>void){
  const db=new Map(Object.entries(rows));let commits=0,engineCalls=0;
@@ -88,13 +90,45 @@ function persistentSetup(onPredict?:(input:CommonInputReview)=>Promise<void>, be
  const defs:Record<string,string>={brewiq_calculation_requests:"BrewIQCalculationRequest",brewiq_calculation_input_snapshots:"BrewIQCalculationInputSnapshot",brewiq_calculation_runs:"BrewIQCalculationRun",recommendation_snapshots:"RecommendationSnapshot",prediction_snapshots:"PredictionSnapshot"};
  const validators=sharedValidators;
  const validateItem=(c:string,r:unknown)=>{if(!validators.has(c))validators.set(c,createSchemaDefinitionValidator(rc4,defs[c]));return validators.get(c)!(r).valid===true;};
- const auth=(owner:string)=>({verifiedUid:async()=>owner,resolveInTransaction:async()=>({actorId:owner,bindingVerified:true,lifecycleStatus:"ACTIVE"})});
- const options=(owner:string)=>({mode:"isolated_test",port,authenticatedIdentity:auth(owner),validateItem,now:()=>new Date("2026-12-04T00:00:00Z")});
+ const auth=(owner:string,legacy:string|null=null)=>owner.startsWith("usr1_")?{verifiedUid:async()=>owner,resolveAccountRecordScopeInTransaction:async()=>({authUid:owner,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:legacy!==null})}:{verifiedUid:async()=>owner,resolveInTransaction:async()=>({actorId:owner,bindingVerified:true,lifecycleStatus:"ACTIVE"})};
+ const options=(owner:string,legacy:string|null=null)=>({mode:"isolated_test",port,authenticatedIdentity:auth(owner,legacy),validateItem,now:()=>new Date("2026-12-04T00:00:00Z")});
  const admission=createCalculationAdmissionWriter(options("actor-a"));
- const writer=(owner="actor-a")=>createCalculationResultWriter({...options(owner),recommendationReview:(i:CommonInputReview)=>{engineCalls++;return recommendCommonInput(i);},predictionReview:async(i:CommonInputReview)=>{engineCalls++;await onPredict?.(i);return predictCommonInput(i);}});
- return {admission,writer,db,get commits(){return commits;},get engineCalls(){return engineCalls;}};
+ const writer=(owner="actor-a",legacy:string|null=null)=>createCalculationResultWriter({...options(owner,legacy),recommendationReview:(i:CommonInputReview)=>{engineCalls++;return recommendCommonInput(i);},predictionReview:async(i:CommonInputReview)=>{engineCalls++;await onPredict?.(i);return predictCommonInput(i);}});
+ return {admission,admitFor:(owner:string,legacy:string|null=null)=>createCalculationAdmissionWriter(options(owner,legacy)),writer,db,validateItem,get commits(){return commits;},get engineCalls(){return engineCalls;}};
 }
 describe("request-first real engine result persistence",()=>{
+ it("preserves legacy calculation replay and maps account-owned real engine output to a Host draft without Actor",async()=>{
+  const p=persistentSetup(),owner="usr1_"+"A".repeat(43),legacy="actor-a";
+  p.db.set("brewing_devices/DEV-BLUE-BOTTLE-DRIPPER",{device_id:"DEV-BLUE-BOTTLE-DRIPPER",status:"active"});
+  const old=await p.admission.admit(request(),{operationId:"old"});
+  const oldResult=await p.writer().execute(old.request.request_id);
+  const unfinished=await p.admission.admit(request(),{operationId:"unfinished"});
+  const before=structuredClone(p.db),calls=p.engineCalls,commits=p.commits;
+  const accountAdmission=p.admitFor(owner,legacy),accountWriter=p.writer(owner,legacy);
+  expect((await accountAdmission.admit(request(),{operationId:"old"})).request.request_id).toBe(old.request.request_id);
+  expect((await accountWriter.execute(old.request.request_id)).calculationResultRef).toEqual(oldResult.calculationResultRef);
+  await expect(accountWriter.execute(unfinished.request.request_id)).rejects.toThrow("CALC_LEGACY_REVISION_REQUIRED");
+  expect(p.db).toEqual(before);expect(p.engineCalls).toBe(calls);expect(p.commits).toBe(commits);
+  const next=await accountAdmission.admit(request(),{operationId:"continue",previousRequestId:unfinished.request.request_id});
+  expect(next.input.input_revision_no).toBe(2);expect(next.request.owner_user_id).toBe(owner);expect(Object.hasOwn(next.request,"owner_actor_id")).toBe(false);
+  await expect(accountWriter.execute(unfinished.request.request_id)).rejects.toThrow("CALC_RESULT_STALE_REVISION");
+  const result=await accountWriter.execute(next.request.request_id);
+  expect(result.prediction.predicted_outputs.research_estimate.eyPercent).toBeGreaterThan(0);expect(result.prediction.owner_user_id).toBe(owner);
+  const accountOwner={authUid:owner,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true};
+  const tx={get:async(c:string,id:string)=>p.db.get(c+"/"+id)??null};
+  const sessionValidator=createSchemaDefinitionValidator(rc4,"BrewSession");
+  const resolver=createIsolatedCalculatedHostResolver({mode:"isolated_test",accountNativeSessions:true,context:{readTransaction:(transaction:unknown)=>{expect(transaction).toBe(tx);return tx;}},validateItem:(c:string,r:unknown)=>c==="brew_sessions"?sessionValidator(r).valid:p.validateItem(c,r),now:()=>Date.parse("2026-12-10T00:00:00Z")});
+  const params={transaction:tx,sessionId:"account-session",accountOwner,sessionDraft:{calculation_request_id:next.request.request_id}};
+  const mapped=await resolver(params);
+  expect(mapped.owner_user_id).toBe(owner);expect(Object.hasOwn(mapped,"owner_actor_id")).toBe(false);
+  expect(mapped.plan_snapshot.calculation_result_ref).toEqual(result.calculationResultRef);
+  expect(await resolver({...params,existingRecord:mapped})).toEqual(mapped);
+  await expect(resolver({...params,accountOwner:{...accountOwner,ownerUserId:"usr1_"+"B".repeat(42)+"A",legacyRecordOwnerId:null,legacyRecordReferenceVerified:false}})).rejects.toThrow("CALCULATED_HOST_REQUEST_FORBIDDEN");
+  await expect(resolver({...params,sessionDraft:{calculation_request_id:old.request.request_id}})).rejects.toThrow("CALCULATED_HOST_ACCOUNT_REVISION_REQUIRED");
+  expect(p.db.has("brew_sessions/account-session")).toBe(false);
+  expect(p.commits).toBe(commits+2);expect(p.engineCalls).toBe(calls+2);
+  for(const [key,value] of before)expect(p.db.get(key)).toEqual(value);
+ },20000);
  it("admits before computing, commits all results together and replays without recomputation",async()=>{
   const p=persistentSetup(),a=await p.admission.admit(request(),{operationId:"first"});expect(p.commits).toBe(1);expect(p.engineCalls).toBe(0);
   const result=await p.writer().execute(a.request.request_id);

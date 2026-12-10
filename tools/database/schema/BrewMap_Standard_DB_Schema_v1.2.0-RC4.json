@@ -7987,7 +7987,6 @@
       "type": "object",
       "required": [
         "brew_session_id",
-        "owner_actor_id",
         "brew_type",
         "device_id",
         "plan_snapshot",
@@ -9198,9 +9197,35 @@
             "type": "string"
           },
           "uniqueItems": true
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
-      "additionalProperties": true
+      "additionalProperties": true,
+      "oneOf": [
+        {
+          "required": [
+            "owner_actor_id"
+          ],
+          "not": {
+            "required": [
+              "owner_user_id"
+            ]
+          }
+        },
+        {
+          "required": [
+            "owner_user_id"
+          ],
+          "not": {
+            "required": [
+              "owner_actor_id"
+            ]
+          }
+        }
+      ]
     },
     "CoffeeNote": {
       "type": "object",
