@@ -1,7 +1,7 @@
 // Candidate transport for an explicitly confirmed MASTER management request.
 // It is not mounted and has no production endpoint or mutation credentials.
 import {GoogleAuthProvider,reauthenticateWithPopup,type User} from "firebase/auth";
-export type MasterManagementRequest={action:"LIST"}|{action:"RESET_PASSWORD";userId:string;temporaryPassword:string}|{action:"SUSPEND"|"REACTIVATE";userId:string};
+export type MasterManagementRequest={action:"LIST"}|{action:"ISSUE";userId:string;temporaryPassword:string;requestId:string;confirmed:true}|{action:"RESET_PASSWORD";userId:string;temporaryPassword:string}|{action:"SUSPEND"|"REACTIVATE";userId:string};
 type Credential=Awaited<ReturnType<User["getIdTokenResult"]>>;
 type UserPort=Pick<User,"uid"|"getIdTokenResult">;
 type Options={masterUid:string;currentUser:()=>UserPort|null;scopeCurrent:()=>boolean;send:(input:MasterManagementRequest,token:string)=>Promise<unknown>;reauthenticate?:(user:UserPort)=>Promise<string>;now?:()=>number};
@@ -22,7 +22,7 @@ export function createMasterGoogleManagementPort({masterUid,currentUser,scopeCur
   const user=currentUser(),active=()=>scopeCurrent()&&currentUser()?.uid===masterUid;
   if(!user||user.uid!==masterUid||!active())throw Error("MASTER_SCOPE_CHANGED");
   const sensitive=input.action!=="LIST";
-  if(!["LIST","RESET_PASSWORD","SUSPEND","REACTIVATE"].includes(input.action))throw Error("MASTER_MANAGEMENT_REQUEST_INVALID");
+  if(!["LIST","ISSUE","RESET_PASSWORD","SUSPEND","REACTIVATE"].includes(input.action))throw Error("MASTER_MANAGEMENT_REQUEST_INVALID");
   pending=true;
   try{
    // On a sensitive action always perform actual provider reauthentication

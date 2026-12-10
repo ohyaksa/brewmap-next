@@ -42,10 +42,11 @@ export function createIsolatedMasterHttpBoundary(config={}){
    if(!masterManagementAuthorized(principal,config.masterUid))return reply(403,{status:"REQUEST_DENIED"});
    let body;
    try{body=await parse(request);}catch{return reply(400,{status:"INVALID_REQUEST"});}
-   if(["RESET_PASSWORD","SUSPEND","REACTIVATE"].includes(body?.action)&&!masterManagementAuthorized(principal,config.masterUid,{sensitive:true}))return reply(403,{status:"REQUEST_DENIED"});
+   if(["ISSUE","RESET_PASSWORD","SUSPEND","REACTIVATE"].includes(body?.action)&&!masterManagementAuthorized(principal,config.masterUid,{sensitive:true}))return reply(403,{status:"REQUEST_DENIED"});
    const port=createIsolatedMasterManagementPort({...config,getVerifiedMaster});
    const out=await port.dispatch(body);
-   if(["DIRECTORY_READY","PASSWORD_RESET","ACCOUNT_SUSPENDED","ACCOUNT_REACTIVATED"].includes(out.status))return reply(200,out);
+   if(["DIRECTORY_READY","MEMBER_ISSUED","PASSWORD_RESET","ACCOUNT_SUSPENDED","ACCOUNT_REACTIVATED"].includes(out.status))return reply(200,out);
+   if(out.status==="BOUNDARY_DISABLED")return reply(503,out);
    if(out.status==="INVALID_REQUEST"||out.status==="INVALID_CREDENTIAL_POLICY")return reply(400,out);
    if(out.status==="MASTER_VERIFICATION_REQUIRED"||out.status==="REQUEST_UNVERIFIED"||out.status==="TARGET_UNVERIFIED")return reply(403,out);
    // An ambiguous mutation result must never trigger automatic retry.

@@ -34,7 +34,8 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
  let creates=0,issuanceEnabled=true,issuanceAge=0;
  const issuanceUid="synthetic-issuer-"+randomUUID();
  const googleMaster={mode:"isolated_test",masterUid:issuanceUid,getVerifiedMaster:async()=>({uid:issuanceUid,signInProvider:"google.com",emailVerified:true,liveAccountVerified:true,disabled:false,masterRoleVerified:issuanceEnabled,identityMappingVerified:true,authTime:Math.floor(Date.now()/1000)-issuanceAge})};
- const orch=createProvisioningOrchestrator({repository:repo,isolatedV2,ownerIdAllocator:{allocate:({canonicalUserId})=>deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes})},aliasResolver:{resolve:({canonicalUserId})=>"id-"+Buffer.from(canonicalUserId,"utf8").toString("hex")+"@brewmap.local"},authAdmin:{...adapter,async createUser(input){creates++;const result=await adapter.createUser(input);throw Error("synthetic lost create response");}},googleMaster});
+ const makeOrch=getVerifiedMaster=>createProvisioningOrchestrator({repository:repo,isolatedV2,ownerIdAllocator:{allocate:({canonicalUserId})=>deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes})},aliasResolver:{resolve:({canonicalUserId})=>"id-"+Buffer.from(canonicalUserId,"utf8").toString("hex")+"@brewmap.local"},authAdmin:{...adapter,async createUser(input){creates++;const result=await adapter.createUser(input);throw Error("synthetic lost create response");}},googleMaster:{...googleMaster,getVerifiedMaster}});
+ const orch=makeOrch(googleMaster.getVerifiedMaster);
  const input={userId:canonical.normalize("NFD").toUpperCase(),confirmed:true,temporaryPassword:"123456789012",requestId};
  try{
   await assert.rejects(repo.createOrReadRequest({ownerUserId:"usr2_"+"A".repeat(43),canonicalUserId:canonical,internalAlias:alias,requestId}),/V2_OWNER_HMAC_MISMATCH/);
@@ -46,7 +47,12 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   assert.equal((await account.get()).exists,false);
   for(const temporaryPassword of ["12345","1234567890123"])await assert.rejects(orch.provision({...input,temporaryPassword}),/PASSWORD_POLICY_INVALID/);
   assert.equal((await account.get()).exists,false);
-  const first=await orch.provision(input);assert.equal(first.status,"COMPLETED");assert.equal(first.replay,false);
+  const issueHttp=createIsolatedMasterHttpBoundary({mode:"isolated_test",auth,masterUid:issuanceUid,keyBytes,verifyRequestMaster:async token=>{if(token!=="synthetic-issuer-token")throw Error("DENIED");return googleMaster.getVerifiedMaster();},createIssuance:({getVerifiedMaster})=>makeOrch(getVerifiedMaster)});
+  const issue=body=>issueHttp.handle(new Request("http://127.0.0.1:4173/__isolated/master-management",{method:"POST",headers:{"content-type":"application/json",origin:"http://127.0.0.1:4173",authorization:"Bearer synthetic-issuer-token"},body:JSON.stringify(body)}));
+  issuanceAge=601;assert.equal((await issue({action:"ISSUE",...input})).status,403);issuanceAge=0;
+  assert.equal((await issue({action:"ISSUE",...input,confirmed:false})).status,400);
+  assert.equal((await account.get()).exists,false);
+  const first=await issue({action:"ISSUE",...input});assert.equal(first.status,200);assert.deepEqual(await first.json(),{status:"MEMBER_ISSUED"});
   assert.equal(creates,1);
   assert.deepEqual(await adapter.getUserByUid(uid),{uid,email:alias,disabled:false});
   const a=(await account.get()).data(),c=(await cross.get()).data(),r=(await receipt.get()).data();
