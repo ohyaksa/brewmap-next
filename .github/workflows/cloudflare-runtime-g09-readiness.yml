@@ -1,4 +1,4 @@
-name: G09 read-only readiness after operator secret registration
+name: Release 015 current read-only configuration inventory
 on:
   push:
     branches: [ops/00-29-cloudflare-readonly-audit-20261208]
@@ -14,7 +14,24 @@ jobs:
         run: |
           git clone --quiet --depth 1 --branch main https://github.com/ohyaksa/brewmap-next.git "$RUNNER_TEMP/bm-main"
           test "$(git -C "$RUNNER_TEMP/bm-main" rev-parse HEAD)" = 9fe495cefb73c5149189aee33576be25b1ae312b
-      - name: Read live version and check disabled endpoints (no mutation)
+      - name: Confirm current Pages variable consistency (no secrets printed)
+        env:
+          UI_ENABLED: ${{ vars.BM_NEXT_RUNTIME_UI_ENABLED || 'false' }}
+          API_URL: ${{ vars.BM_NEXT_RUNTIME_API_URL }}
+          LIBRARY_ENABLED: ${{ vars.BM_NEXT_LIBRARY_SCREEN_ENABLED || 'false' }}
+          BOOTSTRAP_URL: ${{ vars.BM_NEXT_BOOTSTRAP_URL }}
+        run: |
+          python3 - <<'PY'
+          import os
+          ui=os.environ['UI_ENABLED']; lib=os.environ['LIBRARY_ENABLED']; api=os.environ['API_URL']; bootstrap=os.environ['BOOTSTRAP_URL']
+          assert ui in ('true','false') and lib in ('true','false')
+          assert (ui=='true' and api=='https://brewmap-runtime.ohchanwuk.workers.dev') or (ui=='false' and not api)
+          assert not bootstrap or bootstrap=='https://brewmap-first-account-bootstrap.ohchanwuk.workers.dev/v1/bootstrap/existing-google'
+          print('RELEASE015_RUNTIME_UI='+ui)
+          print('RELEASE015_LIBRARY_UI='+lib)
+          print('RELEASE015_BOOTSTRAP_CONFIGURED='+str(bool(bootstrap)))
+          PY
+      - name: Read live version and check read-only endpoint (GET and OPTIONS only)
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -69,10 +86,10 @@ jobs:
           assert read("subdomain")["enabled"] is True
           assert version!="c5208566-fb73-47ca-85d9-76ace544bd1e"
           origin="https://ohyaksa.github.io"
-          for method in ("OPTIONS","GET","POST"):
+          for method in ("OPTIONS","GET"):
               h={"Origin":origin,"User-Agent":"BrewMap-Deployment-Verification/1.0","Accept":"application/json"}
-              if method=="OPTIONS": h.update({"Access-Control-Request-Method":"POST","Access-Control-Request-Headers":"authorization"})
-              req=urllib.request.Request("https://brewmap-runtime.ohchanwuk.workers.dev/v1/account/actor",headers=h,method=method,data=b"" if method=="POST" else None)
+              if method=="OPTIONS": h.update({"Access-Control-Request-Method":"GET","Access-Control-Request-Headers":"authorization"})
+              req=urllib.request.Request("https://brewmap-runtime.ohchanwuk.workers.dev/v1/account/actor",headers=h,method=method)
               try: res=opener.open(req,timeout=15)
               except urllib.error.HTTPError as e: res=e
               with res:
@@ -81,6 +98,5 @@ jobs:
                   print(f"G09_ACCOUNT_ACTOR_{method}={status}")
                   if method=="OPTIONS": assert status==204
                   elif method=="GET": assert status==401 and json.loads(res.read(4096)).get("status")=="DENIED"
-                  else: assert status==503 and json.loads(res.read(4096)).get("status")=="DISABLED"
-          print("G09_READ_ONLY_CONFIGURATION_AND_BINDINGS_PASS; NO_API_WRITES")
+          print("RELEASE015_CURRENT_CONFIGURATION_PASS; GET_OPTIONS_ONLY; NO_DATA_ACCESS_OR_API_WRITES")
           PY
