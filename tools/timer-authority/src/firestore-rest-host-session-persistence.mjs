@@ -1,6 +1,7 @@
 import { createFirestoreRestHostSessionGateTransactionPort } from "./firestore-rest-timer-persistence.mjs";
 import { assertFirebaseAuthUidDocumentId } from "../../database/src/user-account-actor-binding.mjs";
 import { isServerCalculatedHostResolver } from "../../database/src/calculated-host-session-resolver.mjs";
+import {requireAccountRecordScope,accountOwnsRecord} from "../../database/src/account-record-scope.mjs";
 
 function fail(code) {
   const error = new Error(code);
@@ -131,6 +132,7 @@ export function createFirestoreRestHostSessionPersistence({
   databaseId = "(default)",
   getAuthenticatedUid,
   resolveOwnerActorInTransaction,
+  resolveAccountRecordScopeInTransaction,
   mapBrewSessionDraft,
   validateBrewSessionRecord,
   getDeviceMasterDocumentPath,
@@ -146,7 +148,7 @@ export function createFirestoreRestHostSessionPersistence({
   if (typeof getAuthenticatedUid !== "function") {
     throw new TypeError("VERIFIED_FIREBASE_UID_PROVIDER_REQUIRED");
   }
-  if (typeof resolveOwnerActorInTransaction !== "function") {
+  if (typeof resolveOwnerActorInTransaction !== "function"&&typeof resolveAccountRecordScopeInTransaction!=="function") {
     throw new TypeError("APPROVED_OWNER_ACTOR_RESOLVER_REQUIRED");
   }
   // BrewSession mapper/validator are required only for Host Create.
@@ -179,6 +181,7 @@ export function createFirestoreRestHostSessionPersistence({
 
   async function resolveActor(tx, authUid) {
     requireTransaction(tx);
+    if(typeof resolveAccountRecordScopeInTransaction==="function")return requireAccountRecordScope(await resolveAccountRecordScopeInTransaction({tx,authUid}),authUid);
     const identity = await resolveOwnerActorInTransaction({ tx, authUid });
     if (!identity || identity.authUid !== authUid ||
         typeof identity.ownerUserId !== "string" || !identity.ownerUserId ||
@@ -211,21 +214,21 @@ export function createFirestoreRestHostSessionPersistence({
     // document ID. No alias, injected locator, or secondary mapping is used.
     requireTransaction(tx);
     const logicalId = requiredDocumentId(sessionId, "SESSION_ID_REQUIRED");
-    requiredDocumentId(identity?.ownerActorId, "OWNER_ACTOR_ID_REQUIRED");
+    requiredDocumentId(identity?.ownerActorId??identity?.ownerUserId, "OWNER_SCOPE_ID_REQUIRED");
     return logicalId;
   }
 
-  function assertMappedBrewSession(record, sessionId, ownerActorId) {
+  function assertMappedBrewSession(record, sessionId, ownerScopeId,ownerField="owner_actor_id") {
     if (typeof mapBrewSessionDraft !== "function" ||
         typeof validateBrewSessionRecord !== "function") {
       throw fail("HOST_SESSION_BREW_SESSION_MAPPER_UNAVAILABLE");
     }
     if (!record || typeof record !== "object" || Array.isArray(record) ||
         record.brew_session_id !== sessionId ||
-        record.owner_actor_id !== ownerActorId) {
+        record[ownerField] !== ownerScopeId||Object.hasOwn(record,ownerField==="owner_user_id"?"owner_actor_id":"owner_user_id")) {
       throw fail("BREW_SESSION_PHYSICAL_MAPPING_INVALID");
     }
-    for (const forbidden of ["authUid", "auth_uid", "ownerUserId", "owner_user_id", "external_identity_ref"]) {
+    for (const forbidden of ["authUid", "auth_uid", "ownerUserId", "external_identity_ref"]) {
       if (Object.hasOwn(record, forbidden)) throw fail("BREW_SESSION_IDENTITY_FIELD_REJECTED");
     }
     const validation = validateBrewSessionRecord(record);
@@ -242,30 +245,44 @@ export function createFirestoreRestHostSessionPersistence({
       let transactionIdentity = null;
       let createReplay = false;
       let replayGate = null;
+      let selectedOwner=null;
       const getTransactionIdentity = async () => {
         if (!transactionIdentity) transactionIdentity = await resolveActor(restTx, authUid);
         return transactionIdentity;
       };
       const tx = Object.freeze({
+        ...(typeof resolveAccountRecordScopeInTransaction==="function"?{async resolveAccountOwner({sessionId}){
+          const identity=await getTransactionIdentity();
+          const existing=await restTx.getDocument({documentPath:sessionPath(sessionId)});
+          const record=existing?decodeFields(existing.fields||{}):null;
+          if(record&&(!accountOwnsRecord(record,identity,{requirePrivate:false})||record.brew_session_id!==sessionId))throw fail("SESSION_ACCESS_DENIED");
+          const ownerField=record&&Object.hasOwn(record,"owner_actor_id")?"owner_actor_id":"owner_user_id";
+          const ownerScopeId=ownerField==="owner_user_id"?identity.ownerUserId:identity.legacyRecordOwnerId;
+          selectedOwner={ownerField,ownerScopeId};return {...identity,ownerScopeId};
+        }}:{}),
         async resolveOwnerActor() {
           return getTransactionIdentity();
         },
 
-        async createBrewSession({ sessionId, operationId, ownerActorId, sessionDraft } = {}) {
+        async createBrewSession({ sessionId, operationId, ownerActorId, ownerUserId,sessionDraft } = {}) {
           // DEC-12B: operationId is correlation-only. Host Create replay identity
           // is the logical sessionId plus exact canonical mapped BrewSession record.
           requiredText(operationId, "HOST_CREATE_OPERATION_ID_REQUIRED");
           const identity = await getTransactionIdentity();
-          if (identity.ownerActorId !== requiredText(ownerActorId, "OWNER_ACTOR_ID_REQUIRED")) {
+          const account=typeof resolveAccountRecordScopeInTransaction==="function";
+          if (account?(!selectedOwner||ownerUserId!==identity.ownerUserId||ownerActorId!==undefined):identity.ownerActorId !== requiredText(ownerActorId, "OWNER_ACTOR_ID_REQUIRED")) {
             throw fail("SESSION_CREATE_OWNER_SCOPE_MISMATCH");
           }
           const documentId = await resolveSessionDocument(restTx, sessionId, identity);
           const path = sessionPath(documentId);
           const existing = await restTx.getDocument({ documentPath: path });
+          const ownerField=account?selectedOwner.ownerField:"owner_actor_id",ownerScopeId=account?selectedOwner.ownerScopeId:ownerActorId;
+          if(account&&existing&&!accountOwnsRecord(decodeFields(existing.fields||{}),identity,{requirePrivate:false}))throw fail("SESSION_ACCESS_DENIED");
+          if(account&&!resolveCalculatedSessionRecord&&ownerField!=="owner_user_id")throw fail("LEGACY_SESSION_REPLAY_REQUIRES_CALCULATED_RESOLVER");
           const record = assertMappedBrewSession(
-            resolveCalculatedSessionRecord ? await resolveCalculatedSessionRecord({transaction:restTx,sessionId,ownerActorId,sessionDraft,existingRecord:existing?decodeFields(existing.fields || {}):null}) : mapBrewSessionDraft({ sessionId, ownerActorId, sessionDraft }),
+            resolveCalculatedSessionRecord ? await resolveCalculatedSessionRecord({transaction:restTx,sessionId,...(account?{accountOwner:identity}:{ownerActorId}),sessionDraft,existingRecord:existing?decodeFields(existing.fields || {}):null}) : mapBrewSessionDraft({ sessionId,...(account?{ownerUserId}:{ownerActorId}),sessionDraft }),
             sessionId,
-            ownerActorId,
+            ownerScopeId,ownerField,
           );
           if (existing) {
             const existingFields = decodeFields(existing.fields || {});
@@ -276,7 +293,7 @@ export function createFirestoreRestHostSessionPersistence({
               transaction: restTx,
               sessionId,
               sessionDocumentId: documentId,
-              ownerScopeId: identity.ownerScopeId,
+              ownerScopeId,ownerField,
             });
             createReplay = true;
             return Object.freeze({
@@ -302,7 +319,8 @@ export function createFirestoreRestHostSessionPersistence({
 
         async stageOpenGate({ sessionId, sessionDocumentId, ownerScopeId } = {}) {
           const identity = await getTransactionIdentity();
-          if (identity.ownerScopeId !== ownerScopeId) throw fail("SESSION_CREATE_GATE_OWNER_MISMATCH");
+          const expected=selectedOwner??{ownerScopeId:identity.ownerScopeId,ownerField:"owner_actor_id"};
+          if (expected.ownerScopeId !== ownerScopeId) throw fail("SESSION_CREATE_GATE_OWNER_MISMATCH");
           if (createReplay) {
             if (!replayGate || replayGate.sessionId !== sessionId ||
                 replayGate.ownerScopeId !== ownerScopeId) {
@@ -314,7 +332,7 @@ export function createFirestoreRestHostSessionPersistence({
             transaction: restTx,
             sessionId,
             sessionDocumentId,
-            ownerScopeId,
+            ownerScopeId,ownerField:expected.ownerField,
           });
           return logical;
         },
@@ -339,15 +357,16 @@ export function createFirestoreRestHostSessionPersistence({
             documentPath: sessionPath(documentId),
           });
           if (!sessionDocument) throw fail("BREW_SESSION_NOT_FOUND");
-          const fields = sessionDocument.fields || {};
-          if (fields.brew_session_id?.stringValue !== sessionId ||
-              fields.owner_actor_id?.stringValue !== identity.ownerActorId) {
+          const fields = decodeFields(sessionDocument.fields || {}),account=typeof resolveAccountRecordScopeInTransaction==="function";
+          if (sessionDocument.name!==firestoreDocumentName(projectId,databaseId,sessionPath(documentId))||fields.brew_session_id !== sessionId ||
+              !(account?accountOwnsRecord(fields,identity,{requirePrivate:false}):fields.owner_actor_id===identity.ownerActorId&&!Object.hasOwn(fields,"owner_user_id"))) {
             throw fail("SESSION_ACCESS_DENIED");
           }
           verifiedScope = Object.freeze({
             authorized: true,
             sessionId,
-            ownerScopeId: identity.ownerScopeId,
+            ownerScopeId: account?(Object.hasOwn(fields,"owner_user_id")?identity.ownerUserId:identity.legacyRecordOwnerId):identity.ownerScopeId,
+            ...(account?{ownerField:Object.hasOwn(fields,"owner_user_id")?"owner_user_id":"owner_actor_id"}:{}),
             sessionDocumentId: documentId,
           });
           return verifiedScope;
@@ -360,7 +379,7 @@ export function createFirestoreRestHostSessionPersistence({
           }
           stagedDecision = await gatePort.stageHostCancel({
             transaction: restTx,
-            ...input,
+            ...input,ownerField:verifiedScope.ownerField??"owner_actor_id",
           });
           return stagedDecision;
         },

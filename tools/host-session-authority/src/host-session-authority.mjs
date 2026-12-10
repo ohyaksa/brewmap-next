@@ -197,16 +197,20 @@ export function createHostSessionAuthority({
       }
     }
     return persistence.runCreateBrewSessionTransaction(async (tx) => {
-      if (typeof tx?.resolveOwnerActor !== "function" ||
+      if ((typeof tx?.resolveOwnerActor !== "function"&&typeof tx?.resolveAccountOwner!=="function") ||
           typeof tx?.createBrewSession !== "function" ||
           typeof tx?.stageOpenGate !== "function") {
         throw fail("HOST_SESSION_PERSISTENCE_PORT_INCOMPLETE");
       }
-      const actor = verifiedActor(await tx.resolveOwnerActor());
+      const accountMode=typeof tx.resolveAccountOwner==="function";
+      const account=accountMode?await tx.resolveAccountOwner({sessionId}):null;
+      if(accountMode&&(!account||!(typeof account.ownerUserId==="string"&&/^usr[12]_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(account.ownerUserId))||account.lifecycleStatus!==ACTIVE||account.identityMappingVerified!==true||!(account.ownerScopeId===account.ownerUserId||account.legacyRecordReferenceVerified===true&&account.ownerScopeId===account.legacyRecordOwnerId)))throw fail("HOST_ACCOUNT_OWNER_UNVERIFIED");
+      const actor=accountMode?{ownerScopeId:account.ownerScopeId,ownerUserId:account.ownerUserId}:verifiedActor(await tx.resolveOwnerActor());
+      const ownerFields=accountMode?{ownerUserId:actor.ownerUserId}:{ownerActorId:actor.ownerActorId};
       const created = await tx.createBrewSession({
         sessionId,
         operationId,
-        ownerActorId: actor.ownerActorId,
+        ...ownerFields,
         sessionDraft: safeDraft
       });
       if (!created || created.sessionId !== sessionId ||
@@ -228,7 +232,7 @@ export function createHostSessionAuthority({
         return Object.freeze({
           authority: AUTHORITY, replay: true, sessionId,
           sessionDocumentId,
-          ownerActorId: actor.ownerActorId, gateStatus: gate.status
+          ...ownerFields, gateStatus: gate.status
         });
       }
 
@@ -246,7 +250,7 @@ export function createHostSessionAuthority({
         authority: AUTHORITY,
         sessionId,
         sessionDocumentId,
-        ownerActorId: actor.ownerActorId,
+        ...ownerFields,
         gateStatus: "OPEN"
       });
     });
