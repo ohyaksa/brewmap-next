@@ -13,11 +13,11 @@ export function createIsolatedMemberDirectory({mode,auth,masterUid,keyBytes,getV
  const project="demo-brewmap-next",host=process.env.FIRESTORE_EMULATOR_HOST,authHost=process.env.FIREBASE_AUTH_EMULATOR_HOST;
  if(mode!=="isolated_test"||auth?.app?.options?.projectId!==project||process.env.GCLOUD_PROJECT!==project||!loop.test(host??"")||!loop.test(authHost??"")||!(keyBytes instanceof Uint8Array)||keyBytes.byteLength!==32||typeof getVerifiedMaster!=="function")throw Error("DIRECTORY_EMULATOR_ONLY");
  const root="projects/"+project+"/databases/(default)/documents",origin="http://"+host,key=Uint8Array.from(keyBytes),master=assertFirebaseAuthUidDocumentId(masterUid);
- const trusted=p=>p?.uid===master&&p.signInProvider==="google.com"&&p.liveAccountVerified===true&&p.disabled===false&&p.masterRoleVerified===true&&p.mfaVerified===true&&p.recentAuthenticationVerified===true&&p.actorOwnershipVerified===true;
+ const trusted=p=>p?.uid===master&&p.signInProvider==="google.com"&&p.liveAccountVerified===true&&p.disabled===false&&p.masterRoleVerified===true&&p.mfaVerified===true&&p.recentAuthenticationVerified===true&&p.identityMappingVerified===true;
  async function assertMaster(){need(trusted(await getVerifiedMaster())&&process.env.GCLOUD_PROJECT===project&&process.env.FIRESTORE_EMULATOR_HOST===host&&process.env.FIREBASE_AUTH_EMULATOR_HOST===authHost);}
  const client=createFirestoreRestTransactionClient({projectId:project,apiRoot:origin+"/v1",getAccessToken:async()=>"owner",fetchImpl:(url,init)=>{const u=new URL(url);need(u.origin===origin&&u.pathname.startsWith("/v1/projects/"+project+"/databases/")&&/:(beginTransaction|batchGet|runQuery|rollback)$/.test(u.pathname));return fetchImpl(url,{...init,redirect:"error"});}});
  const binding=createUserAccountActorBindingAdapter({transactionClient:client,writeMode:"disabled",verifyCandidateV2Identity:async({canonicalUserId,ownerUserId})=>deriveStoredOwnerId({canonicalUserId,keyBytes:key})===ownerUserId,
- locators:{userAccountsByActorIdQuery:({actorId})=>where("actor_id",actorId)},mappers:{userAccountFromDocument:d=>({ownerUserId:str(d,"owner_user_id"),canonicalUserId:str(d,"canonical_user_id"),authUid:str(d,"auth_uid"),actorId:str(d,"actor_id")??null,lifecycleStatus:str(d,"account_lifecycle_status")}),actorMasterFromDocument:d=>({actorId:str(d,"actor_id"),actorType:str(d,"actor_type"),status:str(d,"status")}),mapActorBindingUpdate:()=>{throw Error("READ_ONLY");}}});
+ locators:{userAccountsByActorIdQuery:()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");}},mappers:{userAccountFromDocument:d=>({ownerUserId:str(d,"owner_user_id"),canonicalUserId:str(d,"canonical_user_id"),authUid:str(d,"auth_uid"),actorId:str(d,"actor_id")??null,lifecycleStatus:str(d,"account_lifecycle_status")}),actorMasterFromDocument:()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");},mapActorBindingUpdate:()=>{throw Error("READ_ONLY");}}});
  async function inspect(tx,account){
   const id=str(account,"canonical_user_id"),owner=deriveStoredOwnerId({canonicalUserId:id,keyBytes:key}),uid=assertFirebaseAuthUidDocumentId(str(account,"auth_uid"));
   need(account.name===root+"/user_accounts/"+owner&&str(account,"owner_user_id")===owner&&uid!==master);
@@ -34,15 +34,11 @@ export function createIsolatedMemberDirectory({mode,auth,masterUid,keyBytes,getV
   need(aliasMatches.length===1&&aliasMatches[0].name===account.name);
   const proof=inspectCandidateIdentity({verifiedUid:uid,keyBytes:key,documentsRoot:root,snapshot:{account,crosswalk,request,canonicalMatches,uidMatches}});
   need(proof.ownerUserId===owner);
-  const mapping=await binding.resolveIdentityMappingInTransaction({tx,authUid:uid});
-  need(mapping.identityMappingVerified===true&&mapping.ownerUserId===owner&&mapping.accountLifecycleStatus==="ACTIVE");
-  let linked=false;
-  if(mapping.actorIdCandidate!==null){
-   const p=await binding.resolveOwnerActorInTransaction({tx,authUid:uid,requirePersonActor:true});
-   need(p.ownerUserId===owner&&p.actorOwnershipVerified===true&&p.oneToOneVerified===true);
-   linked=true;
-  }else need(nil(account,"actor_id"));
-  return {canonicalUserId:id,ownerUserId:owner,internalAlias:alias,authUid:uid,lifecycleStatus:"ACTIVE",passwordAccountVerified:true,identityMappingVerified:true,actorOwnershipVerified:linked,oneToOneVerified:linked,memberRoleVerified:true};
+  const mapping=await binding.resolveAccountOwnerInTransaction({tx,authUid:uid});
+  need(mapping.identityMappingVerified===true&&mapping.ownerUserId===owner&&mapping.lifecycleStatus==="ACTIVE");
+  // Existing canonical/UID/alias uniqueness and completed receipt are checked
+  // above. Historical Actor fields have no authority over member management.
+  return {canonicalUserId:id,ownerUserId:owner,internalAlias:alias,authUid:uid,lifecycleStatus:"ACTIVE",passwordAccountVerified:true,identityMappingVerified:true,accountUniquenessVerified:true,memberRoleVerified:true};
  }
  async function liveProof(t){const live=await auth.getUser(t.authUid);need(live?.uid===t.authUid&&live.email===t.internalAlias&&typeof live.disabled==="boolean");return live.disabled;}
  async function list(...args){
@@ -61,18 +57,18 @@ export function createIsolatedMemberDirectory({mode,auth,masterUid,keyBytes,getV
   need(scan.commit===null);
   const members=[];let unverified=scan.result.unverified;
   for(const t of scan.result.candidates){
-   try{const disabled=await liveProof(t);members.push({userId:t.canonicalUserId,status:disabled?"SUSPENDED":t.actorOwnershipVerified?"ACTIVE":"ACTOR_LINK_PENDING",actorLinked:t.actorOwnershipVerified});}catch{unverified++;}
+   try{const disabled=await liveProof(t);members.push({userId:t.canonicalUserId,status:disabled?"SUSPENDED":"ACTIVE"});}catch{unverified++;}
   }
   await assertMaster();
   return Object.freeze({members:Object.freeze(members.map(Object.freeze)),unverifiedCount:unverified,truncated:scan.result.truncated});
  }
  // Trusted server-to-server port, never expose this identity-bearing result
- // directly in a member-management UI. Target must be fully Actor-linked.
+ // directly in a member-management UI. Target must be a verified existing account.
  async function resolveVerifiedTarget({canonicalUserId,ownerUserId}={}){
   await assertMaster();
   need(normalizeNewLoginId(canonicalUserId)===canonicalUserId&&deriveStoredOwnerId({canonicalUserId,keyBytes:key})===ownerUserId);
   const out=await client.runTransaction(async tx=>inspect(tx,await tx.getDocument({documentPath:"user_accounts/"+ownerUserId})));
-  need(out.commit===null&&out.result.actorOwnershipVerified===true);
+  need(out.commit===null&&out.result.accountUniquenessVerified===true);
   await liveProof(out.result);await assertMaster();
   return Object.freeze(out.result);
  }

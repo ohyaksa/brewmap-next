@@ -11,7 +11,7 @@ export function createIsolatedMemberLifecycle({mode,auth,masterUid,keyBytes,getV
  const host=process.env.FIREBASE_AUTH_EMULATOR_HOST;
  if(mode!=="isolated_test"||auth?.app?.options?.projectId!=="demo-brewmap-next"||process.env.GCLOUD_PROJECT!=="demo-brewmap-next"||!loop.test(host??"")||!(keyBytes instanceof Uint8Array)||keyBytes.byteLength!==32||typeof getVerifiedMaster!=="function"||typeof resolveVerifiedTarget!=="function"||typeof auth?.revokeRefreshTokens!=="function")throw Error("LIFECYCLE_EMULATOR_ONLY");
  const master=assertFirebaseAuthUidDocumentId(masterUid),key=Uint8Array.from(keyBytes),adapter=createFirebaseAdminAuthProvisioningAdapter({auth});
- const trusted=p=>p?.uid===master&&p.signInProvider==="google.com"&&p.liveAccountVerified===true&&p.disabled===false&&p.masterRoleVerified===true&&p.mfaVerified===true&&p.recentAuthenticationVerified===true&&p.actorOwnershipVerified===true;
+ const trusted=p=>p?.uid===master&&p.signInProvider==="google.com"&&p.liveAccountVerified===true&&p.disabled===false&&p.masterRoleVerified===true&&p.mfaVerified===true&&p.recentAuthenticationVerified===true&&p.identityMappingVerified===true;
  let busy=false;
  async function apply(input){
   if(!["RESET_PASSWORD","SUSPEND","REACTIVATE"].includes(input?.action)||!keys(input,input.action==="RESET_PASSWORD"?["action","userId","temporaryPassword"]:["action","userId"]))return status("INVALID_REQUEST");
@@ -27,8 +27,8 @@ export function createIsolatedMemberLifecycle({mode,auth,masterUid,keyBytes,getV
    const owner=deriveCandidateOwnerId({loginId:id,keyBytes:key}),alias="id-"+Buffer.from(id,"utf8").toString("hex")+"@brewmap.local";
    const t=await resolveVerifiedTarget({canonicalUserId:id,ownerUserId:owner});
    // Target verifier must resolve an existing unique completed password
-   // account and Actor. No target UID, role, alias or owner is accepted from UI.
-   if(t?.canonicalUserId!==id||t.ownerUserId!==owner||t.internalAlias!==alias||t.lifecycleStatus!=="ACTIVE"||t.passwordAccountVerified!==true||t.identityMappingVerified!==true||t.actorOwnershipVerified!==true||t.oneToOneVerified!==true||t.memberRoleVerified!==true||t.authUid===master)return status("TARGET_UNVERIFIED");
+   // account. No target UID, role, alias or owner is accepted from UI.
+   if(t?.canonicalUserId!==id||t.ownerUserId!==owner||t.internalAlias!==alias||t.lifecycleStatus!=="ACTIVE"||t.passwordAccountVerified!==true||t.identityMappingVerified!==true||t.accountUniquenessVerified!==true||t.memberRoleVerified!==true||t.authUid===master)return status("TARGET_UNVERIFIED");
    const uid=assertFirebaseAuthUidDocumentId(t.authUid),live=await adapter.getUserByUid(uid);
    if(!live||live.uid!==uid||live.email!==alias||typeof live.disabled!=="boolean")return status("TARGET_UNVERIFIED");
    if(!trusted(await getVerifiedMaster()))return status("MASTER_VERIFICATION_REQUIRED");

@@ -3,7 +3,7 @@ import {isDemoNewPasswordValid} from "../../auth/memberPasswordPolicyCandidate";
 // Unmounted isolated UI. The port must be supplied by a trusted test harness;
 // browser scope is a rendering fence, never authorization.
 type Action="RESET_PASSWORD"|"SUSPEND"|"REACTIVATE";
-type Member={userId:string;status:"ACTIVE"|"SUSPENDED"|"ACTOR_LINK_PENDING";actorLinked:boolean};
+type Member={userId:string;status:"ACTIVE"|"SUSPENDED"};
 type Request={action:"LIST"}|{action:"RESET_PASSWORD";userId:string;temporaryPassword:string}|{action:"SUSPEND"|"REACTIVATE";userId:string};
 type Port=(input:Request)=>Promise<unknown>;
 type Directory={members:Member[];unverifiedCount:number;truncated:boolean};
@@ -14,8 +14,8 @@ function directory(value:unknown):Directory{
  if(!x||Object.keys(x).sort().join(",")!=="members,status,truncated,unverifiedCount"||x.status!=="DIRECTORY_READY"||!Array.isArray(x.members)||x.members.length>50||typeof x.truncated!=="boolean"||typeof x.unverifiedCount!=="number"||!Number.isSafeInteger(x.unverifiedCount)||x.unverifiedCount<0)throw Error("DIRECTORY_INVALID");
  const ids=new Set<string>();
  const members=x.members.map((m:Member)=>{
-  if(!m||Object.keys(m).sort().join(",")!=="actorLinked,status,userId"||typeof m.userId!=="string"||!(/^[a-z0-9가-힣]{2,8}$/u.test(m.userId))||ids.has(m.userId)||!["ACTIVE","SUSPENDED","ACTOR_LINK_PENDING"].includes(m.status)||typeof m.actorLinked!=="boolean"||(m.status==="ACTIVE"&&!m.actorLinked)||(m.status==="ACTOR_LINK_PENDING"&&m.actorLinked))throw Error("MEMBER_INVALID");
-  ids.add(m.userId);return {userId:m.userId,status:m.status,actorLinked:m.actorLinked};
+  if(!m||Object.keys(m).sort().join(",")!=="status,userId"||typeof m.userId!=="string"||!(/^[a-z0-9가-힣]{2,8}$/u.test(m.userId))||ids.has(m.userId)||!["ACTIVE","SUSPENDED"].includes(m.status))throw Error("MEMBER_INVALID");
+  ids.add(m.userId);return {userId:m.userId,status:m.status};
  });
  return {members,unverifiedCount:x.unverifiedCount,truncated:x.truncated};
 }
@@ -42,8 +42,8 @@ function ScopedDirectory({request}:{request:Port}){
   finally{if(live.current&&epoch.current===revision){lock.current=false;setBusy(false);}}
  }
  function choose(member:Member,action:Action){
-  if(busy||!data||data.truncated||data.unverifiedCount>0||!member.actorLinked)return;
-  if(member.status==="ACTIVE"&&action==="REACTIVATE"||member.status==="SUSPENDED"&&action!=="REACTIVATE"||member.status==="ACTOR_LINK_PENDING")return;
+  if(busy||!data||data.truncated||data.unverifiedCount>0)return;
+  if(member.status==="ACTIVE"&&action==="REACTIVATE"||member.status==="SUSPENDED"&&action!=="REACTIVATE")return;
   setMessage("");setPassword("");setSelection({member,action});
  }
  function confirm(){
@@ -60,9 +60,9 @@ function ScopedDirectory({request}:{request:Port}){
   <button type="button" disabled={busy} onClick={()=>void execute({action:"LIST"})}>회원 목록 조회</button>
   {data&&<><p>확인된 회원 {data.members.length}명 · 미확인 {data.unverifiedCount}명</p>
    {limited&&<p>일부 회원을 확인하지 못했습니다. 안전을 위해 계정 변경을 차단합니다.</p>}
-   <ul>{data.members.map(m=><li key={m.userId}><strong>{m.userId}</strong> · {m.status==="ACTIVE"?"활성":m.status==="SUSPENDED"?"정지":"Actor 연결 대기"}
-    {m.actorLinked&&m.status==="ACTIVE"&&<><button type="button" disabled={busy||limited} onClick={()=>choose(m,"RESET_PASSWORD")}>비밀번호 재설정</button><button type="button" disabled={busy||limited} onClick={()=>choose(m,"SUSPEND")}>회원 정지</button></>}
-    {m.actorLinked&&m.status==="SUSPENDED"&&<button type="button" disabled={busy||limited} onClick={()=>choose(m,"REACTIVATE")}>회원 재활성화</button>}
+   <ul>{data.members.map(m=><li key={m.userId}><strong>{m.userId}</strong> · {m.status==="ACTIVE"?"활성":"정지"}
+    {m.status==="ACTIVE"&&<><button type="button" disabled={busy||limited} onClick={()=>choose(m,"RESET_PASSWORD")}>비밀번호 재설정</button><button type="button" disabled={busy||limited} onClick={()=>choose(m,"SUSPEND")}>회원 정지</button></>}
+    {m.status==="SUSPENDED"&&<button type="button" disabled={busy||limited} onClick={()=>choose(m,"REACTIVATE")}>회원 재활성화</button>}
    </li>)}</ul></>}
   {selection&&<div role="group" aria-label="대상 및 작업 확인"><p>{selection.member.userId} · {labels[selection.action]}</p>
    {selection.action==="RESET_PASSWORD"&&<label>시험용 비밀번호<input type="password" autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>}

@@ -6,11 +6,12 @@ import {initializeApp,deleteApp} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
 import {deriveCandidateOwnerId} from "../../database/src/identity-credential-policy-v2.mjs";
 import {createIsolatedMemberDirectory} from "../src/member-directory-emulator.js";
-test("isolated member directory reads real Firestore and Auth, exposes only member ID/status, excludes unlinked targets",async()=>{
+import {createIsolatedMemberLifecycle} from "../src/member-lifecycle-emulator.js";
+test("isolated member directory reads real Firestore and Auth, exposes only member ID/status and manages accounts without Actor",async()=>{
  const project="demo-brewmap-next",local=/^(127\.0\.0\.1|localhost):\d+$/;
  assert.equal(process.env.GCLOUD_PROJECT,project);assert.ok(local.test(process.env.FIRESTORE_EMULATOR_HOST??"")&&local.test(process.env.FIREBASE_AUTH_EMULATOR_HOST??""));
  const app=initializeApp({projectId:project},"directory-"+randomUUID()),auth=getAuth(app),db=new Firestore({projectId:project,ssl:false});
- const keyBytes=Uint8Array.from({length:32},(_,i)=>255-i),masterUid="synthetic_master_"+randomUUID(),master={uid:masterUid,signInProvider:"google.com",liveAccountVerified:true,disabled:false,masterRoleVerified:true,mfaVerified:true,recentAuthenticationVerified:true,actorOwnershipVerified:true};
+ const keyBytes=Uint8Array.from({length:32},(_,i)=>255-i),masterUid="synthetic_master_"+randomUUID(),master={uid:masterUid,signInProvider:"google.com",liveAccountVerified:true,disabled:false,masterRoleVerified:true,mfaVerified:true,recentAuthenticationVerified:true,identityMappingVerified:true};
  const ids=["목록"+randomBytes(3).toString("hex"),"대기"+randomBytes(3).toString("hex")],fixtures=[];
  const config={mode:"isolated_test",auth,masterUid,keyBytes,getVerifiedMaster:async()=>master};
  const directory=createIsolatedMemberDirectory(config);
@@ -27,16 +28,24 @@ test("isolated member directory reads real Firestore and Auth, exposes only memb
   }
   const before=await Promise.all(fixtures.map(async f=>(await f.account.get()).data()));
   const list=await directory.list();
-  assert.deepEqual(list.members.find(x=>x.userId===ids[0]),{userId:ids[0],status:"SUSPENDED",actorLinked:true});
-  assert.deepEqual(list.members.find(x=>x.userId===ids[1]),{userId:ids[1],status:"ACTOR_LINK_PENDING",actorLinked:false});
-  assert.ok(list.members.every(x=>Object.keys(x).sort().join(",")==="actorLinked,status,userId"));
+  assert.deepEqual(list.members.find(x=>x.userId===ids[0]),{userId:ids[0],status:"SUSPENDED"});
+  assert.deepEqual(list.members.find(x=>x.userId===ids[1]),{userId:ids[1],status:"ACTIVE"});
+  assert.ok(list.members.every(x=>Object.keys(x).sort().join(",")==="status,userId"));
   const p=await directory.resolveVerifiedTarget({canonicalUserId:ids[0],ownerUserId:fixtures[0].owner});
-  assert.equal(p.authUid,fixtures[0].uid);assert.equal(p.oneToOneVerified,true);
-  await assert.rejects(directory.resolveVerifiedTarget({canonicalUserId:ids[1],ownerUserId:fixtures[1].owner}),/MEMBER_DIRECTORY_UNVERIFIED/);
+  assert.equal(p.authUid,fixtures[0].uid);assert.equal(p.accountUniquenessVerified,true);
+  const unlinked=await directory.resolveVerifiedTarget({canonicalUserId:ids[1],ownerUserId:fixtures[1].owner});
+  assert.equal(unlinked.authUid,fixtures[1].uid);assert.equal(unlinked.accountUniquenessVerified,true);
+  const lifecycle=createIsolatedMemberLifecycle({...config,resolveVerifiedTarget:directory.resolveVerifiedTarget});
+  assert.equal((await lifecycle.apply({action:"RESET_PASSWORD",userId:ids[1],temporaryPassword:"654321"})).status,"PASSWORD_RESET");
+  assert.equal((await lifecycle.apply({action:"SUSPEND",userId:ids[1]})).status,"ACCOUNT_SUSPENDED");
+  assert.equal((await auth.getUser(fixtures[1].uid)).disabled,true);
+  assert.equal((await lifecycle.apply({action:"REACTIVATE",userId:ids[1]})).status,"ACCOUNT_REACTIVATED");
+  assert.equal((await auth.getUser(fixtures[1].uid)).disabled,false);
+  assert.equal((await fixtures[1].actor.get()).exists,false);
   await assert.rejects(createIsolatedMemberDirectory({...config,getVerifiedMaster:async()=>({...master,mfaVerified:false})}).list(),/MEMBER_DIRECTORY_UNVERIFIED/);
   await assert.rejects(directory.list({uid:"foreign"}),/DIRECTORY_NO_CLIENT_QUERY/);
   assert.deepEqual(await Promise.all(fixtures.map(async f=>(await f.account.get()).data())),before);
-  console.log("MEMBER_DIRECTORY real_auth=PASS real_firestore=PASS limited_projection=PASS unlinked_target=BLOCKED master_gate=PASS read_only=PASS");
+  console.log("MEMBER_DIRECTORY real_auth=PASS real_firestore=PASS limited_projection=PASS unlinked_target_management=PASS master_gate=PASS read_only=PASS");
  }finally{
   for(const f of fixtures){try{await auth.deleteUser(f.uid);}catch(e){if(e?.code!=="auth/user-not-found")throw e;}await f.actor.delete();await db.recursiveDelete(f.account);await f.cross.delete();}
   await db.terminate();await deleteApp(app);

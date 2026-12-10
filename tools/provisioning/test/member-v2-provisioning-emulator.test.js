@@ -75,7 +75,7 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   // Compose actual directory proof with lifecycle writer instead of a mocked
   // target. The Master authority remains a synthetic verified test fixture.
   const masterUid="synthetic_master_"+randomUUID();
-  const master={uid:masterUid,signInProvider:"google.com",liveAccountVerified:true,disabled:false,masterRoleVerified:true,mfaVerified:true,recentAuthenticationVerified:true,actorOwnershipVerified:true};
+  const master={uid:masterUid,signInProvider:"google.com",liveAccountVerified:true,disabled:false,masterRoleVerified:true,mfaVerified:true,recentAuthenticationVerified:true,identityMappingVerified:true};
   let masterEnabled=true;
   const masterConfig={mode:"isolated_test",auth,masterUid,keyBytes,getVerifiedMaster:async()=>({...master,mfaVerified:masterEnabled})};
   const port=createIsolatedMasterManagementPort(masterConfig);
@@ -96,8 +96,8 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   masterEnabled=true;
   const httpList=await send({action:"LIST"});
   assert.equal(httpList.status,200);assert.equal(httpList.headers.get("cache-control"),"no-store");
-  assert.deepEqual((await httpList.json()).members.find(m=>m.userId===canonical),{userId:canonical,status:"ACTIVE",actorLinked:true});
-  const row=async()=>{const result=await port.dispatch({action:"LIST"});assert.equal(result.status,"DIRECTORY_READY");assert.ok(result.members.every(m=>Object.keys(m).sort().join(",")==="actorLinked,status,userId"));return result.members.find(m=>m.userId===canonical);};
+  assert.deepEqual((await httpList.json()).members.find(m=>m.userId===canonical),{userId:canonical,status:"ACTIVE"});
+  const row=async()=>{const result=await port.dispatch({action:"LIST"});assert.equal(result.status,"DIRECTORY_READY");assert.ok(result.members.every(m=>Object.keys(m).sort().join(",")==="status,userId"));return result.members.find(m=>m.userId===canonical);};
   assert.equal((await port.dispatch({action:"LIST",uid:uid})).status,"INVALID_REQUEST");
   assert.equal((await port.dispatch({action:"SUSPEND",userId:canonical,actorId:actorId})).status,"INVALID_REQUEST");
   masterEnabled=false;
@@ -106,7 +106,7 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   assert.equal((await auth.getUser(uid)).disabled,false);
   masterEnabled=true;
   const signin=pwd=>fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:alias,password:pwd,returnSecureToken:true}),redirect:"error"});
-  assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE",actorLinked:true});
+  assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE"});
   for(const temporaryPassword of ["12345","1234567890123"])assert.equal((await port.dispatch({action:"RESET_PASSWORD",userId:canonical,temporaryPassword})).status,"INVALID_CREDENTIAL_POLICY");
   // Ensure distinct provider seconds. This tests real emulator revocation,
   // not the unresolved same-second production boundary.
@@ -126,14 +126,14 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   assert.equal(beforeSuspend.uid,uid);
   await afterTokenSecond(beforeSuspend);
   assert.equal((await port.dispatch({action:"SUSPEND",userId:canonical})).status,"ACCOUNT_SUSPENDED");
-  assert.deepEqual(await row(),{userId:canonical,status:"SUSPENDED",actorLinked:true});
+  assert.deepEqual(await row(),{userId:canonical,status:"SUSPENDED"});
   assert.equal((await signin("987654321012")).ok,false);
   // A previously issued token must not authorize another Actor operation
   // while the account is disabled: verifyIdToken(checkRevoked) plus live read.
   const suspendedConnection=createIsolatedV2MemberActorConnection({...config,getVerifiedMember:async()=>{const decoded=await auth.verifyIdToken(fresh.idToken,true),live=await adapter.getUserByUid(decoded.uid);return {uid:decoded.uid,email:live?.email,signInProvider:decoded.firebase.sign_in_provider,liveAccountVerified:live?.uid===decoded.uid,disabled:live?.disabled};}});
   await assert.rejects(suspendedConnection.connect());
   const reactivated=await send({action:"REACTIVATE",userId:canonical});assert.equal(reactivated.status,200);assert.deepEqual(await reactivated.json(),{status:"ACCOUNT_REACTIVATED"});
-  assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE",actorLinked:true});
+  assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE"});
   assert.equal((await auth.getUser(uid)).disabled,false);
   await assert.rejects(auth.verifyIdToken(fresh.idToken,true),{code:"auth/id-token-revoked"});
   await assert.rejects(suspendedConnection.connect());

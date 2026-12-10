@@ -3,7 +3,7 @@ import {afterEach,expect,it,vi} from "vitest";
 import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
 import MasterMemberDirectoryCandidate from "./MasterMemberDirectoryCandidate";
 afterEach(cleanup);
-const data={status:"DIRECTORY_READY",members:[{userId:"커피",status:"ACTIVE",actorLinked:true},{userId:"대기",status:"ACTOR_LINK_PENDING",actorLinked:false}],unverifiedCount:0,truncated:false};
+const data={status:"DIRECTORY_READY",members:[{userId:"커피",status:"ACTIVE"},{userId:"대기",status:"SUSPENDED"}],unverifiedCount:0,truncated:false};
 it("hides without verified scope",()=>{
  const request=vi.fn();
  render(<MasterMemberDirectoryCandidate verifiedMasterScope={null} request={request}/>);

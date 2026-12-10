@@ -24,7 +24,7 @@ export function createIsolatedMasterManagementPort(config={}){
    // Underlying directory/lifecycle recheck trusted authority and target.
    if(action==="LIST"){
     const r=await directory.list();
-    return Object.freeze({status:"DIRECTORY_READY",members:Object.freeze(r.members.map(m=>Object.freeze({userId:m.userId,status:m.status,actorLinked:m.actorLinked}))),unverifiedCount:r.unverifiedCount,truncated:r.truncated});
+    return Object.freeze({status:"DIRECTORY_READY",members:Object.freeze(r.members.map(m=>Object.freeze({userId:m.userId,status:m.status}))),unverifiedCount:r.unverifiedCount,truncated:r.truncated});
    }
    const r=await lifecycle.apply(input);
    return result(r.status);
