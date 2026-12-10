@@ -73,10 +73,10 @@ export function lotRegistrationForm(input){
  need(!input.harvestYear||/^\d{4}$/.test(input.harvestYear)&&Number(input.harvestYear)>=1900&&Number(input.harvestYear)<=2100);
  return input;
 }
-export function mapPrivateLot({owner,operationId,input,createdAt}){
+export function mapPrivateLot({owner,operationId,input,createdAt,accountOwned=false}){
  const i=lotRegistrationForm(input);need(id(owner)&&id(operationId));
  const reportedYear=v=>({source:{value:Number(v),status:"user_entered",unit:null,raw_text:v,evidence_refs:[]},effective:{value:Number(v),status:"user_override",unit:null,policy_id:null}});
- return {coffee_lot_id:"BM-LOT-"+hash([owner,operationId]),bean_id:i.beanId,lot_code:i.code||null,producer_lot_ref:i.producerLotRef||null,processing_lot_ref:i.processingLotRef||null,...(i.harvestYear?{harvest_year:reportedYear(i.harvestYear)}:{}),...(i.harvestPeriod?{harvest_period:fv(i.harvestPeriod)}:{}),...(i.process?{process:fv(i.process)}:{}),lot_status:"user_reported_review",source_evidence_refs:[],created_at:createdAt,access_scope:"private",owner_actor_id:owner};
+ return {coffee_lot_id:"BM-LOT-"+hash([owner,operationId]),bean_id:i.beanId,lot_code:i.code||null,producer_lot_ref:i.producerLotRef||null,processing_lot_ref:i.processingLotRef||null,...(i.harvestYear?{harvest_year:reportedYear(i.harvestYear)}:{}),...(i.harvestPeriod?{harvest_period:fv(i.harvestPeriod)}:{}),...(i.process?{process:fv(i.process)}:{}),lot_status:"user_reported_review",source_evidence_refs:[],created_at:createdAt,access_scope:"private",[accountOwned?"owner_user_id":"owner_actor_id"]:owner};
 }
 export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,resolveLegacyRecordOwner,validateDefinition,now=()=>Date.now(),accountNativeLibrary=false}){
  need(typeof client?.runTransaction==="function"&&typeof resolveOwner==="function"&&typeof validateDefinition==="function");
@@ -103,14 +103,16 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
   need(new Set(published.map(p=>p.version)).size===published.length);
   return published[0]??null;
  }
- async function privateProfile(tx,product,actor){
+ async function privateProfile(tx,product,actor,accountScope=null){
+  if(accountScope){const profiles=(await ownerRows(tx,"vendor_product_profile_versions","vendor_product_profile_version_id","VendorProductProfileVersion",actor,[["vendor_product_id",product.vendor_product_id]],accountScope)).sort((a,b)=>a.version-b.version);need(profiles.length<=100&&profiles.every((p,i)=>p.version===i+1));return profiles.at(-1)??null;}
   const docs=await tx.runQuery({collectionId:"vendor_product_profile_versions",structuredQuery:{from:[{collectionId:"vendor_product_profile_versions"}],where:{compositeFilter:{op:"AND",filters:[{fieldFilter:{field:{fieldPath:"vendor_product_id"},op:"EQUAL",value:{stringValue:product.vendor_product_id}}},{fieldFilter:{field:{fieldPath:"owner_actor_id"},op:"EQUAL",value:{stringValue:actor}}}]}},limit:101}});
   need(Array.isArray(docs)&&docs.length<=100);
   const profiles=docs.map(d=>document(d,"vendor_product_profile_versions",d.name?.split("/").at(-1),"vendor_product_profile_version_id","VendorProductProfileVersion",validateDefinition)).sort((a,b)=>a.version-b.version);
   need(profiles.every((p,i)=>p.access_scope==="private"&&p.owner_actor_id===actor&&p.vendor_product_id===product.vendor_product_id&&p.version===i+1));
   return profiles.at(-1)??null;
  }
- async function ownerRows(tx,col,keyField,def,actor,filters){
+ async function ownerRows(tx,col,keyField,def,actor,filters,accountScope=null){
+  if(accountScope){const rows=[];for(const [field,value] of [["owner_user_id",accountScope.account],["owner_actor_id",accountScope.legacy]]){if(value===null)continue;const entries=[[field,value],...filters];const docs=await tx.runQuery({collectionId:col,structuredQuery:{from:[{collectionId:col}],where:{compositeFilter:{op:"AND",filters:entries.map(([k,v])=>({fieldFilter:{field:{fieldPath:k},op:"EQUAL",value:{stringValue:v}}}))}},limit:101}});need(Array.isArray(docs)&&docs.length<=100);for(const d of docs){const r=document(d,col,d.name?.split("/").at(-1),keyField,def,validateDefinition);assertAccountRecordScope(r,field,value);need(filters.every(([k,v])=>r[k]===v));rows.push(r);}}need(rows.length<=100&&new Set(rows.map(r=>r[keyField])).size===rows.length);return rows;}
   const entries=[["owner_actor_id",actor],...filters];
   const docs=await tx.runQuery({collectionId:col,structuredQuery:{from:[{collectionId:col}],where:{compositeFilter:{op:"AND",filters:entries.map(([k,v])=>({fieldFilter:{field:{fieldPath:k},op:"EQUAL",value:{stringValue:v}}}))}},limit:101}});
   need(Array.isArray(docs)&&docs.length<=100);
@@ -192,7 +194,7 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
   return (await client.runTransaction(async tx=>{
    const catalog=kind==="catalogBeans"||kind==="catalogProducts";
    // Catalog documents have no private owner. Never request Actor proof here.
-   const native=accountNativeLibrary&&["purchases","inventoryPurchases","recipes","vendors","results","inventoryUsage"].includes(kind);
+   const native=accountNativeLibrary&&!catalog;
    const scope=native?await accountScope(tx):null;
    const actor=catalog||native?null:await existingRecordOwner(tx);
    if(catalog)await assertCatalogAccount(tx);
@@ -205,15 +207,15 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
     if(kind==="beans"||kind==="catalogBeans"){need(r.access_scope===(catalog?"catalog":"private"));records.push({id:key,label:r.canonical_name,country:observed(r.origin?.country),region:observed(r.origin?.region),farm:observed(r.origin?.farm),producer:observed(r.origin?.producer),subregion:observed(r.origin?.subregion),cooperative:observed(r.origin?.cooperative),mill:observed(r.origin?.mill),species:observed(r.species),altitude:observed(r.origin?.altitude_m),varieties:(r.variety??[]).map(observed),process:(r.process??[]).map(observed)});}
     else if(kind==="vendors"){need(r.access_scope==="private");records.push({id:key,label:r.vendor_name});}
     else if(kind==="products"||kind==="catalogProducts"){
-     need(r.access_scope===(catalog?"catalog":"private"));const vendor=await get(tx,"vendors",r.vendor_id,"vendor_id","Vendor");need(catalog?vendor?.access_scope==="catalog"&&vendor.owner_actor_id===null:scoped(vendor,actor));
+     need(r.access_scope===(catalog?"catalog":"private"));const vendor=await get(tx,"vendors",r.vendor_id,"vendor_id","Vendor");need(catalog?vendor?.access_scope==="catalog"&&vendor.owner_actor_id===null:native?accountReferenceScoped(vendor,scope):scoped(vendor,actor));
      if(catalog&&r.bean_id){const b=await get(tx,"bean_masters",r.bean_id,"bean_id","BeanMaster");need(b?.access_scope==="catalog"&&b.owner_actor_id===null);}
-     const profile=catalog?await catalogProfile(tx,r):await privateProfile(tx,r,actor);
-     need(!profile||profile.vendor_product_id===key&&(catalog?profile.access_scope==="catalog"&&profile.owner_actor_id===null&&profile.profile_status==="published":scoped(profile,actor)&&profile.profile_status!=="withdrawn"));
+     const profile=catalog?await catalogProfile(tx,r):await privateProfile(tx,r,actor,scope);
+     need(!profile||profile.vendor_product_id===key&&(catalog?profile.access_scope==="catalog"&&profile.owner_actor_id===null&&profile.profile_status==="published":(native?accountRecordScoped(profile,scope):scoped(profile,actor))&&profile.profile_status!=="withdrawn"));
      const evidenceRefs=profile?.source_evidence_refs??[],evidence=[];
      // Private user-supplied evidence only; never expose an unrelated owner or unscoped legacy source.
      if(!catalog)for(const eid of evidenceRefs.slice(0,3)){
       if(!id(eid))continue;
-      try{const ev=await get(tx,"source_evidence",eid,"evidence_id","SourceEvidence");if(ev?.access_scope==="private"&&ev.owner_actor_id===actor&&ev.evidence_scope==="vendor_product_profile")evidence.push({id:eid,url:typeof ev.url==="string"?ev.url.slice(0,2048):"",excerpt:typeof ev.captured_text==="string"?ev.captured_text.slice(0,2000):"",verificationStatus:ev.verification_status});}catch{/* inaccessible or invalid evidence is not displayed */}
+      try{const ev=await get(tx,"source_evidence",eid,"evidence_id","SourceEvidence");if((native?accountRecordScoped(ev,scope):ev?.access_scope==="private"&&ev.owner_actor_id===actor)&&ev.evidence_scope==="vendor_product_profile")evidence.push({id:eid,url:typeof ev.url==="string"?ev.url.slice(0,2048):"",excerpt:typeof ev.captured_text==="string"?ev.captured_text.slice(0,2000):"",verificationStatus:ev.verification_status});}catch{/* inaccessible or invalid evidence is not displayed */}
      }
      records.push({id:key,label:r.product_name,profileStatus:profile?.profile_status??null,profileDetails:productProfileDetailsView(profile),evidence,evidenceCount:evidenceRefs.length,accessScope:r.access_scope,beanId:r.bean_id??null,lotId:r.coffee_lot_id??null,vendorId:r.vendor_id,vendorName:vendor.vendor_name,profileVersionId:profile?.vendor_product_profile_version_id??null,profileVersionNo:profile?.version??null,sku:r.seller_sku??null,packageWeightG:observed(r.package_weight_g).value,roastLevel:observed(r.roast_level).value,originGrade:observed(profile?.origin_grade_label).value,cuppingNotes:typeof profile?.cupping_notes?.effective?.value==="string"?profile.cupping_notes.effective.value:null});
     }
@@ -237,9 +239,9 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
     }
     else if(kind==="roasts"){
      need(r.access_scope==="private"&&id(r.bean_id)&&id(r.vendor_product_id));
-     const product=await get(tx,"vendor_products",r.vendor_product_id,"vendor_product_id","VendorProduct");need(scoped(product,actor)&&product.bean_id===r.bean_id);
-     const bean=await get(tx,"bean_masters",r.bean_id,"bean_id","BeanMaster");need(scoped(bean,actor));
-     const lot=r.coffee_lot_id?await get(tx,"coffee_lots",r.coffee_lot_id,"coffee_lot_id","CoffeeLot"):null;need(!r.coffee_lot_id||scoped(lot,actor)&&lot.bean_id===r.bean_id);
+     const product=await get(tx,"vendor_products",r.vendor_product_id,"vendor_product_id","VendorProduct");need((native?accountReferenceScoped(product,scope):scoped(product,actor))&&product.bean_id===r.bean_id);
+     const bean=await get(tx,"bean_masters",r.bean_id,"bean_id","BeanMaster");need(native?accountReferenceScoped(bean,scope):scoped(bean,actor));
+     const lot=r.coffee_lot_id?await get(tx,"coffee_lots",r.coffee_lot_id,"coffee_lot_id","CoffeeLot"):null;need(!r.coffee_lot_id||(native?accountReferenceScoped(lot,scope):scoped(lot,actor))&&lot.bean_id===r.bean_id);
      records.push({id:key,beanId:r.bean_id,productId:r.vendor_product_id,lotId:r.coffee_lot_id??null,roasterName:r.roaster_name,roastDate:r.roast_date,roastLevel:observed(r.roast_level).value,batchCode:r.roast_batch_code??""});
     }
     else if(kind==="purchases"){
@@ -250,7 +252,7 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
      need(visible(vendor)&&(!r.vendor_product_id||visible(product)&&product.vendor_id===r.vendor_id&&product.bean_id===(r.bean_id??null)));
      const roast=r.user_reported_form?.format===selectedPurchaseFormat&&r.roast_batch_id?await get(tx,"roast_batches",r.roast_batch_id,"roast_batch_id","RoastBatch"):null;
      if(native&&roast)need(accountReferenceScoped(roast,scope));
-     records.push({id:key,label:product?.product_name??vendor.vendor_name,beanId:r.bean_id??null,lotId:r.coffee_lot_id??null,date:r.purchase_date??null,seller:vendor.vendor_name,weight:observed(r.purchased_weight_g),price:observed(r.purchase_price),quantity:observed(r.quantity),form:r.user_reported_form?.format===selectedPurchaseFormat?selectedPurchaseFormView(r,vendor,product,roast):purchaseFormView(r,vendor,product)});
+     records.push({id:key,label:product?.product_name??vendor.vendor_name,beanId:r.bean_id??null,lotId:r.coffee_lot_id??null,date:r.purchase_date??null,seller:vendor.vendor_name,weight:observed(r.purchased_weight_g),price:observed(r.purchase_price),quantity:observed(r.quantity),form:r.user_reported_form?.format===selectedPurchaseFormat?selectedPurchaseFormView(r,vendor,product,roast,{legacyRecordOwnerId:scope?.legacy??null}):purchaseFormView(r,vendor,product)});
     }else if(kind==="recipes"){
      need(r.access_scope==="private");
      const v=await get(tx,"recipe_versions",r.current_version_id,"recipe_version_id","RecipeVersion");
@@ -357,18 +359,24 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
  async function createLot({operationId,input}){
   lotRegistrationForm(input);need(id(operationId));
   return (await client.runTransaction(async tx=>{
-   const actor=await owner(tx),candidate=mapPrivateLot({owner:actor,operationId,input,createdAt:new Date(now()).toISOString()});
-   const bean=await get(tx,"bean_masters",input.beanId,"bean_id","BeanMaster");need(scoped(bean,actor));
-   const old=await get(tx,"coffee_lots",candidate.coffee_lot_id,"coffee_lot_id","CoffeeLot");
-   if(old){need(old.access_scope==="private"&&old.owner_actor_id===actor&&canonicalJson(old)===canonicalJson({...candidate,created_at:old.created_at}),"LIBRARY_CONFLICT");return {id:old.coffee_lot_id,replayed:true,duplicateCandidate:false};}
+   const scope=accountNativeLibrary?await accountScope(tx):null,actor=scope?.account??await owner(tx),createdAt=new Date(now()).toISOString();
+   const candidate=mapPrivateLot({owner:actor,operationId,input,createdAt,accountOwned:!!scope});
+   const visible=r=>scope?accountReferenceScoped(r,scope):scoped(r,actor);
+   const bean=await get(tx,"bean_masters",input.beanId,"bean_id","BeanMaster");need(visible(bean));
+   const current=await get(tx,"coffee_lots",candidate.coffee_lot_id,"coffee_lot_id","CoffeeLot");
+   const prior=scope?.legacy?mapPrivateLot({owner:scope.legacy,operationId,input,createdAt}):null;
+   const legacy=prior&&prior.coffee_lot_id!==candidate.coffee_lot_id?await get(tx,"coffee_lots",prior.coffee_lot_id,"coffee_lot_id","CoffeeLot"):null;
+   need(!(current&&legacy),"LIBRARY_CONFLICT");
+   const old=current??legacy;
+   if(old){const expected=current?candidate:prior;need(old.access_scope==="private"&&visible(old)&&canonicalJson(old)===canonicalJson({...expected,created_at:old.created_at}),"LIBRARY_CONFLICT");return {id:old.coffee_lot_id,replayed:true,duplicateCandidate:false};}
    // A real identifier is mandatory; year alone never creates a fictitious lot.
    const identityFields=["lot_code","producer_lot_ref","processing_lot_ref"];
    const key=identityFields.find(k=>candidate[k]);
-   const candidates=await ownerRows(tx,"coffee_lots","coffee_lot_id","CoffeeLot",actor,[["bean_id",candidate.bean_id],[key,candidate[key]]]);
+   const candidates=await ownerRows(tx,"coffee_lots","coffee_lot_id","CoffeeLot",actor,[["bean_id",candidate.bean_id],[key,candidate[key]]],scope);
    const year=r=>r.harvest_year?.effective?.value??null;
    const duplicate=candidates.find(r=>year(r)===year(candidate)&&identityFields.every(k=>(r[k]??null)===(candidate[k]??null)));
    if(duplicate)return {id:duplicate.coffee_lot_id,replayed:false,duplicateCandidate:true};
-   need(validateDefinition("CoffeeLot",candidate)&&validateNewRecordRc3("coffee_lots",candidate,{ownerActorId:actor}).length===0);
+   need(validateDefinition("CoffeeLot",candidate)&&validateNewRecordRc3("coffee_lots",candidate,scope?{ownerUserId:actor,legacyRecordOwnerId:scope.legacy}:{ownerActorId:actor}).length===0);
    tx.stageWrite({update:{name:ROOT+"coffee_lots/"+candidate.coffee_lot_id,fields:fields(candidate,encode)},currentDocument:{exists:false}});
    return {id:candidate.coffee_lot_id,replayed:false,duplicateCandidate:false};
   })).result;
@@ -376,33 +384,42 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
  async function createProduct({operationId,input}){
   productRegistrationForm(input);need(id(operationId));
   return (await client.runTransaction(async tx=>{
-   const actor=await owner(tx),r=productRegistrationRecords({owner:actor,operationId,input,createdAt:new Date(now()).toISOString()});
-   const bean=await get(tx,"bean_masters",input.beanId,"bean_id","BeanMaster");need(scoped(bean,actor));
+   const scope=accountNativeLibrary?await accountScope(tx):null,actor=scope?.account??await owner(tx),createdAt=new Date(now()).toISOString();
+   const visible=x=>scope?accountReferenceScoped(x,scope):scoped(x,actor);
+   let r=productRegistrationRecords({owner:actor,operationId,input,createdAt,accountOwned:!!scope});
+   const bean=await get(tx,"bean_masters",input.beanId,"bean_id","BeanMaster");need(visible(bean));
+   if(scope?.legacy){const prior=productRegistrationRecords({owner:scope.legacy,operationId,input,createdAt});
+    if(prior.product.vendor_product_id!==r.product.vendor_product_id){
+     const keys=x=>[["vendor_products",x.product.vendor_product_id,"vendor_product_id","VendorProduct"],["vendor_product_profile_versions",x.profile.vendor_product_profile_version_id,"vendor_product_profile_version_id","VendorProductProfileVersion"],...(x.vendor?[["vendors",x.vendor.vendor_id,"vendor_id","Vendor"]]:[]),...(x.source?[["sources",x.source.source_id,"source_id","Source"],["source_evidence",x.evidence.evidence_id,"evidence_id","SourceEvidence"]]:[])];
+     const present=async x=>(await Promise.all(keys(x).map(([c,k,f,d])=>get(tx,c,k,f,d)))).some(Boolean);
+     const legacy=await present(prior);if(legacy){need(!await present(r),"LIBRARY_CONFLICT");r=prior;}
+    }
+   }
    const vendor=await get(tx,"vendors",r.product.vendor_id,"vendor_id","Vendor");
    const product=await get(tx,"vendor_products",r.product.vendor_product_id,"vendor_product_id","VendorProduct");
    const profile=await get(tx,"vendor_product_profile_versions",r.profile.vendor_product_profile_version_id,"vendor_product_profile_version_id","VendorProductProfileVersion");
    const source=r.source?await get(tx,"sources",r.source.source_id,"source_id","Source"):null;
    const evidence=r.evidence?await get(tx,"source_evidence",r.evidence.evidence_id,"evidence_id","SourceEvidence"):null;
    const equal=(old,candidate)=>old&&canonicalJson(old)===canonicalJson({...candidate,created_at:old.created_at});
-   const equalEvidence=(!r.source&&!source&&!r.evidence&&!evidence)||(r.source&&source&&r.evidence&&evidence&&canonicalJson(source)===canonicalJson(r.source)&&canonicalJson(evidence)===canonicalJson(r.evidence)&&scoped(source,actor)&&scoped(evidence,actor));
-   if(input.vendorId!==null)need(scoped(vendor,actor)&&vendor.vendor_name===input.vendorName.trim());
+   const equalEvidence=(!r.source&&!source&&!r.evidence&&!evidence)||(r.source&&source&&r.evidence&&evidence&&canonicalJson(source)===canonicalJson(r.source)&&canonicalJson(evidence)===canonicalJson(r.evidence)&&visible(source)&&visible(evidence));
+   if(input.vendorId!==null)need(visible(vendor)&&vendor.vendor_name===input.vendorName.trim());
    if(product||profile){
-    need(equalEvidence&&equal(product,r.product)&&equal(profile,r.profile)&&scoped(product,actor)&&scoped(profile,actor)&&scoped(vendor,actor)&&(!r.vendor||equal(vendor,r.vendor)),"LIBRARY_CONFLICT");
+    need(equalEvidence&&equal(product,r.product)&&equal(profile,r.profile)&&visible(product)&&visible(profile)&&visible(vendor)&&(!r.vendor||equal(vendor,r.vendor)),"LIBRARY_CONFLICT");
     return {id:product.vendor_product_id,profileVersionId:profile.vendor_product_profile_version_id,replayed:true};
    }
-   need((!r.vendor||!vendor)&&!source&&!evidence,"LIBRARY_CONFLICT");
+   need((!r.vendor||!vendor)&&!source&&!evidence&&(!scope||r.product.owner_user_id===actor),"LIBRARY_CONFLICT");
    // Only a complete exact reported variant with an explicitly selected vendor is blocked as a candidate.
    // Missing SKU/grade/roast/pack or different values never imply equality.
    if(input.vendorId&&input.sku&&input.originGrade&&input.roastLevel&&input.packageWeightG!==null){
-    const rows=await ownerRows(tx,"vendor_products","vendor_product_id","VendorProduct",actor,[["vendor_id",input.vendorId],["seller_sku",input.sku],["bean_id",input.beanId]]);
+    const rows=await ownerRows(tx,"vendor_products","vendor_product_id","VendorProduct",actor,[["vendor_id",input.vendorId],["seller_sku",input.sku],["bean_id",input.beanId]],scope);
     for(const p of rows){
      if(p.package_weight_g?.effective?.value!==input.packageWeightG||p.roast_level?.effective?.value!==input.roastLevel)continue;
-     const v=await privateProfile(tx,p,actor);
+     const v=await privateProfile(tx,p,actor,scope);
      if(v&&v.profile_status!=="withdrawn"&&v.origin_grade_label?.effective?.value===input.originGrade)return {id:p.vendor_product_id,profileVersionId:v.vendor_product_profile_version_id,replayed:false,duplicateCandidate:true};
     }
    }
    const batch=[...(r.source?[["sources","Source",r.source.source_id,r.source],["source_evidence","SourceEvidence",r.evidence.evidence_id,r.evidence]]:[]),...(r.vendor?[["vendors","Vendor",r.vendor.vendor_id,r.vendor]]:[]),["vendor_products","VendorProduct",r.product.vendor_product_id,r.product],["vendor_product_profile_versions","VendorProductProfileVersion",r.profile.vendor_product_profile_version_id,r.profile]];
-   for(const [col,def,key,v] of batch)need(validateDefinition(def,v)&&validateNewRecordRc3(col,v,{ownerActorId:actor}).length===0);
+   for(const [col,def,key,v] of batch)need(validateDefinition(def,v)&&validateNewRecordRc3(col,v,scope?{ownerUserId:actor,legacyRecordOwnerId:scope.legacy}:{ownerActorId:actor}).length===0);
    for(const [col,def,key,v] of batch)tx.stageWrite({update:{name:ROOT+col+"/"+key,fields:fields(v,encode)},currentDocument:{exists:false}});
    return {id:r.product.vendor_product_id,profileVersionId:r.profile.vendor_product_profile_version_id,replayed:false};
   })).result;
@@ -410,19 +427,20 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
  async function appendProductProfile({operationId,input}){
   profileAppendForm(input);need(id(operationId));
   return (await client.runTransaction(async tx=>{
-   const actor=await owner(tx),product=await get(tx,"vendor_products",input.productId,"vendor_product_id","VendorProduct");
-   need(product?.access_scope==="private"&&product.owner_actor_id===actor);
+   const scope=accountNativeLibrary?await accountScope(tx):null,actor=scope?.account??await owner(tx),product=await get(tx,"vendor_products",input.productId,"vendor_product_id","VendorProduct");
+   need(scope?accountRecordScoped(product,scope):product?.access_scope==="private"&&product.owner_actor_id===actor);
    const previous=await get(tx,"vendor_product_profile_versions",input.expectedProfileId,"vendor_product_profile_version_id","VendorProductProfileVersion");
-   const candidate=appendProfileRecord({owner:actor,previous,input,createdAt:new Date(now()).toISOString()});
+   const candidate=appendProfileRecord({owner:actor,previous,input,createdAt:new Date(now()).toISOString(),accountOwned:!!scope,legacyRecordOwnerId:scope?.legacy??null});
    const existing=await get(tx,"vendor_product_profile_versions",candidate.vendor_product_profile_version_id,"vendor_product_profile_version_id","VendorProductProfileVersion");
    if(existing){
-    need(existing.owner_actor_id===actor&&existing.access_scope==="private"&&existing.vendor_product_id===product.vendor_product_id,"LIBRARY_CONFLICT");
-    need(canonicalJson(existing)===canonicalJson({...candidate,created_at:existing.created_at}),"LIBRARY_CONFLICT_PROFILE_SLOT");
+    need((scope?accountRecordScoped(existing,scope):existing.owner_actor_id===actor&&existing.access_scope==="private")&&existing.vendor_product_id===product.vendor_product_id,"LIBRARY_CONFLICT");
+    const expected=scope&&Object.hasOwn(existing,"owner_actor_id")?appendProfileRecord({owner:scope.legacy,previous,input,createdAt:existing.created_at}):{...candidate,created_at:existing.created_at};
+    need(canonicalJson(existing)===canonicalJson(expected),"LIBRARY_CONFLICT_PROFILE_SLOT");
     return {id:product.vendor_product_id,profileVersionId:existing.vendor_product_profile_version_id,version:existing.version,replayed:true};
    }
-   const latest=await privateProfile(tx,product,actor);
+   const latest=await privateProfile(tx,product,actor,scope);
    need(latest?.vendor_product_profile_version_id===input.expectedProfileId,"LIBRARY_CONFLICT");
-   need(validateDefinition("VendorProductProfileVersion",candidate)&&validateNewRecordRc3("vendor_product_profile_versions",candidate,{ownerActorId:actor}).length===0);
+   need(validateDefinition("VendorProductProfileVersion",candidate)&&validateNewRecordRc3("vendor_product_profile_versions",candidate,scope?{ownerUserId:actor,legacyRecordOwnerId:scope.legacy}:{ownerActorId:actor}).length===0);
    tx.stageWrite({update:{name:ROOT+"vendor_product_profile_versions/"+candidate.vendor_product_profile_version_id,fields:fields(candidate,encode)},currentDocument:{exists:false}});
    return {id:product.vendor_product_id,profileVersionId:candidate.vendor_product_profile_version_id,version:candidate.version,replayed:false};
   })).result;
@@ -430,41 +448,45 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
  async function createSelectedPurchase({operationId,input}){
   selectedPurchaseForm(input);need(id(operationId));
   return (await client.runTransaction(async tx=>{
-   const actor=await owner(tx),i=input.purchase,createdAt=new Date(now()).toISOString();
-   const key=purchaseRecords({owner:actor,operationId,input:i,createdAt}).purchase.purchase_record_id;
-   const old=await get(tx,"purchase_records",key,"purchase_record_id","PurchaseRecord");
+   const scope=accountNativeLibrary?await accountScope(tx):null,actor=scope?.account??await owner(tx),i=input.purchase,createdAt=new Date(now()).toISOString();
+   const visible=r=>scope?accountReferenceScoped(r,scope):scoped(r,actor);
+   const key=purchaseRecords({owner:actor,operationId,input:i,createdAt,accountOwned:!!scope}).purchase.purchase_record_id;
+   const current=await get(tx,"purchase_records",key,"purchase_record_id","PurchaseRecord");
+   const prior=scope?.legacy?purchaseRecords({owner:scope.legacy,operationId,input:i,createdAt}).purchase.purchase_record_id:null;
+   const legacy=prior&&prior!==key?await get(tx,"purchase_records",prior,"purchase_record_id","PurchaseRecord"):null;
+   need(!(current&&legacy),"LIBRARY_CONFLICT");const old=current??legacy;
    if(old){
-    need(old.purchaser_actor_id===actor&&old.user_reported_form?.format===selectedPurchaseFormat&&old.request_hash===hash(input)&&canonicalJson(old.user_reported_form.input)===canonicalJson(input),"LIBRARY_CONFLICT");
+    need((scope?accountRecordScoped(old,scope,"purchaser_actor_id",false):old.purchaser_actor_id===actor)&&old.user_reported_form?.format===selectedPurchaseFormat&&old.request_hash===hash(input)&&canonicalJson(old.user_reported_form.input)===canonicalJson(input),"LIBRARY_CONFLICT");
     const oldVendor=await get(tx,"vendors",old.vendor_id,"vendor_id","Vendor"),oldProduct=await get(tx,"vendor_products",old.vendor_product_id,"vendor_product_id","VendorProduct");
-    need(scoped(oldVendor,actor)&&scoped(oldProduct,actor));
+    need(visible(oldVendor)&&visible(oldProduct));
     const oldRoast=old.roast_batch_id?await get(tx,"roast_batches",old.roast_batch_id,"roast_batch_id","RoastBatch"):null;
-    return {id:old.purchase_record_id,replayed:true,form:selectedPurchaseFormView(old,oldVendor,oldProduct,oldRoast)};
+    need(!oldRoast||visible(oldRoast));return {id:old.purchase_record_id,replayed:true,form:selectedPurchaseFormView(old,oldVendor,oldProduct,oldRoast,{legacyRecordOwnerId:scope?.legacy??null})};
    }
-   const bean=await get(tx,"bean_masters",i.beanId,"bean_id","BeanMaster");need(scoped(bean,actor));
-   const product=await get(tx,"vendor_products",input.vendorProductId,"vendor_product_id","VendorProduct");need(scoped(product,actor)&&product.bean_id===i.beanId);
-   const vendor=await get(tx,"vendors",product.vendor_id,"vendor_id","Vendor");need(scoped(vendor,actor));
+   const bean=await get(tx,"bean_masters",i.beanId,"bean_id","BeanMaster");need(visible(bean));
+   const product=await get(tx,"vendor_products",input.vendorProductId,"vendor_product_id","VendorProduct");need(visible(product)&&product.bean_id===i.beanId);
+   const vendor=await get(tx,"vendors",product.vendor_id,"vendor_id","Vendor");need(visible(vendor));
    const lot=i.coffeeLotId?await get(tx,"coffee_lots",i.coffeeLotId,"coffee_lot_id","CoffeeLot"):null;
-   need(!i.coffeeLotId||scoped(lot,actor)&&lot.bean_id===i.beanId);
+   need(!i.coffeeLotId||visible(lot)&&lot.bean_id===i.beanId);
    need(!product.coffee_lot_id||product.coffee_lot_id===i.coffeeLotId);
-   const first=product.access_scope==="catalog"?await catalogProfile(tx,product):await privateProfile(tx,product,actor);
+   const first=product.access_scope==="catalog"?await catalogProfile(tx,product):await privateProfile(tx,product,actor,scope);
    const profile=input.profileVersionId===null?null:input.profileVersionId===first?.vendor_product_profile_version_id?first:await get(tx,"vendor_product_profile_versions",input.profileVersionId,"vendor_product_profile_version_id","VendorProductProfileVersion");
-   need((!first||input.profileVersionId!==null)&&(!input.profileVersionId||scoped(profile,actor)&&profile.vendor_product_id===product.vendor_product_id&&profile.profile_status!=="withdrawn"&&(product.access_scope!=="catalog"||profile.access_scope==="catalog"&&profile.profile_status==="published")));
+   need((!first||input.profileVersionId!==null)&&(!input.profileVersionId||visible(profile)&&profile.vendor_product_id===product.vendor_product_id&&profile.profile_status!=="withdrawn"&&(product.access_scope!=="catalog"||profile.access_scope==="catalog"&&profile.profile_status==="published")));
    if(product.access_scope==="catalog")need(vendor.access_scope==="catalog"&&bean.access_scope==="catalog");
    let roast=null;
    if(input.roast?.mode==="existing")roast=await get(tx,"roast_batches",input.roast.id,"roast_batch_id","RoastBatch");
    else if(input.roast?.mode==="new"){
-    roast=newSelectedRoast({owner:actor,purchaseId:key,input,createdAt});
+    roast=newSelectedRoast({owner:actor,purchaseId:key,input,createdAt,accountOwned:!!scope});
     need(await get(tx,"roast_batches",roast.roast_batch_id,"roast_batch_id","RoastBatch")===null,"LIBRARY_CONFLICT");
     need(validateDefinition("RoastBatch",roast));
    }
-   assertSelectedRoast({owner:actor,purchaseId:key,input,roastBatch:roast});
-   const r=selectedPurchaseRecord({owner:actor,operationId,input,createdAt,vendor,product,profile,roastBatch:roast});
+   assertSelectedRoast({owner:actor,purchaseId:key,input,roastBatch:roast,accountOwned:!!scope,legacyRecordOwnerId:scope?.legacy??null});
+   const r=selectedPurchaseRecord({owner:actor,operationId,input,createdAt,vendor,product,profile,roastBatch:roast,accountOwned:!!scope,legacyRecordOwnerId:scope?.legacy??null});
    need(r.purchase_record_id===key);
    const refs=new Map([["vendors/"+vendor.vendor_id,vendor],["vendor_products/"+product.vendor_product_id,product],["coffee_lots/"+i.coffeeLotId,lot],["vendor_product_profile_versions/"+input.profileVersionId,profile]]);
-   need(validateDefinition("PurchaseRecord",r)&&validateNewRecordRc3("purchase_records",r,{ownerActorId:actor,resolve:(c,key)=>refs.get(c+"/"+key)}).length===0);
+   need(validateDefinition("PurchaseRecord",r)&&validateNewRecordRc3("purchase_records",r,{...(scope?{ownerUserId:actor,legacyRecordOwnerId:scope.legacy}:{ownerActorId:actor}),resolve:(c,key)=>refs.get(c+"/"+key)}).length===0);
    if(input.roast?.mode==="new")tx.stageWrite({update:{name:ROOT+"roast_batches/"+roast.roast_batch_id,fields:fields(roast,encode)},currentDocument:{exists:false}});
    tx.stageWrite({update:{name:ROOT+"purchase_records/"+r.purchase_record_id,fields:fields(r,encode)},currentDocument:{exists:false}});
-   return {id:r.purchase_record_id,replayed:false,form:selectedPurchaseFormView(r,vendor,product,roast)};
+   return {id:r.purchase_record_id,replayed:false,form:selectedPurchaseFormView(r,vendor,product,roast,{legacyRecordOwnerId:scope?.legacy??null})};
   })).result;
  }
  async function saveAccountRecipe({operationId,input,publishedAt,parentId=null}){
@@ -583,8 +605,7 @@ export function createOwnerLibraryWorker({validateDefinition,fetchImpl=globalThi
     userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
     actorMasterFromDocument:d=>({actorId:d.fields?.actor_id?.stringValue,actorType:d.fields?.actor_type?.stringValue,status:d.fields?.status?.stringValue}),mapActorBindingUpdate:()=>{throw Error("LIBRARY_IDENTITY_WRITE_FORBIDDEN");}
    }});
-   const nativeCore=accountNativeLibrary&&(create?["bean","purchase","recipe"].includes(create):["beans","catalogBeans","catalogProducts","purchases","inventoryPurchases","inventoryUsage","recipes","vendors","results"].includes(kind));
-   const lib=createLibrary({client,uid,accountNativeLibrary:nativeCore,resolveOwner:args=>binding.resolveOwnerActorInTransaction(args),resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),resolveLegacyRecordOwner:args=>binding.resolveLegacyRecordOwnerInTransaction(args),validateDefinition,now});
+   const lib=createLibrary({client,uid,accountNativeLibrary,resolveOwner:args=>binding.resolveOwnerActorInTransaction(args),resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),resolveLegacyRecordOwner:args=>binding.resolveLegacyRecordOwnerInTransaction(args),validateDefinition,now});
    return json(200,{status:"VERIFIED",...(!create&&kind==="products"?{productCapabilities:{productWriteEnabled:env.BM_LIBRARY_PRODUCT_WRITE_ENABLED==="true",profileWriteEnabled:env.BM_LIBRARY_PROFILE_WRITE_ENABLED==="true",lotWriteEnabled:env.BM_LIBRARY_LOT_WRITE_ENABLED==="true",roastWriteEnabled:env.BM_LIBRARY_ROAST_WRITE_ENABLED==="true",selectedPurchaseWriteEnabled:env.BM_LIBRARY_SELECTED_PURCHASE_WRITE_ENABLED==="true"}}:{}),...(create==="bean"?await lib.createBean(body):create==="purchase"?await lib.createPurchase(body):create==="recipe"?await lib.saveRecipe(body):create==="product"?await lib.createProduct(body):create==="selected_purchase"?await lib.createSelectedPurchase(body):create==="profile"?await lib.appendProductProfile(body):create==="lot"?await lib.createLot(body):await lib.list(kind,cursor))},cors);
   }catch(e){if(create==="profile"&&e?.message==="LIBRARY_CONFLICT_PROFILE_SLOT")return json(409,{status:"REJECTED_NO_WRITE",error:"PROFILE_SLOT_CONFLICT",operationId:body.operationId,expectedProfileId:body.input.expectedProfileId},cors);return json(e?.message==="LIBRARY_CONFLICT"?409:503,{status:"UNVERIFIED"},cors);}
  };

@@ -367,4 +367,18 @@ test("account-native bean candidate creates and reads without Actor; legacy repl
  await assert.rejects(lib.createPurchase({operationId:"foreign-purchase",input:purchase}));
  await assert.rejects(lib.saveRecipe({operationId:"foreign-recipe",input:recipeInput,publishedAt,parentId:recipe.id}),/LIBRARY_CONFLICT/);
  assert.equal(writes.length,count);
+ account=accountProof;legacy=owner;
+ const lot=await lib.createLot({operationId:"native-lot",input:{beanId:a.id,code:"L2026",harvestYear:"2026",harvestPeriod:"",producerLotRef:"",processingLotRef:"",process:"honey"}});
+ const reg={beanId:a.id,vendorId:null,vendorName:"V",productName:"AA",sku:"AA1",packageWeightG:250,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Citrus",details:{cuppingScore:"85/100"},source:{url:"https://example.invalid/product",capturedText:"Reported seller text"}};
+ const product=await lib.createProduct({operationId:"native-product",input:reg});
+ const view=(await lib.list("products")).records.find(r=>r.id===product.id);assert.equal(view.evidence[0].excerpt,reg.source.capturedText);
+ const profile=await lib.appendProductProfile({operationId:"native-profile",input:{productId:product.id,expectedProfileId:product.profileVersionId,cuppingNotes:"Berry",details:{}}});
+ assert.equal(profile.version,2);
+ const selected={vendorProductId:product.id,profileVersionId:profile.profileVersionId,packageCount:1,purchase:{...purchase,coffeeLotId:lot.id,seller:"V",product:"AA",roastDate:"2026-12-04"},roast:{mode:"new",roasterName:"V",roastLevel:"medium",batchCode:"R1"}};
+ const result=await lib.createSelectedPurchase({operationId:"selected-native",input:selected});
+ assert.equal((await lib.createSelectedPurchase({operationId:"selected-native",input:selected})).replayed,true);
+ assert.equal((await lib.list("lots")).records[0].id,lot.id);assert.equal((await lib.list("roasts")).records.length,1);
+ assert.equal((await lib.list("purchases")).records.find(r=>r.id===result.id).form.roastDate,"2026-12-04");
+ for(const [col,id] of [["coffee_lots",lot.id],["vendor_products",product.id],["vendor_product_profile_versions",profile.profileVersionId],["purchase_records",result.id]]){const f=db.get(col+"/"+id).fields;assert.equal(f.owner_user_id.stringValue,accountId);assert.equal(Object.hasOwn(f,"owner_actor_id"),false);}
+ account={...accountProof,ownerUserId:otherId};legacy=null;assert.equal((await lib.list("products")).records.length,0);await assert.rejects(lib.createSelectedPurchase({operationId:"foreign-selected",input:selected}));
 });

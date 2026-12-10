@@ -23,7 +23,7 @@ export function validateNewRecord(collection, record, context={}) {
   if(!record||typeof record!=="object"||Array.isArray(record))return [{code:"RECORD_INVALID",path:""}];
   if(scoped.has(collection)){
     if(record.access_scope==="private"){
-      if(accountMode&&["bean_masters","vendors","vendor_products","recipes"].includes(collection)){
+      if(accountMode&&["bean_masters","vendors","vendor_products","recipes","coffee_lots","vendor_product_profile_versions","sources","source_evidence"].includes(collection)){
         if(!accountOwned(record))fail("OWNER_MISMATCH","owner_user_id");
       }else isOwned(record,"owner_actor_id","owner_actor_id");
     }

@@ -985,6 +985,10 @@
                   "null"
                 ],
                 "minLength": 1
+              },
+              "owner_user_id": {
+                "type": "string",
+                "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
               }
             },
             "additionalProperties": true
@@ -1045,6 +1049,10 @@
                   "null"
                 ],
                 "minLength": 1
+              },
+              "owner_user_id": {
+                "type": "string",
+                "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
               }
             },
             "additionalProperties": true
@@ -6473,6 +6481,10 @@
             "null"
           ],
           "minLength": 1
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "additionalProperties": true
@@ -7665,6 +7677,10 @@
         "created_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "additionalProperties": true
@@ -11237,6 +11253,10 @@
             "source_row_number"
           ],
           "additionalProperties": false
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "required": [
