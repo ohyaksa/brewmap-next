@@ -150,7 +150,7 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
    const filters=[[field,value],...(name===null?[]:[["canonical_name",name]])].map(([fieldPath,stringValue])=>({fieldFilter:{field:{fieldPath},op:"EQUAL",value:{stringValue}}}));
    const docs=await tx.runQuery({collectionId:col,structuredQuery:{from:[{collectionId:col}],where:filters.length===1?filters[0]:{compositeFilter:{op:"AND",filters}},orderBy:[{field:{fieldPath:"__name__"},direction:"ASCENDING"}],limit,...(cursor?{startAt:{values:[{referenceValue:ROOT+col+"/"+cursor}],before:false}}:{})}});
    need(Array.isArray(docs)&&docs.length<=limit&&(name===null||docs.length<limit));
-   for(const d of docs){const r=assertAccountRecordScope(document(d,col,d.name?.split("/").at(-1),keyField,def,validateDefinition),field,value,legacyField,col!=="purchase_records");need((cursor===null||r[keyField]>cursor)&&(name===null||r.canonical_name===name));out.push(r);}
+   for(const d of docs){const r=assertAccountRecordScope(document(d,col,d.name?.split("/").at(-1),keyField,def,validateDefinition),field,value,legacyField,!["purchase_records","brew_sessions"].includes(col));need((cursor===null||r[keyField]>cursor)&&(name===null||r.canonical_name===name));out.push(r);}
   }
   need(new Set(out.map(r=>r[keyField])).size===out.length,"LIBRARY_CONFLICT");
   return out.sort((a,b)=>a[keyField]<b[keyField]?-1:a[keyField]>b[keyField]?1:0);
@@ -192,7 +192,7 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
   return (await client.runTransaction(async tx=>{
    const catalog=kind==="catalogBeans"||kind==="catalogProducts";
    // Catalog documents have no private owner. Never request Actor proof here.
-   const native=accountNativeLibrary&&["purchases","inventoryPurchases","recipes","vendors"].includes(kind);
+   const native=accountNativeLibrary&&["purchases","inventoryPurchases","recipes","vendors","results","inventoryUsage"].includes(kind);
    const scope=native?await accountScope(tx):null;
    const actor=catalog||native?null:await existingRecordOwner(tx);
    if(catalog)await assertCatalogAccount(tx);
@@ -201,7 +201,7 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
    const records=[];let last=null;
    for(const d of docs.slice(0,20)){
     const key=native?d[keyField]:d.name?.split("/").at(-1);const r=native?d:document(d,col,key,keyField,def,validateDefinition);
-    need(native?accountRecordScoped(r,scope,ownerField,col!=="purchase_records"):catalog?r.access_scope==="catalog"&&r.owner_actor_id===null:r[ownerField]===actor,"LIBRARY_OWNER_MISMATCH");last=key;
+    need(native?accountRecordScoped(r,scope,ownerField,!["purchase_records","brew_sessions"].includes(col)):catalog?r.access_scope==="catalog"&&r.owner_actor_id===null:r[ownerField]===actor,"LIBRARY_OWNER_MISMATCH");last=key;
     if(kind==="beans"||kind==="catalogBeans"){need(r.access_scope===(catalog?"catalog":"private"));records.push({id:key,label:r.canonical_name,country:observed(r.origin?.country),region:observed(r.origin?.region),farm:observed(r.origin?.farm),producer:observed(r.origin?.producer),subregion:observed(r.origin?.subregion),cooperative:observed(r.origin?.cooperative),mill:observed(r.origin?.mill),species:observed(r.species),altitude:observed(r.origin?.altitude_m),varieties:(r.variety??[]).map(observed),process:(r.process??[]).map(observed)});}
     else if(kind==="vendors"){need(r.access_scope==="private");records.push({id:key,label:r.vendor_name});}
     else if(kind==="products"||kind==="catalogProducts"){
@@ -225,13 +225,14 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
     else if(kind==="inventoryUsage"){
      // Never use planned or predicted dose for stock consumption.
      if(r.session_status!=="committed")continue;
-     const measurementId="BM-MEAS-"+hash({owner:actor,sessionId:key});
+     const namespace=native?(r.owner_user_id??r.owner_actor_id):actor;
+     const measurementId="BM-MEAS-"+hash({owner:namespace,sessionId:key});
      const m=await get(tx,"extraction_measurements",measurementId,"measurement_id","ExtractionMeasurement");
-     need(!m||m.brew_session_id===key);
+     need(!m||m.brew_session_id===key&&(!native||Object.hasOwn(m,"owner_user_id")?(!native||m.owner_user_id===scope.account):!Object.hasOwn(r,"owner_user_id"))&&(!native||!Object.hasOwn(m,"owner_actor_id")));
      const dose=m?.measurements?.dose;
      const measuredDose=dose?.status==="measured"&&dose.unit==="g"&&dose.basis==="actual_dry_dose"&&typeof dose.value==="number"&&Number.isFinite(dose.value)&&dose.value>0?dose.value:null;
      const purchase=r.brew_type==="single"&&r.purchase_record_id?await get(tx,"purchase_records",r.purchase_record_id,"purchase_record_id","PurchaseRecord"):null;
-     const linked=!!(purchase&&purchase.purchaser_actor_id===actor&&id(r.bean_id)&&purchase.bean_id===r.bean_id);
+     const linked=!!(purchase&&(native?accountRecordScoped(purchase,scope,"purchaser_actor_id",false):purchase.purchaser_actor_id===actor)&&id(r.bean_id)&&purchase.bean_id===r.bean_id);
      records.push({id:key,beanId:r.brew_type==="single"&&id(r.bean_id)?r.bean_id:null,purchaseId:linked?purchase.purchase_record_id:null,doseG:linked?measuredDose:null});
     }
     else if(kind==="roasts"){
@@ -265,14 +266,15 @@ export function createOwnerLibrary({client,uid,resolveOwner,resolveAccountOwner,
      records.push({id:key,label:r.recipe_name,device:r.device_id,version:v.version,status:v.readiness_status??v.version_status,form,parameters:Object.fromEntries(["dose","water_total","bypass_water","water_temperature","target_total_time","grind","brew_ratio"].map(k=>[k,observed(v.parameters[k])]))});
     }else{
      if(r.session_status!=="committed")continue;
-     const measurementId="BM-MEAS-"+hash({owner:actor,sessionId:key}),evaluationId="BM-EVAL-"+hash({owner:actor,sessionId:key});
+     const namespace=native?(r.owner_user_id??r.owner_actor_id):actor;
+     const measurementId="BM-MEAS-"+hash({owner:namespace,sessionId:key}),evaluationId="BM-EVAL-"+hash({owner:namespace,sessionId:key});
      const m=await get(tx,"extraction_measurements",measurementId,"measurement_id","ExtractionMeasurement");
      if(!m)continue;
-     need(m.brew_session_id===key);
+     need(m.brew_session_id===key&&(!native||!Object.hasOwn(m,"owner_actor_id")&&(Object.hasOwn(m,"owner_user_id")?m.owner_user_id===scope.account:!Object.hasOwn(r,"owner_user_id"))));
      const evalRef=m.measurement_protocol?.evaluation_id;
      need(evalRef===null||evalRef===undefined||evalRef===evaluationId);
      const e=evalRef?await get(tx,"tasting_evaluations",evaluationId,"evaluation_id","TastingEvaluation"):null;
-     need(!evalRef||e&&e.brew_session_id===key&&e.evaluator_id===actor);
+     need(!evalRef||e&&e.brew_session_id===key&&(native?(Object.hasOwn(m,"owner_user_id")?e.owner_user_id===scope.account&&!Object.hasOwn(e,"evaluator_id"):!Object.hasOwn(e,"owner_user_id")&&e.evaluator_id===namespace):e.evaluator_id===actor));
      records.push({id:key,label:r.bean_id??(r.brew_type==="blend"?"블렌딩":"원두 미확인"),device:r.device_id,date:m.created_at,metrics:Object.fromEntries(["dose","water_total","bypass_water","beverage_mass","tds","ey"].map(k=>[k,measured(m.measurements[k])])),scores:Object.fromEntries(["acidity","sweetness","bitterness","body","balance","overall_rating"].map(k=>[k,scalar(e?.fields?.[k]?.value)])),...(m.measurement_protocol?.stage_observations?{stageObservations:m.measurement_protocol.stage_observations}:{})});
     }
    }

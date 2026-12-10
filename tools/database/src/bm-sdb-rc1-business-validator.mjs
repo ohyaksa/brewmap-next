@@ -18,6 +18,7 @@ export function validateNewRecord(collection, record, context={}) {
     return found;
   };
   const isOwned=(r,field,path)=>{if(!id(owner)||r?.[field]!==owner)fail("OWNER_MISMATCH",path)};
+  const ownedSession=(r,path)=>{if(accountMode){if(!(accountOwned(r)||accountValid()&&id(context.legacyRecordOwnerId)&&r?.owner_actor_id===context.legacyRecordOwnerId&&!Object.hasOwn(r,"owner_user_id")))fail("OWNER_MISMATCH",path);}else isOwned(r,"owner_actor_id",path);};
   const scoped=new Set(["bean_masters","coffee_lots","vendors","vendor_products","sources","source_evidence","recipes","vendor_product_profile_versions","vendor_grade_scheme_versions"]);
   if(!record||typeof record!=="object"||Array.isArray(record))return [{code:"RECORD_INVALID",path:""}];
   if(scoped.has(collection)){
@@ -46,7 +47,8 @@ export function validateNewRecord(collection, record, context={}) {
     if(record.vendor_product_profile_version_id!=null){const p=resolve("vendor_product_profile_versions",record.vendor_product_profile_version_id,"vendor_product_profile_version_id");if(p&&p.vendor_product_id!==record.vendor_product_id)fail("PROFILE_PRODUCT_MISMATCH","vendor_product_profile_version_id");if(p&&!permittedReference(p))fail("REFERENCE_SCOPE_FORBIDDEN","vendor_product_profile_version_id")}
   }
   if(collection==="tasting_evaluations"){
-    const s=resolve("brew_sessions",record.brew_session_id,"brew_session_id");if(s)isOwned(s,"owner_actor_id","brew_session_id");
+    if(accountMode&&!accountOwned(record,"evaluator_id"))fail("OWNER_MISMATCH","owner_user_id");
+    const s=resolve("brew_sessions",record.brew_session_id,"brew_session_id");if(s)ownedSession(s,"brew_session_id");
     const score=["acidity","sweetness","bitterness","body","balance","overall_rating","clean_cup","clarity","perceived_strength","texture","uniformity"];
     let entered=false;
     for(const [k,v] of Object.entries(record.fields??{})){
@@ -85,7 +87,8 @@ export function validateNewRecord(collection, record, context={}) {
     } else if(record.brew_type==="single"&&record.plan_snapshot?.blend_snapshot!=null)fail("SINGLE_BLEND_CONFLICT","plan_snapshot.blend_snapshot");
   }
   if(collection==="extraction_measurements"){
-    const s=resolve("brew_sessions",record.brew_session_id,"brew_session_id");if(s)isOwned(s,"owner_actor_id","brew_session_id");
+    if(accountMode&&!accountOwned(record))fail("OWNER_MISMATCH","owner_user_id");
+    const s=resolve("brew_sessions",record.brew_session_id,"brew_session_id");if(s)ownedSession(s,"brew_session_id");
     for(const [k,m] of Object.entries(record.measurements??{})){
       const p="measurements."+k;
       if(m?.status==="estimated")fail("ESTIMATE_NOT_ACTUAL",p);

@@ -9375,7 +9375,6 @@
       "required": [
         "evaluation_id",
         "brew_session_id",
-        "evaluator_id",
         "evaluation_status",
         "fields",
         "created_at"
@@ -9811,9 +9810,35 @@
         },
         "quality_assessment": {
           "$ref": "#/$defs/WeightedQualityAssessmentReview"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
-      "additionalProperties": true
+      "additionalProperties": true,
+      "oneOf": [
+        {
+          "required": [
+            "evaluator_id"
+          ],
+          "not": {
+            "required": [
+              "owner_user_id"
+            ]
+          }
+        },
+        {
+          "required": [
+            "owner_user_id"
+          ],
+          "not": {
+            "required": [
+              "evaluator_id"
+            ]
+          }
+        }
+      ]
     },
     "RecommendationSnapshot": {
       "type": "object",
@@ -10667,6 +10692,10 @@
         "correction_reason": {
           "type": "string",
           "minLength": 1
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "additionalProperties": true

@@ -17,17 +17,21 @@ const prediction={...ref,created_at:"2026-12-04T00:00:00Z",owner_actor_id:actor,
 const rc4=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
 const validators=new Map();
 function validateDefinition(n,r){if(!validators.has(n))validators.set(n,createSchemaDefinitionValidator(rc4,n));return validators.get(n)(r).valid===true;}
-function fixture({blend=false}={}){
+const accountId="usr1_"+"A".repeat(43),foreignId="usr1_"+"B".repeat(42)+"A";
+function fixture({blend=false,native=false,legacyAccount=false}={}){
  const session={brew_session_id:sid,owner_actor_id:actor,brew_type:"single",device_id:"device1",plan_snapshot:{parameters:{},pour_events:[],calculation_result_ref:ref},execution_events:[],session_status:"committed",created_at:"2026-12-04T00:00:00Z"};
  if(blend){session.brew_type="blend";session.bean_id=null;session.purchase_record_id=null;session.coffee_lot_id=null;session.plan_snapshot.blend_snapshot={total_dose_g:20,components:[{component_id:"c1",bean_id:"bean-a",purchase_record_id:"purchase-a",coffee_lot_id:"lot-a",applied_ratio_bp:7500,planned_dose_g:15},{component_id:"c2",bean_id:"bean-b",purchase_record_id:"purchase-b",coffee_lot_id:null,applied_ratio_bp:2500,planned_dose_g:5}]};}
  const gate={extension_id:"BM-SDB-RAE",extension_version:"1.0.0",brew_session_id:sid,owner_actor_id:actor,gate_revision:0,status:"OPEN",winner_kind:null,winning_operation_id:null,request_fingerprint:null,committed_at_server_utc_ms:null,result:null};
- const db=new Map([[path,doc(path,session)],[path+"/host_session_gate/current",doc(path+"/host_session_gate/current",gate)],["prediction_snapshots/p1",doc("prediction_snapshots/p1",prediction)]]),batches=[];
- let clock=1000,owner=actor,serial=0,failNextCommit=false;
+ const predictionRecord=structuredClone(prediction);
+ if(native)for(const row of [session,gate,predictionRecord]){delete row.owner_actor_id;row.owner_user_id=accountId;}
+ const db=new Map([[path,doc(path,session)],[path+"/host_session_gate/current",doc(path+"/host_session_gate/current",gate)],["prediction_snapshots/p1",doc("prediction_snapshots/p1",predictionRecord)]]),batches=[];
+ let clock=1000,owner=native||legacyAccount?accountId:actor,serial=0,failNextCommit=false;
  const client={async runTransaction(work){const writes=[];const tx={async getDocument({documentPath}){assert.equal(writes.length,0);return structuredClone(db.get(documentPath)??null);},async runQuery({parentDocumentPath,collectionId}){assert.equal(writes.length,0);const base=parentDocumentPath+"/"+collectionId+"/";return [...db].filter(([k])=>k.startsWith(base)).map(([,v])=>structuredClone(v));},stageWrite(w){writes.push(w);}};
  const out=await work(tx);for(const w of writes){const p=w.update.name.slice(prefix.length),old=db.get(p);if(w.currentDocument.exists===false)assert.equal(old,undefined);else assert.equal(w.currentDocument.updateTime,old.updateTime);}
  if(writes.length&&failNextCommit){failNextCommit=false;throw Error("SIMULATED_ATOMIC_COMMIT_FAILURE");}
  for(const w of writes)db.set(w.update.name.slice(prefix.length),{...w.update,updateTime:"2026-12-04T00:00:"+String(++serial).padStart(2,"0")+"Z"});if(writes.length)batches.push(writes);return {result:out,commit:writes.length?{}:null};}};
  const common={client,projectId:"brewmap-next",getAuthenticatedUid:async()=>uid,resolveOwnerActorInTransaction:async()=>({authUid:uid,ownerUserId:"user1",ownerActorId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,actorOwnershipVerified:true,actorStatusVerified:true,oneToOneVerified:true}),now:()=>clock};
+ if(native||legacyAccount){common.resolveOwnerActorInTransaction=async()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");};common.resolveAccountRecordScopeInTransaction=async()=>({authUid:uid,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:legacyAccount?actor:null,legacyRecordReferenceVerified:legacyAccount});}
  const persistence=createFirestoreRestTimerPersistence({...common,hostCancelGateIntegrationVerified:true});
  const timer=createTimerAuthorityService({persistence,getAuthenticatedOwnerId:persistence.resolveAuthenticatedOwnerId,readServerUtcMs:()=>clock,createEventId:()=> "event"+clock});
  const writer=createActualResultWriter({...common,enabled:true,approval:{projectId:"brewmap-next",rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},validateDefinition});
@@ -115,4 +119,27 @@ test("stage observations preserve partial measurements, match committed plan and
  await assert.rejects(f.writer.save({...req,input:{...input,stageObservations:[...rows,{...rows[0],sequence:2}]}}),/RESULT_STAGE_INVALID/);
  const r=await f.writer.save(req);assert.deepEqual(r.stageObservations,rows);const m=f.db.get("extraction_measurements/"+r.measurementId).fields.measurement_protocol.mapValue.fields.stage_observations.mapValue.fields;assert.equal(m.totalG.doubleValue,39.8);assert.ok(Object.hasOwn(m.totalS,"nullValue"));
  const after=structuredClone(f.db);assert.equal((await f.writer.save(req)).replay,true);await assert.rejects(f.writer.save({...req,input:{...input,stageObservations:[{...rows[0],amountG:40}]}}),/RESULT_EXISTING_CONFLICT/);assert.deepEqual(f.db,after);
+});
+
+test("account-owned actual result saves and replays with verified stopped session, legacy hash preserved and library read",async()=>{
+ for(const mode of [{native:true},{legacyAccount:true}]){
+  const f=fixture(mode),req={sessionId:sid,inputHash,input};
+  const session=structuredClone(f.db.get(path)),pred=structuredClone(f.db.get("prediction_snapshots/p1"));
+  await assert.rejects(f.writer.save(req),/RESULT_TIMER_NOT_STOPPED/);
+  await f.timer.commitTransition({sessionId:sid,command:"START",operationId:"start",expectedSequence:0});f.setClock(151000);
+  await f.timer.commitTransition({sessionId:sid,command:"STOP",operationId:"stop",expectedSequence:1});
+  const result=await f.writer.save(req);assert.equal(f.batches.at(-1).length,2);
+  const m=f.db.get("extraction_measurements/"+result.measurementId),e=f.db.get("tasting_evaluations/"+result.evaluationId);
+  assert.equal(m.fields.owner_user_id.stringValue,accountId);assert.equal(e.fields.owner_user_id.stringValue,accountId);assert.equal(Object.hasOwn(e.fields,"evaluator_id"),false);
+  assert.equal(m.fields.measurements.mapValue.fields.ey.mapValue.fields.value.doubleValue,19.6);
+  const before=structuredClone(f.db);
+  assert.equal((await f.writer.save(req)).replay,true);assert.deepEqual(f.db,before);
+  assert.deepEqual(f.db.get(path),session);assert.deepEqual(f.db.get("prediction_snapshots/p1"),pred);
+  const client={runTransaction:async work=>({result:await work({runQuery:async ({collectionId,structuredQuery})=>{assert.equal(collectionId,"brew_sessions");const field=structuredQuery.where.fieldFilter.field.fieldPath,value=structuredQuery.where.fieldFilter.value.stringValue;return [...f.db.values()].filter(d=>d.name===prefix+path&&d.fields[field]?.stringValue===value);},getDocument:async({documentPath})=>f.db.get(documentPath)??null,stageWrite:()=>assert.fail("read route must not write")})})};
+  const account={authUid:uid,ownerUserId:accountId,lifecycleStatus:"ACTIVE",identityMappingVerified:true};
+  const lib=createOwnerLibrary({client,uid,resolveAccountOwner:async()=>account,resolveLegacyRecordOwner:async()=>{if(mode.native)throw Error("LEGACY_RECORD_REFERENCE_UNAVAILABLE");return {...account,legacyRecordOwnerId:actor,legacyRecordReferenceVerified:true};},resolveOwner:async()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");},validateDefinition,accountNativeLibrary:true});
+  const read=await lib.list("results");assert.equal(read.records.length,1);assert.equal(read.records[0].metrics.ey.value,19.6);assert.equal(read.records[0].scores.overall_rating,4);assert.deepEqual(f.db,before);
+  f.setOwner(foreignId);if(mode.native)await assert.rejects(f.writer.save(req),/SESSION_ACCESS_DENIED/);
+  assert.deepEqual(f.db,before);
+ }
 });

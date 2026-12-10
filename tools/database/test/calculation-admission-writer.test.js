@@ -29,6 +29,11 @@ test("RC4 preserves every RC3 collection and definition except the explicitly ap
  for(const k of ["BrewIQCalculationRequest","BrewIQCalculationInputSnapshot","BrewIQCalculationRun","RecommendationSnapshot","PredictionSnapshot","BrewSession"]){const d=compatible.$defs[k],prior=old.$defs[k];assert.deepEqual(d.properties.owner_user_id,ownerProperty);delete d.properties.owner_user_id;
   if(prior.required.includes("owner_actor_id")){assert.deepEqual(d.oneOf,[{required:["owner_actor_id"],not:{required:["owner_user_id"]}},{required:["owner_user_id"],not:{required:["owner_actor_id"]}}]);assert.deepEqual(d.required,prior.required.filter(x=>x!=="owner_actor_id"));delete d.oneOf;d.required=[...prior.required];}else{assert.deepEqual(d.not,{required:["owner_actor_id","owner_user_id"]});delete d.not;}
  }
+ const measurement=compatible.$defs.ExtractionMeasurement,evaluation=compatible.$defs.TastingEvaluation;
+ assert.deepEqual(measurement.properties.owner_user_id,ownerProperty);delete measurement.properties.owner_user_id;
+ assert.deepEqual(evaluation.properties.owner_user_id,ownerProperty);delete evaluation.properties.owner_user_id;
+ assert.deepEqual(evaluation.oneOf,[{required:["evaluator_id"],not:{required:["owner_user_id"]}},{required:["owner_user_id"],not:{required:["evaluator_id"]}}]);delete evaluation.oneOf;
+ assert.deepEqual(evaluation.required,old.$defs.TastingEvaluation.required.filter(x=>x!=="evaluator_id"));evaluation.required=[...old.$defs.TastingEvaluation.required];
  for(const [k,v] of Object.entries(old.properties.collections.properties))assert.deepEqual(compatible.properties.collections.properties[k],v);
  assert.deepEqual(compatible.$defs,old.$defs);assert.deepEqual(compatible.properties.collections.required,old.properties.collections.required);
 });
