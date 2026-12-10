@@ -1,3 +1,4 @@
+import {masterManagementAuthorized} from "../../database/src/master-management-authorization.mjs";
 import {normalizeNewLoginId,validateNewPassword,deriveCandidateOwnerId} from "../../database/src/identity-credential-policy-v2.mjs";
 import { randomUUID } from "node:crypto";
 import { normalizeUserId, createProvisioningRequestId, deriveProvisioningAuthUid } from "./identity.js";
@@ -56,7 +57,8 @@ export function createProvisioningOrchestrator({
   leaseMs = DEFAULT_LEASE_MS,
   createRequestId = createProvisioningRequestId,
   createLeaseOwnerId = randomUUID,
-  isolatedV2
+  isolatedV2,
+  googleMaster
 } = {}) {
   let v2Key=null;
   if(isolatedV2!==undefined){
@@ -78,7 +80,17 @@ export function createProvisioningOrchestrator({
   for (const method of ["findByEmail", "createUser", "getUserByUid", "setDisabled"]) {
     requireFunction(authAdmin, method, "authAdmin");
   }
-  requireFunction(masterAuth, "assertMasterMfa", "masterAuth");
+  const accountNative=googleMaster!==undefined;
+  if(accountNative){
+    if(!v2Key||googleMaster?.mode!=="isolated_test"||
+       !/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST??"")||
+       typeof googleMaster.masterUid!=="string"||!googleMaster.masterUid||
+       typeof googleMaster.getVerifiedMaster!=="function")throw fail("GOOGLE_MASTER_ISSUANCE_EMULATOR_ONLY");
+  }else requireFunction(masterAuth, "assertMasterMfa", "masterAuth");
+  async function verifyGoogleMaster(){
+    if(!accountNative)return;
+    if(!masterManagementAuthorized(await googleMaster.getVerifiedMaster(),googleMaster.masterUid,{sensitive:true}))throw fail("MASTER_VERIFICATION_REQUIRED");
+  }
   if (!Number.isSafeInteger(leaseMs) || leaseMs < 1) throw fail("PROVISIONING_LEASE_DURATION_INVALID");
   if (typeof createRequestId !== "function" || typeof createLeaseOwnerId !== "function") {
     throw fail("PROVISIONING_ID_GENERATOR_REQUIRED");
@@ -86,6 +98,7 @@ export function createProvisioningOrchestrator({
 
   return Object.freeze({
     async provision(input = {}) {
+      if(accountNative&&(!input||Object.getPrototypeOf(input)!==Object.prototype||Object.keys(input).some(k=>!["userId","temporaryPassword","requestId","confirmed"].includes(k))||input.confirmed!==true))throw fail("MASTER_ISSUANCE_CONFIRMATION_REQUIRED");
       for (const key of [
         "ownerUserId", "owner_user_id", "authUid", "auth_uid",
         "internalAlias", "internal_alias", "virtualEmail", "email"
@@ -99,8 +112,8 @@ export function createProvisioningOrchestrator({
       } catch {
         throw fail("CANONICAL_USER_ID_INVALID");
       }
-      if (typeof input.actorId !== "string" || !input.actorId.trim() ||
-          input.actorId !== input.actorId.trim()) {
+      if (!accountNative&&(typeof input.actorId !== "string" || !input.actorId.trim() ||
+          input.actorId !== input.actorId.trim())) {
         throw fail("MASTER_ACTOR_REQUIRED");
       }
       if(v2Key){
@@ -116,8 +129,10 @@ export function createProvisioningOrchestrator({
         throw fail("REQUEST_ID_FORMAT_INVALID");
       }
 
-      // Verify the Master boundary once, before any repository transaction.
-      try {
+      // Account-native path uses a trusted server principal, not client
+      // Actor/MFA fields. The legacy contract remains unchanged.
+      if(accountNative)await verifyGoogleMaster();
+      else try {
         await masterAuth.assertMasterMfa({
           actorId: input.actorId,
           proof: input.mfaProof
@@ -208,6 +223,7 @@ export function createProvisioningOrchestrator({
               : "AUTH_ALIAS_UID_CONFLICT");
           }
 
+          await verifyGoogleMaster();
           let createResult = null;
           let createError = false;
           try {
@@ -291,6 +307,7 @@ export function createProvisioningOrchestrator({
           throw fail("AUTH_ENABLE_STATE_UNVERIFIED");
         }
         if (currentAuthUser.disabled) {
+          await verifyGoogleMaster();
           try {
             await authAdmin.setDisabled({ uid: authUser.uid, disabled: false });
           } catch {
@@ -315,6 +332,7 @@ export function createProvisioningOrchestrator({
         // T3 completion: Repository independently verifies enabled Auth state
         // outside its transaction, then atomically writes ACTIVE + COMPLETED
         // and clears the Parent request lock / lease.
+        await verifyGoogleMaster();
         const result = await repository.completeProvisioning({
           ownerUserId,
           requestId,

@@ -31,12 +31,18 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   return {verified:u?.uid===authUid&&u?.email===internalAlias,authUid:u?.uid,email:u?.email,disabled:u?.disabled,enabled:u?.disabled===false};
  };
  const repo=createFirestoreProvisioningRepository({firestore,isolatedV2,timestampFromMillis:ms=>Timestamp.fromMillis(ms),serverTimestamp:()=>FieldValue.serverTimestamp(),now:()=>Date.now(),verifyAuthUidForRequest:verify,verifyAuthEnabled:verify});
- let creates=0;
- const orch=createProvisioningOrchestrator({repository:repo,isolatedV2,ownerIdAllocator:{allocate:({canonicalUserId})=>deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes})},aliasResolver:{resolve:({canonicalUserId})=>"id-"+Buffer.from(canonicalUserId,"utf8").toString("hex")+"@brewmap.local"},authAdmin:{...adapter,async createUser(input){creates++;const result=await adapter.createUser(input);throw Error("synthetic lost create response");}},masterAuth:{async assertMasterMfa({actorId,proof}){assert.equal(actorId,"synthetic-master");assert.equal(proof,"emulator-only");}}});
- const input={userId:canonical.normalize("NFD").toUpperCase(),actorId:"synthetic-master",mfaProof:"emulator-only",temporaryPassword:"123456789012",requestId};
+ let creates=0,issuanceEnabled=true,issuanceAge=0;
+ const issuanceUid="synthetic-issuer-"+randomUUID();
+ const googleMaster={mode:"isolated_test",masterUid:issuanceUid,getVerifiedMaster:async()=>({uid:issuanceUid,signInProvider:"google.com",emailVerified:true,liveAccountVerified:true,disabled:false,masterRoleVerified:issuanceEnabled,identityMappingVerified:true,authTime:Math.floor(Date.now()/1000)-issuanceAge})};
+ const orch=createProvisioningOrchestrator({repository:repo,isolatedV2,ownerIdAllocator:{allocate:({canonicalUserId})=>deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes})},aliasResolver:{resolve:({canonicalUserId})=>"id-"+Buffer.from(canonicalUserId,"utf8").toString("hex")+"@brewmap.local"},authAdmin:{...adapter,async createUser(input){creates++;const result=await adapter.createUser(input);throw Error("synthetic lost create response");}},googleMaster});
+ const input={userId:canonical.normalize("NFD").toUpperCase(),confirmed:true,temporaryPassword:"123456789012",requestId};
  try{
   await assert.rejects(repo.createOrReadRequest({ownerUserId:"usr2_"+"A".repeat(43),canonicalUserId:canonical,internalAlias:alias,requestId}),/V2_OWNER_HMAC_MISMATCH/);
-  await assert.rejects(orch.provision({...input,mfaProof:"wrong"}),/MASTER_MFA_REQUIRED/);
+  await assert.rejects(orch.provision({...input,mfaProof:"forged"}),/MASTER_ISSUANCE_CONFIRMATION_REQUIRED/);
+  await assert.rejects(orch.provision({...input,actorId:"forged"}),/MASTER_ISSUANCE_CONFIRMATION_REQUIRED/);
+  await assert.rejects(orch.provision({...input,confirmed:false}),/MASTER_ISSUANCE_CONFIRMATION_REQUIRED/);
+  issuanceEnabled=false;await assert.rejects(orch.provision(input),/MASTER_VERIFICATION_REQUIRED/);issuanceEnabled=true;
+  issuanceAge=601;await assert.rejects(orch.provision(input),/MASTER_VERIFICATION_REQUIRED/);issuanceAge=0;
   assert.equal((await account.get()).exists,false);
   for(const temporaryPassword of ["12345","1234567890123"])await assert.rejects(orch.provision({...input,temporaryPassword}),/PASSWORD_POLICY_INVALID/);
   assert.equal((await account.get()).exists,false);
@@ -45,7 +51,8 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   assert.deepEqual(await adapter.getUserByUid(uid),{uid,email:alias,disabled:false});
   const a=(await account.get()).data(),c=(await cross.get()).data(),r=(await receipt.get()).data();
   assert.equal(a.owner_user_id,owner);assert.match(owner,/^usr2_/);assert.equal(a.canonical_user_id,canonical);assert.equal(a.auth_uid,uid);assert.equal(a.actor_id,null);assert.equal(a.account_lifecycle_status,"ACTIVE");
-  assert.equal(c.owner_user_id,owner);assert.equal(c.provisioning_request_id,requestId);assert.equal(r.status,"COMPLETED");
+  assert.equal(c.owner_user_id,owner);assert.equal(c.provisioning_request_id,requestId);assert.equal(r.status,"COMPLETED");assert.equal((await actor.get()).exists,false);
+  console.log("GOOGLE_MASTER_ISSUANCE recent_auth=PASS actor_not_required=PASS confirmed=PASS lost_response_reconciled=PASS");
   assert.equal((await orch.provision(input)).replay,true);
   await assert.rejects(orch.provision({...input,requestId:otherRequest}),/ACCOUNT_ALREADY_LINKED/);
   assert.equal(creates,1);assert.equal(await adapter.getUserByUid(otherUid),null);
