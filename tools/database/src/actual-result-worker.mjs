@@ -18,7 +18,7 @@ async function readBody(req){
  need(body&&typeof body==="object"&&!Array.isArray(body)&&Object.keys(body).length===2&&Object.hasOwn(body,"inputHash")&&Object.hasOwn(body,"input"),"RESULT_HTTP_BODY_INVALID");
  return body;
 }
-export function createActualResultWorker({validateDefinition,fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,createWriter=createActualResultWriter,now=()=>Date.now()}={}){
+export function createActualResultWorker({validateDefinition,fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,createWriter=createActualResultWriter,accountNativeResults=false,now=()=>Date.now()}={}){
  need([validateDefinition,fetchImpl,createAuth,createWriter,now].every(x=>typeof x==="function"),"RESULT_HTTP_DEPENDENCY_REQUIRED");
  let cachedAuth=null,cachedKey=null;
  return async(request,env={})=>{
@@ -51,7 +51,7 @@ export function createActualResultWorker({validateDefinition,fetchImpl=globalThi
     userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
     actorMasterFromDocument:d=>({actorId:d.fields?.actor_id?.stringValue,actorType:d.fields?.actor_type?.stringValue,status:d.fields?.status?.stringValue}),mapActorBindingUpdate:()=>{throw Error("RESULT_IDENTITY_WRITE_FORBIDDEN");}
    }});
-   const writer=createWriter({client,projectId:PROJECT,enabled:true,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},getAuthenticatedUid:async()=>uid,resolveOwnerActorInTransaction:args=>binding.resolveOwnerActorInTransaction({...args,requirePersonActor:true}),validateDefinition,now});
+   const writer=createWriter({client,projectId:PROJECT,enabled:true,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},getAuthenticatedUid:async()=>uid,...(accountNativeResults?{resolveAccountRecordScopeInTransaction:binding.resolveAccountRecordScopeInTransaction}:{resolveOwnerActorInTransaction:args=>binding.resolveOwnerActorInTransaction({...args,requirePersonActor:true})}),validateDefinition,now});
    const result=await writer.save({sessionId:match[1],inputHash:body.inputHash,input:body.input});
    need(result?.status==="RESULT_COMMITTED"&&result.sessionId===match[1]&&result.inputHash===body.inputHash,"RESULT_RESPONSE_INVALID");
    return json(200,result,cors);

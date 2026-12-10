@@ -238,6 +238,7 @@ async function readHostCancelBody(request) {
 export function createCloudflareTimerWorkerHandler({
   createAuthorityService,
   resolveOwnerActorInTransaction,
+  resolveAccountRecordScopeInTransaction,
   mapBrewSessionDraft,
   validateBrewSessionRecord,
   getDeviceMasterDocumentPath,
@@ -253,7 +254,7 @@ export function createCloudflareTimerWorkerHandler({
   if (typeof createAuthorityService !== "function") {
     throw new TypeError("TIMER_AUTHORITY_SERVICE_FACTORY_REQUIRED");
   }
-  if (typeof resolveOwnerActorInTransaction !== "function") {
+  if (typeof resolveOwnerActorInTransaction !== "function"&&typeof resolveAccountRecordScopeInTransaction!=="function") {
     throw new TypeError("OWNER_ACTOR_TRANSACTION_RESOLVER_REQUIRED");
   }
   for (const [name, value] of [
@@ -341,7 +342,7 @@ export function createCloudflareTimerWorkerHandler({
         projectId: env.FIREBASE_PROJECT_ID,
         databaseId: env.FIRESTORE_DATABASE_ID || "(default)",
         getAuthenticatedUid: async () => verified.uid,
-        resolveOwnerActorInTransaction,
+        ...(typeof resolveAccountRecordScopeInTransaction==="function"?{resolveAccountRecordScopeInTransaction}:{resolveOwnerActorInTransaction}),
         now,
         hostCancelGateIntegrationVerified: env.BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED === "true",
       });
@@ -380,7 +381,7 @@ export function createCloudflareTimerWorkerHandler({
         projectId: env.FIREBASE_PROJECT_ID,
         databaseId: env.FIRESTORE_DATABASE_ID || "(default)",
         getAuthenticatedUid: async () => verified.uid,
-        resolveOwnerActorInTransaction,
+        ...(typeof resolveAccountRecordScopeInTransaction==="function"?{resolveAccountRecordScopeInTransaction}:{resolveOwnerActorInTransaction}),
         mapBrewSessionDraft,
         validateBrewSessionRecord,
         getDeviceMasterDocumentPath,

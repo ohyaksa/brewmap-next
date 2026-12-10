@@ -7,7 +7,7 @@ import {createCommittedMotionPairReader,createCommittedGateReader} from "./commi
 const PROJECT="brewmap-next",ORIGIN="https://firestore.googleapis.com";
 const json=(status,data,cors={})=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer",...cors}});
 const fail=c=>{throw Error(c);};
-export function createCommittedMotionReadWorker({validateDefinition,fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,createClient=createFirestoreRestTransactionClient,now=()=>Date.now()}={}){
+export function createCommittedMotionReadWorker({validateDefinition,fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,createClient=createFirestoreRestTransactionClient,accountNativeMotion=false,now=()=>Date.now()}={}){
  if(typeof validateDefinition!=="function")fail("MOTION_VALIDATOR_REQUIRED");
  let auth=null,key=null;
  return async (request,env={})=>{
@@ -42,7 +42,7 @@ export function createCommittedMotionReadWorker({validateDefinition,fetchImpl=gl
     userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
     actorMasterFromDocument:d=>({actorId:d.fields?.actor_id?.stringValue,actorType:d.fields?.actor_type?.stringValue,status:d.fields?.status?.stringValue}),mapActorBindingUpdate:()=>fail("MOTION_READ_ONLY")
    }});
-   const read=(gate?createCommittedGateReader:createCommittedMotionPairReader)({client,projectId:PROJECT,resolveOwnerActorInTransaction:binding.resolveOwnerActorInTransaction,validateDefinition});
+   const read=(gate?createCommittedGateReader:createCommittedMotionPairReader)({client,projectId:PROJECT,...(accountNativeMotion?{resolveAccountRecordScopeInTransaction:binding.resolveAccountRecordScopeInTransaction}:{resolveOwnerActorInTransaction:binding.resolveOwnerActorInTransaction}),validateDefinition});
    const result=await read({verifiedUid:verified.uid,sessionId:decodeURIComponent(match[1])});
    return json(200,{status:"VERIFIED",...result},cors);
   }catch{return json(503,{status:"UNVERIFIED",error:gate?"GATE_READ_UNAVAILABLE":"MOTION_READ_UNAVAILABLE"},cors);}

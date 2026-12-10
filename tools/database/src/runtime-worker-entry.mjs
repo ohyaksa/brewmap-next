@@ -13,11 +13,11 @@ const diagnostic=createRuntimeDiagnostic();
 const accountActor=createAccountActorWorker();
 const validateDefinition=(name,value)=>typeof validators[name]==="function"&&validators[name](value)===true;
 const master=createMasterBrewRecordsWorker({validateDefinition});
-const library=createOwnerLibraryWorker({validateDefinition});
-const calc=createCalculationServerWorker({validateDefinition,recommendationReview:recommendCommonInput,predictionReview:predictCommonInput});
-const host=createCalculatedHostServerWorker({validateDefinition});
-const motion=createCommittedMotionReadWorker({validateDefinition});
-const results=createActualResultWorker({validateDefinition});
+const library=createOwnerLibraryWorker({validateDefinition,accountNativeLibrary:true});
+const calc=createCalculationServerWorker({validateDefinition,accountNativeCalculations:true,recommendationReview:recommendCommonInput,predictionReview:predictCommonInput});
+const host=createCalculatedHostServerWorker({validateDefinition,accountNativeSessions:true});
+const motion=createCommittedMotionReadWorker({validateDefinition,accountNativeMotion:true});
+const results=createActualResultWorker({validateDefinition,accountNativeResults:true});
 export default {fetch(request,env){
  const path=new URL(request.url).pathname;
  if(path==="/v1/library"||path==="/v1/library/beans"||path==="/v1/library/purchases"||path==="/v1/library/recipes"||path==="/v1/library/products"||path==="/v1/library/selected-purchases"||path==="/v1/library/product-profiles"||path==="/v1/library/lots")return library(request,env);
