@@ -1,7 +1,8 @@
 // Separate server-side master role, not diagnostic UID or browser state.
 import {createCloudflareFirebaseAuth} from "../../timer-authority/src/cloudflare-worker-auth.mjs";
 import {createFirestoreRestTransactionClient} from "./firestore-rest-transaction-client.mjs";
-import {createAccountActorWorker} from "./account-actor-worker.mjs";
+import {verifyExistingMasterAccount} from "./master-account-access-worker.mjs";
+import {assertCanonicalOwnerUserId} from "./user-account-actor-binding.mjs";
 import {historicalContentHash,historicalRecordId} from "./historical-brew-import-rc2.mjs";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {createHash} from "node:crypto";
@@ -56,16 +57,25 @@ export async function listMasterBrewRecords({client,kind,cursor,validateDefiniti
     const m=document(d,collection,key,"ExtractionMeasurement",validateDefinition);
     need(m.measurement_id===key&&id(m.brew_session_id)&&date(m.created_at));
     const s=document(await tx.getDocument({documentPath:"brew_sessions/"+m.brew_session_id}),"brew_sessions",m.brew_session_id,"BrewSession",validateDefinition);
-    need(s.brew_session_id===m.brew_session_id&&id(s.owner_actor_id)&&s.session_status==="committed"&&key==="BM-MEAS-"+hash({owner:s.owner_actor_id,sessionId:m.brew_session_id}));
+    const native=Object.hasOwn(s,"owner_user_id"),owner=native?assertCanonicalOwnerUserId(s.owner_user_id):s.owner_actor_id;
+    need(s.brew_session_id===m.brew_session_id&&id(owner)&&!(native&&Object.hasOwn(s,"owner_actor_id"))&&s.session_status==="committed"&&key==="BM-MEAS-"+hash({owner,sessionId:m.brew_session_id}));
+    const accountResult=Object.hasOwn(m,"owner_user_id");
+    need(!Object.hasOwn(m,"owner_actor_id")&&(!native||accountResult&&m.owner_user_id===owner));
+    if(accountResult&&!native){
+     const member=assertCanonicalOwnerUserId(m.owner_user_id),path="user_accounts/"+member,doc=await tx.getDocument({documentPath:path});
+     need(doc?.name===ROOT+path&&doc.fields?.owner_user_id?.stringValue===member&&doc.fields?.actor_id?.stringValue===owner);
+     const matches=await tx.runQuery({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:owner}}},limit:2}});
+     need(matches.length===1&&matches[0].name===doc.name&&matches[0].fields?.owner_user_id?.stringValue===member);
+    }
     const evaluationId=m.measurement_protocol?.evaluation_id;
     let evaluation=null;
     if(evaluationId!==null&&evaluationId!==undefined){
-     need(evaluationId==="BM-EVAL-"+hash({owner:s.owner_actor_id,sessionId:m.brew_session_id}));
+     need(evaluationId==="BM-EVAL-"+hash({owner,sessionId:m.brew_session_id}));
      evaluation=document(await tx.getDocument({documentPath:"tasting_evaluations/"+evaluationId}),"tasting_evaluations",evaluationId,"TastingEvaluation",validateDefinition);
-     need(evaluation.evaluation_id===evaluationId&&evaluation.brew_session_id===m.brew_session_id&&evaluation.evaluator_id===s.owner_actor_id);
+     need(evaluation.evaluation_id===evaluationId&&evaluation.brew_session_id===m.brew_session_id&&(accountResult?evaluation.owner_user_id===m.owner_user_id&&!Object.hasOwn(evaluation,"evaluator_id"):evaluation.evaluator_id===owner&&!Object.hasOwn(evaluation,"owner_user_id")));
     }
     const a=m.measurements;
-    rows.push({recordId:key,userRef:s.owner_actor_id,kind,date:m.created_at,bean:text(s.bean_id??(s.brew_type==="blend"?"블렌딩":null)),device:text(s.device_id),dose:metric(a.dose),water:metric(a.water_total),bypass:metric(a.bypass_water),cup:metric(a.beverage_mass),tds:metric(a.tds),ey:metric(a.ey),scores:Object.fromEntries(scoreKeys.map(k=>[k,number(evaluation?.fields?.[k]?.value)]))});
+    rows.push({recordId:key,userRef:accountResult?m.owner_user_id:owner,kind,date:m.created_at,bean:text(s.bean_id??(s.brew_type==="blend"?"블렌딩":null)),device:text(s.device_id),dose:metric(a.dose),water:metric(a.water_total),bypass:metric(a.bypass_water),cup:metric(a.beverage_mass),tds:metric(a.tds),ey:metric(a.ey),scores:Object.fromEntries(scoreKeys.map(k=>[k,number(evaluation?.fields?.[k]?.value)]))});
     last=[m.created_at,key];
    }
   }
@@ -74,7 +84,6 @@ export async function listMasterBrewRecords({client,kind,cursor,validateDefiniti
  return result.result;
 }
 export function createMasterBrewRecordsWorker({validateDefinition,fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,createClient=createFirestoreRestTransactionClient,listRecords=listMasterBrewRecords,now=()=>Date.now()}={}){
- const verifyAccountActor=createAccountActorWorker({fetchImpl,createAuth,createClient,now});
  return async(request,env={})=>{
   const url=new URL(request.url),access=url.pathname==="/v1/master/access";
   if(!access&&url.pathname!=="/v1/master/brew-records")return json(404,{status:"DENIED"});
@@ -102,13 +111,8 @@ export function createMasterBrewRecordsWorker({validateDefinition,fetchImpl=glob
    if(!Object.hasOwn(configs,kind??"")||[...url.searchParams.keys()].some(k=>!["kind","cursor"].includes(k))||url.searchParams.getAll("kind").length!==1||url.searchParams.getAll("cursor").length>1)return json(400,{status:"INVALID_REQUEST"},cors);
    try{parseCursor(cursor,configs[kind].collection);}catch{return json(400,{status:"INVALID_REQUEST"},cors);}
   }
-  // Role gate alone is insufficient: require the designated Google identity
-  // and its verified, active one-to-one server Actor through the no-write path.
-  const proof=await verifyAccountActor(new Request("https://brewmap-runtime.ohchanwuk.workers.dev/v1/account/actor",{method:"GET",headers:{origin:ORIGIN,authorization:"Bearer "+token}}),env);
-  if(!proof.ok)return json(proof.status===503?503:403,{status:"DENIED"},cors);
-  const roleProof=await proof.json();
-  if(roleProof.status!=="LINK_VERIFIED"||roleProof.replayed!==true)return json(403,{status:"DENIED"},cors);
-  if(access)return json(200,{status:"MASTER_VERIFIED"},cors);
+  // Same dedicated read-only credential verifies existing MASTER registration.
+  // No dependence on the Actor connection route or Actor flags.
   try{
    const client=createClient({projectId:PROJECT,maxAttempts:1,getAccessToken:auth.getFirestoreAccessToken,fetchImpl:(url,init)=>{
     const u=new URL(url);
@@ -116,6 +120,8 @@ export function createMasterBrewRecordsWorker({validateDefinition,fetchImpl=glob
     need(u.origin==="https://firestore.googleapis.com"&&u.pathname.startsWith("/v1/"+ROOT.slice(0,-1))&&/:(beginTransaction|batchGet|runQuery|rollback)$/.test(u.pathname));
     return fetchImpl(url,{...init,redirect:"error"});
    }});
+   try{await verifyExistingMasterAccount({client,env,auth,token,fetchImpl,now});}catch{return json(403,{status:"DENIED"},cors);}
+   if(access)return json(200,{status:"MASTER_VERIFIED"},cors);
    const data=await listRecords({client,kind,cursor,validateDefinition});
    console.info("MASTER_BREW_READ",{kind,count:data.records.length}); // no UID/token or record contents
    return json(200,{status:"MASTER_VERIFIED",...data},cors);
