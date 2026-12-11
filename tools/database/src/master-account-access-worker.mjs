@@ -28,6 +28,16 @@ export async function verifyMasterManagementPrincipal(config,{sensitive=false}={
  if(!masterManagementAuthorized(p,env.BM_MASTER_AUTH_UID,{sensitive,nowMs:now()}))throw Error("MASTER_MANAGEMENT_REAUTH_REQUIRED");
  return p;
 }
+// Expose only an allowlisted stage to the already verified designated account.
+function diagnosticStage(error){
+ const code=error?.message;
+ if(code==="SERVER_ACTOR_RECEIPT_UNVERIFIED")return "REGISTRATION_RECEIPT";
+ if(code==="SERVER_ACTOR_IDENTITY_CONFLICT"||code==="SERVER_ACTOR_QUERY_SCOPE")return "IDENTITY_UNIQUENESS";
+ if(code==="SERVER_ACTOR_GOOGLE_PRINCIPAL_UNVERIFIED"||code==="GOOGLE_ACCOUNT_LOOKUP_FAILED"||code==="GOOGLE_LIVE_ACCOUNT_INVALID"||code==="GOOGLE_PRINCIPAL_INVALID")return "GOOGLE_RECHECK";
+ if(typeof code==="string"&&(/^(IDENTITY_CROSSWALK_|USER_ACCOUNT_)/.test(code)||code==="SERVER_ACTOR_ACCOUNT_SCOPE"||code==="SERVER_ACTOR_DOCUMENT_SCOPE"))return "ACCOUNT_MAPPING";
+ if(error?.name==="FirestoreRestError"||["FIRESTORE_ACCESS_DENIED","FIRESTORE_FREE_QUOTA_EXCEEDED","FIRESTORE_TRANSACTION_ABORTED","FIRESTORE_REST_FAILURE"].includes(error?.code))return "FIRESTORE_TRANSACTION";
+ return "VERIFICATION_INTERNAL";
+}
 export function createMasterAccountAccessWorker({fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,createClient=createFirestoreRestTransactionClient,now=()=>Date.now()}={}){
  return async(request,env={})=>{
   const url=new URL(request.url);
@@ -47,6 +57,6 @@ export function createMasterAccountAccessWorker({fetchImpl=globalThis.fetch,crea
   try{
    const client=createClient({projectId:PROJECT,maxAttempts:1,getAccessToken:auth.getFirestoreAccessToken,fetchImpl:createAccountActorFirestoreGuard({intent,fetchImpl,readOnly:true})});
    return json(200,await verifyExistingMasterAccount({client,env,auth,token,fetchImpl,now}),cors);
-  }catch{return json(409,{status:"ACCOUNT_UNVERIFIED"},cors);}
+  }catch(error){return json(409,{status:"ACCOUNT_UNVERIFIED",stage:diagnosticStage(error)},cors);}
  };
 }
