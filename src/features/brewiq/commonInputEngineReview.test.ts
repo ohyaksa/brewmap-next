@@ -2,7 +2,7 @@ import {describe,it,expect} from "vitest";
 import {createHash} from "node:crypto";
 // @ts-expect-error Existing canonical JSON implementation.
 import {canonicalJson} from "../../../tools/brewiq/recipe-value.js";
-import {recommendCommonInput,predictCommonInput,type CommonInputReview} from "./commonInputEngineReview";
+import {recommendCommonInput,predictCommonInput,projectConfirmedResearch,projectConfirmedRendererFrame,type CommonInputReview} from "./commonInputEngineReview";
 import {buildFullPlanReview,confirmStandardD,type GrinderChoice} from "./fullPlanReview";
 import {manualRuntimeRequest,restoreRuntimePlan} from "../brewmotion/actualBrewRuntime";
 import {distinctHistory,historyDraft,verifiedHistoryPage} from "./CalculationHistoryPanel";
@@ -11,6 +11,8 @@ import {estimatePourReview} from "./pourResearchEstimate";
 import {createCalculationInputReview} from "../../../tools/database/src/calculation-input-review.mjs";
 // @ts-expect-error Existing test-only JavaScript fixture.
 import {fixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
+// @ts-expect-error Existing server-side JavaScript mapping module.
+import {recipeRecords} from "../../../tools/database/src/owner-library-form-mapping.mjs";
 const rows:Record<string,unknown>={"bean_masters/legacy_bean_geisha":{bean_id:"legacy_bean_geisha",access_scope:"catalog",owner_actor_id:null},"bean_masters/BM-CAND-BEAN-yirgacheffe_g2":{bean_id:"BM-CAND-BEAN-yirgacheffe_g2",access_scope:"catalog",owner_actor_id:null},"bean_masters/private-a":{bean_id:"private-a",access_scope:"private",owner_actor_id:"actor-a"},"brewing_devices/DEV-BLUE-BOTTLE-DRIPPER":{device_id:"DEV-BLUE-BOTTLE-DRIPPER",status:"pending_registration"}};
 function request(beanId="legacy_bean_geisha"){
  const {confirmation,stageOrigin,plan,deviceId}=fixture();
@@ -33,6 +35,24 @@ describe("common input real review engine adapters",()=>{
   const expected=estimatePourReview(buildFullPlanReview({values:{brewMethod:"POUR_OVER",doseG:"20",contactWaterG:"300",bypassWaterG:"",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"",equipmentNote:""},source:{kind:"manual"},grinderChoice:"standard_d",stages:[]}),"bluebottle");
   expect(r.prediction.result.estimate).toEqual(expected);expect(r.prediction.result.temporal.points.at(-1).cupMassG).toBeCloseTo(expected!.beverageBeforeBypassG);
   expect(r.prediction.result.trend.length).toBe(r.prediction.result.temporal.points.length);expect(r.executionEligible).toBe(false);
+ });
+ it("uses actual engines on verified account-owned purchases and saved recipe, without Actor identity",async()=>{
+  const owner="usr1_"+"A".repeat(43),uid="account-member";
+  const {parent,version}=recipeRecords({owner,accountOwned:true,operationId:"saved",publishedAt:"2026-12-10T00:00:00Z",input:{name:"Account saved",brewMethod:"Pour-over",doseG:"18",contactWaterG:"270",bypassWaterG:"",waterTempC:"92",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"D",equipmentNote:""}});
+  const records:Record<string,unknown>={...rows,"bean_masters/native-bean":{bean_id:"native-bean",access_scope:"private",owner_user_id:owner},"purchase_records/native-purchase":{purchase_record_id:"native-purchase",owner_user_id:owner,bean_id:"native-bean",coffee_lot_id:null},["recipes/"+parent.recipe_id]:parent,["recipe_versions/"+version.recipe_version_id]:version};
+  const tx={get:async(c:string,id:string)=>records[c+"/"+id]??null};
+  const port={runTransaction:async(work:(t:typeof tx)=>Promise<unknown>)=>work(tx)};
+  const accountProof={authUid:uid,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:null,legacyRecordReferenceVerified:false};
+  const make=(proof=accountProof)=>createCalculationInputReview({mode:"isolated_test",port,authenticatedIdentity:{verifiedUid:async()=>uid,resolveInTransaction:async()=>{throw Error("ACTOR_ACCESS_FORBIDDEN");},resolveAccountRecordScopeInTransaction:async(t:typeof tx,u:string)=>{expect(t).toBe(tx);expect(u).toBe(uid);return proof;}},recommendationReview:recommendCommonInput,predictionReview:predictCommonInput});
+  const q=request("native-bean");Object.assign(q.selection.components[0],{purchaseRecordId:"native-purchase"});
+  q.confirmation="CONFIRMED_RECIPE_INPUT";q.plan.analysis.source={kind:"saved_recipe",recipeId:parent.recipe_id,recipeVersionId:version.recipe_version_id,versionNo:1,name:"Account saved"};
+  const result=await make().review(q,{inputRevisionNo:1});
+  expect(result.input.owner_user_id).toBe(owner);expect(result.prediction.owner_user_id).toBe(owner);expect(result.recommendation.owner_user_id).toBe(owner);expect(Object.hasOwn(result.input,"owner_actor_id")).toBe(false);
+  expect(result.input.normalized_input.verified_lineage.purchase_record_id).toBe("native-purchase");expect(result.input.normalized_input.verified_recipe_source.recipe_version_id).toBe(version.recipe_version_id);
+  expect(result.prediction.result.estimate).not.toBeNull();expect(result.executionEligible).toBe(false);
+  await expect(make({...accountProof,ownerUserId:"usr1_"+"B".repeat(42)+"A"}).review(q,{inputRevisionNo:1})).rejects.toThrow("BREW_PURCHASE_BEAN_FORBIDDEN");
+  await expect(make({...accountProof,lifecycleStatus:"DISABLED"}).review(q,{inputRevisionNo:1})).rejects.toThrow("ACCOUNT_RECORD_SCOPE_UNVERIFIED");
+  await expect(make().review(request("private-a"),{inputRevisionNo:1})).rejects.toThrow("BREW_PURCHASE_BEAN_FORBIDDEN");
  });
  it("does not identify a private bean by name or map G2 to G1",async()=>{
   const {calculator}=setup();
@@ -58,6 +78,8 @@ import {createCalculationResultWriter} from "../../../tools/database/src/calcula
 // @ts-expect-error Server-side JS schema validator.
 import {createSchemaDefinitionValidator} from "../../../tools/database/src/schema-validator.js";
 import rc4 from "../../../tools/database/schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json";
+// @ts-expect-error Server-side JS calculated Host mapping.
+import {createIsolatedCalculatedHostResolver} from "../../../tools/database/src/calculated-host-session-resolver.mjs";
 const sharedValidators=new Map<string,ReturnType<typeof createSchemaDefinitionValidator>>();
 function persistentSetup(onPredict?:(input:CommonInputReview)=>Promise<void>, beforeCommit?:()=>void){
  const db=new Map(Object.entries(rows));let commits=0,engineCalls=0;
@@ -68,13 +90,49 @@ function persistentSetup(onPredict?:(input:CommonInputReview)=>Promise<void>, be
  const defs:Record<string,string>={brewiq_calculation_requests:"BrewIQCalculationRequest",brewiq_calculation_input_snapshots:"BrewIQCalculationInputSnapshot",brewiq_calculation_runs:"BrewIQCalculationRun",recommendation_snapshots:"RecommendationSnapshot",prediction_snapshots:"PredictionSnapshot"};
  const validators=sharedValidators;
  const validateItem=(c:string,r:unknown)=>{if(!validators.has(c))validators.set(c,createSchemaDefinitionValidator(rc4,defs[c]));return validators.get(c)!(r).valid===true;};
- const auth=(owner:string)=>({verifiedUid:async()=>owner,resolveInTransaction:async()=>({actorId:owner,bindingVerified:true,lifecycleStatus:"ACTIVE"})});
- const options=(owner:string)=>({mode:"isolated_test",port,authenticatedIdentity:auth(owner),validateItem,now:()=>new Date("2026-12-04T00:00:00Z")});
+ const auth=(owner:string,legacy:string|null=null)=>owner.startsWith("usr1_")?{verifiedUid:async()=>owner,resolveAccountRecordScopeInTransaction:async()=>({authUid:owner,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:legacy!==null})}:{verifiedUid:async()=>owner,resolveInTransaction:async()=>({actorId:owner,bindingVerified:true,lifecycleStatus:"ACTIVE"})};
+ const options=(owner:string,legacy:string|null=null)=>({mode:"isolated_test",port,authenticatedIdentity:auth(owner,legacy),validateItem,now:()=>new Date("2026-12-04T00:00:00Z")});
  const admission=createCalculationAdmissionWriter(options("actor-a"));
- const writer=(owner="actor-a")=>createCalculationResultWriter({...options(owner),recommendationReview:(i:CommonInputReview)=>{engineCalls++;return recommendCommonInput(i);},predictionReview:async(i:CommonInputReview)=>{engineCalls++;await onPredict?.(i);return predictCommonInput(i);}});
- return {admission,writer,db,get commits(){return commits;},get engineCalls(){return engineCalls;}};
+ const writer=(owner="actor-a",legacy:string|null=null)=>createCalculationResultWriter({...options(owner,legacy),recommendationReview:(i:CommonInputReview)=>{engineCalls++;return recommendCommonInput(i);},predictionReview:async(i:CommonInputReview)=>{engineCalls++;await onPredict?.(i);return predictCommonInput(i);}});
+ return {admission,admitFor:(owner:string,legacy:string|null=null)=>createCalculationAdmissionWriter(options(owner,legacy)),writer,db,validateItem,get commits(){return commits;},get engineCalls(){return engineCalls;}};
 }
 describe("request-first real engine result persistence",()=>{
+ it("preserves legacy calculation replay and maps account-owned real engine output to a Host draft without Actor",async()=>{
+  const p=persistentSetup(),owner="usr1_"+"A".repeat(43),legacy="actor-a";
+  p.db.set("brewing_devices/DEV-BLUE-BOTTLE-DRIPPER",{device_id:"DEV-BLUE-BOTTLE-DRIPPER",status:"active"});
+  const old=await p.admission.admit(request(),{operationId:"old"});
+  const oldResult=await p.writer().execute(old.request.request_id);
+  const unfinished=await p.admission.admit(request(),{operationId:"unfinished"});
+  const before=structuredClone(p.db),calls=p.engineCalls,commits=p.commits;
+  const accountAdmission=p.admitFor(owner,legacy),accountWriter=p.writer(owner,legacy);
+  expect((await accountAdmission.admit(request(),{operationId:"old"})).request.request_id).toBe(old.request.request_id);
+  expect((await accountWriter.execute(old.request.request_id)).calculationResultRef).toEqual(oldResult.calculationResultRef);
+  await expect(accountWriter.execute(unfinished.request.request_id)).rejects.toThrow("CALC_LEGACY_REVISION_REQUIRED");
+  expect(p.db).toEqual(before);expect(p.engineCalls).toBe(calls);expect(p.commits).toBe(commits);
+  const next=await accountAdmission.admit(request(),{operationId:"continue",previousRequestId:unfinished.request.request_id});
+  expect(next.input.input_revision_no).toBe(2);expect(next.request.owner_user_id).toBe(owner);expect(Object.hasOwn(next.request,"owner_actor_id")).toBe(false);
+  await expect(accountWriter.execute(unfinished.request.request_id)).rejects.toThrow("CALC_RESULT_STALE_REVISION");
+  const result=await accountWriter.execute(next.request.request_id);
+  expect(result.prediction.predicted_outputs.research_estimate.eyPercent).toBeGreaterThan(0);expect(result.prediction.owner_user_id).toBe(owner);
+  const accountOwner={authUid:owner,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true};
+  const tx={get:async(c:string,id:string)=>p.db.get(c+"/"+id)??null};
+  const sessionValidator=createSchemaDefinitionValidator(rc4,"BrewSession");
+  const resolver=createIsolatedCalculatedHostResolver({mode:"isolated_test",accountNativeSessions:true,context:{readTransaction:(transaction:unknown)=>{expect(transaction).toBe(tx);return tx;}},validateItem:(c:string,r:unknown)=>c==="brew_sessions"?sessionValidator(r).valid:p.validateItem(c,r),now:()=>Date.parse("2026-12-10T00:00:00Z")});
+  const params={transaction:tx,sessionId:"account-session",accountOwner,sessionDraft:{calculation_request_id:next.request.request_id}};
+  const mapped=await resolver(params);
+  expect(mapped.owner_user_id).toBe(owner);expect(Object.hasOwn(mapped,"owner_actor_id")).toBe(false);
+  expect(mapped.plan_snapshot.calculation_result_ref).toEqual(result.calculationResultRef);
+  expect(await resolver({...params,existingRecord:mapped})).toEqual(mapped);
+  const runtime={sessionId:mapped.brew_session_id,status:"RUNNING",verification:"SERVER_CONFIRMED",elapsedMs:10000,runtimeToken:1,lastSequence:1};
+  expect(projectConfirmedResearch(mapped,result.prediction,runtime)?.expected).toBeDefined();
+  expect(projectConfirmedRendererFrame(mapped,result.prediction,runtime)?.enabled).toBe(true);
+  expect(projectConfirmedResearch(mapped,{...result.prediction,owner_actor_id:"foreign"},runtime)).toBeNull();
+  await expect(resolver({...params,accountOwner:{...accountOwner,ownerUserId:"usr1_"+"B".repeat(42)+"A",legacyRecordOwnerId:null,legacyRecordReferenceVerified:false}})).rejects.toThrow("CALCULATED_HOST_REQUEST_FORBIDDEN");
+  await expect(resolver({...params,sessionDraft:{calculation_request_id:old.request.request_id}})).rejects.toThrow("CALCULATED_HOST_ACCOUNT_REVISION_REQUIRED");
+  expect(p.db.has("brew_sessions/account-session")).toBe(false);
+  expect(p.commits).toBe(commits+2);expect(p.engineCalls).toBe(calls+2);
+  for(const [key,value] of before)expect(p.db.get(key)).toEqual(value);
+ },20000);
  it("admits before computing, commits all results together and replays without recomputation",async()=>{
   const p=persistentSetup(),a=await p.admission.admit(request(),{operationId:"first"});expect(p.commits).toBe(1);expect(p.engineCalls).toBe(0);
   const result=await p.writer().execute(a.request.request_id);

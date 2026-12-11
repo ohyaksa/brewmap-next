@@ -12,7 +12,8 @@ type ValueEnvelope=Readonly<{effective:Readonly<{value:number|null;unit:string|n
 type Event=Readonly<{sequence:number;event_type:string;timing:{start_s:{value:number};end_s:{value:number};duration_s:{value:number}};water:{added_g:{value:number};cumulative_g:{value:number}}}>;
 type Part=Readonly<{bean_id:string;applied_ratio_bp:number;planned_dose_g:number}>;
 type Lineage=Readonly<{brew_type:"single"|"blend";bean_id:string|null;blend_snapshot:null|{total_dose_g:number;components:readonly Part[]}}>;
-export type CommonInputReview=Readonly<{status:"INPUT_REVIEW_ONLY";executionEligible:false;owner_actor_id:string;input_revision_no:number;input_hash:string;canonicalization_version:string;normalized_input:Readonly<{mapping_id:string;brew_method:string;brew_type:"single"|"blend";device_id:string;parameters:Readonly<Record<string,ValueEnvelope>>;pour_events:readonly Event[];verified_lineage:Lineage;unallocated_time_s:number|null}>}>;
+type InputOwner=Readonly<{owner_actor_id:string;owner_user_id?:never}>|Readonly<{owner_user_id:string;owner_actor_id?:never}>;
+export type CommonInputReview=InputOwner&Readonly<{status:"INPUT_REVIEW_ONLY";executionEligible:false;input_revision_no:number;input_hash:string;canonicalization_version:string;normalized_input:Readonly<{mapping_id:string;brew_method:string;brew_type:"single"|"blend";device_id:string;parameters:Readonly<Record<string,ValueEnvelope>>;pour_events:readonly Event[];verified_lineage:Lineage;unallocated_time_s:number|null}>}>;
 const DEVICE_MAP:Readonly<Record<string,EstimateDripper>>=Object.freeze({"DEV-BLUE-BOTTLE-DRIPPER":"bluebottle","DEV-HARIO-V60-CLASSIC":"hario","DEV-KALITA-WAVE-155":"kalita","DEV-KALITA-WAVE-185":"kalita"});
 // Only exact IDs from the existing isolated catalog mappers. These are review
 // candidates, not a proof of seller/lot identity or authorization to publish.
@@ -21,8 +22,15 @@ const keyMap=new Map<string,string>([
  ...["yirgacheffe_g2",...ADDITIONAL_VENDOR_BEANS.map(p=>p.id)].map(k=>["BM-CAND-BEAN-"+k,beanSearchKey(k)] as const)
 ]);
 function fail(code:string):never{throw Error(code);}
+function inputOwner(input:CommonInputReview):InputOwner{
+ const native=Object.hasOwn(input,"owner_user_id"),legacy=Object.hasOwn(input,"owner_actor_id");
+ if(native===legacy)fail("ENGINE_REVIEW_INPUT_INVALID");
+ if(native){if(typeof input.owner_user_id!=="string"||!/^usr[12]_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(input.owner_user_id))fail("ENGINE_REVIEW_INPUT_INVALID");return {owner_user_id:input.owner_user_id};}
+ if(typeof input.owner_actor_id!=="string"||!input.owner_actor_id)fail("ENGINE_REVIEW_INPUT_INVALID");return {owner_actor_id:input.owner_actor_id};
+}
 function read(input:CommonInputReview){
- if(input.status!=="INPUT_REVIEW_ONLY"||input.executionEligible!==false||!/^[a-f0-9]{64}$/.test(input.input_hash)||!Number.isSafeInteger(input.input_revision_no)||input.input_revision_no<1||!input.owner_actor_id||input.canonicalization_version!=="BM-CALC-INPUT-CANONICAL-REVIEW-0.1.0")fail("ENGINE_REVIEW_INPUT_INVALID");
+ inputOwner(input);
+ if(input.status!=="INPUT_REVIEW_ONLY"||input.executionEligible!==false||!/^[a-f0-9]{64}$/.test(input.input_hash)||!Number.isSafeInteger(input.input_revision_no)||input.input_revision_no<1||input.canonicalization_version!=="BM-CALC-INPUT-CANONICAL-REVIEW-0.1.0")fail("ENGINE_REVIEW_INPUT_INVALID");
  const n=input.normalized_input,device=DEVICE_MAP[n.device_id];
  if(n.mapping_id!=="BM-PLAN-SNAPSHOT-MAPPING-REVIEW-0.1.0"||n.brew_method!=="POUR_OVER"||!device||n.brew_type!==n.verified_lineage.brew_type)fail("ENGINE_REVIEW_SCOPE_UNSUPPORTED");
  const p=n.parameters;
@@ -69,7 +77,7 @@ function read(input:CommonInputReview){
  return {plan,device,dose,ratio,components};
 }
 function wrap(input:CommonInputReview,kind:"recommendation"|"prediction",engine_version:string,result:unknown){
- return Object.freeze({status:"REVIEW_ONLY" as const,executionEligible:false as const,kind,engine_version,owner_actor_id:input.owner_actor_id,input_revision_no:input.input_revision_no,input_hash:input.input_hash,result});
+ return Object.freeze({status:"REVIEW_ONLY" as const,executionEligible:false as const,kind,engine_version,...inputOwner(input),input_revision_no:input.input_revision_no,input_hash:input.input_hash,result});
 }
 export function recommendCommonInput(input:CommonInputReview){
  const {device,dose,ratio,components}=read(input);
@@ -89,12 +97,18 @@ export function predictCommonInput(input:CommonInputReview){
 // Pure read-only projection for a caller that has already verified committed
 // Session and Prediction records. Does not grant Host or Timer authority.
 type ConfirmedPlanRef=Readonly<{request_id:string;calculation_input_snapshot_id:string;input_revision_no:number;input_hash:string;calculation_run_id:string;prediction_snapshot_id:string}>;
-type ConfirmedSession=Readonly<{brew_session_id:string;owner_actor_id:string;plan_snapshot:{calculation_result_ref:ConfirmedPlanRef}}>;
-type StoredResearchPrediction=ConfirmedPlanRef&Readonly<{owner_actor_id:string;prediction_status:string;predicted_outputs:{temporal_research:TemporalReview|null}}>;
+type ConfirmedSession=InputOwner&Readonly<{brew_session_id:string;plan_snapshot:{calculation_result_ref:ConfirmedPlanRef}}>;
+type StoredResearchPrediction=ConfirmedPlanRef&InputOwner&Readonly<{prediction_status:string;predicted_outputs:{temporal_research:TemporalReview|null}}>;
 type RuntimeProjection=Readonly<{sessionId:string;status:string;verification:string;elapsedMs:number|null;runtimeToken:number;lastSequence:number}>;
+function sameStoredOwner(a:InputOwner,b:InputOwner){
+ if(!a||!b)return false;
+ const native=Object.hasOwn(a,"owner_user_id"),legacy=Object.hasOwn(a,"owner_actor_id");
+ if(native===legacy)return false;
+ return native?typeof a.owner_user_id==="string"&&/^usr[12]_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(a.owner_user_id)&&a.owner_user_id===b.owner_user_id&&!Object.hasOwn(b,"owner_actor_id"):typeof a.owner_actor_id==="string"&&!!a.owner_actor_id&&a.owner_actor_id===b.owner_actor_id&&!Object.hasOwn(b,"owner_user_id");
+}
 export function projectConfirmedResearch(session:ConfirmedSession,prediction:StoredResearchPrediction,runtime:RuntimeProjection|null){
  const ref=session?.plan_snapshot?.calculation_result_ref;
- if(!ref||!prediction||!runtime||!session.brew_session_id||!session.owner_actor_id||runtime.sessionId!==session.brew_session_id||prediction.owner_actor_id!==session.owner_actor_id||runtime.verification!=="SERVER_CONFIRMED"||!["RUNNING","PAUSED","STOPPED"].includes(runtime.status)||!Number.isSafeInteger(runtime.elapsedMs)||runtime.elapsedMs===null||runtime.elapsedMs<0||!Number.isSafeInteger(runtime.runtimeToken)||runtime.runtimeToken<1||!Number.isSafeInteger(runtime.lastSequence)||runtime.lastSequence<1||prediction.prediction_status!=="uncalibrated_research")return null;
+ if(!ref||!prediction||!runtime||!session.brew_session_id||!sameStoredOwner(session,prediction)||runtime.sessionId!==session.brew_session_id||runtime.verification!=="SERVER_CONFIRMED"||!["RUNNING","PAUSED","STOPPED"].includes(runtime.status)||!Number.isSafeInteger(runtime.elapsedMs)||runtime.elapsedMs===null||runtime.elapsedMs<0||!Number.isSafeInteger(runtime.runtimeToken)||runtime.runtimeToken<1||!Number.isSafeInteger(runtime.lastSequence)||runtime.lastSequence<1||prediction.prediction_status!=="uncalibrated_research")return null;
  for(const k of ["request_id","calculation_input_snapshot_id","input_revision_no","input_hash","calculation_run_id","prediction_snapshot_id"] as const){if(ref[k]==null||ref[k]!==prediction[k])return null;}
  const review=prediction.predicted_outputs?.temporal_research;
  if(!review||![TEMPORAL_MODEL_ID,LEGACY_TEMPORAL_MODEL_ID].includes(review.modelId)||review.executionEligible!==false||!Number.isFinite(review.durationS)||review.durationS<=0)return null;

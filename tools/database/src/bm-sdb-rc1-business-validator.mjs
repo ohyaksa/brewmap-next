@@ -6,6 +6,10 @@ export function validateNewRecord(collection, record, context={}) {
   const id=v=>typeof v==="string"&&v.length>0&&v===v.trim();
   const number=v=>typeof v==="number"&&Number.isFinite(v);
   const owner=context.ownerActorId;
+  const accountMode=Object.hasOwn(context,"ownerUserId");
+  const accountValid=()=>/^usr[12]_[A-Za-z0-9_-]{43}$/.test(context.ownerUserId??"");
+  const accountOwned=(r,legacyField="owner_actor_id")=>accountValid()&&r?.owner_user_id===context.ownerUserId&&!Object.hasOwn(r,legacyField);
+  const permittedReference=r=>r&&(accountMode?(r.access_scope==="catalog"&&r.owner_actor_id===null&&!Object.hasOwn(r,"owner_user_id")||r.access_scope==="private"&&(accountOwned(r)||id(context.legacyRecordOwnerId)&&r.owner_actor_id===context.legacyRecordOwnerId&&!Object.hasOwn(r,"owner_user_id"))):r.access_scope==="catalog"||r.access_scope==="private"&&r.owner_actor_id===owner);
   const resolve=(col,key,path)=>{
     if(!id(key)){fail("REFERENCE_ID_INVALID",path);return null}
     if(typeof context.resolve!=="function"){fail("REFERENCE_RESOLVER_REQUIRED",path);return null}
@@ -14,30 +18,37 @@ export function validateNewRecord(collection, record, context={}) {
     return found;
   };
   const isOwned=(r,field,path)=>{if(!id(owner)||r?.[field]!==owner)fail("OWNER_MISMATCH",path)};
+  const ownedSession=(r,path)=>{if(accountMode){if(!(accountOwned(r)||accountValid()&&id(context.legacyRecordOwnerId)&&r?.owner_actor_id===context.legacyRecordOwnerId&&!Object.hasOwn(r,"owner_user_id")))fail("OWNER_MISMATCH",path);}else isOwned(r,"owner_actor_id",path);};
   const scoped=new Set(["bean_masters","coffee_lots","vendors","vendor_products","sources","source_evidence","recipes","vendor_product_profile_versions","vendor_grade_scheme_versions"]);
   if(!record||typeof record!=="object"||Array.isArray(record))return [{code:"RECORD_INVALID",path:""}];
   if(scoped.has(collection)){
-    if(record.access_scope==="private")isOwned(record,"owner_actor_id","owner_actor_id");
+    if(record.access_scope==="private"){
+      if(accountMode&&["bean_masters","vendors","vendor_products","recipes","coffee_lots","vendor_product_profile_versions","sources","source_evidence"].includes(collection)){
+        if(!accountOwned(record))fail("OWNER_MISMATCH","owner_user_id");
+      }else isOwned(record,"owner_actor_id","owner_actor_id");
+    }
     else if(record.access_scope==="catalog"){if(context.trustedCatalogWriter!==true)fail("CATALOG_WRITE_FORBIDDEN","access_scope");if(record.owner_actor_id!=null)fail("CATALOG_OWNER_NOT_ALLOWED","owner_actor_id")}
     else fail("ACCESS_SCOPE_REQUIRED","access_scope");
   }
   if(collection==="purchase_records"){
-    isOwned(record,"purchaser_actor_id","purchaser_actor_id");
+    if(accountMode){if(!accountOwned(record,"purchaser_actor_id"))fail("OWNER_MISMATCH","owner_user_id");}
+    else isOwned(record,"purchaser_actor_id","purchaser_actor_id");
     const product=resolve("vendor_products",record.vendor_product_id,"vendor_product_id");
     const vendor=resolve("vendors",record.vendor_id,"vendor_id");
     if(product&&product.vendor_id!==record.vendor_id)fail("PRODUCT_VENDOR_MISMATCH","vendor_product_id");
-    for(const [r,p] of [[product,"vendor_product_id"],[vendor,"vendor_id"]])if(r&&r.access_scope!=="catalog"&&!(r.access_scope==="private"&&r.owner_actor_id===owner))fail("REFERENCE_SCOPE_FORBIDDEN",p);
+    for(const [r,p] of [[product,"vendor_product_id"],[vendor,"vendor_id"]])if(r&&!permittedReference(r))fail("REFERENCE_SCOPE_FORBIDDEN",p);
     const price=record.purchase_price?.effective?.value;
     const sourcePrice=record.purchase_price?.source?.value;
     if((price!=null||sourcePrice!=null)&&!(typeof record.currency==="string"&&/^[A-Z]{3}$/.test(record.currency)))fail("PRICE_CURRENCY_REQUIRED","currency");
     if(price!=null&&(!number(price)||price<0))fail("PRICE_INVALID","purchase_price.effective.value");
     const weight=record.purchased_weight_g?.effective?.value;
     if(weight!=null&&(!number(weight)||weight<=0))fail("WEIGHT_INVALID","purchased_weight_g.effective.value");
-    if(record.coffee_lot_id!=null){const lot=resolve("coffee_lots",record.coffee_lot_id,"coffee_lot_id");if(lot&&lot.bean_id!==record.bean_id)fail("LOT_BEAN_MISMATCH","coffee_lot_id");if(lot&&lot.access_scope!=="catalog"&&!(lot.access_scope==="private"&&lot.owner_actor_id===owner))fail("REFERENCE_SCOPE_FORBIDDEN","coffee_lot_id")}
-    if(record.vendor_product_profile_version_id!=null){const p=resolve("vendor_product_profile_versions",record.vendor_product_profile_version_id,"vendor_product_profile_version_id");if(p&&p.vendor_product_id!==record.vendor_product_id)fail("PROFILE_PRODUCT_MISMATCH","vendor_product_profile_version_id");if(p&&p.access_scope!=="catalog"&&!(p.access_scope==="private"&&p.owner_actor_id===owner))fail("REFERENCE_SCOPE_FORBIDDEN","vendor_product_profile_version_id")}
+    if(record.coffee_lot_id!=null){const lot=resolve("coffee_lots",record.coffee_lot_id,"coffee_lot_id");if(lot&&lot.bean_id!==record.bean_id)fail("LOT_BEAN_MISMATCH","coffee_lot_id");if(lot&&!permittedReference(lot))fail("REFERENCE_SCOPE_FORBIDDEN","coffee_lot_id")}
+    if(record.vendor_product_profile_version_id!=null){const p=resolve("vendor_product_profile_versions",record.vendor_product_profile_version_id,"vendor_product_profile_version_id");if(p&&p.vendor_product_id!==record.vendor_product_id)fail("PROFILE_PRODUCT_MISMATCH","vendor_product_profile_version_id");if(p&&!permittedReference(p))fail("REFERENCE_SCOPE_FORBIDDEN","vendor_product_profile_version_id")}
   }
   if(collection==="tasting_evaluations"){
-    const s=resolve("brew_sessions",record.brew_session_id,"brew_session_id");if(s)isOwned(s,"owner_actor_id","brew_session_id");
+    if(accountMode&&!accountOwned(record,"evaluator_id"))fail("OWNER_MISMATCH","owner_user_id");
+    const s=resolve("brew_sessions",record.brew_session_id,"brew_session_id");if(s)ownedSession(s,"brew_session_id");
     const score=["acidity","sweetness","bitterness","body","balance","overall_rating","clean_cup","clarity","perceived_strength","texture","uniformity"];
     let entered=false;
     for(const [k,v] of Object.entries(record.fields??{})){
@@ -76,7 +87,8 @@ export function validateNewRecord(collection, record, context={}) {
     } else if(record.brew_type==="single"&&record.plan_snapshot?.blend_snapshot!=null)fail("SINGLE_BLEND_CONFLICT","plan_snapshot.blend_snapshot");
   }
   if(collection==="extraction_measurements"){
-    const s=resolve("brew_sessions",record.brew_session_id,"brew_session_id");if(s)isOwned(s,"owner_actor_id","brew_session_id");
+    if(accountMode&&!accountOwned(record))fail("OWNER_MISMATCH","owner_user_id");
+    const s=resolve("brew_sessions",record.brew_session_id,"brew_session_id");if(s)ownedSession(s,"brew_session_id");
     for(const [k,m] of Object.entries(record.measurements??{})){
       const p="measurements."+k;
       if(m?.status==="estimated")fail("ESTIMATE_NOT_ACTUAL",p);
@@ -106,7 +118,8 @@ export function validateNewRecord(collection, record, context={}) {
     if(record.is_immutable!==true)fail("RECIPE_IMMUTABILITY_REQUIRED","is_immutable");
   }
   if(collection==="prediction_snapshots"||collection==="recommendation_snapshots"){
-    isOwned(record,"owner_actor_id","owner_actor_id");
+    if(accountMode){if(!accountOwned(record))fail("OWNER_MISMATCH","owner_user_id");}
+    else isOwned(record,"owner_actor_id","owner_actor_id");
     const pair=["request_id","calculation_input_snapshot_id","input_revision_no","input_hash","calculation_run_id"];
     const expected=context.calculationPair;
     if(!expected||pair.some(k=>record[k]===undefined||record[k]!==expected[k]))fail("CALCULATION_PAIR_MISMATCH","");

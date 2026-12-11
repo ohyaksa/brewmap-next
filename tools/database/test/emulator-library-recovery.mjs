@@ -44,8 +44,8 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const uid=a.localId,owner=deriveCandidateOwnerId({loginId:canonical,keyBytes:key});
   for(const [p,fields] of [
    ["identity_crosswalks/"+uid,{auth_uid:S(uid),owner_user_id:S(owner),provisioning_request_id:S("prv_"+randomUUID()),created_at:{timestampValue:date}}],
-   ["user_accounts/"+owner,{owner_user_id:S(owner),canonical_user_id:S(canonical),auth_uid:S(uid),account_lifecycle_status:S("ACTIVE"),actor_id:S(actor)}],
-   ["actors/"+actor,{actor_id:S(actor),actor_type:S("person"),display_name:S("Synthetic"),status:S("active"),created_at:S(date)}]
+   ["user_accounts/"+owner,{owner_user_id:S(owner),canonical_user_id:S(canonical),auth_uid:S(uid),account_lifecycle_status:S("ACTIVE"),actor_id:actor===null?{nullValue:null}:S(actor)}],
+   ...(actor===null?[]:[["actors/"+actor,{actor_id:S(actor),actor_type:S("person"),display_name:S("Synthetic"),status:S("active"),created_at:S(date)}]])
   ]){
    const physical=path(n,p);paths.add(physical);
    const r=await fetch(api+physical,{method:"PATCH",headers:{authorization:"Bearer owner","content-type":"application/json"},body:JSON.stringify({fields}),redirect:"error"});need(r.ok);
@@ -68,13 +68,13 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
    stageWrite:w=>{need(w.update.name.startsWith(LOGICAL));const p=path(n,w.update.name.slice(LOGICAL.length));paths.add(p);tx.stageWrite({...w,update:{...w.update,name:ROOT+p}});}
   }))};
  }
- async function library(n,a){
+ async function library(n,a,accountNativeLibrary=false){
   const lookup=await authRequest("lookup",{idToken:a.idToken});need(lookup.users?.length===1&&lookup.users[0].localId===a.uid);
   const transactionClient=port(n),binding=createUserAccountActorBindingAdapter({transactionClient,writeMode:"disabled",verifyCandidateV2Identity:({canonicalUserId,ownerUserId})=>deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes:key})===ownerUserId,locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:S(actorId)}}}})},mappers:{
-   userAccountFromDocument:d=>({ownerUserId:d.fields.owner_user_id.stringValue,canonicalUserId:d.fields.canonical_user_id.stringValue,authUid:d.fields.auth_uid.stringValue,actorId:d.fields.actor_id.stringValue,lifecycleStatus:d.fields.account_lifecycle_status.stringValue}),
+   userAccountFromDocument:d=>({ownerUserId:d.fields.owner_user_id.stringValue,canonicalUserId:d.fields.canonical_user_id.stringValue,authUid:d.fields.auth_uid.stringValue,actorId:d.fields.actor_id?.stringValue??null,lifecycleStatus:d.fields.account_lifecycle_status.stringValue}),
    actorMasterFromDocument:d=>({actorId:d.fields.actor_id.stringValue,actorType:d.fields.actor_type.stringValue,status:d.fields.status.stringValue}),mapActorBindingUpdate:()=>{throw Error("NO_IDENTITY_WRITES");}
   }});
-  return createOwnerLibrary({client:transactionClient,uid:a.uid,resolveOwner:args=>binding.resolveOwnerActorInTransaction(args),validateDefinition:validate,now:()=>Date.parse(date)});
+  return createOwnerLibrary({client:transactionClient,uid:a.uid,resolveOwner:accountNativeLibrary?()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");}:args=>binding.resolveOwnerActorInTransaction(args),resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),resolveLegacyRecordOwner:args=>binding.resolveLegacyRecordOwnerInTransaction(args),resolveAccountRecordScope:args=>binding.resolveAccountRecordScopeInTransaction(args),accountNativeLibrary,validateDefinition:validate,now:()=>Date.parse(date)});
  }
  async function snapshot(n){
   return (await client.runTransaction(async tx=>{
@@ -156,7 +156,22 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const catalogPurchase=await first.createSelectedPurchase({operationId:"catalog-purchase",input:catalogInput});
   assert.equal((await other.list("purchases")).records.length,0);
   assert.equal((await first.list("catalogProducts")).records[0].id,catProduct.vendor_product_id);
+  // A distinct account has no Actor record. Both old and new namespaces
+  // must survive the SAME backup and create-only restore rehearsal.
+  const native=await signup(source,"새연구계정",null),nativeLib=await library(source,native,true);
+  const nb=await nativeLib.createBean({operationId:"native-bean",input:{...bean,name:"Native account bean"}});
+  const nl=await nativeLib.createLot({operationId:"native-lot",input:{beanId:nb.id,code:"NATIVE-LOT",harvestYear:"2026",harvestPeriod:"",producerLotRef:"",processingLotRef:"",process:"washed"}});
+  const np=await nativeLib.createProduct({operationId:"native-product",input:{beanId:nb.id,vendorId:null,vendorName:"Native vendor",productName:"Native product",sku:"N-1",packageWeightG:250,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Citrus",source:{url:"https://example.invalid/native",capturedText:"Synthetic evidence"}}});
+  const pv=await nativeLib.appendProductProfile({operationId:"native-profile",input:{productId:np.id,expectedProfileId:np.profileVersionId,cuppingNotes:"Berry",details:{}}});
+  const ni={vendorProductId:np.id,profileVersionId:pv.profileVersionId,packageCount:1,purchase:{...input,beanId:nb.id,coffeeLotId:nl.id,seller:"Native vendor",product:"Native product"},roast:{mode:"new",roasterName:"Native vendor",roastLevel:"medium",batchCode:"N-ROAST"}};
+  const npr=await nativeLib.createSelectedPurchase({operationId:"native-selected",input:ni});
+  const nr=await nativeLib.saveRecipe({operationId:"native-recipe",input:{...recipe,name:"Native account recipe"},publishedAt:date});
+  const nativeExpected={beans:await nativeLib.list("beans"),lots:await nativeLib.list("lots"),products:await nativeLib.list("products"),purchases:await nativeLib.list("purchases"),roasts:await nativeLib.list("roasts"),recipes:await nativeLib.list("recipes")};
+  assert.equal(nativeExpected.products.records[0].profileVersionId,pv.profileVersionId);assert.equal(nativeExpected.purchases.records[0].id,npr.id);assert.equal(nativeExpected.recipes.records[0].id,nr.id);
+  await assert.rejects(nativeLib.createPurchase({operationId:"foreign-legacy",input}));
   const rows=await snapshot(source),backup=createBackupPackage({recordsByCollection:rows,schemaVersion:"RC4-native-test-only",createdAt:date});
+  assert.equal(rows.actors.length,2);assert.equal(rows.user_accounts.find(x=>x.relativePath==="user_accounts/"+native.owner).fields.actor_id.nullValue,null);
+  for(const [col,id] of [["bean_masters",nb.id],["coffee_lots",nl.id],["vendor_products",np.id],["purchase_records",npr.id],["recipes",nr.id]])assert.equal(rows[col].find(x=>x.relativePath===col+"/"+id).fields.owner_user_id.stringValue,native.owner);
   const filePath=join(scratch,"synthetic-library.json");await writeBackupPackageFile({backupPackage:backup,filePath});
   const loaded=(await readBackupPackageFile({filePath})).backupPackage;assert.equal(verifyBackupPackage(loaded).valid,true);
   const report=restoreBackupDryRun({backupPackage:loaded,validateRecord:({collection,record})=>{
@@ -187,8 +202,12 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.ok((await recovered.list("lots")).records.some(x=>x.id===lot.id));
   assert.equal((await recovered.createSelectedPurchase({operationId:"roast-p1",input:roastInput})).replayed,true);
   assert.equal((await recovered.createSelectedPurchase({operationId:"selected-p1",input:selectedInput})).replayed,true);
+  const recoveredNative=await library(target,native,true);
+  for(const [kind,expected] of Object.entries(nativeExpected))assert.deepEqual(await recoveredNative.list(kind),expected);
+  assert.equal((await recoveredNative.createSelectedPurchase({operationId:"native-selected",input:ni})).replayed,true);
   assert.deepEqual(await snapshot(target),rows);
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
+  console.log("ACCOUNT_NATIVE_LIBRARY_RECOVERY no_actor=PASS exact_backup=PASS restore=PASS owner_isolation=PASS replay=PASS");
   console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS complete_bean_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
  }finally{
   for(const p of paths){const res=await fetch(api+p,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(res.ok||res.status===404);}

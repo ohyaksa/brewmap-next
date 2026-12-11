@@ -13,7 +13,7 @@ const defs=Object.freeze({brew_sessions:"BrewSession",brewiq_calculation_request
 const flags=["BM_HOST_ENABLED","BM_HOST_ROOT_MAPPING_REVIEWED","BM_HOST_IAM_REVIEWED","BM_HOST_RULES_REVIEWED","BM_HOST_RECOVERY_REVIEWED","BM_HOST_CANCEL_GATE_INTEGRATION_VERIFIED"];
 function fail(code){const e=new Error(code);e.code=code;throw e;}
 const json=(status,error,cors={})=>new Response(JSON.stringify({status:"UNVERIFIED",error}),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer",...cors}});
-export function createCalculatedHostServerWorker({validateDefinition,fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,now=()=>Date.now(),cryptoImpl=globalThis.crypto}={}){
+export function createCalculatedHostServerWorker({validateDefinition,fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,accountNativeSessions=false,now=()=>Date.now(),cryptoImpl=globalThis.crypto}={}){
  if(typeof validateDefinition!=="function"||typeof fetchImpl!=="function"||typeof createAuth!=="function"||typeof now!=="function"||!cryptoImpl?.randomUUID)fail("HOST_SERVER_DEPENDENCY_REQUIRED");
  const validateItem=(c,r)=>Object.hasOwn(defs,c)&&validateDefinition(defs[c],r)===true;
  let cachedAuth=null,cachedKey=null;
@@ -25,7 +25,7 @@ export function createCalculatedHostServerWorker({validateDefinition,fetchImpl=g
   if(url.search||!(url.pathname==="/v1/brew-sessions"||/^\/v1\/brew-sessions\/[^/]+\/(timer|cancel)$/.test(url.pathname)))return json(404,"NOT_FOUND",cors);
   if(env.FIREBASE_PROJECT_ID!==PROJECT||!flags.every(k=>env[k]==="true")||!env.FIRESTORE_SERVICE_ACCOUNT_EMAIL||!env.FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY||!env.FIREBASE_WEB_API_KEY||env.FIRESTORE_API_ROOT||env.FIRESTORE_DATABASE_ID&&env.FIRESTORE_DATABASE_ID!=="(default)")return json(503,"HOST_SERVER_DISABLED",cors);
   let identityOptions;try{identityOptions=runtimeOwnerVerification(env);}catch{return json(503,"HOST_IDENTITY_UNVERIFIED",cors);}
-  const resolver=createServerCalculatedHostResolver({projectId:PROJECT,enabled:true,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true,hostGateReviewed:true},validateItem,now});
+  const resolver=createServerCalculatedHostResolver({projectId:PROJECT,enabled:true,accountNativeSessions,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true,hostGateReviewed:true},validateItem,now});
   // Identity resolver uses only the transaction supplied by Host/Timer.
   const binding=createUserAccountActorBindingAdapter({...identityOptions,transactionClient:{runTransaction(){fail("HOST_SERVER_SEPARATE_TRANSACTION_FORBIDDEN");}},writeMode:"disabled",locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},mappers:{
    userAccountFromDocument:d=>({ownerUserId:d.fields?.owner_user_id?.stringValue,canonicalUserId:d.fields?.canonical_user_id?.stringValue,authUid:d.fields?.auth_uid?.stringValue,actorId:d.fields?.actor_id?.stringValue??null,lifecycleStatus:d.fields?.account_lifecycle_status?.stringValue}),
@@ -33,7 +33,7 @@ export function createCalculatedHostServerWorker({validateDefinition,fetchImpl=g
   }});
   const handler=createCloudflareTimerWorkerHandler({
    createAuthorityService:createTimerAuthorityService,
-   resolveOwnerActorInTransaction:args=>binding.resolveOwnerActorInTransaction({...args,requirePersonActor:true}),
+   ...(accountNativeSessions?{resolveAccountRecordScopeInTransaction:binding.resolveAccountRecordScopeInTransaction}:{resolveOwnerActorInTransaction:args=>binding.resolveOwnerActorInTransaction({...args,requirePersonActor:true})}),
    mapBrewSessionDraft:()=>fail("HOST_CREATE_SESSION_DRAFT_INVALID"),
    validateBrewSessionRecord:r=>({valid:validateItem("brew_sessions",r)}),
    getDeviceMasterDocumentPath:({deviceId})=>"brewing_devices/"+deviceId,

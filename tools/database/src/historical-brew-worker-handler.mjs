@@ -18,7 +18,7 @@ async function limitedBody(request){
  if(!body||typeof body!=="object"||!Array.isArray(body.entries)||body.entries.length>MAX_BATCH)fail("BODY_INVALID");
  return body;
 }
-export function createHistoricalWorkerHandler({validateDefinition,createAuth=createCloudflareFirebaseAuth,createClient=createFirestoreRestTransactionClient,createCore=createHistoricalFirestoreRestCore,fetchImpl=globalThis.fetch,now=()=>Date.now()}={}){
+export function createHistoricalWorkerHandler({validateDefinition,createAuth=createCloudflareFirebaseAuth,createClient=createFirestoreRestTransactionClient,createCore=createHistoricalFirestoreRestCore,fetchImpl=globalThis.fetch,now=()=>Date.now(),accountNative=false}={}){
  if(typeof validateDefinition!=="function")fail("VALIDATOR_REQUIRED");
  let cachedAuth=null,cachedKey=null;
  return async (request,env={})=>{
@@ -58,7 +58,7 @@ export function createHistoricalWorkerHandler({validateDefinition,createAuth=cre
     if(!canCreate&&u.pathname.endsWith(":commit"))fail("IMPORT_DISABLED");
     return fetchImpl(url,{...init,redirect:"error"});
    }});
-   const core=createCore({...runtimeOwnerVerification(env),projectId:PROJECT,client,verifyIdToken:async supplied=>{if(supplied!==token)fail("AUTH_MISMATCH");return {uid:verified.uid};},validateDefinition,now:()=>new Date(now()),allowCreate:canCreate});
+   const core=createCore({...runtimeOwnerVerification(env),projectId:PROJECT,client,verifyIdToken:async supplied=>{if(supplied!==token)fail("AUTH_MISMATCH");return {uid:verified.uid};},validateDefinition,now:()=>new Date(now()),allowCreate:canCreate,accountNative});
    if(path==="/v1/history"){const records=await core.listRecords({idToken:token});return json(200,{status:"VERIFIED",records},cors);}
    let pkg;try{pkg=await limitedBody(request);}catch(error){return json(error.message==="BODY_TOO_LARGE"?413:400,{status:"UNAVAILABLE",error:"INVALID_PACKAGE"},cors);}
    const result=path.endsWith("/preview")?await core.previewPackage({idToken:token,pkg}):await core.importPackage({idToken:token,pkg});

@@ -2,7 +2,7 @@
 import {createFirestoreRestTransactionClient} from "./firestore-rest-transaction-client.mjs";
 import {createHistoricalFirestoreRestCore} from "./historical-brew-firestore-rest-core.mjs";
 function fail(code){throw Error(code);}
-export function createHistoricalFirestoreEmulatorAdapter({projectId,emulatorOrigin,verifyIdToken,validateDefinition,fetchImpl=globalThis.fetch,now=()=>new Date(),enabled=false}={}){
+export function createHistoricalFirestoreEmulatorAdapter({projectId,emulatorOrigin,verifyIdToken,validateDefinition,fetchImpl=globalThis.fetch,now=()=>new Date(),enabled=false,accountNative=false}={}){
  if(enabled!==true)fail("HISTORICAL_FIRESTORE_DISABLED");
  if(typeof projectId!=="string"||!/^demo-[a-z0-9-]+$/.test(projectId))fail("HISTORICAL_NON_DEMO_PROJECT_FORBIDDEN");
  const origin=new URL(emulatorOrigin);
@@ -14,5 +14,5 @@ export function createHistoricalFirestoreEmulatorAdapter({projectId,emulatorOrig
   if(u.origin!==origin.origin||!u.pathname.startsWith("/v1/projects/"+projectId+"/databases/"))fail("HISTORICAL_TARGET_MISMATCH");
   return fetchImpl(url,{...init,redirect:"error"});
  }});
- return createHistoricalFirestoreRestCore({projectId,databaseId,client,verifyIdToken,validateDefinition,now,allowCreate:true});
+ return createHistoricalFirestoreRestCore({projectId,databaseId,client,verifyIdToken,validateDefinition,now,allowCreate:true,accountNative});
 }

@@ -18,7 +18,7 @@ async function body(request){
  need(v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===3&&["request","operationId","previousRequestId"].every(k=>Object.hasOwn(v,k))&&id(v.operationId)&&(v.previousRequestId===null||id(v.previousRequestId))&&v.request&&typeof v.request==="object"&&!Array.isArray(v.request),"CALC_HTTP_BODY_INVALID");
  return v;
 }
-export function createCalculationServerWorker({validateDefinition,recommendationReview,predictionReview,fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,createService=createCalculationServerService,now=()=>Date.now()}={}){
+export function createCalculationServerWorker({validateDefinition,recommendationReview,predictionReview,fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,createService=createCalculationServerService,accountNativeCalculations=false,now=()=>Date.now()}={}){
  need([validateDefinition,recommendationReview,predictionReview,fetchImpl,createAuth,createService,now].every(v=>typeof v==="function"),"CALC_HTTP_DEPENDENCY_REQUIRED");
  let auth=null,key=null;
  return async function handle(request,env={}){
@@ -49,7 +49,7 @@ export function createCalculationServerWorker({validateDefinition,recommendation
   }catch{return json(401,{status:"UNVERIFIED"},cors);}
   let input;try{if(!history)input=await body(request);}catch(e){return json(e?.message==="CALC_HTTP_BODY_TOO_LARGE"?413:400,{status:"UNVERIFIED",error:"INVALID_REQUEST"},cors);}
   try{
-   const service=createService({...runtimeOwnerVerification(env),projectId:PROJECT,enabled:true,readOnly:history,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},getAccessToken:verified.getAccessToken,verifyCurrentUid:async()=>verified.uid,validateDefinition,recommendationReview,predictionReview,fetchImpl,now:()=>new Date(now())});
+   const service=createService({...runtimeOwnerVerification(env),projectId:PROJECT,enabled:true,readOnly:history,accountNativeCalculations,approval:{projectId:PROJECT,rootMappingReviewed:true,iamReviewed:true,rulesReviewed:true,recoveryReviewed:true},getAccessToken:verified.getAccessToken,verifyCurrentUid:async()=>verified.uid,validateDefinition,recommendationReview,predictionReview,fetchImpl,now:()=>new Date(now())});
    if(history){const out=await service.history(cursor);need(out?.status==="VERIFIED_HISTORY"&&out.executionEligible===false,"CALC_HISTORY_UNVERIFIED");return json(200,out,cors);}
    const out=await service.calculate(input.request,{operationId:input.operationId,previousRequestId:input.previousRequestId});
    need(out?.status==="COMMITTED_SERVER_CANDIDATE"&&out.executionEligible===false&&out.result?.calculationResultRef?.request_id===out.admission?.request?.request_id,"CALC_HTTP_RESULT_UNVERIFIED");

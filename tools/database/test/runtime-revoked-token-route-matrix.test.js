@@ -38,7 +38,7 @@ for(const [factory,routes] of groups){
  test(factory.name+" denies suspended and reactivated-but-revoked token on every route before database access",async()=>{
   let mode="suspended",lookups=0,db=0,verified=0;
   const denyBackend=()=>{db++;throw Error("DATABASE_MUST_NOT_BE_REACHED");};
-  const handler=factory({validateDefinition:()=>true,recommendationReview:()=>{},predictionReview:()=>{},
+  const handler=factory({accountNativeLibrary:true,accountNativeCalculations:true,accountNativeSessions:true,accountNativeMotion:true,accountNativeResults:true,validateDefinition:()=>true,recommendationReview:()=>{},predictionReview:()=>{},
    cryptoImpl:{randomUUID},createClient:denyBackend,createService:denyBackend,createWriter:denyBackend,
    createLibrary:denyBackend,listRecords:denyBackend,
    createAuth:()=>({verifyFirebaseIdToken:async token=>{verified++;assert.equal(token,"synthetic-old-token");return {uid,claims:{auth_time:100}};},getFirestoreAccessToken:denyBackend}),
@@ -59,3 +59,12 @@ for(const [factory,routes] of groups){
   assert.equal(verified,routes.length*2);
  });
 }
+
+test("account-native core constructors preserve independent disabled route gates",async()=>{
+ const forbidden=()=>{throw Error("DISABLED_BACKEND_MUST_NOT_BE_REACHED");};
+ const options={accountNativeLibrary:true,accountNativeCalculations:true,accountNativeSessions:true,accountNativeMotion:true,accountNativeResults:true,validateDefinition:()=>true,recommendationReview:()=>{},predictionReview:()=>{},cryptoImpl:{randomUUID},createAuth:forbidden,fetchImpl:forbidden,createClient:forbidden,createService:forbidden,createWriter:forbidden,createLibrary:forbidden};
+ for(const [factory,routes] of groups.slice(0,5)){
+  const handler=factory(options);
+  for(const [method,path] of routes){const res=await handler(new Request("https://synthetic.invalid"+path,{method,headers:{origin,authorization:"Bearer token",...(method==="POST"?{"content-type":"application/json"}:{})},...(method==="POST"?{body:"{}"}:{})}),{FIREBASE_PROJECT_ID:"brewmap-next",BREWMAP_ALLOWED_ORIGIN:origin});assert.equal(res.status,503,method+" "+path);}
+ }
+});

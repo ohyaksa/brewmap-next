@@ -21,14 +21,14 @@ export function purchaseForm(input){
  const amount=numeric(input.amount,0,1e12,true);
  return {input,weightG:input.quantity*(input.unit==="kg"?1000:1),amount};
 }
-export function purchaseRecords({owner,operationId,input,createdAt}){
- need(id(owner)&&id(operationId));const f=purchaseForm(input),i=f.input,suffix=sha([owner,operationId]),vendorId="BM-VENDOR-"+suffix,productId="BM-PRODUCT-"+suffix,purchaseId="BM-PUR-"+suffix;
- const scope={access_scope:"private",owner_actor_id:owner,created_at:createdAt,source_evidence_refs:[]};
+export function purchaseRecords({owner,operationId,input,createdAt,accountOwned=false}){
+ need(id(owner)&&id(operationId)&&typeof accountOwned==="boolean");const f=purchaseForm(input),i=f.input,suffix=sha([owner,operationId]),vendorId="BM-VENDOR-"+suffix,productId="BM-PRODUCT-"+suffix,purchaseId="BM-PUR-"+suffix;
+ const scope={access_scope:"private",[accountOwned?"owner_user_id":"owner_actor_id"]:owner,created_at:createdAt,source_evidence_refs:[]};
  // Per-purchase private reported labels, no inferred global identity or
  // fictitious roast batch. Unknown labels explicitly marked as not recorded.
  const vendor={vendor_id:vendorId,vendor_name:i.seller.trim()||"판매처 미기록",status:i.seller.trim()?"user_reported_review":"user_reported_unknown",...scope};
  const product={vendor_product_id:productId,vendor_id:vendorId,product_name:i.product.trim()||"상품명 미기록",bean_id:i.beanId,coffee_lot_id:i.coffeeLotId,product_status:i.product.trim()?"user_reported_review":"user_reported_unknown",...scope};
- const purchase={purchase_record_id:purchaseId,vendor_id:vendorId,vendor_product_id:productId,bean_id:i.beanId,coffee_lot_id:i.coffeeLotId,roast_batch_id:null,purchase_date:i.date,purchased_weight_g:field(f.weightG,"g",String(i.quantity)+" "+i.unit),purchase_price:field(f.amount,i.currency,i.amount||null),quantity:field(null,"count"),currency:i.currency,purchase_status:"user_recorded_review",created_at:createdAt,purchaser_actor_id:owner,request_hash:sha(i),user_reported_form:{format:"BM-SLICE1-PURCHASE-FORM-1",input:{...i}}};
+ const purchase={purchase_record_id:purchaseId,vendor_id:vendorId,vendor_product_id:productId,bean_id:i.beanId,coffee_lot_id:i.coffeeLotId,roast_batch_id:null,purchase_date:i.date,purchased_weight_g:field(f.weightG,"g",String(i.quantity)+" "+i.unit),purchase_price:field(f.amount,i.currency,i.amount||null),quantity:field(null,"count"),currency:i.currency,purchase_status:"user_recorded_review",created_at:createdAt,[accountOwned?"owner_user_id":"purchaser_actor_id"]:owner,request_hash:sha(i),user_reported_form:{format:"BM-SLICE1-PURCHASE-FORM-1",input:{...i}}};
  return {vendor,product,purchase};
 }
 export function recipeForm(input){
@@ -37,10 +37,11 @@ export function recipeForm(input){
  const dose=numeric(input.doseG,.000001,10000),water=numeric(input.contactWaterG,.000001,100000),bypass=numeric(input.bypassWaterG,0,100000,true),temp=numeric(input.waterTempC,0,100,true),time=numeric(input.brewTimeSeconds,0,3600,true);
  return {dose,water,bypass,temp,time};
 }
-export function recipeRecords({owner,operationId,input,publishedAt,parentId=null,versionNo=1}){
+export function recipeRecords({owner,operationId,input,publishedAt,parentId=null,versionNo=1,accountOwned=false}){
+ need(typeof accountOwned==="boolean");
  need(id(owner)&&id(operationId)&&Number.isSafeInteger(versionNo)&&versionNo>=1&&(parentId===null||id(parentId))&&typeof publishedAt==="string"&&Number.isFinite(Date.parse(publishedAt)));
  const f=recipeForm(input),recipeId=parentId??"BM-RECIPE-"+sha([owner,operationId]),versionId="BM-RV-"+sha([owner,recipeId,operationId]);
- const parent={recipe_id:recipeId,recipe_name:input.name.trim(),recipe_family:"user_manual",recipe_kind:"user_single",device_id:null,applicability_scope:{},catalog_status:"private_user_record",source_grade:"S5",source_refs:[],current_version_id:versionId,access_scope:"private",owner_actor_id:owner};
+ const parent={recipe_id:recipeId,recipe_name:input.name.trim(),recipe_family:"user_manual",recipe_kind:"user_single",device_id:null,applicability_scope:{},catalog_status:"private_user_record",source_grade:"S5",source_refs:[],current_version_id:versionId,access_scope:"private",[accountOwned?"owner_user_id":"owner_actor_id"]:owner};
  const v={recipe_version_id:versionId,recipe_id:recipeId,version:String(versionNo),version_status:"published",is_immutable:true,applicability_scope:{},parameters:{dose:field(f.dose,"g",input.doseG),water_total:field(f.water,"g",input.contactWaterG),bypass_water:field(f.bypass,"g",input.bypassWaterG||null),water_temperature:field(f.temp,"degC",input.waterTempC||null),target_total_time:field(f.time,"s",input.brewTimeSeconds||null),grind:field(input.grinderSetting.trim()?input.grinderSetting:null,null,input.grinderSetting||null),brew_ratio:field(f.water/f.dose,null)},pour_events:[],data_provenance:{format:"BM-SLICE1-RECIPE-FORM-1",input:{...input},published_at:publishedAt,request_hash:sha([input,publishedAt])},testing_status:"not_tested",readiness_status:"needs_input"};
  return {parent,version:v};
 }

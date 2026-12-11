@@ -30,6 +30,6 @@ export function validateNewRecordRc3(collection,record,context={}){
  if(!qualityErrors.length&&KEYS.some(k=>score(a.scores[k])))errors=errors.filter(e=>e.code!=="EMPTY_EVALUATION");
  // Even an incomplete assessment is reviewable. Identity and lifecycle are
  // mandatory for a future trusted writer; no operation here creates records.
- if(typeof context.ownerActorId!=="string"||!context.ownerActorId.trim()||record.evaluator_id!==context.ownerActorId)errors.push({code:"QUALITY_EVALUATOR_OWNER_MISMATCH",path:"evaluator_id"});
+ if(Object.hasOwn(context,"ownerUserId")){if(!/^usr[12]_[A-Za-z0-9_-]{43}$/.test(context.ownerUserId??"")||record.owner_user_id!==context.ownerUserId||Object.hasOwn(record,"evaluator_id"))errors.push({code:"QUALITY_EVALUATOR_OWNER_MISMATCH",path:"owner_user_id"});}else if(typeof context.ownerActorId!=="string"||!context.ownerActorId.trim()||record.evaluator_id!==context.ownerActorId)errors.push({code:"QUALITY_EVALUATOR_OWNER_MISMATCH",path:"evaluator_id"});
  return errors;
 }

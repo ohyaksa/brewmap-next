@@ -10,31 +10,19 @@ export function accountActorUiEnabled({origin,emulator,accountFlag,runtimeFlag,r
 const enabled=()=>accountActorUiEnabled({origin:window.location.origin,emulator:firebaseDemoEmulatorEnabled,accountFlag:import.meta.env.VITE_BREWMAP_ACCOUNT_ACTOR_UI_ENABLED,runtimeFlag:import.meta.env.VITE_BREWMAP_RUNTIME_UI_ENABLED,runtimeUrl:import.meta.env.VITE_BREWMAP_RUNTIME_API_URL});
 type Status="checking"|"linked"|"pending"|"reauth"|"unavailable"|"hidden";
 // Server response is informational only; all protected operations still verify
-// the authenticated principal and its owner Actor on the server.
+// the authenticated principal and its existing account ownership on the server.
 export async function connectGoogleAccountActor({user,signal,currentUid,fetchImpl=fetch}:{user:Pick<User,"uid"|"getIdTokenResult">;signal:AbortSignal;currentUid:()=>string|null;fetchImpl?:typeof fetch}):Promise<Status>{
  const current=()=>!signal.aborted&&currentUid()===user.uid;
  if(!current())return "hidden";
  try{
   const credential=await user.getIdTokenResult();
   if(!current()||credential.signInProvider!=="google.com")return "hidden";
-  const request=async(method:"GET"|"POST")=>{
-   if(!current())throw Error("STALE");
-   const response=await fetchImpl(BASE+"/v1/account/actor",{method,headers:{Authorization:"Bearer "+credential.token},cache:"no-store",credentials:"omit",redirect:"error",signal});
-   const body=await response.json();if(!current())throw Error("STALE");return {response,body};
-  };
-  const read=await request("GET");
-  if(read.response.status===403||read.response.status===401)return "hidden";
-  if(read.response.status===503)return "unavailable";
-  if(!read.response.ok)return "unavailable";
-  if(read.body.status==="LINK_VERIFIED"&&read.body.replayed===true)return "linked";
-  if(read.body.status!=="ACTOR_LINK_REQUIRED")return "unavailable";
-  if(read.body.canConnect!==true)return "pending";
-  // One attempt per login/session review; never retry automatically after an
-  // ambiguous commit. A later explicit retry first reads the same account.
-  const write=await request("POST");
-  if(write.response.ok&&write.body.status==="LINK_VERIFIED"&&typeof write.body.replayed==="boolean")return "linked";
-  if(write.body.status==="GOOGLE_REAUTH_REQUIRED")return "reauth";
-  return "unavailable";
+  const response=await fetchImpl(BASE+"/v1/account/access",{method:"GET",headers:{Authorization:"Bearer "+credential.token},cache:"no-store",credentials:"omit",redirect:"error",signal});
+  if(!current())return "hidden";
+  if(response.status===403||response.status===401)return "hidden";
+  if(!response.ok)return "unavailable";
+  const body=await response.json();if(!current())return "hidden";
+  return body.status==="ACCOUNT_VERIFIED"?"linked":"unavailable";
  }catch{return current()?"unavailable":"hidden";}
 }
 export default function AccountActorStatus({user}:{user:User}){

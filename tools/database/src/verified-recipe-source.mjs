@@ -8,15 +8,16 @@ import additional from "../../../src/features/recipes/additionalVendorBeans.json
 import publicIds from "../../../src/features/recipes/verifiedPublicRecipeIds.json" with {type:"json"};
 import {historicalRecipeProof,checkHistoricalReference} from "./verified-history-recipe-source.mjs";
 import {recipeFormView} from "./owner-library-form-mapping.mjs";
+import {requireAccountRecordScope,accountOwnsRecord} from "./account-record-scope.mjs";
 const need=(v,c="RECIPE_SOURCE_INVALID")=>{if(!v)throw Error(c);};
 const id=v=>typeof v==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(v);
 const digest=x=>createHash("sha256").update(canonicalJson(x),"utf8").digest("hex");
 const deviceFamily=id=>id==="DEV-BLUE-BOTTLE-DRIPPER"?"bluebottle":id==="DEV-HARIO-V60-CLASSIC"?"hario":["DEV-KALITA-WAVE-155","DEV-KALITA-WAVE-185"].includes(id)?"kalita":null;
 const pour=raw=>["pour_over","pour-over","pourover","pour-over/v60","v60","hariov60","bluebottle","kalitawave","핸드드립"].includes(raw.trim().toLowerCase().replace(/\s+/g,""));
-async function original(tx,owner,recipeId,versionId,versionNo){
- need(id(owner)&&id(recipeId)&&id(versionId)&&Number.isSafeInteger(versionNo)&&versionNo>0);
+async function original(tx,owner,recipeId,versionId,versionNo,account){
+ need((account?owner===undefined:id(owner))&&id(recipeId)&&id(versionId)&&Number.isSafeInteger(versionNo)&&versionNo>0);
  const parent=await tx.get("recipes",recipeId);
- need(parent?.recipe_id===recipeId&&parent.access_scope==="private"&&parent.owner_actor_id===owner,"RECIPE_SOURCE_FORBIDDEN");
+ need(parent?.recipe_id===recipeId&&(account?accountOwnsRecord(parent,account):parent.access_scope==="private"&&parent.owner_actor_id===owner),"RECIPE_SOURCE_FORBIDDEN");
  const version=await tx.get("recipe_versions",versionId);
  need(version?.recipe_version_id===versionId&&version.recipe_id===recipeId&&version.version===String(versionNo)&&version.version_status==="published"&&version.is_immutable===true,"RECIPE_SOURCE_VERSION_INVALID");
  const form=recipeFormView(parent,version);
@@ -49,7 +50,9 @@ function publicProof(candidateId,deviceId){
  need(r&&r.dripper===deviceFamily(deviceId)&&r.requiresSpecialEquipment!==true&&Number.isFinite(r.coffeeDoseG)&&r.coffeeDoseG>0&&Number.isFinite(r.waterAmountG)&&r.waterAmountG>0,"RECIPE_PUBLIC_SOURCE_INVALID");
  return {contract:"BM-VERIFIED-RECIPE-SOURCE-1",kind:"recommended_public_original",candidate_id:candidateId,device_family:r.dripper,original_name:r.name,original_dose_g:r.coffeeDoseG,original_reference_water_g:r.waterAmountG,original_water_basis:"legacy_reference_water_not_verified_contact",source_revision:legacy.source.blob_sha,version_digest:digest(r),ranking_status:"not_server_verified"};
 }
-export async function resolveRecipeSource({tx,owner,source,deviceId}){
+export async function resolveRecipeSource({tx,owner,accountOwner,source,deviceId}){
+ const account=accountOwner===undefined?null:requireAccountRecordScope(accountOwner);
+ need(!account||owner===undefined);
  if(source?.kind==="manual")return null;
  need(!!deviceFamily(deviceId));
  let recipeId,versionId,versionNo,kind;
@@ -59,7 +62,7 @@ export async function resolveRecipeSource({tx,owner,source,deviceId}){
  }else if(source?.kind==="recommendation_reference"){
   const r=source.reference;
   if(r?.candidateKind==="personal_history"){
-   const p=await historicalRecipeProof({tx,owner,candidateId:r.candidateId,family:deviceFamily(deviceId)});checkHistoricalReference(r,p);return p;
+   const p=await historicalRecipeProof({tx,owner:account?undefined:owner,accountOwner:account??undefined,candidateId:r.candidateId,family:deviceFamily(deviceId)});checkHistoricalReference(r,p);return p;
   }
   if(r?.candidateKind==="public_reference"){
    const p=publicProof(r.candidateId,deviceId);
@@ -72,24 +75,26 @@ export async function resolveRecipeSource({tx,owner,source,deviceId}){
   [recipeId,versionId]=parts;versionNo=Number(parts[2]);kind="recommended_saved_recipe";
   need(r.candidateId==="saved:"+versionId&&r.deviceFamily===deviceFamily(deviceId));
  }else throw Error("RECIPE_SOURCE_UNSUPPORTED");
- const data=await original(tx,owner,recipeId,versionId,versionNo);
+ const data=await original(tx,owner,recipeId,versionId,versionNo,account);
  if(kind==="saved_recipe")need(source.name===data.parent.recipe_name,"RECIPE_SOURCE_LABEL_MISMATCH");
  else {const r=source.reference;
   need(r.name===data.parent.recipe_name+" · v"+versionNo&&r.originalDoseG===Number(data.form.doseG)&&r.originalWater?.value===Number(data.form.contactWaterG)&&r.originalWater.unit==="g"&&r.originalWater.basis==="saved_plan_reference","RECIPE_SOURCE_REFERENCE_MISMATCH");
  }
  return proof({kind,recipeId,versionId,versionNo,deviceId,...data});
 }
-export async function reverifyRecipeSource({tx,owner,stored,deviceId}){
+export async function reverifyRecipeSource({tx,owner,accountOwner,stored,deviceId}){
+ const account=accountOwner===undefined?null:requireAccountRecordScope(accountOwner);
+ need(!account||owner===undefined);
  need(stored?.contract==="BM-VERIFIED-RECIPE-SOURCE-1"&&deviceFamily(deviceId));
  if(stored.kind==="recommended_private_history"){
-  const expected=await historicalRecipeProof({tx,owner,candidateId:stored.candidate_id,family:deviceFamily(deviceId)});need(canonicalJson(stored)===canonicalJson(expected),"RECIPE_SOURCE_CHANGED");return expected;
+  const expected=await historicalRecipeProof({tx,owner:account?undefined:owner,accountOwner:account??undefined,candidateId:stored.candidate_id,family:deviceFamily(deviceId)});need(canonicalJson(stored)===canonicalJson(expected),"RECIPE_SOURCE_CHANGED");return expected;
  }
  if(["recommended_public_original","recommended_public_derived"].includes(stored.kind)){
   const expected=publicProof(stored.candidate_id,deviceId);
   need(canonicalJson(stored)===canonicalJson(expected),"RECIPE_SOURCE_CHANGED");return expected;
  }
  need(["saved_recipe","recommended_saved_recipe"].includes(stored.kind));
- const data=await original(tx,owner,stored.recipe_id,stored.recipe_version_id,stored.version_no);
+ const data=await original(tx,owner,stored.recipe_id,stored.recipe_version_id,stored.version_no,account);
  const expected=proof({kind:stored.kind,recipeId:stored.recipe_id,versionId:stored.recipe_version_id,versionNo:stored.version_no,deviceId,...data});
  need(canonicalJson(stored)===canonicalJson(expected),"RECIPE_SOURCE_CHANGED");
  return expected;

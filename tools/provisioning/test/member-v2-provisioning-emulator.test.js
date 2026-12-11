@@ -31,21 +31,34 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   return {verified:u?.uid===authUid&&u?.email===internalAlias,authUid:u?.uid,email:u?.email,disabled:u?.disabled,enabled:u?.disabled===false};
  };
  const repo=createFirestoreProvisioningRepository({firestore,isolatedV2,timestampFromMillis:ms=>Timestamp.fromMillis(ms),serverTimestamp:()=>FieldValue.serverTimestamp(),now:()=>Date.now(),verifyAuthUidForRequest:verify,verifyAuthEnabled:verify});
- let creates=0;
- const orch=createProvisioningOrchestrator({repository:repo,isolatedV2,ownerIdAllocator:{allocate:({canonicalUserId})=>deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes})},aliasResolver:{resolve:({canonicalUserId})=>"id-"+Buffer.from(canonicalUserId,"utf8").toString("hex")+"@brewmap.local"},authAdmin:{...adapter,async createUser(input){creates++;const result=await adapter.createUser(input);throw Error("synthetic lost create response");}},masterAuth:{async assertMasterMfa({actorId,proof}){assert.equal(actorId,"synthetic-master");assert.equal(proof,"emulator-only");}}});
- const input={userId:canonical.normalize("NFD").toUpperCase(),actorId:"synthetic-master",mfaProof:"emulator-only",temporaryPassword:"123456789012",requestId};
+ let creates=0,issuanceEnabled=true,issuanceAge=0;
+ const issuanceUid="synthetic-issuer-"+randomUUID();
+ const googleMaster={mode:"isolated_test",masterUid:issuanceUid,getVerifiedMaster:async()=>({uid:issuanceUid,signInProvider:"google.com",emailVerified:true,liveAccountVerified:true,disabled:false,masterRoleVerified:issuanceEnabled,identityMappingVerified:true,authTime:Math.floor(Date.now()/1000)-issuanceAge})};
+ const makeOrch=getVerifiedMaster=>createProvisioningOrchestrator({repository:repo,isolatedV2,ownerIdAllocator:{allocate:({canonicalUserId})=>deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes})},aliasResolver:{resolve:({canonicalUserId})=>"id-"+Buffer.from(canonicalUserId,"utf8").toString("hex")+"@brewmap.local"},authAdmin:{...adapter,async createUser(input){creates++;const result=await adapter.createUser(input);throw Error("synthetic lost create response");}},googleMaster:{...googleMaster,getVerifiedMaster}});
+ const orch=makeOrch(googleMaster.getVerifiedMaster);
+ const input={userId:canonical.normalize("NFD").toUpperCase(),confirmed:true,temporaryPassword:"123456789012",requestId};
  try{
   await assert.rejects(repo.createOrReadRequest({ownerUserId:"usr2_"+"A".repeat(43),canonicalUserId:canonical,internalAlias:alias,requestId}),/V2_OWNER_HMAC_MISMATCH/);
-  await assert.rejects(orch.provision({...input,mfaProof:"wrong"}),/MASTER_MFA_REQUIRED/);
+  await assert.rejects(orch.provision({...input,mfaProof:"forged"}),/MASTER_ISSUANCE_CONFIRMATION_REQUIRED/);
+  await assert.rejects(orch.provision({...input,actorId:"forged"}),/MASTER_ISSUANCE_CONFIRMATION_REQUIRED/);
+  await assert.rejects(orch.provision({...input,confirmed:false}),/MASTER_ISSUANCE_CONFIRMATION_REQUIRED/);
+  issuanceEnabled=false;await assert.rejects(orch.provision(input),/MASTER_VERIFICATION_REQUIRED/);issuanceEnabled=true;
+  issuanceAge=601;await assert.rejects(orch.provision(input),/MASTER_VERIFICATION_REQUIRED/);issuanceAge=0;
   assert.equal((await account.get()).exists,false);
   for(const temporaryPassword of ["12345","1234567890123"])await assert.rejects(orch.provision({...input,temporaryPassword}),/PASSWORD_POLICY_INVALID/);
   assert.equal((await account.get()).exists,false);
-  const first=await orch.provision(input);assert.equal(first.status,"COMPLETED");assert.equal(first.replay,false);
+  const issueHttp=createIsolatedMasterHttpBoundary({mode:"isolated_test",auth,masterUid:issuanceUid,keyBytes,verifyRequestMaster:async token=>{if(token!=="synthetic-issuer-token")throw Error("DENIED");return googleMaster.getVerifiedMaster();},createIssuance:({getVerifiedMaster})=>makeOrch(getVerifiedMaster)});
+  const issue=body=>issueHttp.handle(new Request("http://127.0.0.1:4173/__isolated/master-management",{method:"POST",headers:{"content-type":"application/json",origin:"http://127.0.0.1:4173",authorization:"Bearer synthetic-issuer-token"},body:JSON.stringify(body)}));
+  issuanceAge=601;assert.equal((await issue({action:"ISSUE",...input})).status,403);issuanceAge=0;
+  assert.equal((await issue({action:"ISSUE",...input,confirmed:false})).status,400);
+  assert.equal((await account.get()).exists,false);
+  const first=await issue({action:"ISSUE",...input});assert.equal(first.status,200);assert.deepEqual(await first.json(),{status:"MEMBER_ISSUED"});
   assert.equal(creates,1);
   assert.deepEqual(await adapter.getUserByUid(uid),{uid,email:alias,disabled:false});
   const a=(await account.get()).data(),c=(await cross.get()).data(),r=(await receipt.get()).data();
   assert.equal(a.owner_user_id,owner);assert.match(owner,/^usr2_/);assert.equal(a.canonical_user_id,canonical);assert.equal(a.auth_uid,uid);assert.equal(a.actor_id,null);assert.equal(a.account_lifecycle_status,"ACTIVE");
-  assert.equal(c.owner_user_id,owner);assert.equal(c.provisioning_request_id,requestId);assert.equal(r.status,"COMPLETED");
+  assert.equal(c.owner_user_id,owner);assert.equal(c.provisioning_request_id,requestId);assert.equal(r.status,"COMPLETED");assert.equal((await actor.get()).exists,false);
+  console.log("GOOGLE_MASTER_ISSUANCE recent_auth=PASS actor_not_required=PASS confirmed=PASS lost_response_reconciled=PASS");
   assert.equal((await orch.provision(input)).replay,true);
   await assert.rejects(orch.provision({...input,requestId:otherRequest}),/ACCOUNT_ALREADY_LINKED/);
   assert.equal(creates,1);assert.equal(await adapter.getUserByUid(otherUid),null);
@@ -75,14 +88,14 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   // Compose actual directory proof with lifecycle writer instead of a mocked
   // target. The Master authority remains a synthetic verified test fixture.
   const masterUid="synthetic_master_"+randomUUID();
-  const master={uid:masterUid,signInProvider:"google.com",liveAccountVerified:true,disabled:false,masterRoleVerified:true,mfaVerified:true,recentAuthenticationVerified:true,actorOwnershipVerified:true};
+  const master={uid:masterUid,signInProvider:"google.com",liveAccountVerified:true,disabled:false,masterRoleVerified:true,emailVerified:true,authTime:Math.floor(Date.now()/1000),identityMappingVerified:true};
   let masterEnabled=true;
-  const masterConfig={mode:"isolated_test",auth,masterUid,keyBytes,getVerifiedMaster:async()=>({...master,mfaVerified:masterEnabled})};
+  const masterConfig={mode:"isolated_test",auth,masterUid,keyBytes,getVerifiedMaster:async()=>({...master,masterRoleVerified:masterEnabled})};
   const port=createIsolatedMasterManagementPort(masterConfig);
   assert.throws(()=>createIsolatedMasterManagementPort({...masterConfig,mode:"production"}),/MANAGEMENT_PORT_EMULATOR_ONLY/);
   const endpoint="http://127.0.0.1:4173/__isolated/master-management";
   let trustedCalls=0;
-  const http=createIsolatedMasterHttpBoundary({...masterConfig,verifyRequestMaster:async token=>{trustedCalls++;if(token!=="synthetic-test-token")throw Error("DENIED");return {...master,mfaVerified:masterEnabled};}});
+  const http=createIsolatedMasterHttpBoundary({...masterConfig,verifyRequestMaster:async token=>{trustedCalls++;if(token!=="synthetic-test-token")throw Error("DENIED");return {...master,masterRoleVerified:masterEnabled};}});
   const send=(body,overrides={})=>http.handle(new Request(endpoint,{method:"POST",headers:{"content-type":"application/json",origin:"http://127.0.0.1:4173",authorization:"Bearer synthetic-test-token"},body:JSON.stringify(body),...overrides}));
   assert.throws(()=>createIsolatedMasterHttpBoundary({...masterConfig,mode:"production"}),/MASTER_HTTP_EMULATOR_ONLY/);
   assert.equal((await send({action:"LIST"},{headers:{"content-type":"application/json",origin:"https://foreign.invalid",authorization:"Bearer synthetic-test-token"}})).status,403);
@@ -96,8 +109,8 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   masterEnabled=true;
   const httpList=await send({action:"LIST"});
   assert.equal(httpList.status,200);assert.equal(httpList.headers.get("cache-control"),"no-store");
-  assert.deepEqual((await httpList.json()).members.find(m=>m.userId===canonical),{userId:canonical,status:"ACTIVE",actorLinked:true});
-  const row=async()=>{const result=await port.dispatch({action:"LIST"});assert.equal(result.status,"DIRECTORY_READY");assert.ok(result.members.every(m=>Object.keys(m).sort().join(",")==="actorLinked,status,userId"));return result.members.find(m=>m.userId===canonical);};
+  assert.deepEqual((await httpList.json()).members.find(m=>m.userId===canonical),{userId:canonical,status:"ACTIVE"});
+  const row=async()=>{const result=await port.dispatch({action:"LIST"});assert.equal(result.status,"DIRECTORY_READY");assert.ok(result.members.every(m=>Object.keys(m).sort().join(",")==="status,userId"));return result.members.find(m=>m.userId===canonical);};
   assert.equal((await port.dispatch({action:"LIST",uid:uid})).status,"INVALID_REQUEST");
   assert.equal((await port.dispatch({action:"SUSPEND",userId:canonical,actorId:actorId})).status,"INVALID_REQUEST");
   masterEnabled=false;
@@ -106,7 +119,7 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   assert.equal((await auth.getUser(uid)).disabled,false);
   masterEnabled=true;
   const signin=pwd=>fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:alias,password:pwd,returnSecureToken:true}),redirect:"error"});
-  assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE",actorLinked:true});
+  assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE"});
   for(const temporaryPassword of ["12345","1234567890123"])assert.equal((await port.dispatch({action:"RESET_PASSWORD",userId:canonical,temporaryPassword})).status,"INVALID_CREDENTIAL_POLICY");
   // Ensure distinct provider seconds. This tests real emulator revocation,
   // not the unresolved same-second production boundary.
@@ -126,14 +139,14 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   assert.equal(beforeSuspend.uid,uid);
   await afterTokenSecond(beforeSuspend);
   assert.equal((await port.dispatch({action:"SUSPEND",userId:canonical})).status,"ACCOUNT_SUSPENDED");
-  assert.deepEqual(await row(),{userId:canonical,status:"SUSPENDED",actorLinked:true});
+  assert.deepEqual(await row(),{userId:canonical,status:"SUSPENDED"});
   assert.equal((await signin("987654321012")).ok,false);
   // A previously issued token must not authorize another Actor operation
   // while the account is disabled: verifyIdToken(checkRevoked) plus live read.
   const suspendedConnection=createIsolatedV2MemberActorConnection({...config,getVerifiedMember:async()=>{const decoded=await auth.verifyIdToken(fresh.idToken,true),live=await adapter.getUserByUid(decoded.uid);return {uid:decoded.uid,email:live?.email,signInProvider:decoded.firebase.sign_in_provider,liveAccountVerified:live?.uid===decoded.uid,disabled:live?.disabled};}});
   await assert.rejects(suspendedConnection.connect());
   const reactivated=await send({action:"REACTIVATE",userId:canonical});assert.equal(reactivated.status,200);assert.deepEqual(await reactivated.json(),{status:"ACCOUNT_REACTIVATED"});
-  assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE",actorLinked:true});
+  assert.deepEqual(await row(),{userId:canonical,status:"ACTIVE"});
   assert.equal((await auth.getUser(uid)).disabled,false);
   await assert.rejects(auth.verifyIdToken(fresh.idToken,true),{code:"auth/id-token-revoked"});
   await assert.rejects(suspendedConnection.connect());
@@ -141,7 +154,7 @@ test("isolated Hangul member T0–T3 issuance uses real Auth and Firestore, pres
   const restoredConnection=createIsolatedV2MemberActorConnection({...config,getVerifiedMember:async()=>{const decoded=await auth.verifyIdToken(current.idToken,true),live=await adapter.getUserByUid(decoded.uid);return {uid:decoded.uid,email:live?.email,signInProvider:decoded.firebase.sign_in_provider,liveAccountVerified:live?.uid===decoded.uid,disabled:live?.disabled};}});
   assert.deepEqual(await restoredConnection.connect(),{status:"LINK_VERIFIED",replayed:true});
   assert.deepEqual((await account.get()).data(),savedAccount);assert.deepEqual((await actor.get()).data(),savedActor);assert.deepEqual((await receipt.get()).data(),r);assert.deepEqual((await cross.get()).data(),c);
-  console.log("MEMBER_MANAGEMENT_CHAIN isolated_port=PASS forged_request=BLOCKED missing_mfa=BLOCKED real_directory_target=PASS reset=PASS suspended_prior_token_actor_call=BLOCKED reactivated_same_actor=PASS reset_prior_token=BLOCKED reactivated_prior_token=BLOCKED distinct_provider_seconds=PASS identity_immutable=PASS");
+  console.log("MEMBER_MANAGEMENT_CHAIN isolated_port=PASS forged_request=BLOCKED unverified_master_role=BLOCKED real_directory_target=PASS reset=PASS suspended_prior_token_actor_call=BLOCKED reactivated_same_actor=PASS reset_prior_token=BLOCKED reactivated_prior_token=BLOCKED distinct_provider_seconds=PASS identity_immutable=PASS");
  }finally{
   for(const id of [uid,otherUid])try{await auth.deleteUser(id);}catch(e){if(e?.code!=="auth/user-not-found")throw e;}
   await actor.delete();await firestore.recursiveDelete(account);await cross.delete();await firestore.doc("identity_crosswalks/"+otherUid).delete();await firestore.terminate();await deleteApp(app);

@@ -477,7 +477,7 @@ function createBindingAdapter({
   // No Local Actor or device proof is used as a login prerequisite.
   async function connectAccountCenteredActor(...args) {
     if (!serverActorScope || args.length) throw Error("SERVER_ACTOR_CONNECTION_DISABLED");
-    const {projectId,uid,owner,canonical,requestId,verifyPrincipal,readOnly}=serverActorScope;
+    const {projectId,uid,owner,canonical,requestId,verifyPrincipal,readOnly,accountOnly}=serverActorScope;
     const root="projects/"+projectId+"/databases/(default)/documents/";
     const str=(d,k)=>d?.fields?.[k]?.stringValue;
     const nil=(d,k)=>Object.hasOwn(d?.fields?.[k]??{},"nullValue")&&[null,"NULL_VALUE"].includes(d.fields[k].nullValue);
@@ -506,11 +506,12 @@ function createBindingAdapter({
          str(receipt,"canonical_user_id")!==canonical||str(receipt,"provisioning_kind")!=="EXISTING_GOOGLE"||
          str(receipt,"status")!=="COMPLETED"||!timestamp(receipt,"completed_at")||!timestamp(account,"created_at")||!timestamp(account,"updated_at")||
          !["internal_alias","active_provisioning_request_id","provisioning_lease_owner_id","provisioning_lease_expires_at"].every(k=>nil(account,k))||
-         !(nil(account,"actor_id")||str(account,"actor_id")===identity.actorIdCandidate&&typeof identity.actorIdCandidate==="string"))throw Error("SERVER_ACTOR_RECEIPT_UNVERIFIED");
+         !((accountOnly&&!Object.hasOwn(account.fields??{},"actor_id"))||nil(account,"actor_id")||str(account,"actor_id")===identity.actorIdCandidate&&typeof identity.actorIdCandidate==="string"))throw Error("SERVER_ACTOR_RECEIPT_UNVERIFIED");
       for(const [collectionId,field,value,path] of [["user_accounts","auth_uid",uid,ap],["user_accounts","canonical_user_id",canonical,ap],["identity_crosswalks","owner_user_id",owner,cp]]){
         const docs=await query({collectionId,structuredQuery:{from:[{collectionId}],where:{fieldFilter:{field:{fieldPath:field},op:"EQUAL",value:{stringValue:value}}}}});
         if(docs.length!==1||docs[0].name!==root+path||str(docs[0],field)!==value)throw Error("SERVER_ACTOR_IDENTITY_CONFLICT");
       }
+      if(accountOnly){await verifyPrincipal(false);return {accountVerified:true};}
       if(identity.actorIdCandidate!==null){
         const p=await resolveOwnerActorInTransaction({tx:facade,authUid:uid,requirePersonActor:true});
         if(p.ownerUserId!==owner||p.ownerActorId!==identity.actorIdCandidate||p.oneToOneVerified!==true)throw Error("SERVER_ACTOR_LINK_UNVERIFIED");
@@ -537,6 +538,7 @@ function createBindingAdapter({
     await verifyPrincipal(false);
     if(readOnly){
       if(written.commit!==null)throw Error("SERVER_ACTOR_READ_ONLY_VIOLATION");
+      if(accountOnly){if(written.result.accountVerified!==true)throw Error("MASTER_ACCOUNT_UNVERIFIED");return Object.freeze({status:"ACCOUNT_VERIFIED"});}
       return Object.freeze(written.result.actorId===null?{status:"ACTOR_LINK_REQUIRED",replayed:false}:{status:"LINK_VERIFIED",replayed:true});
     }
     const verified=(await transactionClient.runTransaction(tx=>resolveOwnerActorInTransaction({tx,authUid:uid,requirePersonActor:true}))).result;
@@ -610,6 +612,46 @@ function createBindingAdapter({
     });
   }
 
+  // Account-only identity proof for the Actor removal path. This is NOT an
+  // Actor proof and must never be supplied to legacy Actor-gated consumers.
+  // Use only the verified account owner; never accept a client-selected owner.
+  async function resolveAccountOwnerInTransaction({ tx, authUid } = {}) {
+    const identity = await resolveIdentityMappingInTransaction({ tx, authUid });
+    if (identity.accountLifecycleStatus !== "ACTIVE") {
+      throw new Error("USER_ACCOUNT_NOT_ACTIVE");
+    }
+    return Object.freeze({
+      authUid: identity.authUid,
+      ownerUserId: identity.ownerUserId,
+      lifecycleStatus: "ACTIVE",
+      identityMappingVerified: true
+    });
+  }
+
+  // Read-only compatibility for existing record IDs and hashes. The account
+  // is authoritative; its historical reference is not an Actor identity proof.
+  // Never create or infer a reference for a member without a legacy binding.
+  async function resolveAccountRecordScopeInTransaction({ tx, authUid } = {}) {
+    const identity = await resolveIdentityMappingInTransaction({ tx, authUid });
+    if (identity.accountLifecycleStatus !== "ACTIVE") throw Error("USER_ACCOUNT_NOT_ACTIVE");
+    if (identity.actorIdCandidate === null) return Object.freeze({authUid:identity.authUid,ownerUserId:identity.ownerUserId,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:null,legacyRecordReferenceVerified:false});
+    const legacyRecordOwnerId = assertFirestoreDocumentIdSegment(identity.actorIdCandidate, "LEGACY_RECORD_REFERENCE_INVALID");
+    if (typeof tx.runQuery !== "function") throw Error("LEGACY_RECORD_REFERENCE_UNVERIFIED");
+    const bindings = await readActorBindings(tx, legacyRecordOwnerId);
+    if (bindings.length !== 1 || bindings[0].ownerUserId !== identity.ownerUserId ||
+        bindings[0].documentName !== identity.accountDocumentName ||
+        bindings[0].lifecycleStatus !== "ACTIVE") throw Error("LEGACY_RECORD_REFERENCE_UNVERIFIED");
+    return Object.freeze({authUid: identity.authUid, ownerUserId: identity.ownerUserId,
+      lifecycleStatus: "ACTIVE", identityMappingVerified: true,
+      legacyRecordOwnerId, legacyRecordReferenceVerified: true});
+  }
+
+  async function resolveLegacyRecordOwnerInTransaction(args={}) {
+    const scope=await resolveAccountRecordScopeInTransaction(args);
+    if(scope.legacyRecordOwnerId===null)throw Error("LEGACY_RECORD_REFERENCE_UNAVAILABLE");
+    return scope;
+  }
+
   async function resolveOwnerActorInTransaction({ tx, authUid, requirePersonActor = false } = {}) {
     assertFirebaseAuthUidDocumentId(authUid);
     if (typeof tx?.runQuery !== "function" || typeof tx?.getDocument !== "function") {
@@ -652,6 +694,9 @@ function createBindingAdapter({
     connectAccountCenteredActor,
     reviewLocalActorBindingWriteSet,
     resolveIdentityMappingInTransaction,
+    resolveAccountOwnerInTransaction,
+    resolveLegacyRecordOwnerInTransaction,
+    resolveAccountRecordScopeInTransaction,
     resolveOwnerActorInTransaction,
     async resolveByAuthenticatedUid({ authUid } = {}) {
       // Complete synchronous validation before runTransaction() and before
@@ -767,11 +812,11 @@ export function createIsolatedV2MemberActorConnection({mode,projectId,emulatorOr
 // BM-DEC account-centered policy: dedicated first-Master connection service.
 // Not mounted in any Worker or UI. Production requires separate activation
 // approval and dedicated IAM/recovery review. All inputs are trusted server ports.
-export function createAccountCenteredActorConnection({mode,projectId,enabled=false,approval,operatorIntent,transactionClient,getVerifiedGooglePrincipal,now=()=>new Date(),readOnly=false}={}){
+export function createAccountCenteredActorConnection({mode,projectId,enabled=false,approval,operatorIntent,transactionClient,getVerifiedGooglePrincipal,now=()=>new Date(),readOnly=false,accountOnly=false}={}){
  const isolated=mode==="isolated_test"&&projectId==="demo-brewmap-next";
  const production=mode==="production"&&projectId==="brewmap-next"&&approval?.operationApproved===true&&approval?.iamReviewed===true&&approval?.recoveryReviewed===true&&approval?.contractReviewed===true;
  const productionRead=mode==="production_read"&&projectId==="brewmap-next"&&readOnly===true&&approval?.readReviewed===true&&approval?.contractReviewed===true;
- if(enabled!==true||(!isolated&&!production&&!productionRead)||typeof getVerifiedGooglePrincipal!=="function"||typeof now!=="function")throw Error("SERVER_ACTOR_CONNECTION_DISABLED");
+ if(enabled!==true||accountOnly&&readOnly!==true||(!isolated&&!production&&!productionRead)||typeof getVerifiedGooglePrincipal!=="function"||typeof now!=="function")throw Error("SERVER_ACTOR_CONNECTION_DISABLED");
  const uid=assertFirebaseAuthUidDocumentId(operatorIntent?.uid),owner=assertCanonicalOwnerUserId(operatorIntent?.ownerUserId),requestId=assertProvisioningRequestId(operatorIntent?.requestId),canonical=operatorIntent?.canonicalUserId,email=operatorIntent?.email;
  if(!CANONICAL_USER_ID_PATTERN.test(canonical??"")||typeof email!=="string"||email!==email.toLowerCase()||!email.endsWith("@gmail.com"))throw Error("SERVER_ACTOR_INTENT_INVALID");
  const verifyPrincipal=async fresh=>{
@@ -786,6 +831,12 @@ export function createAccountCenteredActorConnection({mode,projectId,enabled=fal
   mappers:{userAccountFromDocument:d=>({ownerUserId:str(d,"owner_user_id"),canonicalUserId:str(d,"canonical_user_id"),authUid:str(d,"auth_uid"),actorId:str(d,"actor_id")??null,lifecycleStatus:str(d,"account_lifecycle_status")}),
    actorMasterFromDocument:d=>({actorId:str(d,"actor_id"),actorType:str(d,"actor_type"),status:str(d,"status")}),
    mapActorBindingUpdate:({accountDocumentName,actorId})=>({update:{name:accountDocumentName,fields:{actor_id:{stringValue:actorId}}},updateMask:{fieldPaths:["actor_id"]}})}
- },undefined,Object.freeze({projectId,uid,owner,canonical,requestId,verifyPrincipal,readOnly:readOnly===true}));
+ },undefined,Object.freeze({projectId,uid,owner,canonical,requestId,verifyPrincipal,readOnly:readOnly===true,accountOnly:accountOnly===true}));
  return Object.freeze({connect:adapter.connectAccountCenteredActor});
+}
+
+// Existing MASTER account proof only: no Actor lookup, plan, or write.
+export function createExistingMasterAccountVerifier(config={}){
+ const connection=createAccountCenteredActorConnection({...config,readOnly:true,accountOnly:true});
+ return Object.freeze({verify:connection.connect});
 }

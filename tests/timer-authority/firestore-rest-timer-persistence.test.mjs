@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createTimerAuthorityService } from "../../tools/timer-authority/src/timer-authority-service.mjs";
 import { createFirestoreRestTimerPersistence } from "../../tools/timer-authority/src/firestore-rest-timer-persistence.mjs";
+import {createFirestoreRestHostSessionPersistence} from "../../tools/timer-authority/src/firestore-rest-host-session-persistence.mjs";
+import {createHostSessionAuthority} from "../../tools/host-session-authority/src/host-session-authority.mjs";
+import {createBrewSessionDraftMapper} from "../../tools/timer-authority/src/brew-session-mapper.mjs";
 
 function toValue(value) {
   if (value === null) return { nullValue: null };
@@ -379,4 +382,32 @@ test("Timer START remains blocked until Host Cancel writer integration is verifi
   );
   assert.equal(memory.lastWriteCount, 0);
   assert.equal(memory.documents.size, 3); // Actor + parent Session + Gate
+});
+
+test("account-native Host parent and Gate, Timer lifecycle, replay, cancellation and cross-owner access",async()=>{
+ const memory=createMemoryFirestoreRestClient(),owner="usr1_"+"A".repeat(43),uid="account-uid",foreign="usr1_"+"B".repeat(42)+"A";
+ let current=owner,status="ACTIVE",clock=1800000000000,seq=0;
+ const resolveAccountRecordScopeInTransaction=async({authUid})=>({authUid,ownerUserId:current,lifecycleStatus:status,identityMappingVerified:true,legacyRecordOwnerId:null,legacyRecordReferenceVerified:false});
+ const config={client:memory.client,projectId:"p",getAuthenticatedUid:async()=>uid,resolveAccountRecordScopeInTransaction,resolveOwnerActorInTransaction:async()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");}};
+ const persistence=createFirestoreRestTimerPersistence({...config,now:()=>clock,hostCancelGateIntegrationVerified:true});
+ const timer=createTimerAuthorityService({getAuthenticatedOwnerId:persistence.resolveAuthenticatedOwnerId,persistence,readServerUtcMs:()=>clock,createEventId:()=>String(++seq)});
+ const hostPersistence=createFirestoreRestHostSessionPersistence({...config,mapBrewSessionDraft:createBrewSessionDraftMapper({now:()=>1800000000000}),validateBrewSessionRecord:r=>({valid:r.owner_user_id===owner}),getDeviceMasterDocumentPath:({deviceId})=>"brewing_devices/"+deviceId});
+ const host=createHostSessionAuthority({persistence:hostPersistence,timerAuthority:timer,readServerUtcMs:()=>clock});
+ memory.seed("brewing_devices/device",{device_id:"device",status:"active"});
+ const draft={brew_type:"single",device_id:"device",plan_snapshot:{parameters:{},pour_events:[]}};
+ const create={sessionId:"native",operationId:"create",sessionDraft:draft};
+ const created=await host.createBrewSession(create);assert.equal(created.ownerUserId,owner);assert.equal(memory.lastWriteCount,2);
+ assert.equal((await host.createBrewSession(create)).replay,true);assert.equal(memory.lastWriteCount,0);
+ const start={sessionId:"native",command:"START",operationId:"start",expectedSequence:0};
+ const started=await timer.commitTransition(start);assert.equal(memory.lastWriteCount,4);
+ assert.deepEqual(await timer.commitTransition(start),started);assert.equal(memory.lastWriteCount,0);
+ clock+=1000;await timer.commitTransition({sessionId:"native",command:"PAUSE",operationId:"pause",expectedSequence:1});
+ clock+=1000;await timer.commitTransition({sessionId:"native",command:"RESUME",operationId:"resume",expectedSequence:2});
+ clock+=2000;await timer.commitTransition({sessionId:"native",command:"STOP",operationId:"stop",expectedSequence:3});
+ const stopped=await memory.client.runTransaction(tx=>persistence.readStoppedSessionInTransaction(tx,{ownerId:owner,sessionId:"native"}));assert.equal(stopped.result.terminal.elapsedMs,3000);assert.equal(stopped.result.ownerUserId,owner);
+ for(const [name,document] of memory.documents)if(name.includes("/brew_sessions/native")){assert.equal(document.fields.owner_user_id.stringValue,owner);assert.equal(Object.hasOwn(document.fields,"owner_actor_id"),false);if(name.includes("/brew_sessions/native/"))assert.equal(document.fields.extension_version.stringValue,"1.1.0");}
+ current=foreign;await assert.rejects(timer.readLifecycle({sessionId:"native"}),/SESSION_ACCESS_DENIED/);await assert.rejects(host.createBrewSession(create),/SESSION_ACCESS_DENIED/);current=owner;
+ status="SUSPENDED";await assert.rejects(timer.readLifecycle({sessionId:"native"}),/ACCOUNT_RECORD_SCOPE_UNVERIFIED/);status="ACTIVE";
+ await host.createBrewSession({...create,sessionId:"cancel-native"});await host.cancelSession({sessionId:"cancel-native",operationId:"cancel"});
+ await assert.rejects(timer.commitTransition({...start,sessionId:"cancel-native"}));assert.equal(memory.lastWriteCount,0);
 });

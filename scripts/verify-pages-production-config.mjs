@@ -27,6 +27,6 @@ if(process.argv[2]==="--bundle"){
  if(js.includes("browser-smoke-only-api-key")||js.includes("1:1234567890:web:browser-smoke-only"))throw Error("TEST_CONFIG_IN_PRODUCTION_BUNDLE");
  if(bootstrap!==""&&!js.includes(allowedBootstrap))throw Error("BOOTSTRAP_ENDPOINT_MISSING");
  if(enabled==="true"&&!js.includes(allowedRuntime))throw Error("RUNTIME_ENDPOINT_MISSING");
- if(accountActor==="true"&&(!js.includes(allowedRuntime)||!js.includes("/v1/account/actor")))throw Error("ACCOUNT_ACTOR_ENDPOINT_MISSING");
+ if(accountActor==="true"&&(!js.includes(allowedRuntime)||!js.includes("/v1/account/access")))throw Error("ACCOUNT_ACTOR_ENDPOINT_MISSING");
  console.log("PAGES_PRODUCTION_BUNDLE_CONFIG=PASS");
 }else if(process.argv[2]==="--env"){console.log("PAGES_PRODUCTION_ENV=PASS");}else throw Error("UNKNOWN_VERIFICATION_MODE");

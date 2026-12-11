@@ -5,6 +5,13 @@ import {RendererTimerRuntimeBridge} from "./timer-runtime-bridge.mjs";
 const need=(ok,code)=>{if(!ok)throw new Error(code);};
 const id=x=>typeof x==="string"&&x.length>0&&x===x.trim();
 const hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
+function sameOwner(a,b){
+ if(!a||!b)return false;
+ const native=Object.hasOwn(a,"owner_user_id"),legacy=Object.hasOwn(a,"owner_actor_id");
+ if(native===legacy)return false;
+ const field=native?"owner_user_id":"owner_actor_id",other=native?"owner_actor_id":"owner_user_id";
+ return (native?typeof a[field]==="string"&&/^usr[12]_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(a[field]):id(a[field]))&&b[field]===a[field]&&!Object.hasOwn(b,other);
+}
 const fields=["request_id","calculation_input_snapshot_id","input_revision_no","input_hash","calculation_run_id","prediction_snapshot_id"];
 function freeze(x){if(x&&typeof x==="object"){for(const v of Object.values(x))freeze(v);Object.freeze(x);}return x;}
 
@@ -23,7 +30,7 @@ export async function attachCommittedMotionRuntime({receipt,requestId,inputHash,
  const loaded=await loadCommittedPair({sessionId});
  guard();
  const session=loaded?.session,prediction=loaded?.prediction,ref=session?.plan_snapshot?.calculation_result_ref;
- need(loaded?.verifiedUid===authUid&&session?.brew_session_id===sessionId&&session.session_status==="committed"&&id(session.owner_actor_id)&&prediction?.owner_actor_id===session.owner_actor_id&&prediction.prediction_status==="uncalibrated_research"&&ref?.request_id===requestId&&ref.input_hash===inputHash&&Number.isSafeInteger(ref.input_revision_no)&&ref.input_revision_no>0&&fields.every(k=>ref[k]===prediction[k]&&(k==="input_revision_no"||id(ref[k])))&&prediction.predicted_outputs?.temporal_research?.executionEligible===false,"MOTION_RUNTIME_PAIR_UNVERIFIED");
+ need(loaded?.verifiedUid===authUid&&session?.brew_session_id===sessionId&&session.session_status==="committed"&&sameOwner(session,prediction)&&prediction.prediction_status==="uncalibrated_research"&&ref?.request_id===requestId&&ref.input_hash===inputHash&&Number.isSafeInteger(ref.input_revision_no)&&ref.input_revision_no>0&&fields.every(k=>ref[k]===prediction[k]&&(k==="input_revision_no"||id(ref[k])))&&prediction.predicted_outputs?.temporal_research?.executionEligible===false,"MOTION_RUNTIME_PAIR_UNVERIFIED");
  const records=freeze(structuredClone({session,prediction}));
  const scopedAuthority={
   async readLifecycle(input){guard();const result=await authority.readLifecycle(input);guard();return result;},

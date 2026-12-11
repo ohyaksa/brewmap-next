@@ -985,6 +985,10 @@
                   "null"
                 ],
                 "minLength": 1
+              },
+              "owner_user_id": {
+                "type": "string",
+                "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
               }
             },
             "additionalProperties": true
@@ -1045,6 +1049,10 @@
                   "null"
                 ],
                 "minLength": 1
+              },
+              "owner_user_id": {
+                "type": "string",
+                "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
               }
             },
             "additionalProperties": true
@@ -1191,6 +1199,10 @@
                   "null"
                 ],
                 "minLength": 1
+              },
+              "owner_user_id": {
+                "type": "string",
+                "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
               }
             },
             "additionalProperties": false
@@ -5795,6 +5807,10 @@
             "null"
           ],
           "minLength": 1
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "additionalProperties": true
@@ -6465,6 +6481,10 @@
             "null"
           ],
           "minLength": 1
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "additionalProperties": true
@@ -6528,6 +6548,10 @@
             "null"
           ],
           "minLength": 1
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "additionalProperties": true
@@ -6898,6 +6922,10 @@
             "null"
           ],
           "minLength": 1
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "additionalProperties": true
@@ -7431,6 +7459,10 @@
             "null"
           ],
           "minLength": 1
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "additionalProperties": true
@@ -7645,6 +7677,10 @@
         "created_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "additionalProperties": true
@@ -7967,7 +8003,6 @@
       "type": "object",
       "required": [
         "brew_session_id",
-        "owner_actor_id",
         "brew_type",
         "device_id",
         "plan_snapshot",
@@ -9178,9 +9213,35 @@
             "type": "string"
           },
           "uniqueItems": true
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
-      "additionalProperties": true
+      "additionalProperties": true,
+      "oneOf": [
+        {
+          "required": [
+            "owner_actor_id"
+          ],
+          "not": {
+            "required": [
+              "owner_user_id"
+            ]
+          }
+        },
+        {
+          "required": [
+            "owner_user_id"
+          ],
+          "not": {
+            "required": [
+              "owner_actor_id"
+            ]
+          }
+        }
+      ]
     },
     "CoffeeNote": {
       "type": "object",
@@ -9330,7 +9391,6 @@
       "required": [
         "evaluation_id",
         "brew_session_id",
-        "evaluator_id",
         "evaluation_status",
         "fields",
         "created_at"
@@ -9766,9 +9826,35 @@
         },
         "quality_assessment": {
           "$ref": "#/$defs/WeightedQualityAssessmentReview"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
-      "additionalProperties": true
+      "additionalProperties": true,
+      "oneOf": [
+        {
+          "required": [
+            "evaluator_id"
+          ],
+          "not": {
+            "required": [
+              "owner_user_id"
+            ]
+          }
+        },
+        {
+          "required": [
+            "owner_user_id"
+          ],
+          "not": {
+            "required": [
+              "evaluator_id"
+            ]
+          }
+        }
+      ]
     },
     "RecommendationSnapshot": {
       "type": "object",
@@ -9840,9 +9926,19 @@
         "owner_actor_id": {
           "type": "string",
           "minLength": 1
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
-      "additionalProperties": true
+      "additionalProperties": true,
+      "not": {
+        "required": [
+          "owner_actor_id",
+          "owner_user_id"
+        ]
+      }
     },
     "PredictionSnapshot": {
       "type": "object",
@@ -9939,9 +10035,19 @@
             "null"
           ],
           "minLength": 1
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
-      "additionalProperties": true
+      "additionalProperties": true,
+      "not": {
+        "required": [
+          "owner_actor_id",
+          "owner_user_id"
+        ]
+      }
     },
     "AuditEvent": {
       "type": "object",
@@ -10602,6 +10708,10 @@
         "correction_reason": {
           "type": "string",
           "minLength": 1
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "additionalProperties": true
@@ -11143,6 +11253,10 @@
             "source_row_number"
           ],
           "additionalProperties": false
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "required": [
@@ -11405,17 +11519,42 @@
         },
         "admission_status": {
           "const": "committed"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "required": [
         "request_id",
-        "owner_actor_id",
         "calculation_input_snapshot_id",
         "requested_outputs",
         "created_at",
         "admission_status"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "owner_actor_id"
+          ],
+          "not": {
+            "required": [
+              "owner_user_id"
+            ]
+          }
+        },
+        {
+          "required": [
+            "owner_user_id"
+          ],
+          "not": {
+            "required": [
+              "owner_actor_id"
+            ]
+          }
+        }
+      ]
     },
     "BrewIQCalculationInputSnapshot": {
       "type": "object",
@@ -11453,11 +11592,14 @@
         "created_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "required": [
         "request_id",
-        "owner_actor_id",
         "calculation_input_snapshot_id",
         "input_revision_no",
         "input_hash",
@@ -11465,7 +11607,29 @@
         "normalized_input",
         "created_at"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "owner_actor_id"
+          ],
+          "not": {
+            "required": [
+              "owner_user_id"
+            ]
+          }
+        },
+        {
+          "required": [
+            "owner_user_id"
+          ],
+          "not": {
+            "required": [
+              "owner_actor_id"
+            ]
+          }
+        }
+      ]
     },
     "BrewIQCalculationRun": {
       "type": "object",
@@ -11513,6 +11677,10 @@
         "finished_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "required": [
@@ -11521,12 +11689,33 @@
         "input_revision_no",
         "input_hash",
         "calculation_run_id",
-        "owner_actor_id",
         "execution_status",
         "engine_version",
         "created_at"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "owner_actor_id"
+          ],
+          "not": {
+            "required": [
+              "owner_user_id"
+            ]
+          }
+        },
+        {
+          "required": [
+            "owner_user_id"
+          ],
+          "not": {
+            "required": [
+              "owner_actor_id"
+            ]
+          }
+        }
+      ]
     },
     "BrewIQParameterSnapshot": {
       "type": "object",
@@ -12294,11 +12483,14 @@
         },
         "content": {
           "$ref": "#/$defs/HistoricalBrewContent"
+        },
+        "owner_user_id": {
+          "type": "string",
+          "pattern": "^usr[12]_[A-Za-z0-9_-]{43}$"
         }
       },
       "required": [
         "historical_brew_id",
-        "owner_actor_id",
         "access_scope",
         "record_origin",
         "record_status",
@@ -12311,7 +12503,29 @@
         "linked_brew_session_id",
         "content"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "owner_actor_id"
+          ],
+          "not": {
+            "required": [
+              "owner_user_id"
+            ]
+          }
+        },
+        {
+          "required": [
+            "owner_user_id"
+          ],
+          "not": {
+            "required": [
+              "owner_actor_id"
+            ]
+          }
+        }
+      ]
     },
     "HistoricalPendingEntry": {
       "type": "object",

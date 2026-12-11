@@ -2,6 +2,7 @@
 // Request + immutable input created in one transaction. No result/Host writes.
 import {createHash} from "node:crypto";
 import {isCalculationServerCandidate} from "./calculation-server-candidate.mjs";
+import {hasCalculationIdentity,resolveCalculationIdentity,calculationRecordOwner,sameCalculationOwner} from "./calculation-record-owner.mjs";
 import {canonicalJson,cloneJsonValue,deepFreeze} from "../../brewiq/recipe-value.js";
 import {reviewPlanLineageInTransaction} from "./authenticated-plan-lineage-review.mjs";
 import {assertConfirmedGrinder,verifiedGrinderConversion} from "../../host-session-client/src/verified-grinder-conversion.mjs";
@@ -63,40 +64,46 @@ function sameSource(existing,expected){
  if(existing?.provenance===undefined)return canonicalJson(existing)===canonicalJson({operation_id:expected.operation_id,previous_request_id:expected.previous_request_id});
  return canonicalJson(existing)===canonicalJson(expected);
 }
-function verifyPair(r,i,owner){
- require(r&&i&&r.owner_actor_id===owner&&i.owner_actor_id===owner&&r.admission_status==="committed"&&r.request_id===i.request_id&&r.calculation_input_snapshot_id===i.calculation_input_snapshot_id&&i.canonicalization_version===INPUT_CANONICALIZATION_VERSION&&Number.isSafeInteger(i.input_revision_no)&&i.input_revision_no>=1&&hashNormalizedInput(i.normalized_input)===i.input_hash,"CALC_ADMISSION_PAIR_INVALID");
+function verifyPair(r,i,ref){
+ require(r&&i&&sameCalculationOwner(r,ref)&&sameCalculationOwner(i,ref)&&r.admission_status==="committed"&&r.request_id===i.request_id&&r.calculation_input_snapshot_id===i.calculation_input_snapshot_id&&i.canonicalization_version===INPUT_CANONICALIZATION_VERSION&&Number.isSafeInteger(i.input_revision_no)&&i.input_revision_no>=1&&hashNormalizedInput(i.normalized_input)===i.input_hash,"CALC_ADMISSION_PAIR_INVALID");
  verifiedSourceProvenance(i);
 }
 export function createCalculationAdmissionWriter({mode,port,authenticatedIdentity,validateItem,now=()=>new Date()}={}){
- require((mode==="isolated_test"||(mode==="server_candidate"&&isCalculationServerCandidate(port,authenticatedIdentity,validateItem)))&&typeof port?.runTransaction==="function"&&typeof authenticatedIdentity?.verifiedUid==="function"&&typeof authenticatedIdentity?.resolveInTransaction==="function"&&typeof validateItem==="function"&&typeof now==="function","CALC_ADMISSION_DISABLED");
+ require((mode==="isolated_test"||(mode==="server_candidate"&&isCalculationServerCandidate(port,authenticatedIdentity,validateItem)))&&typeof port?.runTransaction==="function"&&typeof authenticatedIdentity?.verifiedUid==="function"&&hasCalculationIdentity(authenticatedIdentity)&&typeof validateItem==="function"&&typeof now==="function","CALC_ADMISSION_DISABLED");
  return Object.freeze({async admit(request,{operationId,previousRequestId=null}={}){
   require(id(operationId)&&(previousRequestId===null||id(previousRequestId)),"CALC_ADMISSION_ID_INVALID");
   const safe=copy(request),uid=await authenticatedIdentity.verifiedUid(),createdAt=new Date(now()).toISOString();
   return port.runTransaction(async tx=>{
-   const actor=await authenticatedIdentity.resolveInTransaction(tx,uid);
-   require(actor?.bindingVerified===true&&actor.lifecycleStatus==="ACTIVE"&&id(actor.actorId),"CALC_ADMISSION_ACTOR_UNVERIFIED");
-   const owner=actor.actorId;
-   let revision=1;
+   const authority=await resolveCalculationIdentity(authenticatedIdentity,tx,uid),owner=authority.owner;
+   let revision=1,namespace=owner;
    if(previousRequestId!==null){
-    const previous=await tx.get(R,previousRequestId);
-    require(previous?.request_id===previousRequestId&&previous.owner_actor_id===owner&&id(previous.calculation_input_snapshot_id),"CALC_ADMISSION_PREVIOUS_FORBIDDEN");
+    const previous=await tx.get(R,previousRequestId),ref=calculationRecordOwner(previous,authority);
+    require(previous?.request_id===previousRequestId&&ref&&id(previous.calculation_input_snapshot_id),"CALC_ADMISSION_PREVIOUS_FORBIDDEN");
     const prevInput=await tx.get(I,previous.calculation_input_snapshot_id);
-    verifyPair(previous,prevInput,owner);
-    revision=prevInput.input_revision_no+1;
+    verifyPair(previous,prevInput,ref);
+    revision=prevInput.input_revision_no+1;namespace=ref.owner;
     require(Number.isSafeInteger(revision),"CALC_ADMISSION_REVISION_INVALID");
    }
-   // First request keyed by owner + operation. Each predecessor has exactly
-   // one successor slot, preventing concurrent forked revisions.
-   const key=sha({owner,first_operation:previousRequestId===null?operationId:null,previous_request:previousRequestId});
-   const requestId="BM-CREQ-"+key,inputId="BM-CIN-"+key;
-   const lineage=await reviewPlanLineageInTransaction({tx,actor,input:safe});
+   // Keep the predecessor's existing successor namespace even when its new
+   // revision is account-owned. For first requests check both namespaces.
+   const slot=ns=>sha({owner:ns,first_operation:previousRequestId===null?operationId:null,previous_request:previousRequestId});
+   const key=slot(namespace),requestId="BM-CREQ-"+key,inputId="BM-CIN-"+key;
+   const lineage=await reviewPlanLineageInTransaction({tx,...(authority.accountOwner?{accountOwner:authority.accountOwner}:{actor:authority.actor}),input:safe});
    const input=buildInput(lineage,revision);
-   const requestRecord={request_id:requestId,owner_actor_id:owner,calculation_input_snapshot_id:inputId,requested_outputs:["recommendation","prediction"],created_at:createdAt,admission_status:"committed"};
-   const inputRecord={request_id:requestId,owner_actor_id:owner,calculation_input_snapshot_id:inputId,input_revision_no:revision,input_hash:input.input_hash,canonicalization_version:input.canonicalization_version,normalized_input:input.normalized_input,source_input:{operation_id:operationId,previous_request_id:previousRequestId,provenance:provenance(lineage.verifiedRecipeSource?{...safe.plan,analysis:{...safe.plan.analysis,source:{kind:"manual"}}}:safe.plan,input)},created_at:createdAt};
-   const existingR=await tx.get(R,requestId),existingI=await tx.get(I,inputId);
+   const requestRecord={request_id:requestId,[authority.field]:owner,calculation_input_snapshot_id:inputId,requested_outputs:["recommendation","prediction"],created_at:createdAt,admission_status:"committed"};
+   const inputRecord={request_id:requestId,[authority.field]:owner,calculation_input_snapshot_id:inputId,input_revision_no:revision,input_hash:input.input_hash,canonicalization_version:input.canonicalization_version,normalized_input:input.normalized_input,source_input:{operation_id:operationId,previous_request_id:previousRequestId,provenance:provenance(lineage.verifiedRecipeSource?{...safe.plan,analysis:{...safe.plan.analysis,source:{kind:"manual"}}}:safe.plan,input)},created_at:createdAt};
+   let existingR=await tx.get(R,requestId),existingI=await tx.get(I,inputId),expectedR=requestId,expectedI=inputId;
+   const legacy=authority.accountOwner?.legacyRecordOwnerId;
+   if(previousRequestId===null&&legacy&&legacy!==namespace){
+    const oldKey=slot(legacy),oldR="BM-CREQ-"+oldKey,oldI="BM-CIN-"+oldKey;
+    const priorR=await tx.get(R,oldR),priorI=await tx.get(I,oldI);
+    require(!(existingR||existingI)||!(priorR||priorI),"CALC_ADMISSION_REPLAY_CONFLICT");
+    if(priorR||priorI){existingR=priorR;existingI=priorI;expectedR=oldR;expectedI=oldI;}
+   }
    if(existingR||existingI){
-    verifyPair(existingR,existingI,owner);
-    require(existingR.request_id===requestId&&existingI.calculation_input_snapshot_id===inputId&&existingI.input_hash===inputRecord.input_hash&&existingI.input_revision_no===revision&&sameSource(existingI.source_input,inputRecord.source_input)&&canonicalJson(existingR.requested_outputs)===canonicalJson(requestRecord.requested_outputs),"CALC_ADMISSION_REPLAY_CONFLICT");
+    const ref=calculationRecordOwner(existingR,authority);
+    require(ref,"CALC_ADMISSION_PAIR_INVALID");verifyPair(existingR,existingI,ref);
+    require(existingR.request_id===expectedR&&existingI.calculation_input_snapshot_id===expectedI&&existingI.input_hash===inputRecord.input_hash&&existingI.input_revision_no===revision&&sameSource(existingI.source_input,inputRecord.source_input)&&canonicalJson(existingR.requested_outputs)===canonicalJson(requestRecord.requested_outputs),"CALC_ADMISSION_REPLAY_CONFLICT");
     return deepFreeze({status:mode==="server_candidate"?"COMMITTED_SERVER_CANDIDATE":"COMMITTED_ISOLATED",executionEligible:false,replay:true,request:copy(existingR),input:copy(existingI)});
    }
    require(validateItem(R,requestRecord)===true&&validateItem(I,inputRecord)===true,"CALC_ADMISSION_SCHEMA_INVALID");

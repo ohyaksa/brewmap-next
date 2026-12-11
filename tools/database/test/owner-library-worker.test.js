@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createOwnerLibrary,createOwnerLibraryWorker,mapPrivateBean} from "../src/owner-library-worker.mjs";
+import {purchaseRecords,recipeRecords} from "../src/owner-library-form-mapping.mjs";
 import {readFileSync} from "node:fs";
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
@@ -9,6 +10,8 @@ const ajv=new Ajv2020({strict:false,allErrors:true,multipleOfPrecision:8});addFo
 const validateDefinition=(name,value)=>ajv.getSchema(schema.$id+(name==="Source"?"#/properties/collections/properties/sources/items":name==="SourceEvidence"?"#/properties/collections/properties/source_evidence/items":name==="Recipe"?"#/properties/collections/properties/recipes/items":name==="RecipeVersion"?"#/properties/collections/properties/recipe_versions/items":"#/$defs/"+name))?.(value)===true;
 const root="projects/brewmap-next/databases/(default)/documents/",owner="actor_a",uid="uid_a",now=()=>Date.parse("2026-12-06T00:00:00Z");
 const proof={authUid:uid,ownerActorId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,actorOwnershipVerified:true,actorStatusVerified:true,oneToOneVerified:true};
+const accountProof={authUid:uid,ownerUserId:"usr1_"+"A".repeat(43),lifecycleStatus:"ACTIVE",identityMappingVerified:true};
+const legacyProof=actor=>({...accountProof,legacyRecordOwnerId:actor,legacyRecordReferenceVerified:true});
 const input={name:"테스트 원두",country:"케냐",region:"",farm:"",producer:"",varieties:"SL28",process:"워시드",altitude:"1800~2000m"};
 const encode=v=>v===null?{nullValue:null}:typeof v==="string"?{stringValue:v}:typeof v==="boolean"?{booleanValue:v}:typeof v==="number"?{doubleValue:v}:Array.isArray(v)?{arrayValue:{values:v.map(encode)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};
 const doc=(r)=>({name:root+"bean_masters/"+r.bean_id,fields:encode(r).mapValue.fields});
@@ -22,7 +25,7 @@ test("RC4 private bean map preserves reported text, separates owners, never chan
 function fixture({rows=[],existing=null,ownerProof=proof}={}){
  const writes=[],queries=[];
  const client={runTransaction:async work=>({result:await work({getDocument:async()=>existing,runQuery:async q=>{queries.push(q);return rows;},stageWrite:w=>writes.push(w)})})};
- const lib=createOwnerLibrary({client,uid,resolveOwner:async()=>ownerProof,validateDefinition,now});
+ const lib=createOwnerLibrary({client,uid,resolveOwner:async()=>ownerProof,resolveLegacyRecordOwner:async()=>legacyProof(owner),validateDefinition,now});
  return {lib,writes,queries};
 }
 test("bean create uses exact create-only record; identical retry does not write; changed retry rejected",async()=>{
@@ -54,7 +57,7 @@ test("disabled runtime never authenticates or reads; arbitrary owner is not a re
 const recipeInput={name:"나의 드립",brewMethod:"Blue Bottle",doseG:"20",contactWaterG:"300",bypassWaterG:"",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"Encore",equipmentNote:"메모"};
 const publishedAt="2026-12-06T00:00:00.000Z";
 function memoryLibrary(){
- const db=new Map(),batches=[];let actorProof=proof,serial=0;
+ const db=new Map(),batches=[];let actorProof=proof,account=accountProof,legacy=legacyProof(owner),actorCalls=0,serial=0;
  const client={async runTransaction(work){
   const writes=[];
   const tx={getDocument:async({documentPath})=>{assert.equal(writes.length,0);return structuredClone(db.get(documentPath)??null);},runQuery:async({collectionId,structuredQuery})=>{
@@ -66,7 +69,7 @@ function memoryLibrary(){
   for(const w of writes)db.set(w.update.name.slice(root.length),{...w.update,updateTime:"2026-12-06T00:00:"+String(++serial).padStart(2,"0")+"Z"});
   if(writes.length)batches.push(writes);return {result};
  }};
- return {db,batches,lib:createOwnerLibrary({client,uid,resolveOwner:async()=>actorProof,validateDefinition,now}),setActor:actor=>{actorProof={...proof,ownerActorId:actor};}};
+ return {db,batches,lib:createOwnerLibrary({client,uid,resolveOwner:async()=>{actorCalls++;if(!actorProof)throw Error("ACTOR_LOOKUP_FORBIDDEN");return actorProof;},resolveAccountOwner:async()=>account,resolveLegacyRecordOwner:async()=>legacy,validateDefinition,now}),setActor:actor=>{actorProof=actor===null?null:{...proof,ownerActorId:actor};legacy=actor===null?null:legacyProof(actor);},disableActorProof:()=>{actorProof=null;},setLegacy:p=>{legacy=p;},setAccount:p=>{account=p;},actorCalls:()=>actorCalls};
 }
 test("purchase form round trips all reported fields, g/kg conversion and one atomic three-record commit",async()=>{
  const f=memoryLibrary(),bean=await f.lib.createBean({operationId:"bean1",input});
@@ -131,8 +134,17 @@ test("catalog list exposes only catalog records and latest published profile; pu
  const p={vendor_product_id:"catalog-product",vendor_id:v.vendor_id,product_name:"Catalog product",bean_id:b.bean_id,coffee_lot_id:null,product_status:"active",created_at:createdAt,access_scope:"catalog",owner_actor_id:null};
  const profile=(id,version,status,scope="catalog",actor=null)=>({vendor_product_profile_version_id:id,vendor_product_id:p.vendor_product_id,version,profile_status:status,created_at:createdAt,source_evidence_refs:[],access_scope:scope,owner_actor_id:actor});
  for(const [col,id,row] of [["bean_masters",b.bean_id,b],["vendors",v.vendor_id,v],["vendor_products",p.vendor_product_id,p],["vendor_product_profile_versions","pub1",profile("pub1",1,"published")],["vendor_product_profile_versions","pub2",profile("pub2",2,"published")],["vendor_product_profile_versions","draft3",profile("draft3",3,"pending_review")],["vendor_product_profile_versions","foreign",profile("foreign",4,"published","private","actor_b")]])f.db.set(col+"/"+id,{name:root+col+"/"+id,fields:encode(row).mapValue.fields});
- assert.equal((await f.lib.list("beans")).records.length,0);assert.equal((await f.lib.list("catalogBeans")).records[0].id,b.bean_id);
+ assert.equal((await f.lib.list("beans")).records.length,0);
+ const beforeActorCalls=f.actorCalls();f.setActor(null);
+ assert.equal((await f.lib.list("catalogBeans")).records[0].id,b.bean_id);
  const result=(await f.lib.list("catalogProducts")).records[0];assert.equal(result.profileVersionId,"pub2");assert.equal(result.accessScope,"catalog");
+ assert.equal(f.actorCalls(),beforeActorCalls);assert.equal(f.batches.length,0);
+ for(const bad of [null,{...accountProof,lifecycleStatus:"DISABLED"},{...accountProof,authUid:"foreign"},{...accountProof,identityMappingVerified:false},{...accountProof,ownerUserId:null}]){
+  f.setAccount(bad);await assert.rejects(f.lib.list("catalogBeans"),/LIBRARY_ACCOUNT_UNVERIFIED/);await assert.rejects(f.lib.list("catalogProducts"),/LIBRARY_ACCOUNT_UNVERIFIED/);
+ }
+ f.setAccount(accountProof);assert.equal(f.actorCalls(),beforeActorCalls);
+ await assert.rejects(f.lib.list("beans"),/LIBRARY_LEGACY_REFERENCE_UNVERIFIED/);
+ f.setActor(owner);
  const prior=structuredClone([...f.db.entries()]);
  const purchase={beanId:b.bean_id,coffeeLotId:null,date:"2026-12-06",quantity:200,unit:"g",seller:v.vendor_name,product:p.product_name,amount:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""};
  const inputV2={vendorProductId:p.vendor_product_id,profileVersionId:"pub2",packageCount:null,purchase};
@@ -266,4 +278,107 @@ test("profile read preserves source status and private evidence without exposing
  f.db.get("source_evidence/"+evidenceId).fields.owner_actor_id.stringValue="actor_b";
  const restricted=(await f.lib.list("products")).records[0];assert.equal(restricted.evidenceCount,1);assert.deepEqual(restricted.evidence,[]);
  await assert.rejects(f.lib.createLot({operationId:"unknown-lot",input:{beanId:b.id,code:"미확인",harvestYear:"",harvestPeriod:"",producerLotRef:"",processingLotRef:"",process:""}}));
+});
+
+test("existing private beans, purchases and recipes remain readable without an Actor proof; writes stay gated",async()=>{
+ const f=memoryLibrary();
+ const bean=await f.lib.createBean({operationId:"legacy-bean",input});
+ const purchase={beanId:bean.id,coffeeLotId:null,date:"2026-12-05",quantity:200,unit:"g",seller:"seller",product:"coffee",amount:"",currency:"KRW",roastDate:"",bestBefore:"",memo:"personal"};
+ const p=await f.lib.createPurchase({operationId:"legacy-purchase",input:purchase});
+ const recipe=await f.lib.saveRecipe({operationId:"legacy-recipe",input:recipeInput,publishedAt});
+ const snapshot=structuredClone([...f.db]),batchCount=f.batches.length,actorCalls=f.actorCalls();
+ f.disableActorProof();
+ assert.equal((await f.lib.list("beans")).records[0].id,bean.id);
+ assert.equal((await f.lib.list("purchases")).records[0].id,p.id);
+ assert.equal((await f.lib.list("recipes")).records[0].id,recipe.id);
+ assert.equal(f.actorCalls(),actorCalls);
+ for(const bad of [null,{...legacyProof(owner),authUid:"foreign"},{...legacyProof(owner),lifecycleStatus:"DISABLED"},{...legacyProof(owner),legacyRecordReferenceVerified:false}]){
+  f.setLegacy(bad);await assert.rejects(f.lib.list("beans"),/LIBRARY_LEGACY_REFERENCE_UNVERIFIED/);
+ }
+ f.setLegacy(legacyProof("actor_b"));
+ assert.equal((await f.lib.list("beans")).records.length,0);
+ await assert.rejects(f.lib.createBean({operationId:"new-bean",input}),/ACTOR_LOOKUP_FORBIDDEN/);
+ assert.deepEqual([...f.db],snapshot);assert.equal(f.batches.length,batchCount);
+});
+
+test("account-native bean candidate creates and reads without Actor; legacy replay and foreign isolation preserved",async()=>{
+ const db=new Map(),writes=[],accountId=accountProof.ownerUserId,otherId="usr1_"+"B".repeat(42)+"A";
+ let account=accountProof,legacy=null;
+ const lib=createOwnerLibrary({client:{async runTransaction(work){
+  const pending=[];const tx={getDocument:async({documentPath})=>db.get(documentPath)??null,runQuery:async({collectionId,structuredQuery:q})=>{
+   const filters=q.where.compositeFilter?.filters.map(f=>f.fieldFilter)??[q.where.fieldFilter];
+   return [...db.values()].filter(d=>d.name.startsWith(root+collectionId+"/")&&filters.every(f=>d.fields[f.field.fieldPath]?.stringValue===f.value.stringValue)&&(!q.startAt||d.name>q.startAt.values[0].referenceValue)).sort((a,b)=>a.name<b.name?-1:1).slice(0,q.limit);
+  },stageWrite:w=>pending.push(w)};
+  const result=await work(tx);
+  for(const w of pending){const path=w.update.name.slice(root.length),old=db.get(path);if(w.currentDocument.exists===false)assert.equal(old,undefined);else assert.equal(w.currentDocument.updateTime,old?.updateTime);}
+  for(const w of pending){const path=w.update.name.slice(root.length);db.set(path,{...w.update,updateTime:"2026-12-06T00:00:"+String(writes.length%60).padStart(2,"0")+"Z"});writes.push(w);}
+  return {result};
+ }},uid,resolveOwner:async()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");},resolveAccountOwner:async()=>account,resolveLegacyRecordOwner:async()=>{if(legacy===null)throw Error("LEGACY_RECORD_REFERENCE_UNAVAILABLE");return {...account,legacyRecordReferenceVerified:true,legacyRecordOwnerId:legacy};},validateDefinition,now,accountNativeLibrary:true});
+ const a=await lib.createBean({operationId:"native-bean",input});
+ const stored=db.get("bean_masters/"+a.id).fields;
+ assert.equal(stored.owner_user_id.stringValue,accountId);assert.equal(Object.hasOwn(stored,"owner_actor_id"),false);
+ assert.equal((await lib.createBean({operationId:"native-bean",input})).replayed,true);
+ await assert.rejects(lib.createBean({operationId:"native-bean",input:{...input,name:"changed"}}),/LIBRARY_CONFLICT/);
+ assert.equal(writes.length,1);
+ assert.deepEqual((await lib.list("beans")).records.map(r=>r.id),[a.id]);
+ account={...accountProof,ownerUserId:otherId};
+ assert.equal((await lib.list("beans")).records.length,0);
+ account={...accountProof,lifecycleStatus:"DISABLED"};
+ await assert.rejects(lib.createBean({operationId:"blocked",input}),/LIBRARY_ACCOUNT_UNVERIFIED/);
+ account=accountProof;legacy=owner;
+ const old=mapPrivateBean({owner,operationId:"legacy-bean",input,createdAt:new Date(now()).toISOString()});
+ db.set("bean_masters/"+old.bean_id,doc(old));
+ const before=structuredClone(db);
+ assert.equal((await lib.createBean({operationId:"legacy-bean",input})).id,old.bean_id);
+ assert.deepEqual(new Set((await lib.list("beans")).records.map(r=>r.id)),new Set([a.id,old.bean_id]));
+ assert.deepEqual(db,before);assert.equal(writes.length,1);
+ // Same account reads new and retained old purchase/recipe namespaces.
+ const purchase={beanId:a.id,coffeeLotId:null,date:"2026-12-05",quantity:0.25,unit:"kg",seller:"seller",product:"coffee",amount:"12000",currency:"KRW",roastDate:"",bestBefore:"",memo:"personal"};
+ const p=await lib.createPurchase({operationId:"native-purchase",input:purchase});
+ assert.equal(writes.length,4);assert.deepEqual(p.form,{...purchase,id:p.id});
+ const storedPurchase=db.get("purchase_records/"+p.id).fields;
+ assert.equal(storedPurchase.owner_user_id.stringValue,accountId);assert.equal(Object.hasOwn(storedPurchase,"purchaser_actor_id"),false);
+ assert.equal((await lib.createPurchase({operationId:"native-purchase",input:purchase})).replayed,true);assert.equal(writes.length,4);
+ await assert.rejects(lib.createPurchase({operationId:"native-purchase",input:{...purchase,quantity:0.5}}),/LIBRARY_CONFLICT/);
+ const oldPurchase={...purchase,beanId:old.bean_id};
+ const prior=purchaseRecords({owner,operationId:"prior-purchase",input:oldPurchase,createdAt:new Date(now()).toISOString()});
+ for(const [col,key,r] of [["vendors",prior.vendor.vendor_id,prior.vendor],["vendor_products",prior.product.vendor_product_id,prior.product],["purchase_records",prior.purchase.purchase_record_id,prior.purchase]])db.set(col+"/"+key,{name:root+col+"/"+key,fields:encode(r).mapValue.fields});
+ const beforeReplay=structuredClone(db);
+ assert.equal((await lib.createPurchase({operationId:"prior-purchase",input:oldPurchase})).id,prior.purchase.purchase_record_id);
+ assert.deepEqual(db,beforeReplay);
+ assert.deepEqual(new Set((await lib.list("purchases")).records.map(r=>r.id)),new Set([p.id,prior.purchase.purchase_record_id]));
+ assert.equal((await lib.list("inventoryPurchases")).records.reduce((sum,r)=>sum+r.weightG,0),500);
+ assert.equal((await lib.list("vendors")).records.length,2);
+ const recipe=await lib.saveRecipe({operationId:"native-recipe",input:recipeInput,publishedAt});
+ assert.equal(db.get("recipes/"+recipe.id).fields.owner_user_id.stringValue,accountId);
+ const next=await lib.saveRecipe({operationId:"native-edit",input:{...recipeInput,doseG:"25"},publishedAt,parentId:recipe.id});
+ assert.equal(next.form.versionNo,2);
+ const count=writes.length;
+ assert.equal((await lib.saveRecipe({operationId:"native-edit",input:{...recipeInput,doseG:"25"},publishedAt,parentId:recipe.id})).replayed,true);
+ assert.equal(writes.length,count);
+ const previous=recipeRecords({owner,operationId:"prior-recipe",input:recipeInput,publishedAt});
+ for(const [col,key,r] of [["recipes",previous.parent.recipe_id,previous.parent],["recipe_versions",previous.version.recipe_version_id,previous.version]])db.set(col+"/"+key,{name:root+col+"/"+key,fields:encode(r).mapValue.fields,updateTime:"2026-12-06T00:00:00Z"});
+ const beforeRecipe=structuredClone(db);
+ assert.equal((await lib.saveRecipe({operationId:"prior-recipe",input:recipeInput,publishedAt})).id,previous.parent.recipe_id);
+ assert.deepEqual(db,beforeRecipe);
+ assert.equal((await lib.list("recipes")).records.length,2);
+ account={...accountProof,ownerUserId:otherId};legacy=null;
+ assert.equal((await lib.list("purchases")).records.length,0);assert.equal((await lib.list("recipes")).records.length,0);
+ await assert.rejects(lib.createPurchase({operationId:"foreign-purchase",input:purchase}));
+ await assert.rejects(lib.saveRecipe({operationId:"foreign-recipe",input:recipeInput,publishedAt,parentId:recipe.id}),/LIBRARY_CONFLICT/);
+ assert.equal(writes.length,count);
+ account=accountProof;legacy=owner;
+ const lot=await lib.createLot({operationId:"native-lot",input:{beanId:a.id,code:"L2026",harvestYear:"2026",harvestPeriod:"",producerLotRef:"",processingLotRef:"",process:"honey"}});
+ const reg={beanId:a.id,vendorId:null,vendorName:"V",productName:"AA",sku:"AA1",packageWeightG:250,roastLevel:"medium",originGrade:"AA",cuppingNotes:"Citrus",details:{cuppingScore:"85/100"},source:{url:"https://example.invalid/product",capturedText:"Reported seller text"}};
+ const product=await lib.createProduct({operationId:"native-product",input:reg});
+ const view=(await lib.list("products")).records.find(r=>r.id===product.id);assert.equal(view.evidence[0].excerpt,reg.source.capturedText);
+ const profile=await lib.appendProductProfile({operationId:"native-profile",input:{productId:product.id,expectedProfileId:product.profileVersionId,cuppingNotes:"Berry",details:{}}});
+ assert.equal(profile.version,2);
+ const selected={vendorProductId:product.id,profileVersionId:profile.profileVersionId,packageCount:1,purchase:{...purchase,coffeeLotId:lot.id,seller:"V",product:"AA",roastDate:"2026-12-04"},roast:{mode:"new",roasterName:"V",roastLevel:"medium",batchCode:"R1"}};
+ const result=await lib.createSelectedPurchase({operationId:"selected-native",input:selected});
+ assert.equal((await lib.createSelectedPurchase({operationId:"selected-native",input:selected})).replayed,true);
+ assert.equal((await lib.list("lots")).records[0].id,lot.id);assert.equal((await lib.list("roasts")).records.length,1);
+ assert.equal((await lib.list("purchases")).records.find(r=>r.id===result.id).form.roastDate,"2026-12-04");
+ for(const [col,id] of [["coffee_lots",lot.id],["vendor_products",product.id],["vendor_product_profile_versions",profile.profileVersionId],["purchase_records",result.id]]){const f=db.get(col+"/"+id).fields;assert.equal(f.owner_user_id.stringValue,accountId);assert.equal(Object.hasOwn(f,"owner_actor_id"),false);}
+ account={...accountProof,ownerUserId:otherId};legacy=null;assert.equal((await lib.list("products")).records.length,0);await assert.rejects(lib.createSelectedPurchase({operationId:"foreign-selected",input:selected}));
 });

@@ -54,7 +54,7 @@ test("account-only production UI flag is independent of shared runtime and requi
   writeFileSync(join(dir,"dist","index.html"),'<script src="/brewmap-next/assets/index.js"></script>');
   const js=join(dir,"dist","assets","index.js");
   writeFileSync(js,JSON.stringify(cfg));assert.notEqual(run("--bundle",account,dir).status,0);
-  writeFileSync(js,JSON.stringify(cfg)+" https://brewmap-runtime.ohchanwuk.workers.dev/v1/account/actor");
+  writeFileSync(js,JSON.stringify(cfg)+" https://brewmap-runtime.ohchanwuk.workers.dev/v1/account/access");
   assert.equal(run("--bundle",account,dir).status,0);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });

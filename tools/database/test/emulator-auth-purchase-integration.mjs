@@ -1,4 +1,5 @@
 import {createCommitProbe} from "./commit-probe.mjs";
+import {exerciseAccountNativeJourney} from "./account-native-brew-recovery.mjs";
 import {createIsolatedBrewHttpPort,testRuntimeOrigin} from "./isolated-brew-http-port.mjs";
 import {createCalculatedBrewStart} from "../../host-session-client/src/calculated-brew-start.mjs";
 import {recipeRecords,purchaseRecords} from "../src/owner-library-form-mapping.mjs";
@@ -33,11 +34,11 @@ import {mapEquipmentRc3,EQUIPMENT_ID_FIELDS} from "../src/equipment-catalog-rc3.
 import {createEquipmentReviewWriter} from "../src/equipment-review-writer.mjs";
 input.conversionSpec=load(dir+"grinderConversionSpec.json");
 const expected=mapUnifiedCatalogRc3(input,validate),eq=mapEquipmentRc3(input,validate);
-const fields={brewiq_calculation_requests:"request_id",brewiq_calculation_input_snapshots:"calculation_input_snapshot_id",brewiq_calculation_runs:"calculation_run_id",recommendation_snapshots:"recommendation_snapshot_id",prediction_snapshots:"prediction_snapshot_id",...IDS,...EQUIPMENT_ID_FIELDS,staging_receipts:"receipt_id",actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id",identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"};
+const fields={vendor_product_profile_versions:"vendor_product_profile_version_id",brewiq_calculation_requests:"request_id",brewiq_calculation_input_snapshots:"calculation_input_snapshot_id",brewiq_calculation_runs:"calculation_run_id",recommendation_snapshots:"recommendation_snapshot_id",prediction_snapshots:"prediction_snapshot_id",...IDS,...EQUIPMENT_ID_FIELDS,staging_receipts:"receipt_id",actors:"actor_id",purchase_records:"purchase_record_id",coffee_lots:"coffee_lot_id",roast_batches:"roast_batch_id",identity_crosswalks:"auth_uid",user_accounts:"owner_user_id"};
 function make(){
  assert.ok(process.env.FIRESTORE_EMULATOR_HOST);
  const probe=createCommitProbe();
- const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,runId:"equip_"+randomUUID(),stagedReview:true,equipmentReview:true,purchaseReview:true,identityReview:true,calculationReview:true,fetchImpl:probe.fetch});
+ const port=createCatalogFirestoreEmulatorPort({enabled:true,projectId:"demo-brewmap-next",emulatorOrigin:"http://"+process.env.FIRESTORE_EMULATOR_HOST,runId:"equip_"+randomUUID(),stagedReview:true,equipmentReview:true,purchaseReview:true,identityReview:true,calculationReview:true,accountLibraryReview:true,fetchImpl:probe.fetch});
  return {port,probe,get commits(){return probe.commits;}};
 }
 const eqWriter=p=>createEquipmentReviewWriter({mode:"isolated_test",port:p.port,input,validateItem:validate});
@@ -74,13 +75,13 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
  const candidateV2KeyBytes=Uint8Array.from({length:32},(_,i)=>i);
  async function authUser(i){
   const r=await fetch(authOrigin+"/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:randomUUID()+"@brewmap.local",password:"Demo-only-123!",returnSecureToken:true})});
-  assert.ok(r.ok);const a=await r.json();accounts.push(a);const canonical=i===1?"커피사용자":"testuser2",owner=i===1?deriveCandidateOwnerId({loginId:canonical,keyBytes:candidateV2KeyBytes}):"usr1_"+"B".repeat(42)+"A",actor="local_test_actor_"+i;
+  assert.ok(r.ok);const a=await r.json();accounts.push(a);const canonical=i===1?"커피사용자":i===3?"신규추출회원":"testuser2",owner=i!==2?deriveCandidateOwnerId({loginId:canonical,keyBytes:candidateV2KeyBytes}):"usr1_"+"B".repeat(42)+"A",actor=i===3?null:"local_test_actor_"+i;
   await p.port.seedFixture("identity_crosswalks",a.localId,{auth_uid:a.localId,owner_user_id:owner,provisioning_request_id:"prv_00000000-0000-4000-8000-00000000000"+i,created_at:"2026-12-04T00:00:00Z"});
   await p.port.seedFixture("user_accounts",owner,{owner_user_id:owner,canonical_user_id:canonical,auth_uid:a.localId,account_lifecycle_status:"ACTIVE",actor_id:actor});
-  await p.port.seedFixture("actors",actor,{actor_id:actor,actor_type:"person",display_name:"Synthetic auth actor",status:"active",created_at:"2026-12-04T00:00:00Z"});
+  if(actor!==null)await p.port.seedFixture("actors",actor,{actor_id:actor,actor_type:"person",display_name:"Synthetic auth actor",status:"active",created_at:"2026-12-04T00:00:00Z"});
   return {...a,owner,actor};
  }
- const identity=(token,key=candidateV2KeyBytes)=>createPurchaseAuthenticatedIdentity({mode:"isolated_test",projectId:"demo-brewmap-next",authEmulatorOrigin:authOrigin,getIdToken:async()=>token,port:p.port,...(key===null?{}:{candidateV2KeyBytes:key})});
+ const identity=(token,key=candidateV2KeyBytes,accountNative=false)=>createPurchaseAuthenticatedIdentity({mode:"isolated_test",projectId:"demo-brewmap-next",authEmulatorOrigin:authOrigin,getIdToken:async()=>token,port:p.port,accountNative,...(key===null?{}:{candidateV2KeyBytes:key})});
  const purchase=(token)=>createPurchaseReviewWriter({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token),validateItem:validate,now:()=>new Date("2026-12-04T00:00:00Z")});
  const brew=token=>createAuthenticatedPurchaseBrewReview({mode:"isolated_test",port:p.port,authenticatedIdentity:identity(token)});
  try{
@@ -229,6 +230,8 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      }
      return runtimeValidationCache.get(definition)(record)===true;
     };
+    const native=await authUser(3);
+    await exerciseAccountNativeJourney({port:p.port,context:ctx,identity:token=>identity(token,candidateV2KeyBytes,true),account:native,foreign:b,request,engines,validateDefinition:resultValidator,validateItem:v,sessionValidator});
     const resultFor=token=>{
      const auth=identity(token);
      return createIsolatedActualResultWriter({mode:"isolated_test",context:ctx,projectId:"demo-brewmap-next",getAuthenticatedUid:auth.verifiedUid,resolveOwnerActorInTransaction:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(tx),authUid),validateDefinition:resultValidator,now:()=>clock});
@@ -282,7 +285,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
       });
       original.set(mapped,tx);return work(mapped);
      })};
-     const lib=createOwnerLibrary({client,uid,resolveOwner:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(original.get(tx)),authUid),validateDefinition:resultValidator});
+     const lib=createOwnerLibrary({client,uid,resolveOwner:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(original.get(tx)),authUid),resolveLegacyRecordOwner:({tx,authUid})=>auth.resolveLegacyRecordOwnerInTransaction(ctx.readTransaction(original.get(tx)),authUid),validateDefinition:resultValidator});
      return lib.list(kind);
     };
     const transportConfig={mode:"isolated_test",verifyToken:token=>identity(token).verifiedUid(),hostFor,resultFor,readResults:libraryResults,

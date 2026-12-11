@@ -12,17 +12,19 @@ export function hashNormalizedInput(normalizedInput){
  return hash({canonicalization_version:INPUT_CANONICALIZATION_VERSION,normalized_input:normalizedInput});
 }
 export function buildInput(lineage,revision){
- need(lineage?.status==="REVIEW_ONLY"&&lineage.executionEligible===false&&id(lineage.ownerActorId),"CALC_LINEAGE_UNVERIFIED");
+ const native=lineage&&Object.hasOwn(lineage,"ownerUserId");
+ need(lineage?.status==="REVIEW_ONLY"&&lineage.executionEligible===false&&(native?/^usr[12]_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(lineage.ownerUserId)&&!Object.hasOwn(lineage,"ownerActorId"):id(lineage.ownerActorId)),"CALC_LINEAGE_UNVERIFIED");
  const d=lineage.candidateSessionDraft,s=d.plan_snapshot;
  // Include all confirmed values, stage timing, verified purchase/lot lineage
  // and original mapping provenance. Null remains null. No raw Auth UID.
  const normalizedInput=deepFreeze(copy({mapping_id:lineage.mappingId,brew_method:"POUR_OVER",brew_type:d.brew_type,device_id:d.device_id,device_status:lineage.deviceStatus,parameters:s.parameters,pour_events:s.pour_events,verified_lineage:lineage.verifiedLineage,unallocated_time_s:lineage.unallocatedTimeS,...(lineage.verifiedRecipeSource?{verified_recipe_source:lineage.verifiedRecipeSource}:{})}));
- return deepFreeze({status:"INPUT_REVIEW_ONLY",executionEligible:false,owner_actor_id:lineage.ownerActorId,input_revision_no:revision,input_hash:hashNormalizedInput(normalizedInput),canonicalization_version:INPUT_CANONICALIZATION_VERSION,normalized_input:normalizedInput});
+ return deepFreeze({status:"INPUT_REVIEW_ONLY",executionEligible:false,...(native?{owner_user_id:lineage.ownerUserId}:{owner_actor_id:lineage.ownerActorId}),input_revision_no:revision,input_hash:hashNormalizedInput(normalizedInput),canonicalization_version:INPUT_CANONICALIZATION_VERSION,normalized_input:normalizedInput});
 }
 function bindOutput(kind,raw,input){
  const v=copy(raw);
  need(v&&typeof v==="object"&&!Array.isArray(v)&&v.status==="REVIEW_ONLY"&&v.executionEligible===false&&v.kind===kind&&id(v.engine_version)&&Object.hasOwn(v,"result"),"CALC_OUTPUT_REVIEW_INVALID");
- need(v.input_hash===input.input_hash&&v.input_revision_no===input.input_revision_no&&v.owner_actor_id===input.owner_actor_id,"CALC_OUTPUT_INPUT_MISMATCH");
+ const field=Object.hasOwn(input,"owner_user_id")?"owner_user_id":"owner_actor_id",other=field==="owner_user_id"?"owner_actor_id":"owner_user_id";
+ need(v.input_hash===input.input_hash&&v.input_revision_no===input.input_revision_no&&Object.hasOwn(v,field)&&v[field]===input[field]&&!Object.hasOwn(v,other),"CALC_OUTPUT_INPUT_MISMATCH");
  return deepFreeze(v);
 }
 export function createCalculationInputReview({mode,port,authenticatedIdentity,recommendationReview,predictionReview}={}){

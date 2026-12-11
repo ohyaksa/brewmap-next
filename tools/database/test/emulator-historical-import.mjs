@@ -14,6 +14,9 @@ function loopback(env){
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC2.json",import.meta.url),"utf8"));
 const ajv=new Ajv2020({strict:false,allErrors:true,multipleOfPrecision:8});addFormats(ajv);ajv.addSchema(schema);
 const validateDefinition=(name,value)=>ajv.getSchema(schema.$id+"#/$defs/"+name)(value);
+const rc4=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
+const nativeAjv=new Ajv2020({strict:false,allErrors:true,multipleOfPrecision:8});addFormats(nativeAjv);nativeAjv.addSchema(rc4);
+const validateNative=(name,value)=>nativeAjv.getSchema(rc4.$id+"#/$defs/"+name)(value);
 const val=(value,unit,value_origin="recorded")=>({value,unit,value_origin,source:null});
 const missing=unit=>val(null,unit,"not_recorded");
 const hash="c".repeat(64);
@@ -37,16 +40,17 @@ test("historical Firestore: Auth Emulator identity, 27-document atomic import, r
  async function account(actorType="person",status="active"){
   const token=await authRequest("signUp",{email:randomUUID()+"@brewmap.local",password:"Synthetic-test-123",returnSecureToken:true});
   accounts.push(token.idToken);
-  const uid=token.localId,owner="usr1_"+createHash("sha256").update(uid).digest("base64url"),actor="hist_test_"+randomUUID();
+  const uid=token.localId,owner="usr1_"+createHash("sha256").update(uid).digest("base64url"),actor=actorType===null?null:"hist_test_"+randomUUID();
   await seed("identity_crosswalks/"+uid,{auth_uid:S(uid),owner_user_id:S(owner),provisioning_request_id:S("prv_"+randomUUID()),created_at:{timestampValue:new Date().toISOString()}});
-  await seed("user_accounts/"+owner,{owner_user_id:S(owner),auth_uid:S(uid),canonical_user_id:S("user123"),account_lifecycle_status:S("ACTIVE"),actor_id:S(actor)});
-  await seed("actors/"+actor,{actor_id:S(actor),actor_type:S(actorType),status:S(status)});
+  await seed("user_accounts/"+owner,{owner_user_id:S(owner),auth_uid:S(uid),canonical_user_id:S("user123"),account_lifecycle_status:S("ACTIVE"),actor_id:actor===null?{nullValue:null}:S(actor)});
+  if(actor!==null)await seed("actors/"+actor,{actor_id:S(actor),actor_type:S(actorType),status:S(status)});
   return {idToken:token.idToken,uid,actor,owner};
  }
  let commits=0,begins=0;
- const adapter=createHistoricalFirestoreEmulatorAdapter({projectId,emulatorOrigin:firestore,enabled:true,validateDefinition,verifyIdToken:async idToken=>{
+ const adapterConfig={projectId,emulatorOrigin:firestore,enabled:true,validateDefinition,verifyIdToken:async idToken=>{
   const response=await authRequest("lookup",{idToken});const u=response.users?.[0];if(!u?.localId||u.disabled===true)throw Error("AUTH_INVALID");return {uid:u.localId};
- },fetchImpl:async(url,init)=>{if(String(url).includes(":commit"))commits++;if(String(url).includes(":beginTransaction"))begins++;return fetch(url,init);}});
+ },fetchImpl:async(url,init)=>{if(String(url).includes(":commit"))commits++;if(String(url).includes(":beginTransaction"))begins++;return fetch(url,init);}};
+ const adapter=createHistoricalFirestoreEmulatorAdapter(adapterConfig);
  try{
   const a=await account(),b=await account(),org=await account("organization"),inactive=await account("person","inactive");
   const original=pkg();
@@ -74,6 +78,17 @@ test("historical Firestore: Auth Emulator identity, 27-document atomic import, r
    const r=await fetch(url,{...init,redirect:"error"});assert.ok([401,403].includes(r.status),"direct access must be denied: "+r.status);
   }
   assert.equal((await adapter.listRecords({idToken:a.idToken})).length,27);assert.equal(commits,before);
+  const native=createHistoricalFirestoreEmulatorAdapter({...adapterConfig,validateDefinition:validateNative,accountNative:true});
+  const newAccount=await account(null);
+  const prior=await native.listRecords({idToken:a.idToken});assert.deepEqual(prior,rows);
+  const replay=await native.importPackage({idToken:a.idToken,pkg:original});assert.equal(replay.createdCount,0);assert.equal(replay.skippedCount,27);assert.equal(commits,before);
+  const next=await native.importPackage({idToken:a.idToken,pkg:pkg(28)});assert.equal(next.createdCount,1);assert.equal(next.skippedCount,27);paths.push("historical_brew_records/"+next.recordIds[0]);
+  assert.deepEqual((await native.listRecords({idToken:a.idToken})).slice(0,27),rows);
+  const created=await native.importPackage({idToken:newAccount.idToken,pkg:pkg(1)});assert.equal(created.createdCount,1);paths.push("historical_brew_records/"+created.recordIds[0]);
+  const newRows=await native.listRecords({idToken:newAccount.idToken});assert.equal(newRows.length,1);assert.equal(newRows[0].owner_user_id,newAccount.owner);assert.equal(Object.hasOwn(newRows[0],"owner_actor_id"),false);
+  assert.equal((await native.listRecords({idToken:b.idToken})).length,1);
+  const last=commits;assert.equal((await native.importPackage({idToken:newAccount.idToken,pkg:pkg(1)})).skippedCount,1);assert.equal(commits,last);
+  console.log("ACCOUNT_NATIVE_HISTORY legacy_ids=PASS replay=PASS mixed_read=PASS native_owner=PASS foreign_isolation=PASS");
  }finally{
   for(const path of paths.reverse())await fetch(base+"/"+path,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});
   for(const idToken of accounts)await authRequest("delete",{idToken}).catch(()=>{});

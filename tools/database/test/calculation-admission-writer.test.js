@@ -6,6 +6,7 @@ import {createCalculationAdmissionWriter} from "../src/calculation-admission-wri
 import {verifiedGrinderConversion} from "../../host-session-client/src/verified-grinder-conversion.mjs";
 import {recipeRecords} from "../src/owner-library-form-mapping.mjs";
 import {historicalRecordId,historicalContentHash} from "../src/historical-brew-import-rc2.mjs";
+import {historicalRecipeProof} from "../src/verified-history-recipe-source.mjs";
 import {reverifyRecipeSource} from "../src/verified-recipe-source.mjs";
 import {fixture} from "../../../tests/host-session-client/plan-snapshot-review-fixture.mjs";
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
@@ -21,10 +22,21 @@ function make(){
  return {writer,db,get commits(){return commits;}};
 }
 function input(){const {confirmation,stageOrigin,plan,deviceId}=fixture();return {confirmation,stageOrigin,plan,deviceId,selection:{brewType:"single",totalDoseG:20,components:[{componentId:"c1",beanId:"bean-a",ratioBp:10000,doseG:20}]}};}
-test("RC4 preserves every RC3 collection and definition and adds exactly three existing definition bindings",()=>{
+test("RC4 preserves every RC3 collection and definition except the explicitly approved account-owner additions",()=>{
  assert.equal(Object.keys(old.properties.collections.properties).length,34);assert.equal(Object.keys(schema.properties.collections.properties).length,37);
- for(const [k,v] of Object.entries(old.properties.collections.properties))assert.deepEqual(schema.properties.collections.properties[k],v);
- assert.deepEqual(schema.$defs,old.$defs);assert.deepEqual(schema.properties.collections.required,old.properties.collections.required);
+ const compatible=structuredClone(schema),ownerProperty={type:"string",pattern:"^usr[12]_[A-Za-z0-9_-]{43}$"};
+ const allowed=[...["BeanMaster","Vendor","VendorProduct","PurchaseRecord","CoffeeLot","RoastBatch","VendorProductProfileVersion"].map(k=>compatible.$defs[k].properties),...["recipes","sources","source_evidence"].map(k=>compatible.properties.collections.properties[k].items.properties)];
+ for(const properties of allowed){assert.deepEqual(properties.owner_user_id,ownerProperty);delete properties.owner_user_id;}
+ for(const k of ["BrewIQCalculationRequest","BrewIQCalculationInputSnapshot","BrewIQCalculationRun","RecommendationSnapshot","PredictionSnapshot","BrewSession","HistoricalBrewRecord"]){const d=compatible.$defs[k],prior=old.$defs[k];assert.deepEqual(d.properties.owner_user_id,ownerProperty);delete d.properties.owner_user_id;
+  if(prior.required.includes("owner_actor_id")){assert.deepEqual(d.oneOf,[{required:["owner_actor_id"],not:{required:["owner_user_id"]}},{required:["owner_user_id"],not:{required:["owner_actor_id"]}}]);assert.deepEqual(d.required,prior.required.filter(x=>x!=="owner_actor_id"));delete d.oneOf;d.required=[...prior.required];}else{assert.deepEqual(d.not,{required:["owner_actor_id","owner_user_id"]});delete d.not;}
+ }
+ const measurement=compatible.$defs.ExtractionMeasurement,evaluation=compatible.$defs.TastingEvaluation;
+ assert.deepEqual(measurement.properties.owner_user_id,ownerProperty);delete measurement.properties.owner_user_id;
+ assert.deepEqual(evaluation.properties.owner_user_id,ownerProperty);delete evaluation.properties.owner_user_id;
+ assert.deepEqual(evaluation.oneOf,[{required:["evaluator_id"],not:{required:["owner_user_id"]}},{required:["owner_user_id"],not:{required:["evaluator_id"]}}]);delete evaluation.oneOf;
+ assert.deepEqual(evaluation.required,old.$defs.TastingEvaluation.required.filter(x=>x!=="evaluator_id"));evaluation.required=[...old.$defs.TastingEvaluation.required];
+ for(const [k,v] of Object.entries(old.properties.collections.properties))assert.deepEqual(compatible.properties.collections.properties[k],v);
+ assert.deepEqual(compatible.$defs,old.$defs);assert.deepEqual(compatible.properties.collections.required,old.properties.collections.required);
 });
 test("request and immutable input commit atomically and exact replay adds no writes",async()=>{
  const p=make(),w=p.writer("actor-a"),a=await w.admit(input(),{operationId:"first"});
@@ -108,4 +120,19 @@ test("private historical source is owner and content bound, does not reuse old a
  const bad=structuredClone(q);bad.plan.analysis.source.reference.originalComponents[0].ratioBp=7000;await assert.rejects(w.admit(bad,{operationId:"forged-components"}),/RECIPE_SOURCE_REFERENCE_MISMATCH/);
  const changed=structuredClone(row);changed.content.water.value=301;p.db.set("historical_brew_records/"+row.historical_brew_id,changed);await assert.rejects(reverifyRecipeSource({tx,owner:"actor-a",stored:s,deviceId:q.deviceId}),/RECIPE_HISTORY_INTEGRITY_INVALID/);
  const alias=structuredClone(row);alias.content.bean_label_raw="코케/코체레";alias.record_content_sha256=historicalContentHash(alias.content);p.db.set("historical_brew_records/"+row.historical_brew_id,alias);await assert.rejects(w.admit(q,{operationId:"alias"}),/RECIPE_HISTORY_COMPOSITION_UNVERIFIED/);assert.equal(p.commits,1);
+});
+
+test("account-native historical recipe proof preserves original content namespace and rejects foreign or mixed ownership",async()=>{
+ const owner="usr2_"+"A".repeat(43),legacy="actor-a",docHash="a".repeat(64),accountOwner={authUid:"synthetic-uid",ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:null,legacyRecordReferenceVerified:false};
+ const content={source_record_key:"synthetic-history-native",recorded_date:"2026-01-01",bean_label_raw:"코케 허니 + 콜롬비아 슈프리모",device_label_raw:"Blue Bottle",dose:{value:20,unit:"g",value_origin:"recorded"},water:{value:300,unit:"g",value_origin:"reported_actual"},components_recorded:{koke_g:15,colombia_g:5}};
+ const native={historical_brew_id:historicalRecordId(owner,docHash,content.source_record_key),owner_user_id:owner,access_scope:"private",record_origin:"historical_import",record_status:"historical",execution_eligible:false,linked_brew_session_id:null,hash_contract:"BM-HISTORICAL-CANONICAL-JSON-V1",recorded_date:content.recorded_date,source_document_sha256:docHash,record_content_sha256:historicalContentHash(content),content};
+ const tx={get:async(c,id)=>c==="historical_brew_records"&&id===native.historical_brew_id?native:null};
+ const args={tx,accountOwner,candidateId:"history:"+native.historical_brew_id,family:"bluebottle"};
+ assert.equal((await historicalRecipeProof(args)).kind,"recommended_private_history");
+ await assert.rejects(historicalRecipeProof({...args,accountOwner:{...accountOwner,ownerUserId:"usr2_"+"B".repeat(42)+"A"}}),/RECIPE_HISTORY_SOURCE_FORBIDDEN/);
+ native.owner_actor_id=legacy;await assert.rejects(historicalRecipeProof(args),/RECIPE_HISTORY_SOURCE_FORBIDDEN/);delete native.owner_actor_id;
+ const previous={...native,historical_brew_id:historicalRecordId(legacy,docHash,content.source_record_key),owner_actor_id:legacy};delete previous.owner_user_id;
+ const oldArgs={...args,tx:{get:async()=>previous},candidateId:"history:"+previous.historical_brew_id};
+ await assert.rejects(historicalRecipeProof(oldArgs),/RECIPE_HISTORY_SOURCE_FORBIDDEN/);
+ assert.equal((await historicalRecipeProof({...oldArgs,accountOwner:{...accountOwner,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true}})).historical_brew_id,previous.historical_brew_id);
 });

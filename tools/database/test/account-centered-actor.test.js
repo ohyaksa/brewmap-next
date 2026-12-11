@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createAccountCenteredActorConnection} from "../src/user-account-actor-binding.mjs";
+import {createAccountCenteredActorConnection,createExistingMasterAccountVerifier} from "../src/user-account-actor-binding.mjs";
 import {createAccountCenteredGooglePrincipalVerifier} from "../src/account-centered-google-principal.mjs";
 const root="projects/demo-brewmap-next/databases/(default)/documents/",uid="synthetic_google",email="synthetic@gmail.com",owner="usr1_"+Buffer.alloc(32,4).toString("base64url"),canonical="testuser",requestId="prv_12345678-1234-4123-8123-123456789abc",actorId="actor_"+owner;
 const t="2026-12-09T00:00:00.000Z",now=()=>new Date(t),authTime=Date.parse(t)/1000;
@@ -76,4 +76,8 @@ test("read-only session inspection preserves missing and existing actor states w
   assert.deepEqual(r,boundId?{status:"LINK_VERIFIED",replayed:true}:{status:"ACTOR_LINK_REQUIRED",replayed:false});
   assert.equal(f.commits(),0);
  }
+});
+
+test("existing MASTER verification never creates or reads an Actor, even when absent",async()=>{
+ for(const boundId of [null,"local_existing"]){const f=fixture({boundId});if(boundId)f.docs.delete(root+"actors/"+boundId);const before=structuredClone(f.docs);const r=await createExistingMasterAccountVerifier(f.options).verify();assert.deepEqual(r,{status:"ACCOUNT_VERIFIED"});assert.deepEqual(f.docs,before);assert.equal(f.commits(),0);}
 });
