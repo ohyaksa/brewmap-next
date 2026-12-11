@@ -1,0 +1,123 @@
+name: Release 022 verify exact staged candidate and bounded runtime propagation
+on:
+  push:
+    branches: [ops/00-29-cloudflare-readonly-audit-20261208]
+    paths: [.github/workflows/cloudflare-runtime-release-022-staged-check.yml]
+permissions: {}
+concurrency:
+  group: bm-runtime-approved-recovery
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'ohyaksa/brewmap-next' && github.ref == 'refs/heads/ops/00-29-cloudflare-readonly-audit-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check approved Main and candidate configuration only (no rebuild)
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth 1 --branch main https://github.com/ohyaksa/brewmap-next.git "$RUNNER_TEMP/bm-main"
+          test "$(git -C "$RUNNER_TEMP/bm-main" rev-parse HEAD)" = 3866dcf3b30e68f7a270e19db1da5a292e0c2ce5
+      - name: Verify staged exact candidate, inspect non-authenticated readiness and recover if safe
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os,re,json,uuid,pathlib,time,urllib.request,urllib.error
+          token=os.environ["CF_TOKEN"].strip()
+          account=os.environ["CF_ACCOUNT"].strip()
+          assert token and re.fullmatch(r"[a-fA-F0-9]{32}",account)
+          cfg=json.loads(re.sub(r"^\s*//.*$","",(pathlib.Path(os.environ["RUNNER_TEMP"])/"bm-main/tools/database/wrangler.runtime.jsonc").read_text(),flags=re.M))
+          assert cfg["name"]=="brewmap-runtime" and cfg["workers_dev"] is True and cfg["preview_urls"] is False
+          prior="66cb8505-71cf-494f-8b8e-aa2b108c50cc"
+          staged="151207ae-c639-4cb4-967b-73e6f323fb6e"
+          old_read="5defbb28-fe5c-4e37-bab5-e45de4004f23"
+          sha="8ec15e7a3bd31e7055e849dbbc07293e41bd0792"
+          digest="fac2b9c5510c6ff01ff6a2fa7cdd61ff12d0de406b2f3522b69bbc3230a11961"
+          disabled=cfg["vars"]; flags={n:v for n,v in disabled.items() if n.startswith("BM_")}
+          enabled={"BM_ACCOUNT_ACTOR_CONTRACT_REVIEWED","BM_ACCOUNT_ACTOR_READ_IAM_REVIEWED","BM_ACCOUNT_ACTOR_READ_ENABLED"}
+          assert len(flags)==46 and set(flags.values())=={"false"} and enabled<=set(flags)
+          expected={**disabled,**{n:"true" for n in enabled}}
+          names={"BM_DIAGNOSTIC_OWNER_UID","FIREBASE_WEB_API_KEY","FIRESTORE_SERVICE_ACCOUNT_EMAIL","FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY","BM_MASTER_AUTH_UID","BM_ACCOUNT_ACTOR_OPERATOR_INTENT","BM_ACCOUNT_ACTOR_SERVICE_ACCOUNT_EMAIL","BM_ACCOUNT_ACTOR_SERVICE_ACCOUNT_PRIVATE_KEY"}
+          root=f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/brewmap-runtime/"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def api(path,method="GET",body=None):
+              h={"Authorization":"Bearer "+token,"Accept":"application/json"}
+              if body is not None: h["Content-Type"]="application/json"
+              try:
+                  with opener.open(urllib.request.Request(root+path,headers=h,method=method,data=body),timeout=25) as res: obj=json.load(res)
+              except urllib.error.HTTPError as e: raise RuntimeError(f"Cloudflare {method} metadata HTTP {e.code}") from None
+              except Exception: raise RuntimeError("Cloudflare transport failure; reconcile active deployment") from None
+              assert obj.get("success") is True
+              return obj["result"]
+          def active():
+              d=api("deployments")
+              if isinstance(d,dict): d=d["deployments"]
+              vs=d[0]["versions"]; assert len(vs)==1 and vs[0]["percentage"]==100
+              ident=vs[0]["version_id"];uuid.UUID(ident);return ident
+          def version(ident):
+              obj=api("versions/"+ident); assert obj["id"]==ident;return obj
+          def matches(obj,vars):
+              rows=obj["resources"]["bindings"]; b={x["name"]:x for x in rows}
+              return len(rows)==len(b) and set(b)==set(vars)|names and all(b[n]["type"]=="secret_text" for n in names) and all(b[n]["type"]=="plain_text" and b[n].get("text")==v for n,v in vars.items())
+          def activate(ident,msg):
+              api("deployments","POST",json.dumps({"strategy":"percentage","versions":[{"version_id":ident,"percentage":100}],"annotations":{"workers/message":msg}}).encode())
+          origin="https://ohyaksa.github.io"
+          def probe(path,method):
+              h={"Origin":origin,"Accept":"application/json","Cache-Control":"no-cache","User-Agent":"BrewMap-Deployment-Verification/1.0"}
+              if method=="OPTIONS":h.update({"Access-Control-Request-Method":"GET","Access-Control-Request-Headers":"authorization"})
+              req=urllib.request.Request("https://brewmap-runtime.ohchanwuk.workers.dev"+path,headers=h,method=method,data=b"" if method=="POST" else None)
+              try: res=opener.open(req,timeout=15)
+              except urllib.error.HTTPError as e: res=e
+              with res:
+                  cors=res.headers.get("Access-Control-Allow-Origin")==origin
+                  status="NO_BODY"
+                  if method!="OPTIONS":
+                      try:
+                          value=json.loads(res.read(4096)).get("status")
+                          status=value if value in ("DENIED","DISABLED","NOT_CONFIGURED","NOT_FOUND") else "OTHER"
+                      except Exception: status="NON_JSON"
+                  result=(res.code,status,cors)
+                  print("R022_PROBE",path,method,*result,flush=True)
+                  return result
+          assert active()==prior and api("versions")["items"][0]["id"]==staged,"Unexpected active or staged version; stop"
+          assert matches(version(prior),disabled) and matches(version(old_read),expected)
+          v=version(staged);assert matches(v,expected)
+          msg=str((v.get("annotations") or {}).get("workers/message",""))
+          assert "Release021" in msg and sha in msg and digest in msg
+          assert api("subdomain")["enabled"] is True
+          print("R022_APPROVED_STAGED_METADATA_PASS",flush=True)
+          current=probe("/v1/diagnostics/read-only","GET")
+          assert current==(401,"DENIED",True),"Existing diagnostic readiness differs; no activation"
+          assert active()==prior and api("versions")["items"][0]["id"]==staged
+          try:
+              activate(staged,"Release022 DIAG-002 bounded readiness check of existing exact PR199 staged version")
+              assert active()==staged and matches(version(staged),expected)
+              # One deliberately longer settling window, not an unbounded retry loop.
+              time.sleep(35)
+              assert active()==staged and api("versions")["items"][0]["id"]==staged
+              diagnostic=probe("/v1/diagnostics/read-only","GET")
+              access=probe("/v1/account/access","GET")
+              assert diagnostic==(401,"DENIED",True) and access==(401,"DENIED",True),"Runtime readiness mismatch after settling; rollback"
+              for path in ("/v1/account/access","/v1/account/actor"):
+                  assert probe(path,"OPTIONS")== (204,"NO_BODY",True)
+                  if path.endswith("/actor"): assert probe(path,"GET")== (401,"DENIED",True)
+                  assert probe(path,"POST")== (405,"DENIED",True)
+              assert active()==staged and matches(version(staged),expected) and api("subdomain")["enabled"] is True
+              print("R022_ACTIVE="+staged)
+              print("R022_READONLY_PASS_3_TRUE_43_FALSE_8_SECRETS")
+          except BaseException:
+              live=active()
+              if live==staged and api("versions")["items"][0]["id"]==staged:
+                  assert matches(version(prior),disabled)
+                  activate(prior,"Release022 rollback to confirmed all-disabled baseline")
+                  assert active()==prior and matches(version(prior),disabled)
+                  print("R022_ROLLBACK_PASS="+prior)
+              elif live==prior:
+                  print("R022_PRIOR_STILL_ACTIVE="+prior)
+              else: print("R022_UNEXPECTED_ACTIVE_STOP_MANUAL_REVIEW")
+              raise
+          PY
