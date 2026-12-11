@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createMasterBrewRecordsWorker,listMasterBrewRecords} from "../src/master-brew-records-worker.mjs";
-import {verifyMasterManagementPrincipal} from "../src/master-account-access-worker.mjs";
+import {verifyMasterManagementPrincipal,createMasterAccountAccessWorker} from "../src/master-account-access-worker.mjs";
 import {historicalContentHash,historicalRecordId} from "../src/historical-brew-import-rc2.mjs";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {createHash} from "node:crypto";
@@ -31,7 +31,8 @@ function fixture({verifiedUid=uid,disabled=false,validSince="100",authTime=120,p
  listRecords:async({client})=>{assert.equal(client.recordsOnly,true);read++;return {records:[],nextCursor:null};}};
  const worker=createMasterBrewRecordsWorker(deps);
  const management=(settings=env,now=()=>720000,sensitive=false)=>verifyMasterManagementPrincipal({env:settings,auth:deps.createAuth(),client:deps.createClient({maxAttempts:1}),token:"test.token",fetchImpl:deps.fetchImpl,now},{sensitive});
- return {worker,management,get read(){return read;},get authCalls(){return authCalls;},get clientCalls(){return clientCalls;},get identityReads(){return identityReads;}};
+ const access=createMasterAccountAccessWorker(deps);
+ return {worker,management,access,get read(){return read;},get authCalls(){return authCalls;},get clientCalls(){return clientCalls;},get identityReads(){return identityReads;}};
 }
 test("disabled master role, normal user, revoked or disabled master never access Firestore",async()=>{
  const f=fixture();assert.equal((await f.worker(req(),{...env,BM_MASTER_READ_ENABLED:"false"})).status,503);assert.equal(f.authCalls,0);
@@ -87,4 +88,13 @@ test("Google MASTER management server principal uses existing verified account, 
  await assert.rejects(f.management(env,()=>721000,true),/MASTER_MANAGEMENT_REAUTH_REQUIRED/);assert.equal((await f.management(env,()=>721000)).uid,uid);
  await assert.rejects(f.management({...env,BM_MASTER_ROLE_REVIEWED:"false"}),/MASTER_MANAGEMENT_ROLE_UNVERIFIED/);
  for(const opt of [{verifiedUid:"foreign"},{disabled:true},{validSince:"121"},{receiptStatus:"PENDING"},{duplicate:true},{accountStatus:"SUSPENDED"},{provider:"password"}])await assert.rejects(fixture(opt).management());
+});
+
+test("account access HTTP keeps proof strict and returns only a safe authenticated diagnostic stage",async()=>{
+ const request=()=>new Request("https://example.invalid/v1/account/access",{headers:{origin,authorization:"Bearer test.token"}});
+ const ok=await fixture({bound:false}).access(request(),env);assert.equal(ok.status,200);assert.deepEqual(await ok.json(),{status:"ACCOUNT_VERIFIED"});
+ for(const [options,stage] of [[{receiptStatus:"PENDING"},"REGISTRATION_RECEIPT"],[{duplicate:true},"IDENTITY_UNIQUENESS"],[{accountStatus:"SUSPENDED"},"ACCOUNT_MAPPING"]]){
+  const res=await fixture(options).access(request(),env);assert.equal(res.status,409);assert.deepEqual(await res.json(),{status:"ACCOUNT_UNVERIFIED",stage});
+ }
+ const denied=await fixture({verifiedUid:"foreign"}).access(request(),env);assert.ok([401,403].includes(denied.status));assert.deepEqual(await denied.json(),{status:"DENIED"});
 });

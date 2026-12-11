@@ -32,3 +32,15 @@ it("account-only UI can run with shared runtime and library UI off; emulator and
  expect(accountActorUiEnabled({...base,accountFlag:"true",origin:"https://unreviewed.example"})).toBe(false);
  expect(accountActorUiEnabled({...base,runtimeFlag:"true",runtimeUrl:"https://brewmap-runtime.ohchanwuk.workers.dev"})).toBe(true);
 });
+
+it("reports only allowlisted stages, never raw diagnostic payload or automatic retry",async()=>{
+ const onDiagnostic=vi.fn(),fetchImpl=vi.fn<typeof fetch>();
+ const options={user:user(),signal:new AbortController().signal,currentUid:()=>"synthetic",fetchImpl,onDiagnostic};
+ fetchImpl.mockResolvedValueOnce(reply({status:"ACCOUNT_UNVERIFIED",stage:"REGISTRATION_RECEIPT"},409));
+ expect(await connectGoogleAccountActor(options)).toBe("unavailable");expect(onDiagnostic).toHaveBeenLastCalledWith("REGISTRATION_RECEIPT");
+ fetchImpl.mockResolvedValueOnce(reply({status:"ACCOUNT_UNVERIFIED",stage:"private-value"},409));
+ expect(await connectGoogleAccountActor(options)).toBe("unavailable");expect(onDiagnostic).toHaveBeenLastCalledWith("NETWORK_OR_RESPONSE");
+ fetchImpl.mockResolvedValueOnce(reply({status:"NOT_CONFIGURED"},503));
+ expect(await connectGoogleAccountActor(options)).toBe("unavailable");expect(onDiagnostic).toHaveBeenLastCalledWith("SERVER_CONFIG");
+ expect(fetchImpl).toHaveBeenCalledTimes(3);expect(fetchImpl.mock.calls.every(c=>c[1]?.method==="GET")).toBe(true);
+});
