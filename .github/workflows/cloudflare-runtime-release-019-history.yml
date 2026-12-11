@@ -1,0 +1,95 @@
+name: Release 019 read-only deployment history and recovery eligibility
+on:
+  push:
+    branches: [ops/00-29-cloudflare-readonly-audit-20261208]
+    paths: [.github/workflows/cloudflare-runtime-release-019-history.yml]
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'ohyaksa/brewmap-next' && github.ref == 'refs/heads/ops/00-29-cloudflare-readonly-audit-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check exact Main configuration without credentials
+        run: |
+          git clone --quiet --depth 1 --branch main https://github.com/ohyaksa/brewmap-next.git "$RUNNER_TEMP/bm-main"
+          test "$(git -C "$RUNNER_TEMP/bm-main" rev-parse HEAD)" = 3866dcf3b30e68f7a270e19db1da5a292e0c2ce5
+      - name: Inspect deployment history and both known versions; no writes
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os,re,json,uuid,pathlib,urllib.request,urllib.error
+          token=os.environ["CF_TOKEN"].strip()
+          account=os.environ["CF_ACCOUNT"].strip()
+          assert token and re.fullmatch(r"[a-fA-F0-9]{32}",account)
+          cfg=json.loads(re.sub(r"^\s*//.*$","",(pathlib.Path(os.environ["RUNNER_TEMP"])/"bm-main/tools/database/wrangler.runtime.jsonc").read_text(),flags=re.M))
+          assert cfg["name"]=="brewmap-runtime" and cfg["workers_dev"] is True
+          expected=cfg["vars"]
+          flags={n:v for n,v in expected.items() if n.startswith("BM_")}
+          assert len(flags)==46 and set(flags.values())=={"false"}
+          enabled={"BM_ACCOUNT_ACTOR_CONTRACT_REVIEWED","BM_ACCOUNT_ACTOR_READ_IAM_REVIEWED","BM_ACCOUNT_ACTOR_READ_ENABLED"}
+          assert enabled<=set(flags)
+          expected.update({n:"true" for n in enabled})
+          root=f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/brewmap-runtime/"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def read(path):
+              try:
+                  with opener.open(urllib.request.Request(root+path,headers={"Authorization":"Bearer "+token,"Accept":"application/json"}),timeout=15) as r: obj=json.load(r)
+              except urllib.error.HTTPError as e: raise SystemExit(f"Cloudflare metadata HTTP {e.code}; no writes") from None
+              except Exception: raise SystemExit("Metadata transport failure; no writes") from None
+              assert obj.get("success") is True
+              return obj["result"]
+          d=read("deployments")
+          if isinstance(d,dict): d=d["deployments"]
+          vv=d[0]["versions"]
+          assert len(vv)==1 and vv[0]["percentage"]==100
+          version=vv[0]["version_id"]; uuid.UUID(version)
+          v=read("versions/"+version)
+          assert v["id"]==version
+          rows=v["resources"]["bindings"]; b={x["name"]:x for x in rows}
+          assert len(b)==len(rows)
+          names={"BM_DIAGNOSTIC_OWNER_UID","FIREBASE_WEB_API_KEY","FIRESTORE_SERVICE_ACCOUNT_EMAIL","FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY","BM_MASTER_AUTH_UID","BM_ACCOUNT_ACTOR_OPERATOR_INTENT","BM_ACCOUNT_ACTOR_SERVICE_ACCOUNT_EMAIL","BM_ACCOUNT_ACTOR_SERVICE_ACCOUNT_PRIVATE_KEY"}
+          secret_names={n for n,x in b.items() if x["type"]=="secret_text"}
+          count=sum(b.get(n,{}).get("type")=="plain_text" and b[n].get("text")=="false" for n in flags)
+          prior="5defbb28-fe5c-4e37-bab5-e45de4004f23"
+          disabled="66cb8505-71cf-494f-8b8e-aa2b108c50cc"
+          latest=read("versions")["items"][0]["id"]; uuid.UUID(latest)
+          def safe_time(x):
+              return x if isinstance(x,str) and re.fullmatch(r"[0-9T:.+Z-]{10,40}",x) else "unknown"
+          def classify(obj):
+              ann=obj.get("annotations") or {}
+              msg=str(ann.get("workers/message","")).lower()
+              source=str(obj.get("source","")).lower()
+              trigger=str(ann.get("workers/triggered_by","")).lower()
+              tags=("rollback","disable","safety","stop","emergency","incident","release016","release017","wrangler","deploy")
+              hit=[t for t in tags if t in msg or t in source or t in trigger]
+              safe_source=source if source in ("api","wrangler","dashboard","quick_edit","dash","terraform","version_upload","upload","secret","deployment") else "other_or_unknown"
+              return safe_source,",".join(hit) or "none",bool(msg)
+          print("R019_ACTIVE="+version)
+          print("R019_LATEST="+latest)
+          print("R019_WORKERS_DEV="+str(read("subdomain")["enabled"] is True))
+          def matches(obj,vars):
+              rows=obj["resources"]["bindings"]; b={x["name"]:x for x in rows}
+              return len(rows)==len(b) and set(b)==set(vars)|names and all(b[n]["type"]=="secret_text" for n in names) and all(b[n]["type"]=="plain_text" and b[n].get("text")==value for n,value in vars.items())
+          all_false={**expected,**{n:"false" for n in enabled}}
+          for label,ident,vars in (("DISABLED",disabled,all_false),("PRIOR",prior,expected)):
+              obj=read("versions/"+ident)
+              assert obj["id"]==ident
+              source,tags,has_msg=classify(obj)
+              ann=obj.get("annotations") or {}
+              print("R019_"+label+"_BINDINGS_MATCH="+str(matches(obj,vars)))
+              print("R019_"+label+"_CREATED="+safe_time(obj.get("metadata",{}).get("created_on",obj.get("created_on"))))
+              print("R019_"+label+"_SOURCE="+source+" TAGS="+tags+" HAS_MESSAGE="+str(has_msg))
+              print("R019_"+label+"_KNOWN_SHA="+str("e8cde20244d801b9e57e428732b0cbe044ed60ec" in str(ann.get("workers/message",""))))
+          if isinstance(d,list):
+              for idx,entry in enumerate(d[:12]):
+                  ids=[x.get("version_id") for x in entry.get("versions",[])]
+                  kind="disabled" if disabled in ids else "prior" if prior in ids else "other"
+                  source,tags,has_msg=classify(entry)
+                  print("R019_HISTORY_"+str(idx)+" KIND="+kind+" CREATED="+safe_time(entry.get("created_on"))+" SOURCE="+source+" TAGS="+tags+" HAS_MESSAGE="+str(has_msg))
+          print("R019_READ_ONLY_COMPLETE")
+          PY
