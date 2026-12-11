@@ -1,0 +1,60 @@
+name: Release 020 inspect Cloudflare build origin (read only)
+on:
+  push:
+    branches: [ops/00-29-cloudflare-readonly-audit-20261208]
+    paths: [.github/workflows/cloudflare-runtime-release-020-build-origin.yml]
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Inspect only the runtime build configuration and matching build
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os,re,json,urllib.request,urllib.error,fnmatch
+          token=os.environ["CF_TOKEN"].strip()
+          account=os.environ["CF_ACCOUNT"].strip()
+          assert token and re.fullmatch(r"[a-fA-F0-9]{32}",account)
+          root=f"https://api.cloudflare.com/client/v4/accounts/{account}/"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def read(path,label):
+              try:
+                  with opener.open(urllib.request.Request(root+path,headers={"Authorization":"Bearer "+token,"Accept":"application/json"}),timeout=15) as r: obj=json.load(r)
+              except urllib.error.HTTPError as e:
+                  print("R020_"+label+"_HTTP="+str(e.code)); return None
+              except Exception:
+                  print("R020_"+label+"_TRANSPORT_ERROR"); return None
+              if obj.get("success") is not True:
+                  print("R020_"+label+"_UNAVAILABLE"); return None
+              return obj.get("result")
+          scripts=read("workers/scripts","SCRIPTS")
+          if not isinstance(scripts,list): raise SystemExit("Worker metadata unavailable; stop")
+          rows=[s for s in scripts if s.get("id")=="brewmap-runtime"]
+          assert len(rows)==1
+          tag=rows[0].get("tag","")
+          assert re.fullmatch(r"[a-fA-F0-9]{32}",tag)
+          triggers=read("builds/workers/"+tag+"/triggers","TRIGGERS")
+          if isinstance(triggers,list):
+              live=[t for t in triggers if not t.get("deleted_on")]
+              print("R020_TRIGGER_COUNT="+str(len(live)))
+              for i,t in enumerate(live):
+                  inc=t.get("branch_includes") or []
+                  exc=t.get("branch_excludes") or []
+                  main=any(fnmatch.fnmatchcase("main",p) for p in inc) and not any(fnmatch.fnmatchcase("main",p) for p in exc)
+                  deploy=t.get("deploy_command") or ""
+                  print("R020_TRIGGER_"+str(i)+" MAIN="+str(main)+" WRANGLER_DEPLOY="+str(bool(re.search(r"wrangler\s+deploy",deploy)))+" RUNTIME_CONFIG="+str("wrangler.runtime.jsonc" in deploy))
+          builds=read("builds/builds?version_ids=66cb8505-71cf-494f-8b8e-aa2b108c50cc","MATCHING_BUILD")
+          if isinstance(builds,dict): builds=builds.get("builds",[])
+          if isinstance(builds,list):
+              print("R020_MATCHING_BUILD_COUNT="+str(len(builds)))
+              for i,b in enumerate(builds):
+                  meta=b.get("build_trigger_metadata") or {}
+                  print("R020_BUILD_"+str(i)+" MAIN="+str(meta.get("branch")=="main")+" MERGE3866="+str(meta.get("commit_hash")=="3866dcf3b30e68f7a270e19db1da5a292e0c2ce5")+" SUCCESS="+str(b.get("build_outcome")=="success"))
+          print("R020_READ_ONLY_COMPLETE")
+          PY
