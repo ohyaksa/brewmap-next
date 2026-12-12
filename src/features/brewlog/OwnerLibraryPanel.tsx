@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import type {User} from "firebase/auth";
-import {firebaseAuth} from "../../firebase";
+import {firebaseAuth,firebaseDemoEmulatorEnabled} from "../../firebase";
 type Kind="beans"|"purchases"|"recipes"|"results";
 type Metric={value:number|string|null;unit:string|null;status:string|null};
 type Row={id:string;label:string;[key:string]:unknown};
@@ -22,12 +22,16 @@ function StageReadback({value}:{value:unknown}){
  return <details><summary>서버 저장 단계별 실측</summary>{v.rows.map((r,i)=><p key={i}>{i+1}단계 · 주입 {fmt(r.amountG)}g · 붓기 {fmt(r.pourS)}초 · 대기 {fmt(r.waitS)}초 · 누적 {fmt(r.cumulativeG)}g · 평균 유속 {fmt(r.averageFlowGPerS,2)}g/s</p>)}<p>합계 {fmt(v.totalG)}g · {fmt(v.totalS)}초</p></details>;
 }
 export function ownerLibraryConfigured(){return import.meta.env.VITE_BREWMAP_RUNTIME_UI_ENABLED==="true"&&import.meta.env.VITE_BREWMAP_RUNTIME_API_URL===endpoint;}
+// Independent manual read-only panel. Do not enable shared Runtime or write repositories.
+export function independentLibraryReadEnabled({kind,origin,emulator,flag}:{kind:Kind;origin:string;emulator:boolean;flag?:string}){
+ return !emulator&&origin==="https://ohyaksa.github.io"&&flag==="true"&&["beans","purchases","recipes"].includes(kind);
+}
 export default function OwnerLibraryPanel({user,kind}:{user:User;kind:Kind}){
  const [rows,setRows]=useState<Row[]>([]),[cursor,setCursor]=useState<string|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
  const controller=useRef<AbortController|null>(null);
  const same=()=>firebaseAuth?.currentUser?.uid===user.uid;
  useEffect(()=>()=>{controller.current?.abort();controller.current=null;},[user.uid,kind]);
- if(!ownerLibraryConfigured())return null;
+ if(!ownerLibraryConfigured()&&!independentLibraryReadEnabled({kind,origin:window.location.origin,emulator:firebaseDemoEmulatorEnabled,flag:import.meta.env.VITE_BREWMAP_LIBRARY_READ_UI_ENABLED}))return null;
  async function load(next:string|null){
   if(controller.current||!same())return;const c=new AbortController();controller.current=c;setRows([]);setCursor(null);setBusy(true);setMessage("");
   const timeout=window.setTimeout(()=>c.abort(),20000);

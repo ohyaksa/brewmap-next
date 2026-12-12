@@ -58,3 +58,18 @@ test("account-only production UI flag is independent of shared runtime and requi
   assert.equal(run("--bundle",account,dir).status,0);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+ test("independent library read-only UI is allowed without shared Runtime or write UI and requires exact endpoint markers",()=>{
+ const flags={VITE_BREWMAP_LIBRARY_READ_UI_ENABLED:"true",VITE_BREWMAP_RUNTIME_UI_ENABLED:"false",VITE_BREWMAP_LIBRARY_SCREEN_ENABLED:"false"};
+ assert.equal(run("--env",flags).status,0);
+ assert.notEqual(run("--env",{...flags,VITE_BREWMAP_LIBRARY_READ_UI_ENABLED:"yes"}).status,0);
+ const dir=mkdtempSync(join(tmpdir(),"bm-library-read-ui-"));
+ try{
+  mkdirSync(join(dir,"dist","assets"),{recursive:true});
+  writeFileSync(join(dir,"dist","index.html"),'<script src="/brewmap-next/assets/index.js"></script>');
+  const js=join(dir,"dist","assets","index.js");
+  writeFileSync(js,JSON.stringify(cfg));assert.notEqual(run("--bundle",flags,dir).status,0);
+  writeFileSync(js,JSON.stringify(cfg)+" https://brewmap-runtime.ohchanwuk.workers.dev/v1/library?");
+  assert.equal(run("--bundle",flags,dir).status,0);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});

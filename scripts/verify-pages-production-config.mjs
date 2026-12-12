@@ -18,6 +18,8 @@ const accountActor=process.env.VITE_BREWMAP_ACCOUNT_ACTOR_UI_ENABLED??"false";
 if(!["true","false"].includes(accountActor))throw Error("ACCOUNT_ACTOR_UI_FLAG_INVALID");
 const library=process.env.VITE_BREWMAP_LIBRARY_SCREEN_ENABLED??"false";
 if(!["true","false"].includes(library)||library==="true"&&enabled!=="true")throw Error("LIBRARY_SCREEN_CONFIG_INVALID");
+const libraryRead=process.env.VITE_BREWMAP_LIBRARY_READ_UI_ENABLED??"false";
+if(!["true","false"].includes(libraryRead))throw Error("LIBRARY_READ_UI_FLAG_INVALID");
 if(process.argv[2]==="--bundle"){
  const html=readFileSync("dist/index.html","utf8");
  if(!html.includes("/brewmap-next/assets/"))throw Error("PAGES_BASE_INVALID");
@@ -28,5 +30,6 @@ if(process.argv[2]==="--bundle"){
  if(bootstrap!==""&&!js.includes(allowedBootstrap))throw Error("BOOTSTRAP_ENDPOINT_MISSING");
  if(enabled==="true"&&!js.includes(allowedRuntime))throw Error("RUNTIME_ENDPOINT_MISSING");
  if(accountActor==="true"&&(!js.includes(allowedRuntime)||!js.includes("/v1/account/access")))throw Error("ACCOUNT_ACTOR_ENDPOINT_MISSING");
+ if(libraryRead==="true"&&(!js.includes(allowedRuntime)||!js.includes("/v1/library?")))throw Error("LIBRARY_READ_ENDPOINT_MISSING");
  console.log("PAGES_PRODUCTION_BUNDLE_CONFIG=PASS");
 }else if(process.argv[2]==="--env"){console.log("PAGES_PRODUCTION_ENV=PASS");}else throw Error("UNKNOWN_VERIFICATION_MODE");
