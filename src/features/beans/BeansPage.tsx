@@ -1,6 +1,6 @@
 import ReferenceBeanPanel from "./ReferenceBeanPanel";
 import RegisteredProductsPanel,{isProductFlowPending,type RegisteredPurchaseMode} from "./RegisteredProductsPanel";
-import {purchaseMetrics} from "./purchaseMetrics";
+import {purchaseMetrics,purchaseInputPreview} from "./purchaseMetrics";
 import {estimateBeanStock,stockLabel,type StockFilter} from "./beanStock";
 import {findReportedCandidates,filterRegisteredBeans,beanFieldSuggestions,hasReportedIdentityCandidate,type SuggestionField} from "./beanIdentity";
 import {productionLibraryScreenEnabled} from "../slice1/productionScreenRepository";
@@ -310,6 +310,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
     }finally{saveLock.current=false;setSaving(false);}
   }
 
+  const purchasePreview=purchaseInputPreview(purchase);
   const candidates=beanDataReady?findReportedCandidates(bean,allBeans):[];
   const inventory=stockData?.repository===repository?stockData.data:null;
   const stockFor=(id:string)=>estimateBeanStock(id,inventory);
@@ -419,6 +420,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
               <label>로스팅 날짜<input type="date" value={purchase.roastDate} onChange={(event)=>setPurchase((current)=>({...current,roastDate:event.target.value}))}/></label>
               <label>소비 권장기한<input type="date" value={purchase.bestBefore} onChange={(event)=>setPurchase((current)=>({...current,bestBefore:event.target.value}))}/></label>
             </div>
+            {purchasePreview&&<div className="form-guidance" role="status"><strong>저장 전 구매량 확인: {purchasePreview.weightG.toLocaleString("ko-KR",{maximumFractionDigits:6})}g ({purchasePreview.weightKg.toLocaleString("ko-KR",{maximumFractionDigits:9})}kg)</strong>{purchasePreview.pricePer100!==null&&<p>100g당 {purchasePreview.pricePer100.toLocaleString("ko-KR",{maximumFractionDigits:2})} {purchase.currency}</p>}<small>입력한 수량·단위를 그대로 환산한 값입니다. 실제 구매량과 일치하는지 확인해 주세요.</small></div>}
             <label>메모<textarea rows={2} value={purchase.memo} onChange={(event)=>setPurchase((current)=>({...current,memo:event.target.value}))}/></label>
             {pendingPurchaseIntent&&<p className="form-guidance" role="status">이전 구매 저장 요청의 결과를 확인 중입니다. 원래 입력과 요청 ID를 그대로 사용합니다.</p>}{purchaseError&&<p className="form-error" role="alert">{purchaseError}</p>}
             {pendingPurchaseIntent&&purchaseIntent.current&&purchaseIntent.current.fingerprint!==JSON.stringify({beanId:selected,coffeeLotId:selectedLotId||null,date:purchase.date,quantity:Number(purchase.quantity),unit:purchase.unit,seller:purchase.seller,product:purchase.product,amount:purchase.amount,currency:purchase.currency,roastDate:purchase.roastDate,bestBefore:purchase.bestBefore,memo:purchase.memo})&&<button type="button" className="secondary-action" onClick={()=>{const intent=purchaseIntent.current!;setSelected(intent.beanId);setSelectedLotId(intent.coffeeLotId??"");setPurchase({...intent.input});setPurchaseError("원래 저장 요청 입력을 복원했습니다. 같은 요청 ID로 다시 확인할 수 있습니다.");}}>이전 구매 요청 입력 복원</button>}
