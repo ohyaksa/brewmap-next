@@ -16,7 +16,7 @@ import ActualBrewMotionPage from "./features/brewmotion/ActualBrewMotionPage";
 import type {PurchasedBrewSelection} from "./features/brewmotion/purchasedBrewSelection";
 import type {StartReceipt,CancelReceipt,RuntimeSelection,RestoredRuntimePlan} from "./features/brewmotion/actualBrewRuntime";
 import BrewIQPage from "./features/brewiq/BrewIQPage";
-import type {AnalysisDraft} from "./features/brewiq/analysisDraft";
+import {explicitRecipeDripper,type AnalysisDraft} from "./features/brewiq/analysisDraft";
 import type {MotionPreview} from "./features/brewmotion/planMotionPreview";
 import BrewLogPage from "./features/brewlog/BrewLogPage";
 import RuntimeDiagnosticPanel from "./features/brewlog/RuntimeDiagnosticPanel";
@@ -96,7 +96,7 @@ export default function App() {
   }
   function analyzeRecipe(draft:AnalysisDraft){
     if(!user)return;
-    setAnalysisTransfer(previous=>({uid:user.uid,draft,revision:(previous?.revision??0)+1}));setPage("brewiq");setMenuOpen(false);
+    setAnalysisTransfer(previous=>({uid:user.uid,draft,initialDevice:draft.brewMethod==="POUR_OVER"?explicitRecipeDripper(draft.rawBrewMethod):undefined,revision:(previous?.revision??0)+1}));setPage("brewiq");setMenuOpen(false);
   }
   function analyzeQuickPlan(plan:PlanReview,device:EstimateDripper,tasteReference?:TasteReference){
     if(!user||plan.status!=="ANALYSIS_ONLY"||plan.executionEligible!==false)return;

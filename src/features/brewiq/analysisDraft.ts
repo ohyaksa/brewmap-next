@@ -25,9 +25,17 @@ export type AnalysisDraft=Readonly<{
  waterTempC:number|null; brewTimeSeconds:number|null;
  grinderSetting:string|null;grinderScale:string|null;equipmentNote:string|null;
 }>;
+// Only explicit, unambiguous supported dripper labels; never infer from recipe name.
+export function explicitRecipeDripper(raw:string):"bluebottle"|"hario"|"kalita"|undefined{
+ const s=raw.trim().toLowerCase().replace(/\s+/g," ");
+ if(["blue bottle","bluebottle","블루보틀","블루 보틀"].includes(s))return "bluebottle";
+ if(["v60","hario v60","하리오 v60","하리오v60","pour-over / v60"].includes(s))return "hario";
+ if(["kalita wave","칼리타 웨이브","칼리타웨이브"].includes(s))return "kalita";
+ return undefined;
+}
 export function normalizeAnalysisMethod(raw:string):BrewMethod|null{
  const s=raw.trim().toLowerCase().replace(/\s+/g," ");
- if(["pour_over","pour-over","pour over","pour-over / v60","v60","hario v60","blue bottle","kalita wave","핸드드립","핸드 드립"].includes(s))return "POUR_OVER";
+ if(explicitRecipeDripper(raw)||["pour_over","pour-over","pour over","핸드드립","핸드 드립","푸어오버","푸어 오버"].includes(s))return "POUR_OVER";
  if(["clever","clever dripper","클레버"].includes(s))return "CLEVER";
  if(["aeropress","aero press","에어로프레스"].includes(s))return "AEROPRESS";
  if(["moka_pot","moka pot","모카포트","모카 포트"].includes(s))return "MOKA_POT";
