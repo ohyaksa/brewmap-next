@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {purchaseRecords,purchaseFormView} from "../src/owner-library-form-mapping.mjs";
+import {proposePurchaseCorrection,reviewPurchaseCorrection} from "../src/purchase-correction-candidate.mjs";
+const owner="usr1_"+"A".repeat(43),now="2026-12-13T00:00:00.000Z";
+const input={beanId:"synthetic-bean",coffeeLotId:null,date:"2026-12-01",quantity:10,unit:"kg",seller:"synthetic seller",product:"synthetic product",amount:"50000",currency:"KRW",roastDate:"",bestBefore:"",memo:""};
+const fixture=()=>{const {purchase:record,vendor,product}=purchaseRecords({owner,operationId:"synthetic-create",input,createdAt:now,accountOwned:true});return {record,vendor,product,verifiedOwnerUserId:owner};};
+const req=c=>({purchaseId:c.record.purchase_record_id,operationId:"correction-1",expectedRevision:0,changes:{quantity:1,unit:"kg",amount:"50000",currency:"KRW"},reason:"synthetic input correction",confirmed:true});
+const usage=c=>({complete:true,purchaseId:c.record.purchase_record_id,consumedG:100});
+test("correction overlay preserves original purchase and exact create input; effective quantity and price resolve separately",()=>{
+ const c=fixture(),before=structuredClone(c),r=proposePurchaseCorrection(c,[],req(c),usage(c),now);
+ assert.deepEqual(c,before);assert.equal(r.view.weightG,1000);assert.equal(r.view.original.quantity,10);assert.equal(r.view.price,50000);
+ assert.equal(purchaseFormView(c.record,c.vendor,c.product).quantity,10);assert.equal(r.view.purchaseId,c.record.purchase_record_id);
+ assert.deepEqual(reviewPurchaseCorrection(c,[r.event]),r.view);
+ const second=proposePurchaseCorrection(c,[r.event],{...req(c),operationId:"correction-2",expectedRevision:1,changes:{...req(c).changes,amount:"45000"}},null,now);
+ assert.equal(second.view.revision,2);assert.equal(second.view.price,45000);
+ const replay=proposePurchaseCorrection(c,[r.event,second.event],req(c),null,now);assert.equal(replay.replayed,true);assert.equal(replay.view.price,45000);
+ assert.throws(()=>proposePurchaseCorrection(c,[r.event],{...req(c),reason:"different"},usage(c),now),/REPLAY_CONFLICT/);
+ assert.throws(()=>proposePurchaseCorrection(c,[r.event],{...req(c),operationId:"stale"},usage(c),now),/REVISION_CONFLICT/);
+});
+test("rejects foreign owner, invalid lineage, unsupported shape, unconfirmed, stale or below verified consumption",()=>{
+ const c=fixture(),q=req(c);
+ assert.throws(()=>proposePurchaseCorrection({...c,verifiedOwnerUserId:"other"},[],q,usage(c),now),/OWNER/);
+ assert.throws(()=>proposePurchaseCorrection({...c,product:{...c.product,bean_id:"other"}},[],q,usage(c),now));
+ assert.throws(()=>proposePurchaseCorrection(c,[],{...q,changes:{...q.changes,beanId:"other"}},usage(c),now));
+ assert.throws(()=>proposePurchaseCorrection(c,[],{...q,confirmed:false},usage(c),now));
+ assert.throws(()=>proposePurchaseCorrection(c,[],q,null,now),/USAGE_UNVERIFIED/);
+ assert.throws(()=>proposePurchaseCorrection(c,[],q,{...usage(c),consumedG:1001},now),/BELOW_CONSUMPTION/);
+ const r=proposePurchaseCorrection(c,[],q,usage(c),now);
+ assert.throws(()=>reviewPurchaseCorrection(c,[{...r.event,previousHash:"tampered"}]),/HISTORY_INVALID/);
+ assert.throws(()=>reviewPurchaseCorrection(c,[{...r.event,ownerUserId:"other"}]),/HISTORY_INVALID/);
+});
