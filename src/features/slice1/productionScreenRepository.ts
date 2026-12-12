@@ -4,6 +4,15 @@ import {firebaseAuth} from "../../firebase";
 import {validateRecipeInput} from "../recipes/recipeValidation";
 const ENDPOINT="https://brewmap-runtime.ohchanwuk.workers.dev";
 export const productionScreenEnabled=()=>import.meta.env.VITE_BREWMAP_RUNTIME_UI_ENABLED==="true"&&import.meta.env.VITE_BREWMAP_RUNTIME_API_URL===ENDPOINT&&import.meta.env.VITE_BREWMAP_LIBRARY_SCREEN_ENABLED==="true";
+// First save rollout: independent of full Runtime and product write UI.
+export function firstLibrarySaveUiEnabled({origin,emulator,flag,readFlag,runtimeFlag,libraryFlag}:{origin:string;emulator:boolean;flag?:string;readFlag?:string;runtimeFlag?:string;libraryFlag?:string}){
+ return !emulator&&origin==="https://ohyaksa.github.io"&&flag==="true"&&readFlag==="true"&&runtimeFlag==="false"&&libraryFlag==="false";
+}
+export const firstLibrarySaveConfigured=()=>firstLibrarySaveUiEnabled({origin:window.location.origin,emulator:false,flag:import.meta.env.VITE_BREWMAP_FIRST_LIBRARY_SAVE_UI_ENABLED,readFlag:import.meta.env.VITE_BREWMAP_LIBRARY_READ_UI_ENABLED,runtimeFlag:import.meta.env.VITE_BREWMAP_RUNTIME_UI_ENABLED,libraryFlag:import.meta.env.VITE_BREWMAP_LIBRARY_SCREEN_ENABLED});
+export const productionLibraryScreenEnabled=()=>productionScreenEnabled()||firstLibrarySaveConfigured();
+export function firstLibrarySaveRepository(repo:Slice1ScreenRepository):Slice1ScreenRepository{
+ return Object.freeze({listBeans:repo.listBeans,createBean:repo.createBean,listLots:repo.listLots,listPurchases:repo.listPurchases,listAllPurchases:repo.listAllPurchases,createPurchase:repo.createPurchase,listCatalogBeans:repo.listCatalogBeans,listInventoryInputs:repo.listInventoryInputs,listRecipes:repo.listRecipes,createRecipe:repo.createRecipe,appendRecipeVersion:repo.appendRecipeVersion});
+}
 const id=(v:unknown):v is string=>typeof v==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(v);
 const requireValue=(v:unknown)=>{if(!v)throw Error("운영 저장소 응답을 검증할 수 없습니다.");};
 const plain=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
