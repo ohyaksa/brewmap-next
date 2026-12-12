@@ -73,3 +73,17 @@ test("account-only production UI flag is independent of shared runtime and requi
   assert.equal(run("--bundle",flags,dir).status,0);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test("first save deployment requires independent read flag and no full Runtime UI",()=>{
+ const flags={VITE_BREWMAP_FIRST_LIBRARY_SAVE_UI_ENABLED:"true",VITE_BREWMAP_LIBRARY_READ_UI_ENABLED:"true",VITE_BREWMAP_RUNTIME_UI_ENABLED:"false",VITE_BREWMAP_LIBRARY_SCREEN_ENABLED:"false"};
+ assert.equal(run("--env",flags).status,0);
+ for(const v of [{VITE_BREWMAP_FIRST_LIBRARY_SAVE_UI_ENABLED:"yes"},{VITE_BREWMAP_LIBRARY_READ_UI_ENABLED:"false"},{VITE_BREWMAP_RUNTIME_UI_ENABLED:"true",VITE_BREWMAP_RUNTIME_API_URL:"https://brewmap-runtime.ohchanwuk.workers.dev"},{VITE_BREWMAP_LIBRARY_SCREEN_ENABLED:"true"}])assert.notEqual(run("--env",{...flags,...v}).status,0);
+ const dir=mkdtempSync(join(tmpdir(),"bm-first-save-ui-"));
+ try{
+  mkdirSync(join(dir,"dist","assets"),{recursive:true});
+  writeFileSync(join(dir,"dist","index.html"),'<script src="/brewmap-next/assets/index.js"></script>');
+  const js=join(dir,"dist","assets","index.js"),base=JSON.stringify(cfg)+" https://brewmap-runtime.ohchanwuk.workers.dev/v1/library?";
+  writeFileSync(js,base);assert.notEqual(run("--bundle",flags,dir).status,0);
+  writeFileSync(js,base+" /v1/library/beans /v1/library/purchases /v1/library/recipes");assert.equal(run("--bundle",flags,dir).status,0);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
