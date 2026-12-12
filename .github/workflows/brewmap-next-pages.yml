@@ -109,6 +109,8 @@ jobs:
           VITE_BREWMAP_ACCOUNT_ACTOR_UI_ENABLED: 'true'
           # Separate manual read-only panels, no shared Runtime or write UI activation.
           VITE_BREWMAP_LIBRARY_READ_UI_ENABLED: 'true'
+          # First save only, merge/deploy requires explicit approval after Runtime/IAM readiness.
+          VITE_BREWMAP_FIRST_LIBRARY_SAVE_UI_ENABLED: 'true'
           VITE_BREWMAP_RUNTIME_UI_ENABLED: ${{ vars.BM_NEXT_RUNTIME_UI_ENABLED || 'false' }}
           VITE_BREWMAP_RUNTIME_API_URL: ${{ vars.BM_NEXT_RUNTIME_API_URL }}
           VITE_BREWMAP_LIBRARY_SCREEN_ENABLED: ${{ vars.BM_NEXT_LIBRARY_SCREEN_ENABLED || 'false' }}
