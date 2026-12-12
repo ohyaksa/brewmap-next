@@ -1,0 +1,74 @@
+name: Release 029 verify first-save Runtime after PR202 merge
+on:
+  push:
+    branches: [ops/00-29-cloudflare-readonly-audit-20261208]
+    paths: [.github/workflows/cloudflare-runtime-release-029-post-merge.yml]
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'ohyaksa/brewmap-next' && github.ref == 'refs/heads/ops/00-29-cloudflare-readonly-audit-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check exact Main configuration without credentials
+        run: |
+          git clone --quiet --depth 1 --branch main https://github.com/ohyaksa/brewmap-next.git "$RUNNER_TEMP/bm-main"
+          test "$(git -C "$RUNNER_TEMP/bm-main" rev-parse HEAD)" = f5b6530419ed891913dee35bc8517ef2298a5034
+      - name: Allow the previous observed automatic deployment interval to elapse
+        run: sleep 150
+      - name: Verify active version and bindings after Main merge (metadata only)
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os,re,json,uuid,pathlib,urllib.request,urllib.error
+          token=os.environ["CF_TOKEN"].strip()
+          account=os.environ["CF_ACCOUNT"].strip()
+          assert token and re.fullmatch(r"[a-fA-F0-9]{32}",account)
+          cfg=json.loads(re.sub(r"^\s*//.*$","",(pathlib.Path(os.environ["RUNNER_TEMP"])/"bm-main/tools/database/wrangler.runtime.jsonc").read_text(),flags=re.M))
+          assert cfg["name"]=="brewmap-runtime" and cfg["workers_dev"] is True
+          expected=cfg["vars"]
+          flags={n:v for n,v in expected.items() if n.startswith("BM_")}
+          assert len(flags)==46 and set(flags.values())=={"false"}
+          enabled={"BM_ACCOUNT_ACTOR_CONTRACT_REVIEWED","BM_ACCOUNT_ACTOR_READ_IAM_REVIEWED","BM_ACCOUNT_ACTOR_READ_ENABLED","BM_LIBRARY_ENABLED","BM_LIBRARY_ROOT_MAPPING_REVIEWED","BM_LIBRARY_IAM_REVIEWED","BM_LIBRARY_RECOVERY_REVIEWED","BM_LIBRARY_BEAN_WRITE_ENABLED","BM_LIBRARY_PURCHASE_WRITE_ENABLED","BM_LIBRARY_RECIPE_WRITE_ENABLED"}
+          assert enabled<=set(flags)
+          expected.update({n:"true" for n in enabled})
+          assert len(enabled)==10 and sum(expected[n]=="false" for n in flags)==36
+          assert {n for n in flags if n.startswith("BM_LIBRARY_") and n.endswith("_WRITE_ENABLED") and expected[n]=="true"}=={"BM_LIBRARY_BEAN_WRITE_ENABLED","BM_LIBRARY_PURCHASE_WRITE_ENABLED","BM_LIBRARY_RECIPE_WRITE_ENABLED"}
+          root=f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/brewmap-runtime/"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*a,**kw): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def read(path):
+              try:
+                  with opener.open(urllib.request.Request(root+path,headers={"Authorization":"Bearer "+token,"Accept":"application/json"}),timeout=15) as r: obj=json.load(r)
+              except urllib.error.HTTPError as e: raise SystemExit(f"Cloudflare metadata HTTP {e.code}; no writes") from None
+              except Exception: raise SystemExit("Metadata transport failure; no writes") from None
+              assert obj.get("success") is True
+              return obj["result"]
+          d=read("deployments")
+          if isinstance(d,dict): d=d["deployments"]
+          vv=d[0]["versions"]
+          assert len(vv)==1 and vv[0]["percentage"]==100
+          version=vv[0]["version_id"]; uuid.UUID(version)
+          v=read("versions/"+version)
+          assert v["id"]==version
+          rows=v["resources"]["bindings"]; b={x["name"]:x for x in rows}
+          assert len(b)==len(rows)
+          names={"BM_DIAGNOSTIC_OWNER_UID","FIREBASE_WEB_API_KEY","FIRESTORE_SERVICE_ACCOUNT_EMAIL","FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY","BM_MASTER_AUTH_UID","BM_ACCOUNT_ACTOR_OPERATOR_INTENT","BM_ACCOUNT_ACTOR_SERVICE_ACCOUNT_EMAIL","BM_ACCOUNT_ACTOR_SERVICE_ACCOUNT_PRIVATE_KEY"}
+          secret_names={n for n,x in b.items() if x["type"]=="secret_text"}
+          count=sum(b.get(n,{}).get("type")=="plain_text" and b[n].get("text")=="false" for n in flags)
+          approved="550d8912-d241-45a6-94ae-aed19f5af6be"
+          latest=read("versions")["items"][0]["id"]; uuid.UUID(latest)
+          print("R029_ACTIVE="+version)
+          print("R029_LATEST="+latest)
+          assert version==approved and latest==approved,"Unexpected active or staged version after merge"
+          assert secret_names==names and set(b)==set(expected)|names
+          assert all(b[n]["type"]=="plain_text" and b[n].get("text")==value for n,value in expected.items())
+          msg=str((v.get("annotations") or {}).get("workers/message",""))
+          assert "737a93e8ea197d429550cf8272c650c06193467d" in msg and "1e7148c623348afbe109a393f3fd4ce507462a712450dcec10c88a3901eb0414" in msg
+          assert read("subdomain")["enabled"] is True
+          print("R029_POST_MERGE_RUNTIME_PRESERVED_10_TRUE_36_FALSE_8_SECRETS")
+          print("R029_METADATA_ONLY_NO_WRITES_NO_DATA_ACCESS")
+          PY
