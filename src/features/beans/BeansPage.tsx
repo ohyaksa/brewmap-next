@@ -2,7 +2,7 @@ import RegisteredProductsPanel,{isProductFlowPending,type RegisteredPurchaseMode
 import {purchaseMetrics} from "./purchaseMetrics";
 import {estimateBeanStock,stockLabel,type StockFilter} from "./beanStock";
 import {findReportedCandidates,filterRegisteredBeans,beanFieldSuggestions,hasReportedIdentityCandidate,type SuggestionField} from "./beanIdentity";
-import {productionScreenEnabled} from "../slice1/productionScreenRepository";
+import {productionLibraryScreenEnabled} from "../slice1/productionScreenRepository";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { getLocalDateInputValue, validateExistingLotSelection, validatePurchase } from "./beanValidation";
 import type { Slice1ScreenRepository, InventoryInputs } from "../slice1/slice1Types";
@@ -325,8 +325,8 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
 
   return <div className="beans-workspace">
     <div className="preview-notice">
-      <strong>{repository?(productionScreenEnabled()?"운영 Firestore 연결 · 본인 기록":"Demo Emulator · Firestore 저장 연결"):"저장 차단 · 승인된 저장소 연결 대기"}</strong>
-      <span>{repository?(productionScreenEnabled()?"운영 저장 요청은 서버에서 소유권을 검증합니다. 현재 양식과 호환되는 구매 기록은 여기에서 표시하며 다른 이전 기록은 서버 조회 영역에서 확인합니다.":"원두와 구매 기록은 Demo Firestore Emulator에 저장되며 다시 접속해도 조회됩니다."):"일반 배포 환경의 Production 저장 어댑터는 아직 연결·승인되지 않았습니다. Demo Emulator 또는 승인된 저장소가 연결되기 전까지 데이터 읽기·쓰기를 차단합니다."}</span>
+      <strong>{repository?(productionLibraryScreenEnabled()?"운영 Firestore 연결 · 본인 기록":"Demo Emulator · Firestore 저장 연결"):"저장 차단 · 승인된 저장소 연결 대기"}</strong>
+      <span>{repository?(productionLibraryScreenEnabled()?"운영 저장 요청은 서버에서 소유권을 검증합니다. 현재 양식과 호환되는 구매 기록은 여기에서 표시하며 다른 이전 기록은 서버 조회 영역에서 확인합니다.":"원두와 구매 기록은 Demo Firestore Emulator에 저장되며 다시 접속해도 조회됩니다."):"일반 배포 환경의 Production 저장 어댑터는 아직 연결·승인되지 않았습니다. Demo Emulator 또는 승인된 저장소가 연결되기 전까지 데이터 읽기·쓰기를 차단합니다."}</span>
     </div>
     {(repositoryLoading||!beanDataReady)&&<p className="form-guidance" role="status">원두 데이터를 불러오는 중입니다.</p>}
     {(repositoryError||loadError)&&<p className="form-error" role="alert">{repositoryError||loadError}</p>}
