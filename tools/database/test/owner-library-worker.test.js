@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createOwnerLibrary,createOwnerLibraryWorker,mapPrivateBean} from "../src/owner-library-worker.mjs";
+import {createOwnerLibrary,createOwnerLibraryWorker,mapPrivateBean,assertFirstLibraryCommitScope} from "../src/owner-library-worker.mjs";
 import {purchaseRecords,recipeRecords} from "../src/owner-library-form-mapping.mjs";
 import {readFileSync} from "node:fs";
 import Ajv2020 from "ajv/dist/2020.js";
@@ -381,4 +381,28 @@ test("account-native bean candidate creates and reads without Actor; legacy repl
  assert.equal((await lib.list("purchases")).records.find(r=>r.id===result.id).form.roastDate,"2026-12-04");
  for(const [col,id] of [["coffee_lots",lot.id],["vendor_products",product.id],["vendor_product_profile_versions",profile.profileVersionId],["purchase_records",result.id]]){const f=db.get(col+"/"+id).fields;assert.equal(f.owner_user_id.stringValue,accountId);assert.equal(Object.hasOwn(f,"owner_actor_id"),false);}
  account={...accountProof,ownerUserId:otherId};legacy=null;assert.equal((await lib.list("products")).records.length,0);await assert.rejects(lib.createSelectedPurchase({operationId:"foreign-selected",input:selected}));
+});
+
+ test("first Library commit guard accepts only exact route-specific create batches and versioned recipe parent updates",()=>{
+ const w=(col,key,field,pre={exists:false})=>({update:{name:root+col+"/"+key,fields:{[field]:{stringValue:key}}},currentDocument:pre});
+ const body=writes=>JSON.stringify({transaction:"synthetic",writes});
+ const bean=w("bean_masters","b","bean_id"),vendor=w("vendors","v","vendor_id"),product=w("vendor_products","p","vendor_product_id"),purchase=w("purchase_records","p","purchase_record_id"),recipe=w("recipes","r","recipe_id"),version=w("recipe_versions","v","recipe_version_id");
+ assert.doesNotThrow(()=>assertFirstLibraryCommitScope("bean",body([bean])));
+ assert.doesNotThrow(()=>assertFirstLibraryCommitScope("purchase",body([vendor,product,purchase])));
+ assert.doesNotThrow(()=>assertFirstLibraryCommitScope("recipe",body([recipe,version])));
+ assert.doesNotThrow(()=>assertFirstLibraryCommitScope("recipe",body([{...recipe,currentDocument:{updateTime:"2026-12-06T00:00:00Z"}},version])));
+ for(const [kind,writes] of [
+  ["bean",[{delete:bean.update.name}]],
+  ["bean",[w("user_accounts","a","owner_user_id")]],
+  ["bean",[{...bean,currentDocument:{exists:true}}]],
+  ["bean",[{...bean,currentDocument:{updateTime:"2026-12-06T00:00:00Z"}}]],
+  ["bean",[{...bean,update:{...bean.update,name:bean.update.name+"/child/x"}}]],
+  ["bean",[{...bean,update:{...bean.update,fields:{bean_id:{stringValue:"different"}}}}]],
+  ["bean",[{...bean,updateTransforms:[]}]],
+  ["purchase",[vendor,vendor,purchase]],["purchase",[vendor,purchase]],
+  ["recipe",[recipe,{...version,currentDocument:{updateTime:"2026-12-06T00:00:00Z"}}]],
+  ["recipe",[recipe,{...version,currentDocument:{exists:true}}]],
+  ["recipe",[recipe,{...version,update:{...version.update,name:root+"identity_crosswalks/v"}}]]
+ ])assert.throws(()=>assertFirstLibraryCommitScope(kind,body(writes)),/LIBRARY_COMMIT_SCOPE/);
+ assert.throws(()=>assertFirstLibraryCommitScope("bean",JSON.stringify({transaction:"synthetic",writes:[bean],extra:true})),/LIBRARY_COMMIT_SCOPE/);
 });
