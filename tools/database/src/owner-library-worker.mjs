@@ -569,6 +569,32 @@ async function readBody(req){
  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>8192){await reader.cancel();throw Error("LIBRARY_SIZE");}chunks.push(value);}}finally{reader.releaseLock();}
  const b=new Uint8Array(size);let at=0;for(const c of chunks){b.set(c,at);at+=c.byteLength;}return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(b));
 }
+// Defense in depth for the first three Library write routes. IAM cannot
+// restrict these permissions to individual collections. Existing ownership,
+// schema validation and transaction checks remain authoritative.
+const FIRST_WRITE_SCOPE=Object.freeze({
+ bean:Object.freeze({bean_masters:"bean_id"}),
+ purchase:Object.freeze({vendors:"vendor_id",vendor_products:"vendor_product_id",purchase_records:"purchase_record_id"}),
+ recipe:Object.freeze({recipes:"recipe_id",recipe_versions:"recipe_version_id"})
+});
+export function assertFirstLibraryCommitScope(kind,body){
+ const reject=condition=>need(condition,"LIBRARY_COMMIT_SCOPE");
+ reject(Object.hasOwn(FIRST_WRITE_SCOPE,kind));
+ const allowed=FIRST_WRITE_SCOPE[kind];
+ const b=JSON.parse(body);
+ reject(exact(b,["transaction","writes"])&&typeof b.transaction==="string"&&b.transaction.length>0&&Array.isArray(b.writes)&&b.writes.length===Object.keys(allowed).length);
+ const seen=new Set();
+ for(const w of b.writes){
+  reject(exact(w,["update","currentDocument"])&&exact(w.update,["name","fields"]));
+  const {name,fields}=w.update;
+  reject(typeof name==="string"&&name.startsWith(ROOT)&&fields&&typeof fields==="object"&&!Array.isArray(fields));
+  const parts=name.slice(ROOT.length).split("/"),[col,key]=parts;
+  reject(parts.length===2&&Object.hasOwn(allowed,col)&&id(key)&&!seen.has(col)&&fields[allowed[col]]?.stringValue===key);
+  seen.add(col);
+  const pre=w.currentDocument;
+  reject((exact(pre,["exists"])&&pre.exists===false)||(kind==="recipe"&&col==="recipes"&&exact(pre,["updateTime"])&&typeof pre.updateTime==="string"&&Number.isFinite(Date.parse(pre.updateTime))));
+ }
+}
 export function createOwnerLibraryWorker({validateDefinition,fetchImpl=globalThis.fetch,createAuth=createCloudflareFirebaseAuth,createClient=createFirestoreRestTransactionClient,createLibrary=createOwnerLibrary,accountNativeLibrary=false,now=()=>Date.now()}={}){
  return async(request,env={})=>{
   const url=new URL(request.url),writeKinds={"/v1/library/beans":"bean","/v1/library/purchases":"purchase","/v1/library/recipes":"recipe","/v1/library/products":"product","/v1/library/selected-purchases":"selected_purchase","/v1/library/product-profiles":"profile","/v1/library/lots":"lot"},create=Object.hasOwn(writeKinds,url.pathname)?writeKinds[url.pathname]:null;
@@ -601,6 +627,10 @@ export function createOwnerLibraryWorker({validateDefinition,fetchImpl=globalThi
   try{
    const client=createClient({projectId:PROJECT,maxAttempts:1,getAccessToken:auth.getFirestoreAccessToken,fetchImpl:(u,init)=>{
     const x=new URL(u);need(x.origin==="https://firestore.googleapis.com"&&x.pathname.startsWith("/v1/"+ROOT.slice(0,-1))&&(create?/:(beginTransaction|batchGet|runQuery|rollback|commit)$/:/:(beginTransaction|batchGet|runQuery|rollback)$/).test(x.pathname));
+    if(x.pathname.endsWith(":commit")&&Object.hasOwn(FIRST_WRITE_SCOPE,create??"")){
+     need(x.pathname==="/v1/"+ROOT.slice(0,-1)+":commit"&&!x.search&&!x.hash&&init?.method==="POST","LIBRARY_COMMIT_SCOPE");
+     assertFirstLibraryCommitScope(create,init.body);
+    }
     return fetchImpl(u,{...init,redirect:"error"});
    }});
    const binding=createUserAccountActorBindingAdapter({...runtimeOwnerVerification(env),transactionClient:client,writeMode:"disabled",locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:{stringValue:actorId}}}}})},mappers:{
