@@ -2,6 +2,7 @@
 interface ImportMetaEnv {
   readonly VITE_BREWMAP_ACCOUNT_ACTOR_UI_ENABLED?: string;
   readonly VITE_BREWMAP_LIBRARY_READ_UI_ENABLED?: string;
+  readonly VITE_BREWMAP_FIRST_LIBRARY_SAVE_UI_ENABLED?: string;
   readonly VITE_BREWMAP_RUNTIME_UI_ENABLED?: string;
   readonly VITE_BREWMAP_RUNTIME_API_URL?: string;
   readonly VITE_FIREBASE_API_KEY?: string;

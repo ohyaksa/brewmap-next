@@ -1,5 +1,5 @@
 import type {UserPorts} from "../../../tools/slice1-firestore-demo/src/create-slice1-domain-runtime.mjs";
-import {createProductionScreenRepository,productionScreenEnabled} from "./productionScreenRepository";
+import {createProductionScreenRepository,productionScreenEnabled,firstLibrarySaveConfigured,firstLibrarySaveRepository} from "./productionScreenRepository";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "../../auth/AuthProvider";
 import { firebaseAuth, firebaseDb, firebaseDemoEmulatorEnabled } from "../../firebase";
@@ -94,19 +94,22 @@ export function Slice1RuntimeProvider({children}:{children:ReactNode}) {
   setRepositoryState(null);setRuntimeError(null);
   const db = firebaseDb;
   const production=!firebaseDemoEmulatorEnabled&&productionScreenEnabled();
-  if(!authUid||!firebaseAuth||(!production&&(!firebaseDemoEmulatorEnabled||!db))){setLoadingOwnerUid(null);return;}
+  const firstProduction=!firebaseDemoEmulatorEnabled&&!production&&firstLibrarySaveConfigured();
+  const anyProduction=production||firstProduction;
+  if(!authUid||!firebaseAuth||(!anyProduction&&(!firebaseDemoEmulatorEnabled||!db))){setLoadingOwnerUid(null);return;}
   setLoadingOwnerUid(authUid);
   try {
-   scopedPendingStore=createFirebaseAuthScopedSlice1PendingOperationStore({auth:firebaseAuth,namespace:production?"production":"demo"});
+   scopedPendingStore=createFirebaseAuthScopedSlice1PendingOperationStore({auth:firebaseAuth,namespace:anyProduction?"production":"demo"});
   } catch (reason) {
    setLoadingOwnerUid(null);
    setRuntimeError({ownerUid:authUid,message:messageOf(reason)});
    return;
   }
-  if(production){
+  if(anyProduction){
    const current=firebaseAuth.currentUser;
    if(!current||current.uid!==authUid){setLoadingOwnerUid(null);void scopedPendingStore?.close();return;}
-   const repository=createProductionScreenRepository(current);
+   const full=createProductionScreenRepository(current);
+   const repository=firstProduction?firstLibrarySaveRepository(full):full;
    void repository.listBeans().then(()=>{if(!active)return;setRepositoryState({ownerUid:authUid,value:repository,pendingStore:scopedPendingStore!});setLoadingOwnerUid(null);setRuntimeError(null);}).catch((reason:unknown)=>{void scopedPendingStore?.close();if(active){setLoadingOwnerUid(null);setRuntimeError({ownerUid:authUid,message:messageOf(reason)});}});
    return ()=>{active=false;void scopedPendingStore?.close();};
   }
