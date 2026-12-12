@@ -1,3 +1,4 @@
+import ReferenceBeanPanel from "./ReferenceBeanPanel";
 import RegisteredProductsPanel,{isProductFlowPending,type RegisteredPurchaseMode} from "./RegisteredProductsPanel";
 import {purchaseMetrics} from "./purchaseMetrics";
 import {estimateBeanStock,stockLabel,type StockFilter} from "./beanStock";
@@ -332,6 +333,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
     {(repositoryError||loadError)&&<p className="form-error" role="alert">{repositoryError||loadError}</p>}
     {pendingStoreError&&<p className="form-error" role="alert">{pendingStoreError}</p>}
     {!pendingStoreReady&&repository&&<p className="form-guidance" role="status">이전 저장 요청 복구 상태를 확인하는 중입니다.</p>}
+    <ReferenceBeanPanel/>
     <div className="bean-layout">
       <section className="data-panel">
         <div className="panel-heading"><div><p className="eyebrow">BEAN MASTER</p><h2>원두 기본 정보</h2></div><span className="count-pill">{beans.length}개</span></div>
