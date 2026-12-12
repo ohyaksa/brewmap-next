@@ -12,3 +12,14 @@ export function purchaseMetrics(input:{date:string;quantity:number;unit:string;a
  const pricePer100=weightG!==null&&Number.isFinite(weightG)&&price!==null&&Number.isFinite(price)&&Number.isFinite(price*100/weightG)?price*100/weightG:null;
  return {weightG,pricePer100,purchaseDays:day!==null&&purchase!==null&&day>=purchase?day-purchase:null,roastDays:day!==null&&roast!==null&&day>=roast?day-roast:null,bestBeforeDays:day!==null&&best!==null?best-day:null};
 }
+
+/** Display-only preview. Never modifies a submitted purchase or guesses its unit. */
+export function purchaseInputPreview(input:{quantity:string;unit:string;amount:string}){
+ const raw=input.quantity.trim();
+ if(!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw))return null;
+ const quantity=Number(raw),weightG=quantity*(input.unit==="kg"?1000:1);
+ if(!["g","kg"].includes(input.unit)||!Number.isFinite(weightG)||weightG<=0||weightG>1000000)return null;
+ const amountText=input.amount.trim(),amount=/^\d+(?:\.\d+)?$/.test(amountText)?Number(amountText):null;
+ const pricePer100=amount!==null&&Number.isFinite(amount)&&amount<=1e12?amount*100/weightG:null;
+ return {weightG,weightKg:weightG/1000,pricePer100:pricePer100!==null&&Number.isFinite(pricePer100)?pricePer100:null};
+}
