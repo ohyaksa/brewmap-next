@@ -3,6 +3,7 @@
 import {createOwnerLibrary} from "./owner-library-worker.mjs";
 import {createIsolatedCorrectionFirestorePort} from "./purchase-correction-server-candidate.mjs";
 import {createIsolatedPurchaseCorrectionService} from "./purchase-correction-audit-candidate.mjs";
+import {createIsolatedAnchoredCorrectionService} from "./purchase-correction-integrity-candidate.mjs";
 const need=(ok,code="CORRECTION_MIXED_READ_INVALID")=>{if(!ok)throw Error(code);};
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const positiveOrNull=x=>x===null||typeof x==="number"&&Number.isFinite(x)&&x>0;
@@ -27,7 +28,7 @@ export function mergeMixedCorrectionRows({purchases,inventory,usage,projections}
  }),inventory:inventory.map(row=>{const s=corrected.get(row.id);return s?{...row,weightG:s.inventory.weightG,correctionRevision:s.correction.revision}:row;}),usage,projections};
 }
 export function createIsolatedMixedCorrectionReader({mode,client,uid,resolveAccountOwner,resolveLegacyRecordOwner,resolveAccountRecordScope,validateDefinition,now}){
- need(mode==="isolated_test"&&typeof resolveAccountRecordScope==="function","CORRECTION_ISOLATION_REQUIRED");
+ need(["isolated_test","isolated_anchor_test"].includes(mode)&&typeof resolveAccountRecordScope==="function","CORRECTION_ISOLATION_REQUIRED");
  return async()=>(await client.runTransaction(async tx=>{
   // All lists and histories share ONE outer transaction. The library sees
   // only the read methods; writes are not delegated.
@@ -49,8 +50,8 @@ export function createIsolatedMixedCorrectionReader({mode,client,uid,resolveAcco
   const purchases=await collect("purchases"),inventory=await collect("inventoryPurchases"),usage=await collect("inventoryUsage");
   const proof=await resolveAccountOwner({tx:readTx,authUid:uid});
   need(proof?.authUid===uid&&proof.lifecycleStatus==="ACTIVE"&&proof.identityMappingVerified===true&&id(proof.ownerUserId));
-  const port=createIsolatedCorrectionFirestorePort({mode:"isolated_test",client:bound,uid,resolveAccountOwner,validateDefinition});
-  const service=createIsolatedPurchaseCorrectionService({port,validateAudit:r=>validateDefinition("AuditEvent",r),now});
+  const port=createIsolatedCorrectionFirestorePort({mode,client:bound,uid,resolveAccountOwner,validateDefinition});
+  const service=(mode==="isolated_anchor_test"?createIsolatedAnchoredCorrectionService:createIsolatedPurchaseCorrectionService)({port,validateAudit:r=>validateDefinition("AuditEvent",r),now});
   const projections=[];
   for(const p of purchases){
    const d=await readTx.getDocument({documentPath:"purchase_records/"+p.id});

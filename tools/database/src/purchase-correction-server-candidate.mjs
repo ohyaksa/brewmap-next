@@ -1,12 +1,15 @@
 // Isolated Firestore adapter. The injected client MUST be a test-scoped transport.
 // No Runtime import, production endpoint, credentials, or owner from HTTP body.
 import {readCorrectionAudits,correctionAction,correctionId,createIsolatedPurchaseCorrectionService,projectCorrectionPurchase} from "./purchase-correction-audit-candidate.mjs";
+import {correctionAnchorId,verifyCorrectionAnchor,initialCorrectionAnchor,createIsolatedAnchoredCorrectionService} from "./purchase-correction-integrity-candidate.mjs";
+import {canonicalJson} from "../../brewiq/recipe-value.js";
+const HEADS="isolated_correction_heads";
 const LOGICAL="projects/brewmap-next/databases/(default)/documents/";
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const need=(x,code="CORRECTION_SERVER_INVALID")=>{if(!x)throw Error(code);};
 const S=stringValue=>({stringValue});
 export function createIsolatedCorrectionFirestorePort({mode,client,uid,resolveAccountOwner,validateDefinition}){
- need(mode==="isolated_test"&&typeof client?.runTransaction==="function"&&id(uid)&&typeof resolveAccountOwner==="function"&&typeof validateDefinition==="function","CORRECTION_ISOLATION_REQUIRED");
+ need(["isolated_test","isolated_anchor_test"].includes(mode)&&typeof client?.runTransaction==="function"&&id(uid)&&typeof resolveAccountOwner==="function"&&typeof validateDefinition==="function","CORRECTION_ISOLATION_REQUIRED");
  const encodeCorrection=v=>{
   if(v===null)return {nullValue:null};
   if(typeof v==="string")return S(v);
@@ -33,6 +36,13 @@ export function createIsolatedCorrectionFirestorePort({mode,client,uid,resolveAc
   need(r[key]===k&&validateDefinition(def,r));return r;
  }
 
+ const anchored=mode==="isolated_anchor_test";
+ const getHead=async(tx,k)=>{
+  const d=await tx.getDocument({documentPath:HEADS+"/"+k});
+  if(d===null)return null;
+  need(d.name===LOGICAL+HEADS+"/"+k&&typeof d.updateTime==="string"&&d.fields);
+  return {value:Object.fromEntries(Object.entries(d.fields).map(([key,v])=>[key,decodeCorrection(v)])),updateTime:d.updateTime};
+ };
  const listNative=async()=>(await client.runTransaction(async tx=>{
   const proof=await resolveAccountOwner({tx,authUid:uid});
   need(proof?.authUid===uid&&proof.lifecycleStatus==="ACTIVE"&&proof.identityMappingVerified===true&&id(proof.ownerUserId));
@@ -54,12 +64,14 @@ export function createIsolatedCorrectionFirestorePort({mode,client,uid,resolveAc
    const audits=await query("audit_events",[eq("entity_id",k),eq("action",correctionAction)],101);
    need(Array.isArray(audits)&&audits.length<=100);
    const rows=audits.map(x=>correctionDocument(x,"audit_events",x.name.split("/").at(-1),"audit_event_id","AuditEvent"));
-   projections.push(projectCorrectionPurchase(ctx,{complete:true,rows}));
+   const history={complete:true,rows};
+   if(anchored)verifyCorrectionAnchor(ctx,history,(await getHead(tx,correctionAnchorId(ctx.verifiedOwnerUserId,k)))?.value??null);
+   projections.push(projectCorrectionPurchase(ctx,history));
   }
   return {scope:"account-native-only",complete:true,projections,unsupportedIds};
  })).result;
-  return {mode:"isolated_test",listNative,runTransaction:async work=>(await client.runTransaction(async tx=>{
-   let context,historyRead=false,staged=false;
+  const result={mode,listNative,runTransaction:async work=>(await client.runTransaction(async tx=>{
+   let context,historyRead=false,staged=false,history,headRead=false,head;
    const readVerifiedPurchase=async purchaseId=>{
     need(!context&&id(purchaseId));
     const proof=await resolveAccountOwner({tx,authUid:uid});
@@ -77,7 +89,7 @@ export function createIsolatedCorrectionFirestorePort({mode,client,uid,resolveAc
     const docs=await tx.runQuery({collectionId:"audit_events",structuredQuery:q});
     need(Array.isArray(docs)&&docs.length<=100);
     const rows=docs.map(d=>correctionDocument(d,"audit_events",d.name.split("/").at(-1),"audit_event_id","AuditEvent"));
-    readCorrectionAudits(ctx,rows);historyRead=true;return {complete:true,rows};
+    readCorrectionAudits(ctx,rows);historyRead=true;history={complete:true,rows};return history;
    };
    const createAuditOnly=async(k,row,pre)=>{
     need(context&&historyRead&&!staged&&pre?.exists===false&&Object.keys(pre).length===1&&validateDefinition("AuditEvent",row));
@@ -85,8 +97,27 @@ export function createIsolatedCorrectionFirestorePort({mode,client,uid,resolveAc
     need(await tx.getDocument({documentPath:"audit_events/"+k})===null);
     tx.stageWrite({update:{name:LOGICAL+"audit_events/"+k,fields:encodeCorrection(row).mapValue.fields},currentDocument:{exists:false}});staged=true;
    };
-   return work({readVerifiedPurchase,readCompleteCorrectionHistory,createAuditOnly});
+   const readAnchor=async k=>{
+    need(anchored&&context&&historyRead&&!staged&&!headRead&&k===correctionAnchorId(context.verifiedOwnerUserId,context.record.purchase_record_id));
+    head=await getHead(tx,k);headRead=true;return head?.value??null;
+   };
+   const stageAuditAndAnchor=async({audit,expectedAnchor,nextAnchor})=>{
+    need(anchored&&headRead&&head&&canonicalJson(head.value)===canonicalJson(expectedAnchor));
+    verifyCorrectionAnchor(context,history,expectedAnchor);
+    verifyCorrectionAnchor(context,{complete:true,rows:[...history.rows,audit]},nextAnchor);
+    need(nextAnchor.revision===expectedAnchor.revision+1&&nextAnchor.id===expectedAnchor.id);
+    await createAuditOnly(audit.audit_event_id,audit,{exists:false});
+    tx.stageWrite({update:{name:LOGICAL+HEADS+"/"+nextAnchor.id,fields:encodeCorrection(nextAnchor).mapValue.fields},currentDocument:{updateTime:head.updateTime}});
+   };
+   // Provisioning is a separate test-fixture-only capability, never an endpoint.
+   const createInitialAnchor=async baseline=>{
+    need(anchored&&headRead&&head===null&&!staged);
+    const value=initialCorrectionAnchor(context,history,baseline);
+    tx.stageWrite({update:{name:LOGICAL+HEADS+"/"+value.id,fields:encodeCorrection(value).mapValue.fields},currentDocument:{exists:false}});staged=true;return value;
+   };
+   return work(anchored?{readVerifiedPurchase,readCompleteCorrectionHistory,readAnchor,stageAuditAndAnchor,createInitialAnchor}:{readVerifiedPurchase,readCompleteCorrectionHistory,createAuditOnly});
   })).result};
+  return result;
 
 }
 // Fetch-style test endpoint, never mounted in production Runtime.
@@ -95,7 +126,7 @@ const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{"co
 const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const publicErrors=new Map([["CORRECTION_REVISION_CONFLICT",409],["CORRECTION_REPLAY_CONFLICT",409],["CORRECTION_USAGE_UNVERIFIED",422],["CORRECTION_NO_CHANGE",422],["CORRECTION_INVALID",400],["LIBRARY_FORM_INVALID",400]]);
 export function createIsolatedCorrectionEndpoint({mode,enabled=false,authenticate,openPort,validateDefinition,now}){
- need(mode==="isolated_test","CORRECTION_ISOLATION_REQUIRED");
+ need(["isolated_test","isolated_anchor_test"].includes(mode),"CORRECTION_ISOLATION_REQUIRED");
  return async request=>{
   if(enabled!==true)return json(503,{error:"CORRECTION_DISABLED"});
   const pathname=new URL(request.url).pathname;
@@ -110,10 +141,10 @@ export function createIsolatedCorrectionEndpoint({mode,enabled=false,authenticat
    if(!pathname.endsWith("/list-native")&&!pathname.endsWith("/read-mixed"))need(id(body.purchaseId));
   }catch{return json(400,{error:"CORRECTION_REQUEST_INVALID"});}
   try{
-   const port=await openPort(uid);
+   const port=await openPort(uid);need(port?.mode===mode,"CORRECTION_ISOLATION_REQUIRED");
    if(pathname.endsWith("/list-native"))return json(200,await port.listNative());
    if(pathname.endsWith("/read-mixed"))return json(200,await port.readMixed());
-   const service=createIsolatedPurchaseCorrectionService({port,validateAudit:r=>validateDefinition("AuditEvent",r),now});
+   const service=(mode==="isolated_anchor_test"?createIsolatedAnchoredCorrectionService:createIsolatedPurchaseCorrectionService)({port,validateAudit:r=>validateDefinition("AuditEvent",r),now});
    if(pathname.endsWith("/read"))return json(200,await service.readProjection(body.purchaseId));
    const result=await service.correct(body);
    // The client receives the exact event receipt but no owner identity/hash.
