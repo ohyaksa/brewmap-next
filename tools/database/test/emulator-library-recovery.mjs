@@ -140,7 +140,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
    return work({readVerifiedPurchase,readCompleteCorrectionHistory,createAuditOnly});
   })).result};
   const service=createIsolatedPurchaseCorrectionService({port:isolated,validateAudit:r=>validate("AuditEvent",r),now:()=>date});
-  return {correct:service.correct,review:purchaseId=>isolated.runTransaction(async tx=>{const ctx=await tx.readVerifiedPurchase(purchaseId);return readCorrectionAudits(ctx,(await tx.readCompleteCorrectionHistory(ctx)).rows).view;})};
+  return {correct:service.correct,readProjection:service.readProjection,review:purchaseId=>isolated.runTransaction(async tx=>{const ctx=await tx.readVerifiedPurchase(purchaseId);return readCorrectionAudits(ctx,(await tx.readCompleteCorrectionHistory(ctx)).rows).view;})};
  }
  async function snapshot(n){
   return (await client.runTransaction(async tx=>{
@@ -259,9 +259,27 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   await assert.rejects((await correction(source,b)).correct({...winner,operationId:"foreign",expectedRevision:1}));
   const effective=await edit.review(direct.id);
   assert.equal(effective.revision,1);assert.equal(effective.price,Number(winner.changes.amount));assert.equal(effective.weightG,250);
+  const projection=await edit.readProjection(direct.id);
+  assert.equal(projection.purchase.form.id,direct.id);
+  assert.equal(projection.purchase.price,effective.price);
+  assert.equal(projection.purchase.pricePer100,effective.price*100/250);
+  assert.equal(projection.inventory.weightG,250);
+  assert.equal(projection.correction.originalForm.amount,input.amount);
+  assert.equal(projection.correction.revision,1);
+  assert.equal(projection.correction.latest.reason,winner.reason);
+  const increase={...winner,operationId:"weight-increase",expectedRevision:1,changes:{...winner.changes,quantity:.5}};
+  await edit.correct(increase);
+  const increased=await edit.readProjection(direct.id);
+  assert.equal(increased.purchase.form.quantity,.5);
+  assert.equal(increased.purchase.weightG,500);
+  assert.equal(increased.inventory.weightG,500);
+  assert.equal(increased.purchase.pricePer100,effective.price*100/500);
+  assert.equal(increased.correction.originalForm.quantity,.25);
+  assert.equal(increased.correction.revision,2);
+  const finalEffective=await edit.review(direct.id);
   const afterCorrection=await snapshot(source);
   for(const c of allowed.filter(c=>c!=="audit_events"))assert.deepEqual(afterCorrection[c],beforeCorrection[c]);
-  assert.equal(beforeCorrection.audit_events.length,0);assert.equal(afterCorrection.audit_events.length,1);
+  assert.equal(beforeCorrection.audit_events.length,0);assert.equal(afterCorrection.audit_events.length,2);
   const rows=await snapshot(source),backup=createBackupPackage({recordsByCollection:rows,schemaVersion:"RC4-native-test-only",createdAt:date});
   assert.equal(rows.actors.length,2);assert.equal(rows.user_accounts.find(x=>x.relativePath==="user_accounts/"+native.owner).fields.actor_id.nullValue,null);
   for(const [col,id] of [["bean_masters",nb.id],["coffee_lots",nl.id],["vendor_products",np.id],["purchase_records",npr.id],["recipes",nr.id]])assert.equal(rows[col].find(x=>x.relativePath===col+"/"+id).fields.owner_user_id.stringValue,native.owner);
@@ -300,10 +318,11 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.equal((await recoveredNative.createSelectedPurchase({operationId:"native-selected",input:ni})).replayed,true);
   assert.deepEqual(await snapshot(target),rows);
   const restoredEdit=await correction(target,native);
-  assert.deepEqual(await restoredEdit.review(direct.id),effective);
+  assert.deepEqual(await restoredEdit.review(direct.id),finalEffective);
+  assert.deepEqual(await restoredEdit.readProjection(direct.id),increased);
   assert.equal((await restoredEdit.correct(winner)).replayed,true);
   assert.deepEqual(await snapshot(target),rows);
-  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_only=PASS scoped_backup_restore=PASS");
+  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_only=PASS effective_projection=PASS scoped_backup_restore=PASS");
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
   console.log("ACCOUNT_NATIVE_LIBRARY_RECOVERY no_actor=PASS exact_backup=PASS restore=PASS owner_isolation=PASS replay=PASS");
   console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS complete_bean_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");

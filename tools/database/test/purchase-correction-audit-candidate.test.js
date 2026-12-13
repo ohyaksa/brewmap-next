@@ -5,7 +5,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import {purchaseRecords} from "../src/owner-library-form-mapping.mjs";
 import {createBackupPackage,verifyBackupPackage,restoreBackupDryRun} from "../src/backup-package.js";
-import {createIsolatedPurchaseCorrectionService,readCorrectionAudits} from "../src/purchase-correction-audit-candidate.mjs";
+import {createIsolatedPurchaseCorrectionService,readCorrectionAudits,projectCorrectionPurchase} from "../src/purchase-correction-audit-candidate.mjs";
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
 const ajv=new Ajv2020({strict:false});addFormats(ajv);ajv.addSchema(schema);
 const valid=r=>ajv.getSchema(schema.$id+"#/$defs/AuditEvent")(r)===true;
@@ -46,4 +46,19 @@ test("backup dry run includes original purchase and audit history and detects ta
  assert.throws(()=>readCorrectionAudits(restored,[rows[1]]));
  assert.throws(()=>readCorrectionAudits(restored,[{...rows[0],owner_user_id:"other"}]));
  loaded.payload.records_by_collection.audit_events.pop();assert.equal(verifyBackupPackage(loaded).valid,false);
+});
+
+test("single correction projection drives list and stock with same revision, preserves unknown price and fails closed",async()=>{
+ const f=fixture(),id=f.ctx.record.purchase_record_id;
+ const before=await f.service.readProjection(id);
+ assert.equal(before.purchase.pricePer100,500);assert.equal(before.correction.revision,0);assert.equal(before.correction.latest,null);
+ await f.service.correct({...f.request,changes:{quantity:12,unit:"kg",amount:"",currency:"KRW"}});
+ const after=await f.service.readProjection(id);
+ assert.equal(after.purchase.form.quantity,12);assert.equal(after.purchase.weightG,12000);assert.equal(after.inventory.weightG,12000);
+ assert.equal(after.purchase.price,null);assert.equal(after.purchase.pricePer100,null);assert.equal(after.correction.originalForm.amount,"50000");
+ assert.equal(after.correction.revision,1);assert.equal(after.correction.latest.reason,f.request.reason);
+ assert.throws(()=>projectCorrectionPurchase(f.ctx,{complete:false,rows:[]}),/HISTORY_UNVERIFIED/);
+ const row=[...f.rows.values()][0];
+ assert.throws(()=>projectCorrectionPurchase(f.ctx,{complete:true,rows:[{...row,owner_user_id:"foreign"}]}));
+ assert.equal(f.ctx.record.user_reported_form.input.quantity,10);
 });

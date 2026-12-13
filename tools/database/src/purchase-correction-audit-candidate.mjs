@@ -3,6 +3,7 @@
 import {createHash} from "node:crypto";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {proposePurchaseCorrection,reviewPurchaseCorrection} from "./purchase-correction-candidate.mjs";
+import {purchaseFormView} from "./owner-library-form-mapping.mjs";
 const need=(x,code="CORRECTION_AUDIT_INVALID")=>{if(!x)throw Error(code);};
 const hash=x=>createHash("sha256").update(canonicalJson(x),"utf8").digest("hex");
 const id=v=>typeof v==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(v);
@@ -25,11 +26,25 @@ export function readCorrectionAudits(ctx,rows){
  const view=reviewPurchaseCorrection(ctx,events);
  return {events,view};
 }
+// One read snapshot for list form, stock input and price. Never write the
+// effective projection back into the original purchase document.
+export function projectCorrectionPurchase(ctx,snapshot){
+ need(snapshot?.complete===true,"CORRECTION_HISTORY_UNVERIFIED");
+ const {events,view}=readCorrectionAudits(ctx,snapshot.rows);
+ const originalForm=purchaseFormView(ctx.record,ctx.vendor,ctx.product);
+ const form={...originalForm,...view.effective};
+ const unitPrice=view.price===null?null:view.price*100/view.weightG;
+ const latest=events.at(-1);
+ return {purchase:{id:view.purchaseId,beanId:ctx.record.bean_id,form,weightG:view.weightG,price:view.price,currency:form.currency,pricePer100:Number.isFinite(unitPrice)?unitPrice:null},inventory:{id:view.purchaseId,beanId:ctx.record.bean_id,status:ctx.record.purchase_status,weightG:view.weightG},correction:{revision:view.revision,originalForm,latest:latest?{reason:latest.reason,occurredAt:latest.occurredAt}:null}};
+}
 // The caller must provide a verified complete history from the same transaction.
 // Missing trailing events cannot be detected from an arbitrary truncated array.
 export function createIsolatedPurchaseCorrectionService({port,validateAudit,now}){
  need(port?.mode==="isolated_test"&&typeof port.runTransaction==="function"&&typeof validateAudit==="function"&&typeof now==="function","CORRECTION_ISOLATION_REQUIRED");
- return Object.freeze({correct:async(request)=>port.runTransaction(async tx=>{
+ return Object.freeze({readProjection:async purchaseId=>port.runTransaction(async tx=>{
+  const ctx=await tx.readVerifiedPurchase(purchaseId);
+  return projectCorrectionPurchase(ctx,await tx.readCompleteCorrectionHistory(ctx));
+ }),correct:async(request)=>port.runTransaction(async tx=>{
   const ctx=await tx.readVerifiedPurchase(request.purchaseId);
   const snapshot=await tx.readCompleteCorrectionHistory(ctx);
   need(snapshot?.complete===true,"CORRECTION_HISTORY_UNVERIFIED");
