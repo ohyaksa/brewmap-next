@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import { createFirebaseAuthScopedSlice1PendingOperationStore } from "./slice1-pending-operation-store";
+import {createIsolatedCorrectionRecovery} from "../beans/purchaseCorrectionRecoveryCandidate";
+import type {CorrectionRequest} from "../beans/purchaseCorrectionCandidate";
 
 type RequestLike = {
   result?: any;
@@ -252,4 +254,39 @@ describe("Slice 1 durable pending operation store",()=>{
     } as any)).rejects.toThrow("SLICE1_PENDING_TIMESTAMP_INVALID");
     await store.close();
   });
+});
+
+describe("isolated correction recovery candidate",()=>{
+ it("retains submitted exact intent after response loss or wrong receipt, then clears on exact replay",async()=>{
+  const indexedDBProvider=new FakeIndexedDB(),auth={currentUser:{uid:"firebase-user-a"}};
+  const opts={auth,indexedDBProvider:indexedDBProvider as any,cryptoProvider:webcrypto as any,namespace:"correction-candidate" as const};
+  const req:CorrectionRequest={purchaseId:"purchase-1",operationId:"correct-1",expectedRevision:0,changes:{quantity:500,unit:"g",amount:"9000",currency:"KRW"},reason:"입력 정정",confirmed:true};
+  const receipt={event:{purchaseId:req.purchaseId,operationId:req.operationId,revision:1,after:req.changes,reason:req.reason},view:{purchaseId:req.purchaseId,revision:2}};
+  let attempts=0;
+  const port={mode:"isolated_test" as const,submit:async(q:CorrectionRequest)=>{expect(q).toEqual(req);attempts++;if(attempts===1)throw Error("RESPONSE_LOST");if(attempts===2)return {...receipt,event:{...receipt.event,operationId:"wrong"}};return receipt;}};
+  const first=createFirebaseAuthScopedSlice1PendingOperationStore(opts),a=createIsolatedCorrectionRecovery(first,port);
+  const pending=await a.prepare(req,"2026-12-13T00:00:00Z");
+  await expect(a.submit(pending.record)).rejects.toThrow("RESPONSE_LOST");
+  await first.close();
+  const restarted=createFirebaseAuthScopedSlice1PendingOperationStore(opts),b=createIsolatedCorrectionRecovery(restarted,port);
+  const rows=await restarted.listRecoverable();expect(rows[0].state).toBe("SUBMITTED");expect(rows[0].request).toEqual(pending.record.request);
+  await expect(b.submit(rows[0])).rejects.toThrow("CORRECTION_RECEIPT_MISMATCH");
+  expect(await restarted.listRecoverable()).toHaveLength(1);
+  await expect(b.submit(rows[0])).resolves.toEqual(receipt);expect(await restarted.listRecoverable()).toHaveLength(0);expect(attempts).toBe(3);
+  await restarted.close();
+ });
+ it("keeps candidate operations separate from existing production and demo stores and rejects ID mismatch",async()=>{
+  const indexedDBProvider=new FakeIndexedDB(),auth={currentUser:{uid:"firebase-user-a"}};
+  const opts={auth,indexedDBProvider:indexedDBProvider as any,cryptoProvider:webcrypto as any};
+  const request={kind:"purchase.correct" as const,input:{purchaseId:"purchase-1",operationId:"correct-1",expectedRevision:0,changes:{quantity:500,unit:"g" as const,amount:"0",currency:"KRW"},reason:"수정",confirmed:true as const},createdAt:"2026-12-13T00:00:00Z"};
+  const normal=createFirebaseAuthScopedSlice1PendingOperationStore({...opts,namespace:"production"}),candidate=createFirebaseAuthScopedSlice1PendingOperationStore({...opts,namespace:"correction-candidate"});
+  await expect(normal.prepare("correct-1",request)).rejects.toThrow("NAMESPACE_INVALID");
+  await expect(candidate.prepare("different",request)).rejects.toThrow("OPERATION_CONFLICT");
+  await expect(candidate.prepare("bean-1",beanRequest)).rejects.toThrow("NAMESPACE_INVALID");
+  await candidate.prepare("correct-1",request);expect(await normal.listRecoverable()).toHaveLength(0);
+  auth.currentUser={uid:"firebase-user-b"};
+  await expect(candidate.listRecoverable()).rejects.toThrow("AUTH_SCOPE_CHANGED");
+  const other=createFirebaseAuthScopedSlice1PendingOperationStore({...opts,namespace:"correction-candidate"});expect(await other.listRecoverable()).toHaveLength(0);
+  await normal.close();await candidate.close();await other.close();
+ });
 });
