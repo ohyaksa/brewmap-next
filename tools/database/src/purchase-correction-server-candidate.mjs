@@ -1,6 +1,6 @@
 // Isolated Firestore adapter. The injected client MUST be a test-scoped transport.
 // No Runtime import, production endpoint, credentials, or owner from HTTP body.
-import {readCorrectionAudits,correctionAction,correctionId,createIsolatedPurchaseCorrectionService} from "./purchase-correction-audit-candidate.mjs";
+import {readCorrectionAudits,correctionAction,correctionId,createIsolatedPurchaseCorrectionService,projectCorrectionPurchase} from "./purchase-correction-audit-candidate.mjs";
 const LOGICAL="projects/brewmap-next/databases/(default)/documents/";
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const need=(x,code="CORRECTION_SERVER_INVALID")=>{if(!x)throw Error(code);};
@@ -33,7 +33,32 @@ export function createIsolatedCorrectionFirestorePort({mode,client,uid,resolveAc
   need(r[key]===k&&validateDefinition(def,r));return r;
  }
 
-  return {mode:"isolated_test",runTransaction:async work=>(await client.runTransaction(async tx=>{
+ const listNative=async()=>(await client.runTransaction(async tx=>{
+  const proof=await resolveAccountOwner({tx,authUid:uid});
+  need(proof?.authUid===uid&&proof.lifecycleStatus==="ACTIVE"&&proof.identityMappingVerified===true&&id(proof.ownerUserId));
+  const query=async(collectionId,filters,limit)=>tx.runQuery({collectionId,structuredQuery:{from:[{collectionId}],where:filters.length===1?filters[0]:{compositeFilter:{op:"AND",filters}},limit}});
+  const eq=(fieldPath,value)=>({fieldFilter:{field:{fieldPath},op:"EQUAL",value:S(value)}});
+  const docs=await query("purchase_records",[eq("owner_user_id",proof.ownerUserId)],21);
+  need(Array.isArray(docs)&&docs.length<=21);
+  // Bounded rehearsal: never return a partial list as complete. This is NOT
+  // a whole-account inventory query: legacy and selected purchases are not editable.
+  if(docs.length===21)return {scope:"account-native-only",complete:false,projections:[],unsupportedIds:[]};
+  const projections=[],unsupportedIds=[],seen=new Set();
+  for(const d of docs){
+   const k=d.name.split("/").at(-1),record=correctionDocument(d,"purchase_records",k,"purchase_record_id","PurchaseRecord");
+   need(!seen.has(k)&&record.owner_user_id===proof.ownerUserId&&!Object.hasOwn(record,"purchaser_actor_id"));seen.add(k);
+   if(record.user_reported_form?.format!=="BM-SLICE1-PURCHASE-FORM-1"||record.roast_batch_id!==null||record.vendor_product_profile_version_id){unsupportedIds.push(k);continue;}
+   const get=async(c,k,key,def)=>correctionDocument(await tx.getDocument({documentPath:c+"/"+k}),c,k,key,def);
+   const vendor=await get("vendors",record.vendor_id,"vendor_id","Vendor"),product=await get("vendor_products",record.vendor_product_id,"vendor_product_id","VendorProduct");
+   const ctx={record,vendor,product,verifiedOwnerUserId:proof.ownerUserId};
+   const audits=await query("audit_events",[eq("entity_id",k),eq("action",correctionAction)],101);
+   need(Array.isArray(audits)&&audits.length<=100);
+   const rows=audits.map(x=>correctionDocument(x,"audit_events",x.name.split("/").at(-1),"audit_event_id","AuditEvent"));
+   projections.push(projectCorrectionPurchase(ctx,{complete:true,rows}));
+  }
+  return {scope:"account-native-only",complete:true,projections,unsupportedIds};
+ })).result;
+  return {mode:"isolated_test",listNative,runTransaction:async work=>(await client.runTransaction(async tx=>{
    let context,historyRead=false,staged=false;
    const readVerifiedPurchase=async purchaseId=>{
     need(!context&&id(purchaseId));
@@ -74,18 +99,19 @@ export function createIsolatedCorrectionEndpoint({mode,enabled=false,authenticat
  return async request=>{
   if(enabled!==true)return json(503,{error:"CORRECTION_DISABLED"});
   const pathname=new URL(request.url).pathname;
-  if(request.method!=="POST"||!["/isolated/correction/read","/isolated/correction/write"].includes(pathname))return json(404,{error:"NOT_FOUND"});
+  if(request.method!=="POST"||!["/isolated/correction/read","/isolated/correction/write","/isolated/correction/list-native"].includes(pathname))return json(404,{error:"NOT_FOUND"});
   const match=/^Bearer ([^\s]{1,8192})$/.exec(request.headers.get("authorization")??"");
   if(!match)return json(401,{error:"AUTH_REQUIRED"});
   let uid;
   try{uid=await authenticate(match[1]);need(id(uid));}catch{return json(401,{error:"AUTH_REQUIRED"});}
   let body;
   try{need((request.headers.get("content-type")??"").split(";")[0].trim()==="application/json");const raw=await request.text();need(raw.length<=8192);body=JSON.parse(raw);
-   need(pathname.endsWith("/read")?exact(body,["purchaseId"]):exact(body,["purchaseId","operationId","expectedRevision","changes","reason","confirmed"]));
-   need(id(body.purchaseId));
+   need(pathname.endsWith("/list-native")?exact(body,[]):pathname.endsWith("/read")?exact(body,["purchaseId"]):exact(body,["purchaseId","operationId","expectedRevision","changes","reason","confirmed"]));
+   if(!pathname.endsWith("/list-native"))need(id(body.purchaseId));
   }catch{return json(400,{error:"CORRECTION_REQUEST_INVALID"});}
   try{
    const port=await openPort(uid);
+   if(pathname.endsWith("/list-native"))return json(200,await port.listNative());
    const service=createIsolatedPurchaseCorrectionService({port,validateAudit:r=>validateDefinition("AuditEvent",r),now});
    if(pathname.endsWith("/read"))return json(200,await service.readProjection(body.purchaseId));
    const result=await service.correct(body);

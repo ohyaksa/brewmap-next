@@ -7,7 +7,7 @@ type Options={mode:"isolated_test";uid:string;currentUid:()=>string|null;getToke
 export function createIsolatedCorrectionSession(o:Options){
  if(o.mode!=="isolated_test"||!o.uid)throw Error("CORRECTION_ISOLATION_REQUIRED");
  const scope=()=>{if(o.currentUid()!==o.uid)throw Error("CORRECTION_AUTH_SCOPE_CHANGED");};
- const send=async(action:"read"|"write",body:unknown):Promise<unknown>=>{
+ const send=async(action:"read"|"write"|"list-native",body:unknown):Promise<unknown>=>{
   scope();const token=await o.getToken();scope();
   if(!token||/\s/.test(token))throw Error("CORRECTION_AUTH_REQUIRED");
   const response=await o.dispatch(new Request("https://isolated.invalid/isolated/correction/"+action,{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify(body)}));
@@ -46,7 +46,16 @@ export function createIsolatedCorrectionSession(o:Options){
   try{return {receipt,snapshot:await read(receipt.view.purchaseId,receipt.view.revision)};}
   catch{scope();return {receipt,snapshot:null};}
  }
- return Object.freeze({pending,read,
+ const listNative=async()=>{
+  const result=await send("list-native",{}) as {scope:string;complete:boolean;projections:CorrectionSnapshot[];unsupportedIds:string[]};
+  if(result?.scope!=="account-native-only"||typeof result.complete!=="boolean"||!Array.isArray(result.projections)||!Array.isArray(result.unsupportedIds)||!result.projections.every(correctionSnapshotValid)||(!result.complete&&(result.projections.length||result.unsupportedIds.length)))throw Error("CORRECTION_LIST_INVALID");
+  const ids=[...result.projections.map(p=>p.purchase.id),...result.unsupportedIds];
+  if(ids.some(id=>typeof id!=="string"||!/^[-A-Za-z0-9_]{1,150}$/.test(id))||new Set(ids).size!==ids.length)throw Error("CORRECTION_LIST_INVALID");
+  for(const s of result.projections){const prior=observed.get(s.purchase.id);if(prior&&s.correction.revision<prior.revision)throw Error("CORRECTION_READBACK_INVALID");if(prior?.snapshot&&s.correction.revision===prior.revision){const a=prior.snapshot.purchase.form,b=s.purchase.form;if(a.quantity!==b.quantity||a.unit!==b.unit||a.amount!==b.amount||a.currency!==b.currency)throw Error("CORRECTION_READBACK_CONFLICT");}}
+  for(const s of result.projections)remember(s.purchase.id,s.correction.revision,s);
+  return result;
+ };
+ return Object.freeze({pending,read,listNative,
   submit: (request:CorrectionRequest,createdAt:string)=>locked(async()=>{
    if((await pending(request.purchaseId)).length)throw Error("CORRECTION_PENDING_EXISTS");
    const row=await recovery.prepare(request,createdAt);return finish(row.record);

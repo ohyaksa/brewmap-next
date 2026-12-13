@@ -91,7 +91,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const endpoint=createIsolatedCorrectionEndpoint({mode:"isolated_test",enabled:true,authenticate,openPort,validateDefinition:validate,now:()=>date});
   const send=async(action,body,token=a.idToken)=>endpoint(new Request("https://isolated.invalid/isolated/correction/"+action,{method:"POST",headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{})},body:JSON.stringify(body)}));
   const invoke=async(action,body)=>{const response=await send(action,body),result=await response.json();if(!response.ok)throw Error(result.error);return result;};
-  return {correct:request=>invoke("write",request),readProjection:purchaseId=>invoke("read",{purchaseId}),send,review:purchaseId=>openPort(a.uid).runTransaction(async tx=>{const ctx=await tx.readVerifiedPurchase(purchaseId);return readCorrectionAudits(ctx,(await tx.readCompleteCorrectionHistory(ctx)).rows).view;})};
+  return {correct:request=>invoke("write",request),readProjection:purchaseId=>invoke("read",{purchaseId}),listNative:()=>invoke("list-native",{}),send,review:purchaseId=>openPort(a.uid).runTransaction(async tx=>{const ctx=await tx.readVerifiedPurchase(purchaseId);return readCorrectionAudits(ctx,(await tx.readCompleteCorrectionHistory(ctx)).rows).view;})};
  }
  async function snapshot(n){
   return (await client.runTransaction(async tx=>{
@@ -233,6 +233,12 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.equal(increased.purchase.pricePer100,effective.price*100/500);
   assert.equal(increased.correction.originalForm.quantity,.25);
   assert.equal(increased.correction.revision,2);
+  const nativeList=await edit.listNative();
+  assert.equal(nativeList.scope,"account-native-only");assert.equal(nativeList.complete,true);
+  assert.deepEqual(nativeList.projections,[increased]);
+  assert.deepEqual(nativeList.unsupportedIds,[npr.id]);
+  const foreignList=await (await correction(source,b)).listNative();
+  assert.equal(foreignList.projections.some(p=>p.purchase.id===direct.id),false);
   const finalEffective=await edit.review(direct.id);
   const afterCorrection=await snapshot(source);
   for(const c of allowed.filter(c=>c!=="audit_events"))assert.deepEqual(afterCorrection[c],beforeCorrection[c]);
@@ -277,9 +283,10 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const restoredEdit=await correction(target,native);
   assert.deepEqual(await restoredEdit.review(direct.id),finalEffective);
   assert.deepEqual(await restoredEdit.readProjection(direct.id),increased);
+  assert.deepEqual(await restoredEdit.listNative(),nativeList);
   assert.equal((await restoredEdit.correct(winner)).replayed,true);
   assert.deepEqual(await snapshot(target),rows);
-  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_only=PASS effective_projection=PASS authenticated_endpoint=PASS disabled_endpoint=PASS scoped_backup_restore=PASS");
+  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_only=PASS effective_projection=PASS authenticated_endpoint=PASS native_scoped_list=PASS disabled_endpoint=PASS scoped_backup_restore=PASS");
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
   console.log("ACCOUNT_NATIVE_LIBRARY_RECOVERY no_actor=PASS exact_backup=PASS restore=PASS owner_isolation=PASS replay=PASS");
   console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS complete_bean_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
