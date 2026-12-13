@@ -237,7 +237,16 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   await assert.rejects(nativeLib.createPurchase({operationId:"foreign-legacy",input}));
   // Real account-native correction, in the same isolated namespace. No Actor.
   const direct=await nativeLib.createPurchase({operationId:"native-direct-correction",input:{...input,beanId:nb.id,seller:"Correction vendor",product:"Correction product"}});
+  // Creating a direct purchase also creates its private product and vendor.
+  // Preserve prior product expectations, then capture the expanded list for exact restore.
+  const expandedProducts=await nativeLib.list("products");
+  assert.equal(expandedProducts.records.length,nativeExpected.products.records.length+1);
+  for(const prior of nativeExpected.products.records)assert.deepEqual(expandedProducts.records.find(x=>x.id===prior.id),prior);
+  const addedProduct=expandedProducts.records.find(x=>!nativeExpected.products.records.some(prior=>prior.id===x.id));
+  assert.equal(addedProduct.label,"Correction product");assert.equal(addedProduct.vendorName,"Correction vendor");assert.equal(addedProduct.beanId,nb.id);
+  nativeExpected.products=expandedProducts;
   nativeExpected.purchases=await nativeLib.list("purchases");
+  assert.ok(nativeExpected.purchases.records.some(x=>x.id===direct.id));
   const beforeCorrection=await snapshot(source),edit=await correction(source,native);
   const request={purchaseId:direct.id,operationId:"price-edit-a",expectedRevision:0,changes:{quantity:.25,unit:"kg",amount:"11000",currency:"KRW"},reason:"Synthetic price correction",confirmed:true};
   const competing={...request,operationId:"price-edit-b",changes:{...request.changes,amount:"10000"}};
