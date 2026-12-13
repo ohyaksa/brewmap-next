@@ -11,7 +11,8 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import {createFirestoreRestTransactionClient} from "../src/firestore-rest-transaction-client.mjs";
 import {createOwnerLibrary} from "../src/owner-library-worker.mjs";
-import {createIsolatedPurchaseCorrectionService,readCorrectionAudits,correctionAction,correctionId} from "../src/purchase-correction-audit-candidate.mjs";
+import {readCorrectionAudits} from "../src/purchase-correction-audit-candidate.mjs";
+import {createIsolatedCorrectionFirestorePort,createIsolatedCorrectionEndpoint} from "../src/purchase-correction-server-candidate.mjs";
 import {createUserAccountActorBindingAdapter} from "../src/user-account-actor-binding.mjs";
 import {deriveCandidateOwnerId} from "../src/identity-credential-policy-v2.mjs";
 import {createBackupPackage,verifyBackupPackage,writeBackupPackageFile,readBackupPackageFile,restoreBackupDryRun} from "../src/backup-package.js";
@@ -81,66 +82,16 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const {transactionClient,binding}=await ownerBinding(n,a);
   return createOwnerLibrary({client:transactionClient,uid:a.uid,resolveOwner:accountNativeLibrary?()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");}:args=>binding.resolveOwnerActorInTransaction(args),resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),resolveLegacyRecordOwner:args=>binding.resolveLegacyRecordOwnerInTransaction(args),resolveAccountRecordScope:args=>binding.resolveAccountRecordScopeInTransaction(args),accountNativeLibrary,validateDefinition:validate,now:()=>Date.parse(date)});
  }
- // Test-only bridge: the namespace and loopback-only client above are the
- // sole physical transport. Never expose this bridge in Runtime.
- const encodeCorrection=v=>{
-  if(v===null)return {nullValue:null};
-  if(typeof v==="string")return S(v);
-  if(typeof v==="boolean")return {booleanValue:v};
-  if(typeof v==="number"&&Number.isFinite(v))return Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v};
-  if(Array.isArray(v))return {arrayValue:{values:v.map(encodeCorrection)}};
-  need(v&&typeof v==="object");return {mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encodeCorrection(x)]))}};
- };
- const decodeCorrection=v=>{
-  need(v&&Object.keys(v).length===1);
-  if(Object.hasOwn(v,"nullValue"))return null;
-  if(typeof v.stringValue==="string")return v.stringValue;
-  if(typeof v.timestampValue==="string")return v.timestampValue;
-  if(typeof v.booleanValue==="boolean")return v.booleanValue;
-  if(Object.hasOwn(v,"integerValue")){const k=Number(v.integerValue);need(Number.isSafeInteger(k));return k;}
-  if(typeof v.doubleValue==="number"){need(Number.isFinite(v.doubleValue));return v.doubleValue;}
-  if(v.arrayValue)return (v.arrayValue.values??[]).map(decodeCorrection);
-  if(v.mapValue)return Object.fromEntries(Object.entries(v.mapValue.fields??{}).map(([k,x])=>[k,decodeCorrection(x)]));
-  throw Error("CORRECTION_EMULATOR_VALUE");
- };
- function correctionDocument(d,c,k,key,def){
-  need(id(k)&&d?.name===LOGICAL+c+"/"+k);
-  const r=Object.fromEntries(Object.entries(d.fields).map(([k,v])=>[k,decodeCorrection(v)]));
-  need(r[key]===k&&validate(def,r));return r;
- }
+ // The reusable candidate is now exercised through an authenticated HTTP-shaped
+ // boundary using actual Auth Emulator lookup and the existing scoped transport.
  async function correction(n,a){
   const {transactionClient,binding}=await ownerBinding(n,a);
-  const isolated={mode:"isolated_test",runTransaction:async work=>(await transactionClient.runTransaction(async tx=>{
-   let context,historyRead=false,staged=false;
-   const readVerifiedPurchase=async purchaseId=>{
-    need(!context&&id(purchaseId));
-    const proof=await binding.resolveAccountOwnerInTransaction({tx,authUid:a.uid});
-    need(proof?.authUid===a.uid&&proof.lifecycleStatus==="ACTIVE"&&proof.identityMappingVerified===true&&id(proof.ownerUserId));
-    const get=async(c,k,key,def)=>correctionDocument(await tx.getDocument({documentPath:c+"/"+k}),c,k,key,def);
-    const record=await get("purchase_records",purchaseId,"purchase_record_id","PurchaseRecord");
-    need(record.owner_user_id===proof.ownerUserId&&!Object.hasOwn(record,"purchaser_actor_id"));
-    const vendor=await get("vendors",record.vendor_id,"vendor_id","Vendor");
-    const product=await get("vendor_products",record.vendor_product_id,"vendor_product_id","VendorProduct");
-    context={record,vendor,product,verifiedOwnerUserId:proof.ownerUserId};return context;
-   };
-   const readCompleteCorrectionHistory=async ctx=>{
-    need(ctx===context&&!historyRead&&!staged);
-    const q={from:[{collectionId:"audit_events"}],where:{compositeFilter:{op:"AND",filters:[["entity_id",ctx.record.purchase_record_id],["action",correctionAction]].map(([fieldPath,value])=>({fieldFilter:{field:{fieldPath},op:"EQUAL",value:S(value)}}))}},limit:101};
-    const docs=await tx.runQuery({collectionId:"audit_events",structuredQuery:q});
-    need(Array.isArray(docs)&&docs.length<=100);
-    const rows=docs.map(d=>correctionDocument(d,"audit_events",d.name.split("/").at(-1),"audit_event_id","AuditEvent"));
-    readCorrectionAudits(ctx,rows);historyRead=true;return {complete:true,rows};
-   };
-   const createAuditOnly=async(k,row,pre)=>{
-    need(context&&historyRead&&!staged&&pre?.exists===false&&Object.keys(pre).length===1&&validate("AuditEvent",row));
-    need(row.owner_user_id===context.verifiedOwnerUserId&&row.entity_id===context.record.purchase_record_id&&row.action===correctionAction&&row.actor_id===null&&k===correctionId(row.owner_user_id,row.entity_id,row.correction_revision));
-    need(await tx.getDocument({documentPath:"audit_events/"+k})===null);
-    tx.stageWrite({update:{name:LOGICAL+"audit_events/"+k,fields:encodeCorrection(row).mapValue.fields},currentDocument:{exists:false}});staged=true;
-   };
-   return work({readVerifiedPurchase,readCompleteCorrectionHistory,createAuditOnly});
-  })).result};
-  const service=createIsolatedPurchaseCorrectionService({port:isolated,validateAudit:r=>validate("AuditEvent",r),now:()=>date});
-  return {correct:service.correct,readProjection:service.readProjection,review:purchaseId=>isolated.runTransaction(async tx=>{const ctx=await tx.readVerifiedPurchase(purchaseId);return readCorrectionAudits(ctx,(await tx.readCompleteCorrectionHistory(ctx)).rows).view;})};
+  const openPort=uid=>createIsolatedCorrectionFirestorePort({mode:"isolated_test",client:transactionClient,uid,resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),validateDefinition:validate});
+  const authenticate=async token=>{const lookup=await authRequest("lookup",{idToken:token});need(lookup.users?.length===1);return lookup.users[0].localId;};
+  const endpoint=createIsolatedCorrectionEndpoint({mode:"isolated_test",enabled:true,authenticate,openPort,validateDefinition:validate,now:()=>date});
+  const send=async(action,body,token=a.idToken)=>endpoint(new Request("https://isolated.invalid/isolated/correction/"+action,{method:"POST",headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{})},body:JSON.stringify(body)}));
+  const invoke=async(action,body)=>{const response=await send(action,body),result=await response.json();if(!response.ok)throw Error(result.error);return result;};
+  return {correct:request=>invoke("write",request),readProjection:purchaseId=>invoke("read",{purchaseId}),send,review:purchaseId=>openPort(a.uid).runTransaction(async tx=>{const ctx=await tx.readVerifiedPurchase(purchaseId);return readCorrectionAudits(ctx,(await tx.readCompleteCorrectionHistory(ctx)).rows).view;})};
  }
  async function snapshot(n){
   return (await client.runTransaction(async tx=>{
@@ -250,6 +201,12 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const beforeCorrection=await snapshot(source),edit=await correction(source,native);
   const request={purchaseId:direct.id,operationId:"price-edit-a",expectedRevision:0,changes:{quantity:.25,unit:"kg",amount:"11000",currency:"KRW"},reason:"Synthetic price correction",confirmed:true};
   const competing={...request,operationId:"price-edit-b",changes:{...request.changes,amount:"10000"}};
+  assert.equal((await edit.send("read",{purchaseId:direct.id},"")).status,401);
+  assert.equal((await edit.send("read",{purchaseId:direct.id},"invalid-token")).status,401);
+  assert.equal((await edit.send("write",{...request,ownerUserId:native.owner})).status,400);
+  assert.equal((await (await correction(source,b)).send("read",{purchaseId:direct.id})).status,403);
+  const disabled=createIsolatedCorrectionEndpoint({mode:"isolated_test",authenticate:()=>{throw Error("must not authenticate");}});
+  assert.equal((await disabled(new Request("https://isolated.invalid/isolated/correction/read",{method:"POST"}))).status,503);
   const race=await Promise.allSettled([edit.correct(request),edit.correct(competing)]);
   assert.equal(race.filter(x=>x.status==="fulfilled").length,1);
   const winner=race[0].status==="fulfilled"?request:competing,loser=winner===request?competing:request;
@@ -322,7 +279,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.deepEqual(await restoredEdit.readProjection(direct.id),increased);
   assert.equal((await restoredEdit.correct(winner)).replayed,true);
   assert.deepEqual(await snapshot(target),rows);
-  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_only=PASS effective_projection=PASS scoped_backup_restore=PASS");
+  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_only=PASS effective_projection=PASS authenticated_endpoint=PASS disabled_endpoint=PASS scoped_backup_restore=PASS");
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
   console.log("ACCOUNT_NATIVE_LIBRARY_RECOVERY no_actor=PASS exact_backup=PASS restore=PASS owner_isolation=PASS replay=PASS");
   console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS complete_bean_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
