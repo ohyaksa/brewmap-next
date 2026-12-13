@@ -2,7 +2,8 @@
 // existing JSON backup package. No production target or credentials accepted.
 import test from "node:test";
 import assert from "node:assert/strict";
-import {randomUUID} from "node:crypto";
+import {randomUUID,createHash} from "node:crypto";
+import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {readFileSync} from "node:fs";
 import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -211,6 +212,29 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.equal((await edit.send("read",{purchaseId:direct.id})).status,403);
   const genesis=await edit.provisionFixture(direct.id);assert.equal(genesis.revision,0);
   await assert.rejects(edit.provisionFixture(direct.id));
+  // Schema-valid synthetic historical session/measurement records, not a
+  // full timer/result-writer execution. Deliberately distinguish a planned
+  // 20g dose from the measured dry dose of 30g.
+  const usageId="synthetic-measured-usage";
+  const usageMeasurementId="BM-MEAS-"+createHash("sha256").update(canonicalJson({owner:native.owner,sessionId:usageId}),"utf8").digest("hex");
+  const sessionRecord={brew_session_id:usageId,owner_user_id:native.owner,brew_type:"single",bean_id:nb.id,purchase_record_id:direct.id,device_id:"synthetic-device",plan_snapshot:{parameters:{dose:{value:20,unit:"g"}},pour_events:[]},execution_events:[],session_status:"committed",created_at:date};
+  const measurementRecord={measurement_id:usageMeasurementId,brew_session_id:usageId,owner_user_id:native.owner,measurements:{dose:{value:30,unit:"g",status:"measured",method:"scale",basis:"actual_dry_dose"}},created_at:date};
+  assert.equal(validate("BrewSession",sessionRecord),true);
+  assert.equal(validate("ExtractionMeasurement",measurementRecord),true);
+  const encode=v=>{
+   if(v===null)return {nullValue:null};
+   if(typeof v==="string")return S(v);
+   if(typeof v==="number")return Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v};
+   if(typeof v==="boolean")return {booleanValue:v};
+   if(Array.isArray(v))return {arrayValue:{values:v.map(encode)}};
+   return {mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};
+  };
+  await port(source).runTransaction(async tx=>{
+   const records=[["brew_sessions/"+usageId,sessionRecord],["extraction_measurements/"+usageMeasurementId,measurementRecord]];
+   for(const [path] of records)assert.equal(await tx.getDocument({documentPath:path}),null);
+   for(const [path,record] of records)tx.stageWrite({update:{name:LOGICAL+path,fields:encode(record).mapValue.fields},currentDocument:{exists:false}});
+  });
+  const recordedUsage=[{id:usageId,beanId:nb.id,purchaseId:direct.id,doseG:30}];
   const beforeCorrection=await snapshot(source);
   const request={purchaseId:direct.id,operationId:"price-edit-a",expectedRevision:0,changes:{quantity:.25,unit:"kg",amount:"11000",currency:"KRW"},reason:"Synthetic price correction",confirmed:true};
   const competing={...request,operationId:"price-edit-b",changes:{...request.changes,amount:"10000"}};
@@ -264,7 +288,9 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.equal(mixed.inventory.find(x=>x.id===direct.id).weightG,500);
   assert.equal(mixed.inventory.find(x=>x.id===npr.id).weightG,250);
   assert.equal(mixed.inventory.reduce((sum,x)=>sum+x.weightG,0),750);
-  assert.deepEqual(mixed.usage,[]);
+  assert.deepEqual(mixed.usage,recordedUsage);
+  assert.equal(mixed.inventory.reduce((sum,x)=>sum+x.weightG,0)-mixed.usage.reduce((sum,x)=>sum+x.doseG,0),720);
+  assert.deepEqual((await (await correction(source,b)).readMixed()).usage,[]);
   const legacyMixed=await (await correction(source,a)).readMixed();
   assert.equal(legacyMixed.purchases.length,(await first.list("purchases")).records.length);
   assert.deepEqual(legacyMixed.inventory,(await first.list("inventoryPurchases")).records);
@@ -318,6 +344,11 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.deepEqual(await restoredEdit.readMixed(),mixed);
   assert.equal((await restoredEdit.correct(winner)).replayed,true);
   assert.deepEqual(await snapshot(target),rows);
+  // Remove the measured child in the disposable restore; the committed
+  // session remains, but its planned 20g cannot stand in for actual usage.
+  const removedMeasurement=await fetch(api+path(target,"extraction_measurements/"+usageMeasurementId),{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(removedMeasurement.ok);
+  const unmeasured=await restoredEdit.readMixed();
+  assert.deepEqual(unmeasured.usage,[{...recordedUsage[0],doseG:null}]);
   // Corrupt only the disposable restored namespace after the exact restore proof.
   const tail=rows.audit_events.find(x=>x.fields.correction_revision.integerValue==="2");need(tail);
   const removed=await fetch(api+path(target,tail.relativePath),{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(removed.ok);
@@ -325,7 +356,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const removedHead=await fetch(api+path(target,rows.isolated_correction_heads[0].relativePath),{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(removedHead.ok);
   assert.equal((await restoredEdit.send("read",{purchaseId:direct.id})).status,403);
   assert.deepEqual(await snapshot(source),rows);
-  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_head_atomic=PASS head_cas_rollback=PASS tail_missing_blocked=PASS head_missing_blocked=PASS effective_projection=PASS authenticated_endpoint=PASS native_scoped_list=PASS mixed_read=PASS disabled_endpoint=PASS scoped_backup_restore=PASS");
+  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_head_atomic=PASS head_cas_rollback=PASS tail_missing_blocked=PASS head_missing_blocked=PASS effective_projection=PASS authenticated_endpoint=PASS native_scoped_list=PASS mixed_read=PASS measured_usage=PASS unmeasured_no_planned_fallback=PASS disabled_endpoint=PASS scoped_backup_restore=PASS");
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
   console.log("ACCOUNT_NATIVE_LIBRARY_RECOVERY no_actor=PASS exact_backup=PASS restore=PASS owner_isolation=PASS replay=PASS");
   console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS complete_bean_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
