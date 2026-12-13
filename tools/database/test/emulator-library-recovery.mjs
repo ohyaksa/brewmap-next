@@ -13,11 +13,12 @@ import {createFirestoreRestTransactionClient} from "../src/firestore-rest-transa
 import {createOwnerLibrary} from "../src/owner-library-worker.mjs";
 import {readCorrectionAudits} from "../src/purchase-correction-audit-candidate.mjs";
 import {createIsolatedCorrectionFirestorePort,createIsolatedCorrectionEndpoint} from "../src/purchase-correction-server-candidate.mjs";
+import {createIsolatedMixedCorrectionReader} from "../src/purchase-correction-mixed-read-candidate.mjs";
 import {createUserAccountActorBindingAdapter} from "../src/user-account-actor-binding.mjs";
 import {deriveCandidateOwnerId} from "../src/identity-credential-policy-v2.mjs";
 import {createBackupPackage,verifyBackupPackage,writeBackupPackageFile,readBackupPackageFile,restoreBackupDryRun} from "../src/backup-package.js";
 const PROJECT="demo-brewmap-next",ROOT="projects/"+PROJECT+"/databases/(default)/documents/",LOGICAL="projects/brewmap-next/databases/(default)/documents/";
-const allowed=["actors","identity_crosswalks","user_accounts","bean_masters","coffee_lots","vendors","vendor_products","vendor_product_profile_versions","sources","source_evidence","roast_batches","purchase_records","recipes","recipe_versions","audit_events"];
+const allowed=["actors","identity_crosswalks","user_accounts","bean_masters","coffee_lots","vendors","vendor_products","vendor_product_profile_versions","sources","source_evidence","roast_batches","purchase_records","recipes","recipe_versions","audit_events","brew_sessions","extraction_measurements"];
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const need=x=>assert.ok(x);
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
@@ -86,12 +87,12 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
  // boundary using actual Auth Emulator lookup and the existing scoped transport.
  async function correction(n,a){
   const {transactionClient,binding}=await ownerBinding(n,a,3);
-  const openPort=uid=>createIsolatedCorrectionFirestorePort({mode:"isolated_test",client:transactionClient,uid,resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),validateDefinition:validate});
+  const openPort=uid=>({...createIsolatedCorrectionFirestorePort({mode:"isolated_test",client:transactionClient,uid,resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),validateDefinition:validate}),readMixed:createIsolatedMixedCorrectionReader({mode:"isolated_test",client:transactionClient,uid,resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),resolveLegacyRecordOwner:args=>binding.resolveLegacyRecordOwnerInTransaction(args),resolveAccountRecordScope:args=>binding.resolveAccountRecordScopeInTransaction(args),validateDefinition:validate,now:()=>date})});
   const authenticate=async token=>{const lookup=await authRequest("lookup",{idToken:token});need(lookup.users?.length===1);return lookup.users[0].localId;};
   const endpoint=createIsolatedCorrectionEndpoint({mode:"isolated_test",enabled:true,authenticate,openPort,validateDefinition:validate,now:()=>date});
   const send=async(action,body,token=a.idToken)=>endpoint(new Request("https://isolated.invalid/isolated/correction/"+action,{method:"POST",headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{})},body:JSON.stringify(body)}));
   const invoke=async(action,body)=>{const response=await send(action,body),result=await response.json();if(!response.ok)throw Error(result.error);return result;};
-  return {correct:request=>invoke("write",request),readProjection:purchaseId=>invoke("read",{purchaseId}),listNative:()=>invoke("list-native",{}),send,review:purchaseId=>openPort(a.uid).runTransaction(async tx=>{const ctx=await tx.readVerifiedPurchase(purchaseId);return readCorrectionAudits(ctx,(await tx.readCompleteCorrectionHistory(ctx)).rows).view;})};
+  return {correct:request=>invoke("write",request),readProjection:purchaseId=>invoke("read",{purchaseId}),listNative:()=>invoke("list-native",{}),readMixed:()=>invoke("read-mixed",{}),send,review:purchaseId=>openPort(a.uid).runTransaction(async tx=>{const ctx=await tx.readVerifiedPurchase(purchaseId);return readCorrectionAudits(ctx,(await tx.readCompleteCorrectionHistory(ctx)).rows).view;})};
  }
  async function snapshot(n){
   return (await client.runTransaction(async tx=>{
@@ -239,6 +240,19 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.deepEqual(nativeList.unsupportedIds,[npr.id]);
   const foreignList=await (await correction(source,b)).listNative();
   assert.equal(foreignList.projections.some(p=>p.purchase.id===direct.id),false);
+  const mixed=await edit.readMixed();
+  assert.equal(mixed.complete,true);assert.equal(mixed.scope,"verified-account-record-scope");
+  assert.equal(mixed.purchases.length,2);assert.equal(mixed.inventory.length,2);
+  assert.deepEqual(mixed.purchases.find(x=>x.id===npr.id),nativeExpected.purchases.records.find(x=>x.id===npr.id));
+  assert.equal(mixed.purchases.find(x=>x.id===direct.id).form.quantity,.5);
+  assert.equal(mixed.inventory.find(x=>x.id===direct.id).weightG,500);
+  assert.equal(mixed.inventory.find(x=>x.id===npr.id).weightG,250);
+  assert.equal(mixed.inventory.reduce((sum,x)=>sum+x.weightG,0),750);
+  assert.deepEqual(mixed.usage,[]);
+  const legacyMixed=await (await correction(source,a)).readMixed();
+  assert.equal(legacyMixed.purchases.length,(await first.list("purchases")).records.length);
+  assert.deepEqual(legacyMixed.inventory,(await first.list("inventoryPurchases")).records);
+  assert.deepEqual(legacyMixed.projections,[]);
   const finalEffective=await edit.review(direct.id);
   const afterCorrection=await snapshot(source);
   for(const c of allowed.filter(c=>c!=="audit_events"))assert.deepEqual(afterCorrection[c],beforeCorrection[c]);
@@ -284,9 +298,10 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.deepEqual(await restoredEdit.review(direct.id),finalEffective);
   assert.deepEqual(await restoredEdit.readProjection(direct.id),increased);
   assert.deepEqual(await restoredEdit.listNative(),nativeList);
+  assert.deepEqual(await restoredEdit.readMixed(),mixed);
   assert.equal((await restoredEdit.correct(winner)).replayed,true);
   assert.deepEqual(await snapshot(target),rows);
-  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_only=PASS effective_projection=PASS authenticated_endpoint=PASS native_scoped_list=PASS disabled_endpoint=PASS scoped_backup_restore=PASS");
+  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_only=PASS effective_projection=PASS authenticated_endpoint=PASS native_scoped_list=PASS mixed_read=PASS disabled_endpoint=PASS scoped_backup_restore=PASS");
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
   console.log("ACCOUNT_NATIVE_LIBRARY_RECOVERY no_actor=PASS exact_backup=PASS restore=PASS owner_isolation=PASS replay=PASS");
   console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS complete_bean_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");

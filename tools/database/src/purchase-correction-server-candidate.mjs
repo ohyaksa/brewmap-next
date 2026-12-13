@@ -99,19 +99,20 @@ export function createIsolatedCorrectionEndpoint({mode,enabled=false,authenticat
  return async request=>{
   if(enabled!==true)return json(503,{error:"CORRECTION_DISABLED"});
   const pathname=new URL(request.url).pathname;
-  if(request.method!=="POST"||!["/isolated/correction/read","/isolated/correction/write","/isolated/correction/list-native"].includes(pathname))return json(404,{error:"NOT_FOUND"});
+  if(request.method!=="POST"||!["/isolated/correction/read","/isolated/correction/write","/isolated/correction/list-native","/isolated/correction/read-mixed"].includes(pathname))return json(404,{error:"NOT_FOUND"});
   const match=/^Bearer ([^\s]{1,8192})$/.exec(request.headers.get("authorization")??"");
   if(!match)return json(401,{error:"AUTH_REQUIRED"});
   let uid;
   try{uid=await authenticate(match[1]);need(id(uid));}catch{return json(401,{error:"AUTH_REQUIRED"});}
   let body;
   try{need((request.headers.get("content-type")??"").split(";")[0].trim()==="application/json");const raw=await request.text();need(raw.length<=8192);body=JSON.parse(raw);
-   need(pathname.endsWith("/list-native")?exact(body,[]):pathname.endsWith("/read")?exact(body,["purchaseId"]):exact(body,["purchaseId","operationId","expectedRevision","changes","reason","confirmed"]));
-   if(!pathname.endsWith("/list-native"))need(id(body.purchaseId));
+   need(pathname.endsWith("/list-native")||pathname.endsWith("/read-mixed")?exact(body,[]):pathname.endsWith("/read")?exact(body,["purchaseId"]):exact(body,["purchaseId","operationId","expectedRevision","changes","reason","confirmed"]));
+   if(!pathname.endsWith("/list-native")&&!pathname.endsWith("/read-mixed"))need(id(body.purchaseId));
   }catch{return json(400,{error:"CORRECTION_REQUEST_INVALID"});}
   try{
    const port=await openPort(uid);
    if(pathname.endsWith("/list-native"))return json(200,await port.listNative());
+   if(pathname.endsWith("/read-mixed"))return json(200,await port.readMixed());
    const service=createIsolatedPurchaseCorrectionService({port,validateAudit:r=>validateDefinition("AuditEvent",r),now});
    if(pathname.endsWith("/read"))return json(200,await service.readProjection(body.purchaseId));
    const result=await service.correct(body);
