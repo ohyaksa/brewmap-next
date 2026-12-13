@@ -1,3 +1,4 @@
+import {createIsolatedAnchoredCorrectionService,initialCorrectionAnchor,verifyCorrectionAnchor,correctionAnchorId} from "../src/purchase-correction-integrity-candidate.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -61,4 +62,66 @@ test("single correction projection drives list and stock with same revision, pre
  const row=[...f.rows.values()][0];
  assert.throws(()=>projectCorrectionPurchase(f.ctx,{complete:true,rows:[{...row,owner_user_id:"foreign"}]}));
  assert.equal(f.ctx.record.user_reported_form.input.quantity,10);
+});
+
+function anchoredFixture(){
+ const f=fixture(),baseline=readCorrectionAudits(f.ctx,[]).view;
+ const genesis=initialCorrectionAnchor(f.ctx,{complete:true,rows:[]},{mode:"isolated_verified_baseline",purchaseId:baseline.purchaseId,ownerUserId:owner,revision:0,originalHash:baseline.originalHash});
+ let head=structuredClone(genesis),failCommit=false,tail=Promise.resolve(),commits=0;
+ const port={mode:"isolated_anchor_test",runTransaction(work){
+  const run=tail.then(async()=>{
+   let stage;
+   const result=await work({
+    readVerifiedPurchase:async id=>{assert.equal(id,f.ctx.record.purchase_record_id);return structuredClone(f.ctx);},
+    readCompleteCorrectionHistory:async()=>({complete:true,rows:[...f.rows.values()].map(r=>structuredClone(r))}),
+    readAnchor:async id=>{assert.equal(id,genesis.id);return structuredClone(head);},
+    stageAuditAndAnchor:async w=>{assert.equal(stage,undefined);assert.deepEqual(w.expectedAnchor,head);assert.ok(!f.rows.has(w.audit.audit_event_id));stage=structuredClone(w);}
+   });
+   if(stage){if(failCommit)throw Error("SYNTHETIC_ATOMIC_ABORT");f.rows.set(stage.audit.audit_event_id,stage.audit);head=stage.nextAnchor;commits++;}
+   return result;
+  });tail=run.catch(()=>{});return run;
+ }};
+ return {...f,genesis,port,service:createIsolatedAnchoredCorrectionService({port,validateAudit:valid,now:()=>now}),head:()=>structuredClone(head),setHead:x=>{head=structuredClone(x);},fail:x=>{failCommit=x;},commits:()=>commits};
+}
+test("B anchor: explicit zero baseline, atomic head advance, replay, conflict and rollback",async()=>{
+ const f=anchoredFixture(),before=structuredClone(f.ctx),id=f.request.purchaseId;
+ assert.equal(f.head().id,correctionAnchorId(owner,id));assert.equal(f.head().revision,0);
+ assert.throws(()=>initialCorrectionAnchor(f.ctx,{complete:true,rows:[]},null),/BASELINE_UNVERIFIED/);
+ f.fail(true);await assert.rejects(f.service.correct(f.request),/ATOMIC_ABORT/);
+ assert.equal(f.rows.size,0);assert.deepEqual(f.head(),f.genesis);
+ f.fail(false);
+ const results=await Promise.allSettled([f.service.correct(f.request),f.service.correct({...f.request,operationId:"conflict",changes:{...f.request.changes,amount:"44000"}})]);
+ assert.equal(results.filter(r=>r.status==="fulfilled").length,1);assert.match(results[1].reason.message,/REVISION_CONFLICT/);
+ assert.equal(f.head().revision,1);assert.equal(f.rows.size,1);assert.equal(f.commits(),1);
+ assert.equal((await f.service.correct(f.request)).replayed,true);assert.equal(f.commits(),1);
+ assert.equal((await f.service.readProjection(id)).purchase.price,45000);assert.deepEqual(f.ctx,before);
+});
+test("B anchor detects deleted tail, missing head, foreign head and refuses automatic initialization",async()=>{
+ const f=anchoredFixture(),id=f.request.purchaseId;
+ await f.service.correct(f.request);
+ await f.service.correct({...f.request,operationId:"edit2",expectedRevision:1,changes:{...f.request.changes,amount:"40000"}});
+ const saved=f.head(),rows=[...f.rows.values()];
+ f.rows.delete(rows[1].audit_event_id);
+ assert.equal(readCorrectionAudits(f.ctx,[...f.rows.values()]).view.revision,1); // legacy chain alone accepts prefix
+ await assert.rejects(f.service.readProjection(id),/ANCHOR_MISMATCH/);
+ await assert.rejects(f.service.correct({...f.request,operationId:"new",expectedRevision:1}),/ANCHOR_MISMATCH/);
+ f.rows.set(rows[1].audit_event_id,rows[1]);
+ f.setHead({...saved,ownerUserId:"foreign"});
+ await assert.rejects(f.service.readProjection(id),/ANCHOR_MISMATCH/);
+ f.setHead(null);await assert.rejects(f.service.readProjection(id),/ANCHOR_MISSING/);
+ f.rows.clear();await assert.rejects(f.service.correct(f.request),/ANCHOR_MISSING/);
+ assert.equal(f.commits(),2);assert.equal(f.rows.size,0);
+});
+test("B anchor survives backup and rejects recomputed partial history against preserved head",async()=>{
+ const f=anchoredFixture();await f.service.correct(f.request);
+ await f.service.correct({...f.request,operationId:"edit2",expectedRevision:1,changes:{...f.request.changes,amount:"40000"}});
+ const records={purchase_records:[f.ctx.record],vendors:[f.ctx.vendor],vendor_products:[f.ctx.product],audit_events:[...f.rows.values()],isolated_correction_heads:[f.head()]};
+ const backup=createBackupPackage({recordsByCollection:records,schemaVersion:"B-anchor-isolated-only",createdAt:now});
+ const loaded=JSON.parse(JSON.stringify(backup));assert.ok(verifyBackupPackage(loaded).valid);
+ const p=loaded.payload.records_by_collection,ctx={record:p.purchase_records[0],vendor:p.vendors[0],product:p.vendor_products[0],verifiedOwnerUserId:owner};
+ assert.equal(verifyCorrectionAnchor(ctx,{complete:true,rows:p.audit_events},p.isolated_correction_heads[0]).view.price,40000);
+ const partial={...records,audit_events:records.audit_events.slice(0,1)};
+ const repacked=createBackupPackage({recordsByCollection:partial,schemaVersion:"B-anchor-isolated-only",createdAt:now});
+ assert.ok(verifyBackupPackage(repacked).valid);
+ assert.throws(()=>verifyCorrectionAnchor(ctx,{complete:true,rows:repacked.payload.records_by_collection.audit_events},repacked.payload.records_by_collection.isolated_correction_heads[0]),/ANCHOR_MISMATCH/);
 });
