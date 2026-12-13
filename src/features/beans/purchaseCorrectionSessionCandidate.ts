@@ -1,5 +1,6 @@
 // Isolated integration only. No global fetch, live URL, or production store.
 import {correctionSnapshotValid,type CorrectionRequest,type CorrectionSnapshot} from "./purchaseCorrectionCandidate";
+import {validMixedCorrectionRead} from "./purchaseCorrectionMixedViewCandidate";
 import {createIsolatedCorrectionRecovery,correctionReceiptMatches} from "./purchaseCorrectionRecoveryCandidate";
 import type {Slice1PendingOperationStore,Slice1PendingOperationRecord} from "../slice1/slice1-pending-operation-store";
 type Receipt=Parameters<typeof correctionReceiptMatches>[0];
@@ -7,7 +8,7 @@ type Options={mode:"isolated_test";uid:string;currentUid:()=>string|null;getToke
 export function createIsolatedCorrectionSession(o:Options){
  if(o.mode!=="isolated_test"||!o.uid)throw Error("CORRECTION_ISOLATION_REQUIRED");
  const scope=()=>{if(o.currentUid()!==o.uid)throw Error("CORRECTION_AUTH_SCOPE_CHANGED");};
- const send=async(action:"read"|"write"|"list-native",body:unknown):Promise<unknown>=>{
+ const send=async(action:"read"|"write"|"list-native"|"read-mixed",body:unknown):Promise<unknown>=>{
   scope();const token=await o.getToken();scope();
   if(!token||/\s/.test(token))throw Error("CORRECTION_AUTH_REQUIRED");
   const response=await o.dispatch(new Request("https://isolated.invalid/isolated/correction/"+action,{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify(body)}));
@@ -55,7 +56,24 @@ export function createIsolatedCorrectionSession(o:Options){
   for(const s of result.projections)remember(s.purchase.id,s.correction.revision,s);
   return result;
  };
- return Object.freeze({pending,read,listNative,
+ const readMixed=async()=>{
+  const result=await send("read-mixed",{});
+  if(!validMixedCorrectionRead(result))throw Error("CORRECTION_MIXED_READ_INVALID");
+  const rows=await o.store.listRecoverable();scope();
+  if(rows.some(r=>r.request.kind==="purchase.correct"))throw Error("CORRECTION_PENDING_EXISTS");
+  const all=new Map(result.projections.map(p=>[p.purchase.id,p]));
+  for(const [id,prior] of observed){
+   const next=all.get(id);
+   if(!next||next.correction.revision<prior.revision)throw Error("CORRECTION_READBACK_INVALID");
+   if(prior.snapshot&&next.correction.revision===prior.revision){
+    const a=prior.snapshot.purchase.form,b=next.purchase.form;
+    if(a.quantity!==b.quantity||a.unit!==b.unit||a.amount!==b.amount||a.currency!==b.currency)throw Error("CORRECTION_READBACK_CONFLICT");
+   }
+  }
+  for(const next of result.projections)remember(next.purchase.id,next.correction.revision,next);
+  return result;
+ };
+ return Object.freeze({pending,read,listNative,readMixed,
   submit: (request:CorrectionRequest,createdAt:string)=>locked(async()=>{
    if((await pending(request.purchaseId)).length)throw Error("CORRECTION_PENDING_EXISTS");
    const row=await recovery.prepare(request,createdAt);return finish(row.record);
