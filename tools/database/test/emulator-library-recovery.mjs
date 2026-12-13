@@ -221,14 +221,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const measurementRecord={measurement_id:usageMeasurementId,brew_session_id:usageId,owner_user_id:native.owner,measurements:{dose:{value:30,unit:"g",status:"measured",method:"scale",basis:"actual_dry_dose"}},created_at:date};
   assert.equal(validate("BrewSession",sessionRecord),true);
   assert.equal(validate("ExtractionMeasurement",measurementRecord),true);
-  const encode=v=>{
-   if(v===null)return {nullValue:null};
-   if(typeof v==="string")return S(v);
-   if(typeof v==="number")return Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v};
-   if(typeof v==="boolean")return {booleanValue:v};
-   if(Array.isArray(v))return {arrayValue:{values:v.map(encode)}};
-   return {mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};
-  };
+  // Reuse the existing fixture encoder; these fixture numbers are integers.
   await port(source).runTransaction(async tx=>{
    const records=[["brew_sessions/"+usageId,sessionRecord],["extraction_measurements/"+usageMeasurementId,measurementRecord]];
    for(const [path] of records)assert.equal(await tx.getDocument({documentPath:path}),null);
