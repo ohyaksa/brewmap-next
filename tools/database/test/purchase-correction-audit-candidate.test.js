@@ -1,3 +1,4 @@
+import {captureIsolatedCorrectionCheckpoint,reviewIsolatedCorrectionCheckpoint,planIsolatedGenesis,verifyTrustedCorrectionCheckpoint} from "../src/purchase-correction-checkpoint-candidate.mjs";
 import {createIsolatedAnchoredCorrectionService,initialCorrectionAnchor,verifyCorrectionAnchor,correctionAnchorId} from "../src/purchase-correction-integrity-candidate.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -124,4 +125,36 @@ test("B anchor survives backup and rejects recomputed partial history against pr
  const repacked=createBackupPackage({recordsByCollection:partial,schemaVersion:"B-anchor-isolated-only",createdAt:now});
  assert.ok(verifyBackupPackage(repacked).valid);
  assert.throws(()=>verifyCorrectionAnchor(ctx,{complete:true,rows:repacked.payload.records_by_collection.audit_events},repacked.payload.records_by_collection.isolated_correction_heads[0]),/ANCHOR_MISMATCH/);
+});
+
+test("independent checkpoint rejects joint head/history rollback and permits a verified extension",async()=>{
+ const f=anchoredFixture(),mode="isolated_checkpoint_test";
+ const records=()=>[{ctx:f.ctx,snapshot:{complete:true,rows:[...f.rows.values()]},anchor:f.head()}];
+ await f.service.correct(f.request);
+ const oldRows=[...f.rows.values()],oldHead=f.head();
+ await f.service.correct({...f.request,operationId:"edit2",expectedRevision:1,changes:{...f.request.changes,amount:"40000"}});
+ const saved=captureIsolatedCorrectionCheckpoint({mode,ownerUserId:owner,records:records(),complete:true,createdAt:now});
+ const review=()=>reviewIsolatedCorrectionCheckpoint({mode,payload:saved.payload,trustedDigest:saved.digest,records:records(),complete:true});
+ assert.equal(review().status,"READY_FOR_REVIEW");
+ await f.service.correct({...f.request,operationId:"edit3",expectedRevision:2,changes:{...f.request.changes,amount:"39000"}});
+ assert.equal(review().verified[0].revision,3);
+ f.rows.clear();for(const row of oldRows)f.rows.set(row.audit_event_id,row);f.setHead(oldHead);
+ assert.equal((await f.service.readProjection(f.request.purchaseId)).correction.revision,1);
+ assert.equal(review().issues[0].code,"REVISION_ROLLBACK");
+ const repacked=captureIsolatedCorrectionCheckpoint({mode,ownerUserId:owner,records:records(),complete:true,createdAt:now});
+ assert.throws(()=>verifyTrustedCorrectionCheckpoint(repacked.payload,saved.digest),/CHECKPOINT_UNTRUSTED/);
+ assert.equal(reviewIsolatedCorrectionCheckpoint({mode,payload:saved.payload,trustedDigest:saved.digest,records:[],complete:true}).issues[0].code,"PURCHASE_MISSING");
+});
+test("genesis planning is dry-run only and requires independently retained complete baseline",()=>{
+ const f=anchoredFixture(),mode="isolated_checkpoint_test";
+ const records=[{ctx:f.ctx,snapshot:{complete:true,rows:[]},anchor:f.head()}];
+ const saved=captureIsolatedCorrectionCheckpoint({mode,ownerUserId:owner,records,complete:true,createdAt:now});
+ const args={mode,payload:saved.payload,trustedDigest:saved.digest,records:[{...records[0],anchor:null}],complete:true};
+ const plan=planIsolatedGenesis(args);
+ assert.equal(plan.status,"READY_FOR_REVIEW");assert.equal(plan.writeCount,0);assert.deepEqual(plan.candidates,[f.genesis]);
+ assert.equal(f.commits(),0);
+ assert.equal(planIsolatedGenesis({...args,records:[]}).status,"BLOCKED");
+ assert.equal(planIsolatedGenesis({...args,records}).issues[0].code,"ANCHOR_ALREADY_PRESENT");
+ assert.throws(()=>planIsolatedGenesis({...args,complete:false}),/SCOPE_UNVERIFIED/);
+ assert.throws(()=>planIsolatedGenesis({...args,trustedDigest:"0".repeat(64)}),/CHECKPOINT_UNTRUSTED/);
 });
