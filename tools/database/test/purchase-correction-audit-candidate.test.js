@@ -1,3 +1,4 @@
+import {createIsolatedCorrectionCustody,reviewIsolatedCorrectionCustody} from "../src/purchase-correction-custody-candidate.mjs";
 import {captureIsolatedCorrectionCheckpoint,reviewIsolatedCorrectionCheckpoint,planIsolatedGenesis,verifyTrustedCorrectionCheckpoint} from "../src/purchase-correction-checkpoint-candidate.mjs";
 import {createIsolatedAnchoredCorrectionService,initialCorrectionAnchor,verifyCorrectionAnchor,correctionAnchorId} from "../src/purchase-correction-integrity-candidate.mjs";
 import test from "node:test";
@@ -157,4 +158,30 @@ test("genesis planning is dry-run only and requires independently retained compl
  assert.equal(planIsolatedGenesis({...args,records}).issues[0].code,"ANCHOR_ALREADY_PRESENT");
  assert.throws(()=>planIsolatedGenesis({...args,complete:false}),/SCOPE_UNVERIFIED/);
  assert.throws(()=>planIsolatedGenesis({...args,trustedDigest:"0".repeat(64)}),/CHECKPOINT_UNTRUSTED/);
+});
+
+test("private correction evidence and independently retained receipt bind exact bytes, owner, manifest and checkpoint",async()=>{
+ const f=anchoredFixture(),mode="isolated_custody_test";
+ await f.service.correct(f.request);
+ const records=[{ctx:f.ctx,snapshot:{complete:true,rows:[...f.rows.values()]},anchor:f.head()}];
+ const saved=createIsolatedCorrectionCustody({mode,ownerUserId:owner,records,complete:true,createdAt:now,backupId:"synthetic-backup-1"});
+ const args={mode,bytes:saved.bytes,trustedReceipt:saved.receipt,expectedOwner:owner};
+ assert.deepEqual(reviewIsolatedCorrectionCustody(args),{status:"READY_FOR_REVIEW",writeCount:0,purchaseCount:1,manifestId:"synthetic-backup-1"});
+ assert.deepEqual(Object.keys(saved.receipt).sort(),["format","manifestId","createdAt","fileSha256","payloadSha256","checkpointSha256"].sort());
+ assert.ok(!JSON.stringify(saved.receipt).includes(owner));
+ assert.throws(()=>reviewIsolatedCorrectionCustody({...args,bytes:Buffer.concat([saved.bytes,Buffer.from(" ")])}),/CUSTODY_FILE_CHANGED/);
+ assert.throws(()=>reviewIsolatedCorrectionCustody({...args,expectedOwner:"other-owner"}),/SCOPE_MISMATCH/);
+ assert.throws(()=>reviewIsolatedCorrectionCustody({...args,trustedReceipt:{...saved.receipt,manifestId:"different"}}),/MANIFEST_MISMATCH/);
+ assert.throws(()=>createIsolatedCorrectionCustody({mode,ownerUserId:owner,records,complete:false,createdAt:now,backupId:"not-complete"}),/SCOPE_UNVERIFIED/);
+ assert.equal(f.commits(),1);
+});
+test("repacked correction backup cannot pass preserved independent receipt or mismatched checkpoint",async()=>{
+ const f=anchoredFixture(),mode="isolated_custody_test";
+ await f.service.correct(f.request);
+ const records=[{ctx:f.ctx,snapshot:{complete:true,rows:[...f.rows.values()]},anchor:f.head()}];
+ const saved=createIsolatedCorrectionCustody({mode,ownerUserId:owner,records,complete:true,createdAt:now,backupId:"old"});
+ await f.service.correct({...f.request,operationId:"edit2",expectedRevision:1,changes:{...f.request.changes,amount:"40000"}});
+ const newer=createIsolatedCorrectionCustody({mode,ownerUserId:owner,records:[{ctx:f.ctx,snapshot:{complete:true,rows:[...f.rows.values()]},anchor:f.head()}],complete:true,createdAt:now,backupId:"new"});
+ assert.throws(()=>reviewIsolatedCorrectionCustody({mode,bytes:saved.bytes,trustedReceipt:newer.receipt,expectedOwner:owner}),/FILE_CHANGED/);
+ assert.equal(reviewIsolatedCorrectionCustody({mode,bytes:newer.bytes,trustedReceipt:newer.receipt,expectedOwner:owner}).writeCount,0);
 });
