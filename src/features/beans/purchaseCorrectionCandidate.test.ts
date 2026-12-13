@@ -24,3 +24,9 @@ describe("isolated correction UI preparation",()=>{
   expect(correctionSnapshotValid({...s,correction:{...s.correction,revision:2}})).toBe(false);
  });
 });
+
+it("rejects malformed projections and revision zero that differs from original",()=>{
+ const s=fixture();expect(correctionSnapshotValid(null as unknown as CorrectionSnapshot)).toBe(false);
+ expect(correctionSnapshotValid({...s,purchase:{...s.purchase,form:{...s.purchase.form,amount:"-10"},price:-10,pricePer100:-4}})).toBe(false);
+ expect(correctionSnapshotValid({...s,purchase:{...s.purchase,form:{...s.purchase.form,amount:"9000"},price:9000,pricePer100:3600}})).toBe(false);
+});

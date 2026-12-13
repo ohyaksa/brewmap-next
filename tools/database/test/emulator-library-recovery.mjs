@@ -35,7 +35,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
  const names=["library_test_"+randomUUID(),"library_test_"+randomUUID()];
  const parent=n=>"library_emulator_runs/"+n;
  const paths=new Set();
- const client=createFirestoreRestTransactionClient({projectId:PROJECT,apiRoot:firestore+"/v1",getAccessToken:async()=>"owner",maxAttempts:1,fetchImpl:(url,init)=>{
+ const client=createFirestoreRestTransactionClient({projectId:PROJECT,apiRoot:firestore+"/v1",getAccessToken:async()=>"owner",maxAttempts:3,fetchImpl:(url,init)=>{
   const u=new URL(url);need(u.origin===firestore&&u.pathname.startsWith("/v1/projects/"+PROJECT+"/databases/(default)/documents"));
   return fetch(url,{...init,redirect:"error"});
  }});
@@ -56,7 +56,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
  }
  // Test seam translates only explicit paths to the isolated emulator namespace.
  // No production endpoint is contacted; the library implementation itself is unchanged.
- function port(n){
+ function port(n,attempts=1){
   const prefix=ROOT+parent(n)+"/";
   const logical=d=>{if(d===null)return null;need(d.name.startsWith(prefix));const p=d.name.slice(prefix.length);path(n,p);return {...d,name:LOGICAL+p};};
   return {runTransaction:work=>client.runTransaction(tx=>work({
@@ -68,11 +68,11 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
     return (await tx.runQuery({parentDocumentPath:parent(n),collectionId,structuredQuery:q})).map(logical);
    },
    stageWrite:w=>{need(w.update.name.startsWith(LOGICAL));const p=path(n,w.update.name.slice(LOGICAL.length));paths.add(p);tx.stageWrite({...w,update:{...w.update,name:ROOT+p}});}
-  }))};
+  }),{attempts})};
  }
- async function ownerBinding(n,a){
+ async function ownerBinding(n,a,attempts=1){
   const lookup=await authRequest("lookup",{idToken:a.idToken});need(lookup.users?.length===1&&lookup.users[0].localId===a.uid);
-  const transactionClient=port(n),binding=createUserAccountActorBindingAdapter({transactionClient,writeMode:"disabled",verifyCandidateV2Identity:({canonicalUserId,ownerUserId})=>deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes:key})===ownerUserId,locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:S(actorId)}}}})},mappers:{
+  const transactionClient=port(n,attempts),binding=createUserAccountActorBindingAdapter({transactionClient,writeMode:"disabled",verifyCandidateV2Identity:({canonicalUserId,ownerUserId})=>deriveCandidateOwnerId({loginId:canonicalUserId,keyBytes:key})===ownerUserId,locators:{userAccountsByActorIdQuery:({actorId})=>({collectionId:"user_accounts",structuredQuery:{from:[{collectionId:"user_accounts"}],where:{fieldFilter:{field:{fieldPath:"actor_id"},op:"EQUAL",value:S(actorId)}}}})},mappers:{
    userAccountFromDocument:d=>({ownerUserId:d.fields.owner_user_id.stringValue,canonicalUserId:d.fields.canonical_user_id.stringValue,authUid:d.fields.auth_uid.stringValue,actorId:d.fields.actor_id?.stringValue??null,lifecycleStatus:d.fields.account_lifecycle_status.stringValue}),
    actorMasterFromDocument:d=>({actorId:d.fields.actor_id.stringValue,actorType:d.fields.actor_type.stringValue,status:d.fields.status.stringValue}),mapActorBindingUpdate:()=>{throw Error("NO_IDENTITY_WRITES");}
   }});
@@ -85,7 +85,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
  // The reusable candidate is now exercised through an authenticated HTTP-shaped
  // boundary using actual Auth Emulator lookup and the existing scoped transport.
  async function correction(n,a){
-  const {transactionClient,binding}=await ownerBinding(n,a);
+  const {transactionClient,binding}=await ownerBinding(n,a,3);
   const openPort=uid=>createIsolatedCorrectionFirestorePort({mode:"isolated_test",client:transactionClient,uid,resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),validateDefinition:validate});
   const authenticate=async token=>{const lookup=await authRequest("lookup",{idToken:token});need(lookup.users?.length===1);return lookup.users[0].localId;};
   const endpoint=createIsolatedCorrectionEndpoint({mode:"isolated_test",enabled:true,authenticate,openPort,validateDefinition:validate,now:()=>date});
@@ -208,7 +208,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const disabled=createIsolatedCorrectionEndpoint({mode:"isolated_test",authenticate:()=>{throw Error("must not authenticate");}});
   assert.equal((await disabled(new Request("https://isolated.invalid/isolated/correction/read",{method:"POST"}))).status,503);
   const race=await Promise.allSettled([edit.correct(request),edit.correct(competing)]);
-  assert.equal(race.filter(x=>x.status==="fulfilled").length,1);
+  assert.equal(race.filter(x=>x.status==="fulfilled").length,1,JSON.stringify(race.map(x=>x.status==="fulfilled"?{status:x.status}:{status:x.status,code:x.reason?.message})));
   const winner=race[0].status==="fulfilled"?request:competing,loser=winner===request?competing:request;
   await assert.rejects(edit.correct(loser),/REVISION_CONFLICT/);
   assert.equal((await edit.correct(winner)).replayed,true);

@@ -41,7 +41,7 @@ function Workspace({session,purchaseId,newOperationId,now}:Props){
   catch{if(generation.current===seq)setState({session,snapshot:null,pending:[],message:"복구 자료 확인 실패",operationId:""});}
   finally{if(generation.current===seq){lock.current=false;setBusy(false);}}
  }
- const snapshot=active?.snapshot;
+ const snapshot=busy?null:active?.snapshot;
  return <section aria-label="격리 구매 정정">
   <p>시험 전용 · 운영 데이터 미연결</p>
   {active?.message&&<p role="status">{active.message}</p>}

@@ -92,6 +92,6 @@ export function createIsolatedCorrectionEndpoint({mode,enabled=false,authenticat
    // The client receives the exact event receipt but no owner identity/hash.
    const {purchaseId,operationId,revision,after,reason,occurredAt}=result.event;
    return json(200,{replayed:result.replayed,event:{purchaseId,operationId,revision,after,reason,occurredAt},view:{purchaseId:result.view.purchaseId,revision:result.view.revision}});
-  }catch(error){const code=error?.message,status=publicErrors.get(code);return status?json(status,{error:code}):json(403,{error:"CORRECTION_UNAVAILABLE"});}
+  }catch(error){const code=error?.message,status=publicErrors.get(code);if(status)return json(status,{error:code});if(["ABORTED","FAILED_PRECONDITION"].includes(error?.status))return json(409,{error:"CORRECTION_TRANSACTION_RETRY_REQUIRED"});return json(403,{error:"CORRECTION_UNAVAILABLE"});}
  };
 }

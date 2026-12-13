@@ -23,17 +23,26 @@ export function createIsolatedCorrectionSession(o:Options){
   scope();const rows=await o.store.listRecoverable();scope();
   return rows.filter(r=>r.request.kind==="purchase.correct"&&r.request.input.purchaseId===purchaseId);
  };
+ const observed=new Map<string,{revision:number;snapshot?:CorrectionSnapshot}>();
+ const remember=(id:string,revision:number,snapshot?:CorrectionSnapshot)=>{
+  const prior=observed.get(id);if(!prior||revision>prior.revision||(revision===prior.revision&&snapshot))observed.set(id,{revision,snapshot});
+ };
  const read=async(purchaseId:string,minRevision=0)=>{
   const s=await send("read",{purchaseId}) as CorrectionSnapshot;
-  if(!correctionSnapshotValid(s)||s.purchase.id!==purchaseId||s.correction.revision<minRevision)throw Error("CORRECTION_READBACK_INVALID");
-  return s;
+  const prior=observed.get(purchaseId);
+  if(!correctionSnapshotValid(s)||s.purchase.id!==purchaseId||s.correction.revision<Math.max(minRevision,prior?.revision??0))throw Error("CORRECTION_READBACK_INVALID");
+  if(prior?.snapshot&&s.correction.revision===prior.revision){
+   const a=prior.snapshot.purchase.form,b=s.purchase.form;
+   if(a.quantity!==b.quantity||a.unit!==b.unit||a.amount!==b.amount||a.currency!==b.currency)throw Error("CORRECTION_READBACK_CONFLICT");
+  }
+  remember(purchaseId,s.correction.revision,s);return s;
  };
  let busy=false;
  async function locked<T>(work:()=>Promise<T>){if(busy)throw Error("CORRECTION_BUSY");busy=true;try{scope();return await work();}finally{busy=false;}}
  async function finish(row:Slice1PendingOperationRecord){
   // The recovery module removes the intent only on a matching event receipt.
   // If the subsequent read fails, report committed-but-refresh-required.
-  const receipt=await recovery.submit(row);scope();
+  const receipt=await recovery.submit(row);scope();remember(receipt.view.purchaseId,receipt.view.revision);
   try{return {receipt,snapshot:await read(receipt.view.purchaseId,receipt.view.revision)};}
   catch{scope();return {receipt,snapshot:null};}
  }

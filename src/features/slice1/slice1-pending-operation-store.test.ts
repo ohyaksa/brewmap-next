@@ -316,7 +316,9 @@ it("composes authenticated correction session, exact retry and authoritative rea
  expect((await session.pending(form.id)).length).toBe(1);
  staleRead=true;const result=await session.retry(form.id,req.operationId);
  expect(result.snapshot).toBeNull();expect((await session.pending(form.id)).length).toBe(0);
- staleRead=false;expect((await session.read(form.id,1)).inventory.weightG).toBe(500);expect(writes).toBe(2);
+ await expect(session.read(form.id)).rejects.toThrow("CORRECTION_READBACK_INVALID");
+ staleRead=false;expect((await session.read(form.id)).inventory.weightG).toBe(500);expect(writes).toBe(2);
+ staleRead=true;await expect(session.read(form.id)).rejects.toThrow("CORRECTION_READBACK_INVALID");
  auth.currentUser={uid:"other"};await expect(session.read(form.id)).rejects.toThrow("AUTH_SCOPE_CHANGED");
  await store.close();
 });
