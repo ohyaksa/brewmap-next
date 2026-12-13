@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import { createFirebaseAuthScopedSlice1PendingOperationStore } from "./slice1-pending-operation-store";
 import {createIsolatedCorrectionRecovery} from "../beans/purchaseCorrectionRecoveryCandidate";
-import type {CorrectionRequest} from "../beans/purchaseCorrectionCandidate";
+import type {CorrectionRequest,CorrectionSnapshot} from "../beans/purchaseCorrectionCandidate";
+import {createIsolatedCorrectionSession} from "../beans/purchaseCorrectionSessionCandidate";
 
 type RequestLike = {
   result?: any;
@@ -289,4 +290,33 @@ describe("isolated correction recovery candidate",()=>{
   const other=createFirebaseAuthScopedSlice1PendingOperationStore({...opts,namespace:"correction-candidate"});expect(await other.listRecoverable()).toHaveLength(0);
   await normal.close();await candidate.close();await other.close();
  });
+});
+
+it("composes authenticated correction session, exact retry and authoritative readback without stale stock",async()=>{
+ const indexedDBProvider=new FakeIndexedDB(),auth={currentUser:{uid:"firebase-user-a"}};
+ const store=createFirebaseAuthScopedSlice1PendingOperationStore({auth,indexedDBProvider:indexedDBProvider as any,cryptoProvider:webcrypto as any,namespace:"correction-candidate"});
+ const form={id:"purchase-1",beanId:"bean-1",coffeeLotId:null,date:"2026-12-01",quantity:.25,unit:"kg",seller:"seller",product:"product",amount:"10000",currency:"KRW",roastDate:"",bestBefore:"",memo:""};
+ const req:CorrectionRequest={purchaseId:form.id,operationId:"op-1",expectedRevision:0,changes:{quantity:500,unit:"g",amount:"9000",currency:"KRW"},reason:"수정",confirmed:true};
+ let committed=false,writes=0,staleRead=false;
+ const snapshot=():CorrectionSnapshot=>{
+  const f=committed&&!staleRead?{...form,...req.changes}:form,revision=committed&&!staleRead?1:0,weightG=f.quantity*(f.unit==="kg"?1000:1),price=Number(f.amount);
+  return {purchase:{id:f.id,beanId:f.beanId,form:f,weightG,price,currency:f.currency,pricePer100:price*100/weightG},inventory:{id:f.id,beanId:f.beanId,status:"user_recorded_review",weightG},correction:{revision,originalForm:form,latest:revision?{reason:req.reason,occurredAt:"2026-12-13T00:00:00Z"}:null}};
+ };
+ const session=createIsolatedCorrectionSession({mode:"isolated_test",uid:auth.currentUser.uid,currentUid:()=>auth.currentUser.uid,getToken:async()=>"synthetic-token",store,dispatch:async request=>{
+  expect(request.headers.get("authorization")).toBe("Bearer synthetic-token");
+  const body=await request.json();
+  if(request.url.endsWith("/read")){expect(body).toEqual({purchaseId:form.id});return new Response(JSON.stringify(snapshot()));}
+  expect(body).toEqual(req);writes++;
+  if(!committed){committed=true;throw Error("RESPONSE_LOST");}
+  return new Response(JSON.stringify({event:{purchaseId:form.id,operationId:req.operationId,revision:1,after:req.changes,reason:req.reason},view:{purchaseId:form.id,revision:1}}));
+ }});
+ expect((await session.read(form.id)).inventory.weightG).toBe(250);
+ await expect(session.submit(req,"2026-12-13T00:00:00Z")).rejects.toThrow("RESPONSE_LOST");
+ await expect(session.submit({...req,operationId:"new"},"2026-12-13T00:00:00Z")).rejects.toThrow("PENDING_EXISTS");
+ expect((await session.pending(form.id)).length).toBe(1);
+ staleRead=true;const result=await session.retry(form.id,req.operationId);
+ expect(result.snapshot).toBeNull();expect((await session.pending(form.id)).length).toBe(0);
+ staleRead=false;expect((await session.read(form.id,1)).inventory.weightG).toBe(500);expect(writes).toBe(2);
+ auth.currentUser={uid:"other"};await expect(session.read(form.id)).rejects.toThrow("AUTH_SCOPE_CHANGED");
+ await store.close();
 });
