@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,createHash} from "node:crypto";
+import {createIsolatedAnchoredPurchaseCreator} from "../src/purchase-correction-genesis-candidate.mjs";
 import {collectIsolatedPersonalLibrary,reviewIsolatedPersonalLibrary} from "../src/purchase-correction-personal-library-candidate.mjs";
 import {createIsolatedLibraryCustody,reviewIsolatedLibraryCustody} from "../src/purchase-correction-library-custody-candidate.mjs";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
@@ -199,7 +200,19 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.equal(nativeExpected.products.records[0].profileVersionId,pv.profileVersionId);assert.equal(nativeExpected.purchases.records[0].id,npr.id);assert.equal(nativeExpected.recipes.records[0].id,nr.id);
   await assert.rejects(nativeLib.createPurchase({operationId:"foreign-legacy",input}));
   // Real account-native correction, in the same isolated namespace. No Actor.
-  const direct=await nativeLib.createPurchase({operationId:"native-direct-correction",input:{...input,beanId:nb.id,seller:"Correction vendor",product:"Correction product"}});
+  const directRequest={operationId:"native-direct-correction",input:{...input,beanId:nb.id,seller:"Correction vendor",product:"Correction product"}};
+  const genesisCreator=async(n,user,fail=false)=>{
+   const {transactionClient:base,binding}=await ownerBinding(n,user,3);
+   const client=fail?{runTransaction:work=>base.runTransaction(tx=>work({...tx,stageWrite:w=>tx.stageWrite(w.update.name.includes("/isolated_correction_heads/")?{...w,currentDocument:{exists:true}}:w)}))}:base;
+   return createIsolatedAnchoredPurchaseCreator({mode:"isolated_purchase_genesis_test",client,uid:user.uid,resolveAccountRecordScope:args=>binding.resolveAccountRecordScopeInTransaction(args),validateDefinition:validate,now:()=>Date.parse(date)});
+  };
+  const creator=await genesisCreator(source,native);
+  const beforeGenesis=await snapshot(source);
+  await assert.rejects((await genesisCreator(source,native,true)).createPurchase(directRequest));
+  assert.deepEqual(await snapshot(source),beforeGenesis);
+  const direct=await creator.createPurchase(directRequest);
+  assert.equal(direct.replayed,false);
+  assert.equal((await creator.createPurchase(directRequest)).replayed,true);
   // Creating a direct purchase also creates its private product and vendor.
   // Preserve prior product expectations, then capture the expanded list for exact restore.
   const expandedProducts=await nativeLib.list("products");
@@ -211,8 +224,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   nativeExpected.purchases=await nativeLib.list("purchases");
   assert.ok(nativeExpected.purchases.records.some(x=>x.id===direct.id));
   const edit=await correction(source,native);
-  assert.equal((await edit.send("read",{purchaseId:direct.id})).status,403);
-  const genesis=await edit.provisionFixture(direct.id);assert.equal(genesis.revision,0);
+  const genesis=await edit.readProjection(direct.id);assert.equal(genesis.correction.revision,0);
   await assert.rejects(edit.provisionFixture(direct.id));
   // Schema-valid synthetic historical session/measurement records, not a
   // full timer/result-writer execution. Deliberately distinguish a planned
@@ -291,6 +303,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.deepEqual(legacyMixed.inventory,(await first.list("inventoryPurchases")).records);
   assert.deepEqual(legacyMixed.projections,[]);
   const finalEffective=await edit.review(direct.id);
+  assert.equal((await creator.createPurchase(directRequest)).replayed,true);
   const afterCorrection=await snapshot(source);
   for(const c of allowed.filter(c=>c!=="audit_events"&&c!=="isolated_correction_heads"))assert.deepEqual(afterCorrection[c],beforeCorrection[c]);
   assert.equal(beforeCorrection.audit_events.length,0);assert.equal(afterCorrection.audit_events.length,2);
@@ -389,8 +402,11 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   for(const [action,body] of [["read",{purchaseId:direct.id}],["list-native",{}],["read-mixed",{}],["write",winner]])assert.equal((await restoredEdit.send(action,body)).status,403);
   const removedHead=await fetch(api+path(target,rows.isolated_correction_heads[0].relativePath),{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(removedHead.ok);
   assert.equal((await restoredEdit.send("read",{purchaseId:direct.id})).status,403);
+  const damaged=await snapshot(target);
+  await assert.rejects((await genesisCreator(target,native)).createPurchase(directRequest),/CORRECTION_ANCHOR_MISSING/);
+  assert.deepEqual(await snapshot(target),damaged);
   assert.deepEqual(await snapshot(source),rows);
-  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_head_atomic=PASS head_cas_rollback=PASS tail_missing_blocked=PASS head_missing_blocked=PASS effective_projection=PASS authenticated_endpoint=PASS native_scoped_list=PASS mixed_read=PASS library_custody=PASS personal_native_library=PASS personal_legacy_catalog=PASS measured_usage=PASS unmeasured_no_planned_fallback=PASS disabled_endpoint=PASS scoped_backup_restore=PASS");
+  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS atomic_purchase_genesis=PASS genesis_rollback=PASS missing_head_replay_blocked=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_head_atomic=PASS head_cas_rollback=PASS tail_missing_blocked=PASS head_missing_blocked=PASS effective_projection=PASS authenticated_endpoint=PASS native_scoped_list=PASS mixed_read=PASS library_custody=PASS personal_native_library=PASS personal_legacy_catalog=PASS measured_usage=PASS unmeasured_no_planned_fallback=PASS disabled_endpoint=PASS scoped_backup_restore=PASS");
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
   console.log("ACCOUNT_NATIVE_LIBRARY_RECOVERY no_actor=PASS exact_backup=PASS restore=PASS owner_isolation=PASS replay=PASS");
   console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS complete_bean_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
