@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,createHash} from "node:crypto";
+import {createIsolatedLibraryCustody,reviewIsolatedLibraryCustody} from "../src/purchase-correction-library-custody-candidate.mjs";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {readFileSync} from "node:fs";
 import {mkdtemp,rm} from "node:fs/promises";
@@ -298,13 +299,23 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   for(const [col,id] of [["bean_masters",nb.id],["coffee_lots",nl.id],["vendor_products",np.id],["purchase_records",npr.id],["recipes",nr.id]])assert.equal(rows[col].find(x=>x.relativePath===col+"/"+id).fields.owner_user_id.stringValue,native.owner);
   const filePath=join(scratch,"synthetic-library.json");await writeBackupPackageFile({backupPackage:backup,filePath});
   const loaded=(await readBackupPackageFile({filePath})).backupPackage;assert.equal(verifyBackupPackage(loaded).valid,true);
-  const report=restoreBackupDryRun({backupPackage:loaded,validateRecord:({collection,record})=>{
+  // Bind the entire existing synthetic namespace backup to independent
+  // receipt and the correction checkpoint reconstructed from its own rows.
+  const custody=createIsolatedLibraryCustody({mode:"isolated_library_custody_test",backup:loaded,expectedOwner:native.owner,complete:true});
+  const custodyReview=reviewIsolatedLibraryCustody({mode:"isolated_library_custody_test",bytes:custody.bytes,trustedReceipt:custody.receipt,expectedOwner:native.owner});
+  assert.equal(custodyReview.writeCount,0);assert.equal(custodyReview.correctionCount,1);
+  assert.deepEqual(custodyReview.backup,loaded);
+  assert.throws(()=>reviewIsolatedLibraryCustody({mode:"isolated_library_custody_test",bytes:custody.bytes,trustedReceipt:custody.receipt,expectedOwner:b.owner}));
+  const missingHead=createBackupPackage({recordsByCollection:{...rows,isolated_correction_heads:[]},schemaVersion:"RC4-native-test-only",createdAt:date});
+  assert.throws(()=>createIsolatedLibraryCustody({mode:"isolated_library_custody_test",backup:missingHead,expectedOwner:native.owner,complete:true}),/HEAD_MISSING/);
+  assert.throws(()=>reviewIsolatedLibraryCustody({mode:"isolated_library_custody_test",bytes:Buffer.from(JSON.stringify({...JSON.parse(custody.bytes.toString("utf8")),backup:missingHead})),trustedReceipt:custody.receipt,expectedOwner:native.owner}),/FILE_CHANGED/);
+  const report=restoreBackupDryRun({backupPackage:custodyReview.backup,validateRecord:({collection,record})=>{
    const row=rows[collection]?.find(x=>x.relativePath===record.relativePath);
    try{assert.deepEqual(row,record);return [];}catch{return [{code:"TEST_SNAPSHOT_MISMATCH"}];}
   }});assert.equal(report.rejectedRecordCount,0);assert.equal(report.writeCount,0);
   const restore=()=>client.runTransaction(async tx=>{
    const pending=[];
-   for(const [c,rs] of Object.entries(loaded.payload.records_by_collection))for(const row of rs){
+   for(const [c,rs] of Object.entries(custodyReview.backup.payload.records_by_collection))for(const row of rs){
     need(row.relativePath.startsWith(c+"/"));const p=path(target,row.relativePath),old=await tx.getDocument({documentPath:p});need(old===null);pending.push({p,fields:row.fields});
    }
    for(const {p,fields} of pending){paths.add(p);tx.stageWrite({update:{name:ROOT+p,fields},currentDocument:{exists:false}});}
@@ -349,7 +360,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const removedHead=await fetch(api+path(target,rows.isolated_correction_heads[0].relativePath),{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(removedHead.ok);
   assert.equal((await restoredEdit.send("read",{purchaseId:direct.id})).status,403);
   assert.deepEqual(await snapshot(source),rows);
-  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_head_atomic=PASS head_cas_rollback=PASS tail_missing_blocked=PASS head_missing_blocked=PASS effective_projection=PASS authenticated_endpoint=PASS native_scoped_list=PASS mixed_read=PASS measured_usage=PASS unmeasured_no_planned_fallback=PASS disabled_endpoint=PASS scoped_backup_restore=PASS");
+  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_head_atomic=PASS head_cas_rollback=PASS tail_missing_blocked=PASS head_missing_blocked=PASS effective_projection=PASS authenticated_endpoint=PASS native_scoped_list=PASS mixed_read=PASS library_custody=PASS measured_usage=PASS unmeasured_no_planned_fallback=PASS disabled_endpoint=PASS scoped_backup_restore=PASS");
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
   console.log("ACCOUNT_NATIVE_LIBRARY_RECOVERY no_actor=PASS exact_backup=PASS restore=PASS owner_isolation=PASS replay=PASS");
   console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS complete_bean_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
