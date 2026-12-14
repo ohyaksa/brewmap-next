@@ -12,7 +12,7 @@ const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const hex=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
 const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const maxBytes=32*1024*1024;
-function decode(v){
+export function decode(v){
  need(v&&Object.keys(v).length===1);
  if(Object.hasOwn(v,"nullValue")){need(v.nullValue===null||v.nullValue==="NULL_VALUE");return null;}
  if(typeof v.stringValue==="string")return v.stringValue;

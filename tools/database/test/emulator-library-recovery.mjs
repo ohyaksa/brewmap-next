@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,createHash} from "node:crypto";
+import {collectIsolatedPersonalLibrary,reviewIsolatedPersonalLibrary} from "../src/purchase-correction-personal-library-candidate.mjs";
 import {createIsolatedLibraryCustody,reviewIsolatedLibraryCustody} from "../src/purchase-correction-library-custody-candidate.mjs";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {readFileSync} from "node:fs";
@@ -301,6 +302,21 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const loaded=(await readBackupPackageFile({filePath})).backupPackage;assert.equal(verifyBackupPackage(loaded).valid,true);
   // Bind the entire existing synthetic namespace backup to independent
   // receipt and the correction checkpoint reconstructed from its own rows.
+  // Personal library collector uses the actual verified account scope and
+  // bounded owner-filtered queries, never exports the namespace or auth rows.
+  const collectPersonal=async(n,user)=>{
+   const {transactionClient,binding}=await ownerBinding(n,user);
+   return collectIsolatedPersonalLibrary({mode:"isolated_personal_library_test",client:transactionClient,uid:user.uid,resolveAccountRecordScope:args=>binding.resolveAccountRecordScopeInTransaction(args),validateDefinition:validate,createdAt:date,backupId:"synthetic-personal"});
+  };
+  const personal=await collectPersonal(source,native);
+  const reviewedPersonal=reviewIsolatedPersonalLibrary({mode:"isolated_personal_library_test",bytes:personal.bytes,trustedReceipt:personal.receipt,expectedOwner:native.owner,validateDefinition:validate});
+  const personalRows=reviewedPersonal.backup.payload.records_by_collection;
+  assert.equal(reviewedPersonal.writeCount,0);assert.equal(reviewedPersonal.correctionCount,1);
+  assert.deepEqual(personalRows.purchase_records.map(r=>r.relativePath).sort(),["purchase_records/"+direct.id,"purchase_records/"+npr.id].sort());
+  assert.equal(personalRows.recipe_versions.length,1);assert.equal(personalRows.extraction_measurements.length,1);
+  for(const c of ["actors","identity_crosswalks","user_accounts"])assert.equal(Object.hasOwn(personalRows,c),false);
+  await assert.rejects(collectPersonal(source,a),/LEGACY_SCOPE_PENDING/);
+  assert.throws(()=>reviewIsolatedPersonalLibrary({mode:"isolated_personal_library_test",bytes:personal.bytes,trustedReceipt:personal.receipt,expectedOwner:b.owner,validateDefinition:validate}));
   const custody=createIsolatedLibraryCustody({mode:"isolated_library_custody_test",backup:loaded,expectedOwner:native.owner,complete:true});
   const custodyReview=reviewIsolatedLibraryCustody({mode:"isolated_library_custody_test",bytes:custody.bytes,trustedReceipt:custody.receipt,expectedOwner:native.owner});
   assert.equal(custodyReview.writeCount,0);assert.equal(custodyReview.correctionCount,1);
@@ -346,6 +362,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.deepEqual(await restoredEdit.readProjection(direct.id),increased);
   assert.deepEqual(await restoredEdit.listNative(),nativeList);
   assert.deepEqual(await restoredEdit.readMixed(),mixed);
+  const restoredPersonal=await collectPersonal(target,native);assert.deepEqual(restoredPersonal.bytes,personal.bytes);assert.deepEqual(restoredPersonal.receipt,personal.receipt);
   assert.equal((await restoredEdit.correct(winner)).replayed,true);
   assert.deepEqual(await snapshot(target),rows);
   // Remove the measured child in the disposable restore; the committed
@@ -360,7 +377,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   const removedHead=await fetch(api+path(target,rows.isolated_correction_heads[0].relativePath),{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(removedHead.ok);
   assert.equal((await restoredEdit.send("read",{purchaseId:direct.id})).status,403);
   assert.deepEqual(await snapshot(source),rows);
-  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_head_atomic=PASS head_cas_rollback=PASS tail_missing_blocked=PASS head_missing_blocked=PASS effective_projection=PASS authenticated_endpoint=PASS native_scoped_list=PASS mixed_read=PASS library_custody=PASS measured_usage=PASS unmeasured_no_planned_fallback=PASS disabled_endpoint=PASS scoped_backup_restore=PASS");
+  console.log("PURCHASE_CORRECTION_EMULATOR actual_auth=PASS account_native=PASS original_immutable=PASS concurrent_revision=PASS exact_replay=PASS cross_owner=BLOCKED weight_decrease=BLOCKED audit_head_atomic=PASS head_cas_rollback=PASS tail_missing_blocked=PASS head_missing_blocked=PASS effective_projection=PASS authenticated_endpoint=PASS native_scoped_list=PASS mixed_read=PASS library_custody=PASS personal_native_library=PASS measured_usage=PASS unmeasured_no_planned_fallback=PASS disabled_endpoint=PASS scoped_backup_restore=PASS");
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
   console.log("ACCOUNT_NATIVE_LIBRARY_RECOVERY no_actor=PASS exact_backup=PASS restore=PASS owner_isolation=PASS replay=PASS");
   console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS complete_bean_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
