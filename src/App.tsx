@@ -11,6 +11,8 @@ import { useSlice1Runtime } from "./features/slice1/Slice1RuntimeProvider";
 import { isPageId, navigationItems, type PageId } from "./lib/navigation";
 import BeansPage from "./features/beans/BeansPage";
 import {createIsolatedBeanEditSession} from "./features/beans/beanEditSessionCandidate";
+import {createIsolatedCorrectionSession,type IsolatedCorrectionSession} from "./features/beans/purchaseCorrectionSessionCandidate";
+import {createFirebaseAuthScopedSlice1PendingOperationStore} from "./features/slice1/slice1-pending-operation-store";
 import RecipesPage from "./features/recipes/RecipesPage";
 import BrewMotionPage from "./features/brewmotion/BrewMotionPage";
 import ActualBrewMotionPage from "./features/brewmotion/ActualBrewMotionPage";
@@ -43,7 +45,8 @@ const pageCopy: Record<PageId, { title: string; description: string }> = {
 // An explicit test entry may supply a local dispatch; the normal main.tsx
 // supplies nothing. No production endpoint, flag or credentials are introduced.
 type IsolatedBeanEdit = {enabled:boolean;dispatch:(request:Request)=>Promise<Response>};
-export default function App({isolatedBeanEdit}: {isolatedBeanEdit?:IsolatedBeanEdit} = {}) {
+type IsolatedPurchaseCorrection = {enabled:boolean;dispatch:(request:Request)=>Promise<Response>};
+export default function App({isolatedBeanEdit,isolatedPurchaseCorrection}: {isolatedBeanEdit?:IsolatedBeanEdit;isolatedPurchaseCorrection?:IsolatedPurchaseCorrection} = {}) {
   const [page, setPage] = useState<PageId>("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton=useRef<HTMLButtonElement>(null),closeMenuButton=useRef<HTMLButtonElement>(null);
@@ -77,6 +80,34 @@ export default function App({isolatedBeanEdit}: {isolatedBeanEdit?:IsolatedBeanE
       getToken:async()=>{const current=firebaseAuth?.currentUser;if(!current||currentUid()!==uid)throw Error("BEAN_EDIT_AUTH_SCOPE_CHANGED");return current.getIdToken();},
       dispatch:isolatedDispatch});
   },[uid,isolatedDispatch,slice1.repository,scope]);
+  // The correction rehearsal owns its purchase display and pending namespace.
+  // Never fall back to original-only purchase or stock reads inside it.
+  const correctionView=import.meta.env.DEV&&firebaseDemoEmulatorEnabled&&
+    ["localhost","127.0.0.1","[::1]"].includes(window.location.hostname)&&isolatedPurchaseCorrection!==undefined;
+  const correctionDispatch=correctionView&&isolatedPurchaseCorrection?.enabled===true&&
+    !loading&&!slice1.loading&&!slice1.error&&slice1.repository&&uid&&firebaseAuth?.currentUser?.uid===uid
+    ?isolatedPurchaseCorrection.dispatch:undefined;
+  const correctionScope=useMemo(()=>({uid,dispatch:correctionDispatch,repository:slice1.repository}),[uid,correctionDispatch,slice1.repository]);
+  const correctionScopeRef=useRef<typeof correctionScope|null>(correctionScope);
+  correctionScopeRef.current=correctionScope;
+  const [correctionState,setCorrectionState]=useState<{scope:typeof correctionScope;session:IsolatedCorrectionSession}|null>(null);
+  useEffect(()=>{
+    correctionScopeRef.current=correctionScope;
+    setCorrectionState(null);
+    if(!uid||!correctionDispatch||!firebaseAuth||!correctionScope.repository)return;
+    const currentUid=()=>correctionScopeRef.current===correctionScope?firebaseAuth?.currentUser?.uid??null:null;
+    try{
+      // Dedicated namespace: never place correction intents in the normal
+      // demo/production purchase-create pending store.
+      const store=createFirebaseAuthScopedSlice1PendingOperationStore({namespace:"correction-candidate",
+        auth:{get currentUser(){const current=firebaseAuth?.currentUser;return current&&currentUid()===uid?current:null;}}});
+      const session=createIsolatedCorrectionSession({mode:"isolated_test",uid,currentUid,store,dispatch:correctionDispatch,
+        getToken:async()=>{const current=firebaseAuth?.currentUser;if(!current||currentUid()!==uid)throw Error("CORRECTION_AUTH_SCOPE_CHANGED");return current.getIdToken();}});
+      setCorrectionState({scope:correctionScope,session});
+      return()=>{if(correctionScopeRef.current===correctionScope)correctionScopeRef.current=null;void store.close();};
+    }catch{/* unavailable scoped recovery storage: no edit session or fallback */}
+  },[correctionScope,correctionDispatch,uid]);
+  const purchaseCorrectionSession=correctionState?.scope===correctionScope?correctionState.session:undefined;
   const current = pageCopy[page];
   const [analysisTransfer,setAnalysisTransfer]=useState<{uid:string;draft:AnalysisDraft;revision:number;initialPlan?:PlanReview;initialDevice?:EstimateDripper;initialTasteReference?:TasteReference;runtimeSelection?:RuntimeSelection}|null>(null);
   const analysisDraft=user&&analysisTransfer?.uid===user.uid?analysisTransfer.draft:null;
@@ -216,7 +247,7 @@ export default function App({isolatedBeanEdit}: {isolatedBeanEdit?:IsolatedBeanE
             onActualMotion={user?openActualMotion:undefined}
           />
         </div>}
-        {page === "beans" ? <>{user&&<><OwnerLibraryPanel key={"beans-"+user.uid} user={user} kind="beans"/><OwnerLibraryPanel key={"purchases-"+user.uid} user={user} kind="purchases"/></>}<BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} beanEditSession={beanEditSession} /></> : page === "recipes" ? <>{user&&<OwnerLibraryPanel key={"recipes-"+user.uid} user={user} kind="recipes"/>}<RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} onAnalyze={user?analyzeRecipe:undefined} user={user} /></> : page === "brewmotion" ? (actualStart?<ActualBrewMotionPage key={actualStart.receipt.sessionId} start={actualStart} onSafeToLeave={setActualDepartureSafe} onCancelled={returnAfterCancel} onReturn={returnToAnalysis} onOpenBrewLog={ownerLibraryConfigured()?()=>navigate("brewlog"):undefined}/>:<BrewMotionPage key={user?.uid??"signed-out"} preview={motionPreview} quickGuide={!!motionPreview&&motionTransfer?.quickGuide===true} onConfirmBrew={motionTransfer?.quickGuide?confirmGuideBrewed:undefined} onReturnHome={()=>navigate("dashboard")} onReturnToAnalysis={showingAnalysisPreview?returnToAnalysis:undefined} observationId={motionPreview&&motionTransfer?.quickGuide?motionTransfer.guideId:undefined} observationBeanKey={motionPreview&&motionTransfer?.quickGuide?motionTransfer.guideBeanKey:undefined} onSaveObservation={motionPreview&&motionTransfer?.quickGuide?saveGuideObservation:undefined} />) : page === "brewiq" ? null : page === "brewlog" ? <BrewLogPage key={user?.uid ?? "signed-out"} user={user} /> : page === "dashboard" && user ? <QuickBrewHome key={user.uid} user={user} repository={slice1.repository} repositoryLoading={slice1.loading} repositoryError={slice1.error} onNavigate={navigate} onPreview={(p,bean)=>previewMotion(p,true,bean)} onEdit={analyzeQuickPlan}/> : page === "dashboard" ? <>
+        {page === "beans" ? <>{user&&<><OwnerLibraryPanel key={"beans-"+user.uid} user={user} kind="beans"/>{!correctionView&&<OwnerLibraryPanel key={"purchases-"+user.uid} user={user} kind="purchases"/>}</>}<BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} beanEditSession={beanEditSession} correctionView={correctionView} purchaseCorrectionSession={purchaseCorrectionSession} /></> : page === "recipes" ? <>{user&&<OwnerLibraryPanel key={"recipes-"+user.uid} user={user} kind="recipes"/>}<RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} onAnalyze={user?analyzeRecipe:undefined} user={user} /></> : page === "brewmotion" ? (actualStart?<ActualBrewMotionPage key={actualStart.receipt.sessionId} start={actualStart} onSafeToLeave={setActualDepartureSafe} onCancelled={returnAfterCancel} onReturn={returnToAnalysis} onOpenBrewLog={ownerLibraryConfigured()?()=>navigate("brewlog"):undefined}/>:<BrewMotionPage key={user?.uid??"signed-out"} preview={motionPreview} quickGuide={!!motionPreview&&motionTransfer?.quickGuide===true} onConfirmBrew={motionTransfer?.quickGuide?confirmGuideBrewed:undefined} onReturnHome={()=>navigate("dashboard")} onReturnToAnalysis={showingAnalysisPreview?returnToAnalysis:undefined} observationId={motionPreview&&motionTransfer?.quickGuide?motionTransfer.guideId:undefined} observationBeanKey={motionPreview&&motionTransfer?.quickGuide?motionTransfer.guideBeanKey:undefined} onSaveObservation={motionPreview&&motionTransfer?.quickGuide?saveGuideObservation:undefined} />) : page === "brewiq" ? null : page === "brewlog" ? <BrewLogPage key={user?.uid ?? "signed-out"} user={user} /> : page === "dashboard" && user ? <QuickBrewHome key={user.uid} user={user} repository={slice1.repository} repositoryLoading={slice1.loading} repositoryError={slice1.error} onNavigate={navigate} onPreview={(p,bean)=>previewMotion(p,true,bean)} onEdit={analyzeQuickPlan}/> : page === "dashboard" ? <>
           <section className="welcome-panel"><div><p className="eyebrow light">YOUR COFFEE, ORGANIZED</p><h2>좋은 커피 경험을<br />차곡차곡 기록하세요.</h2><p>원두부터 구매, 레시피, 추출 노트까지 하나의 흐름으로 관리합니다.</p></div><div className="cup-art" aria-hidden="true"><div className="cup-steam">～</div><div className="cup">B</div><div className="cup-shadow" /></div></section>
           <section className="summary-grid">
             <article className="summary-card"><span>BEAN MASTER</span><strong>원두 관리</strong><p>원두 기본 정보와 구매 로트를 연결합니다.</p><button onClick={() => navigate("beans")} type="button">원두 관리 열기 ↗</button></article>

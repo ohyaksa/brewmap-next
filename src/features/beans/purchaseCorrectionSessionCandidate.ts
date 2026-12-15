@@ -20,10 +20,11 @@ export function createIsolatedCorrectionSession(o:Options){
   const receipt=await send("write",request) as Receipt;
   if(!correctionReceiptMatches(receipt,request))throw Error("CORRECTION_RECEIPT_MISMATCH");return receipt;
  }});
- const pending=async(purchaseId:string)=>{
+ const pendingAll=async()=>{
   scope();const rows=await o.store.listRecoverable();scope();
-  return rows.filter(r=>r.request.kind==="purchase.correct"&&r.request.input.purchaseId===purchaseId);
+  return rows.filter(r=>r.request.kind==="purchase.correct");
  };
+ const pending=async(purchaseId:string)=>(await pendingAll()).filter(r=>r.request.kind==="purchase.correct"&&r.request.input.purchaseId===purchaseId);
  const observed=new Map<string,{revision:number;snapshot?:CorrectionSnapshot}>();
  const remember=(id:string,revision:number,snapshot?:CorrectionSnapshot)=>{
   const prior=observed.get(id);if(!prior||revision>prior.revision||(revision===prior.revision&&snapshot))observed.set(id,{revision,snapshot});
@@ -38,8 +39,8 @@ export function createIsolatedCorrectionSession(o:Options){
   }
   remember(purchaseId,s.correction.revision,s);return s;
  };
- let busy=false;
- async function locked<T>(work:()=>Promise<T>){if(busy)throw Error("CORRECTION_BUSY");busy=true;try{scope();return await work();}finally{busy=false;}}
+ let busy=false,writeGeneration=0;
+ async function locked<T>(work:()=>Promise<T>){if(busy)throw Error("CORRECTION_BUSY");busy=true;writeGeneration++;try{scope();return await work();}finally{busy=false;}}
  async function finish(row:Slice1PendingOperationRecord){
   // The recovery module removes the intent only on a matching event receipt.
   // If the subsequent read fails, report committed-but-refresh-required.
@@ -57,9 +58,13 @@ export function createIsolatedCorrectionSession(o:Options){
   return result;
  };
  const readMixed=async()=>{
+  if(busy)throw Error("CORRECTION_BUSY");const generation=writeGeneration;
+  if((await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");
+  if(busy||generation!==writeGeneration)throw Error("CORRECTION_BUSY");
   const result=await send("read-mixed",{});
   if(!validMixedCorrectionRead(result))throw Error("CORRECTION_MIXED_READ_INVALID");
   const rows=await o.store.listRecoverable();scope();
+  if(busy||generation!==writeGeneration)throw Error("CORRECTION_BUSY");
   if(rows.some(r=>r.request.kind==="purchase.correct"))throw Error("CORRECTION_PENDING_EXISTS");
   const all=new Map(result.projections.map(p=>[p.purchase.id,p]));
   for(const [id,prior] of observed){
@@ -73,9 +78,9 @@ export function createIsolatedCorrectionSession(o:Options){
   for(const next of result.projections)remember(next.purchase.id,next.correction.revision,next);
   return result;
  };
- return Object.freeze({pending,read,listNative,readMixed,
+ return Object.freeze({pending,pendingAll,read,listNative,readMixed,
   submit: (request:CorrectionRequest,createdAt:string)=>locked(async()=>{
-   if((await pending(request.purchaseId)).length)throw Error("CORRECTION_PENDING_EXISTS");
+   if((await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");
    const row=await recovery.prepare(request,createdAt);return finish(row.record);
   }),
   retry:(purchaseId:string,operationId:string)=>locked(async()=>{
