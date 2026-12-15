@@ -1,0 +1,19 @@
+{
+  "name": "brewmap-integrity-bundle-candidate",
+  "main": "src/runtime-library-integrity-bundle-candidate.mjs",
+  "compatibility_date": "2026-12-03",
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "BM_LIBRARY_INTEGRITY_ROOT_REVIEWED": "false",
+    "BM_LIBRARY_INTEGRITY_IAM_REVIEWED": "false",
+    "BM_LIBRARY_INTEGRITY_RECOVERY_REVIEWED": "false",
+    "BM_LIBRARY_INTEGRITY_CUTOVER_REVIEWED": "false",
+    "BM_LIBRARY_INTEGRITY_EFFECTIVE_VIEW_REQUIRED": "false",
+    "BM_LIBRARY_INTEGRITY_CORRECTION_READ_ENABLED": "false",
+    "BM_LIBRARY_INTEGRITY_CORRECTION_WRITE_ENABLED": "false",
+    "BM_LIBRARY_INTEGRITY_BEAN_READ_ENABLED": "false",
+    "BM_LIBRARY_INTEGRITY_BEAN_WRITE_ENABLED": "false"
+  }
+}

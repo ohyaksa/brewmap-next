@@ -1,6 +1,7 @@
 // Isolated mixed-read presentation. No writes or actual stock claims.
 import type {InventoryInputs,PurchaseRecordView} from "../slice1/slice1Types";
 import {correctionSnapshotValid,type CorrectionSnapshot} from "./purchaseCorrectionCandidate";
+import {purchaseMetrics} from "./purchaseMetrics";
 import {estimateBeanStock} from "./beanStock";
 type PurchaseRow={id:string;beanId:string|null;label:string;form:PurchaseRecordView|null;correctionRevision?:number};
 type InventoryRow=InventoryInputs["purchases"][number]&{correctionRevision?:number};
@@ -22,7 +23,15 @@ export function validMixedCorrectionRead(value:unknown):value is MixedCorrection
   if(s){
    if(!p.form||!sameForm(p.form,s.purchase.form)||p.beanId!==s.purchase.beanId||i.weightG!==s.inventory.weightG||i.status!==s.inventory.status||i.correctionRevision!==s.correction.revision||(p.correctionRevision??0)!==s.correction.revision)return false;
    projections.delete(p.id);
-  }else if(p.correctionRevision!==undefined||i.correctionRevision!==undefined)return false;
+  }else{
+   if(p.correctionRevision!==undefined||i.correctionRevision!==undefined)return false;
+   if(p.form){
+    const f=p.form;
+    if(f.id!==p.id||f.beanId!==p.beanId||!["date","seller","product","amount","currency","roastDate","bestBefore","memo"].every(k=>typeof f[k as keyof PurchaseRecordView]==="string")||!nullableId(f.coffeeLotId)||! /^[A-Z]{3}$/.test(f.currency)||!["g","kg"].includes(f.unit))return false;
+    const metrics=purchaseMetrics(f);
+    if(metrics.weightG===null||!Number.isFinite(metrics.weightG)||i.weightG!==null&&metrics.weightG!==i.weightG)return false;
+   }
+  }
  }
  return projections.size===0&&r.usage.every(u=>nullableId(u.beanId)&&nullableId(u.purchaseId)&&positiveOrNull(u.doseG));
 }

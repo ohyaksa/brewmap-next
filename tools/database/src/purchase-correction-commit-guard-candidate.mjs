@@ -2,7 +2,7 @@
 // No live transport, IAM change, schema registration or production activation.
 import {createHash} from "node:crypto";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
-import {decode} from "./purchase-correction-library-custody-candidate.mjs";
+import {decode} from "./correction-firestore-value.mjs";
 import {requireAccountRecordScope} from "./account-record-scope.mjs";
 import {correctionAnchorId,verifyCorrectionAnchor} from "./purchase-correction-integrity-candidate.mjs";
 import {correctionAction,mapCorrectionAudit} from "./purchase-correction-audit-candidate.mjs";

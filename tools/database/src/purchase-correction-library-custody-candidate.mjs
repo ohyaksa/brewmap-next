@@ -12,18 +12,8 @@ const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
 const hex=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
 const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const maxBytes=32*1024*1024;
-export function decode(v){
- need(v&&Object.keys(v).length===1);
- if(Object.hasOwn(v,"nullValue")){need(v.nullValue===null||v.nullValue==="NULL_VALUE");return null;}
- if(typeof v.stringValue==="string")return v.stringValue;
- if(typeof v.timestampValue==="string")return v.timestampValue;
- if(typeof v.booleanValue==="boolean")return v.booleanValue;
- if(typeof v.integerValue==="string"&&/^-?\d+$/.test(v.integerValue)){const n=Number(v.integerValue);need(Number.isSafeInteger(n));return n;}
- if(typeof v.doubleValue==="number"){need(Number.isFinite(v.doubleValue));return v.doubleValue;}
- if(v.mapValue)return Object.fromEntries(Object.entries(v.mapValue.fields??{}).map(([k,x])=>[k,decode(x)]));
- if(v.arrayValue)return (v.arrayValue.values??[]).map(decode);
- throw Error("LIBRARY_CUSTODY_FIELD_INVALID");
-}
+export {decode} from "./correction-firestore-value.mjs";
+import {decode} from "./correction-firestore-value.mjs";
 function checkpointFromBackup(backup,owner){
  need(verifyBackupPackage(backup).valid&&backup.payload.schema_version==="RC4-native-test-only"&&id(owner));
  const rows=backup.payload.records_by_collection;
