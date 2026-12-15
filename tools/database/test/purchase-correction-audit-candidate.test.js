@@ -1,3 +1,4 @@
+import {reviewIsolatedExistingPurchaseBaseline} from "../src/purchase-correction-existing-baseline-candidate.mjs";
 import {createIsolatedCorrectionCustody,reviewIsolatedCorrectionCustody} from "../src/purchase-correction-custody-candidate.mjs";
 import {captureIsolatedCorrectionCheckpoint,reviewIsolatedCorrectionCheckpoint,planIsolatedGenesis,verifyTrustedCorrectionCheckpoint} from "../src/purchase-correction-checkpoint-candidate.mjs";
 import {createIsolatedAnchoredCorrectionService,initialCorrectionAnchor,verifyCorrectionAnchor,correctionAnchorId} from "../src/purchase-correction-integrity-candidate.mjs";
@@ -184,4 +185,24 @@ test("repacked correction backup cannot pass preserved independent receipt or mi
  const newer=createIsolatedCorrectionCustody({mode,ownerUserId:owner,records:[{ctx:f.ctx,snapshot:{complete:true,rows:[...f.rows.values()]},anchor:f.head()}],complete:true,createdAt:now,backupId:"new"});
  assert.throws(()=>reviewIsolatedCorrectionCustody({mode,bytes:saved.bytes,trustedReceipt:newer.receipt,expectedOwner:owner}),/FILE_CHANGED/);
  assert.equal(reviewIsolatedCorrectionCustody({mode,bytes:newer.bytes,trustedReceipt:newer.receipt,expectedOwner:owner}).writeCount,0);
+});
+
+test("existing baseline review blocks missing evidence and never initializes a damaged or nonzero history",async()=>{
+ const f=anchoredFixture(),mode="isolated_existing_baseline_test";
+ const records=()=>[{ctx:f.ctx,snapshot:{complete:true,rows:[...f.rows.values()]},anchor:f.head()}];
+ const saved=captureIsolatedCorrectionCheckpoint({mode:"isolated_checkpoint_test",ownerUserId:owner,records:records(),complete:true,createdAt:now});
+ const args={mode,ownerUserId:owner,records:[{...records()[0],anchor:null}],unsupportedIds:["selected-read-only"],complete:true};
+ const missing=reviewIsolatedExistingPurchaseBaseline(args);
+ assert.equal(missing.status,"BLOCKED");assert.deepEqual(missing.candidates,[]);
+ const independentCheckpoint={payload:saved.payload,trustedDigest:saved.digest};
+ const ready=reviewIsolatedExistingPurchaseBaseline({...args,independentCheckpoint});
+ assert.equal(ready.status,"READY_FOR_REVIEW");assert.equal(ready.writeCount,0);assert.deepEqual(ready.candidates,[f.genesis]);assert.equal(ready.results[1].status,"UNSUPPORTED_READ_ONLY");
+ assert.equal(reviewIsolatedExistingPurchaseBaseline({...args,records:records(),independentCheckpoint}).results[0].status,"EXISTING_HEAD_VERIFIED");
+ await f.service.correct(f.request);
+ assert.equal(reviewIsolatedExistingPurchaseBaseline({...args,records:records(),independentCheckpoint}).status,"READY_FOR_REVIEW");
+ assert.equal(reviewIsolatedExistingPurchaseBaseline({...args,records:[{...records()[0],anchor:null}],independentCheckpoint}).status,"BLOCKED");
+ assert.equal(reviewIsolatedExistingPurchaseBaseline({...args,records:[],independentCheckpoint}).status,"BLOCKED");
+ assert.throws(()=>reviewIsolatedExistingPurchaseBaseline({...args,complete:false,independentCheckpoint}),/SCOPE_UNVERIFIED/);
+ assert.throws(()=>reviewIsolatedExistingPurchaseBaseline({...args,independentCheckpoint:{...independentCheckpoint,trustedDigest:"0".repeat(64)}}),/CHECKPOINT_UNTRUSTED/);
+ assert.equal(f.commits(),1);
 });
