@@ -93,14 +93,14 @@ export function createIsolatedCorrectionSession(o:Options){
   if(rows.length!==1||!saved||saved.requestFingerprint!==row.requestFingerprint||saved.request.kind!=="purchase.anchored.create"&&saved.request.kind!=="purchase.correction-selected.create")throw Error("PURCHASE_PENDING_MISMATCH");
   await o.store.markSubmitted(saved.operationId,saved.requestFingerprint);scope();
   const selected=saved.request.kind==="purchase.correction-selected.create";
-  const receipt=await send(selected?"create-selected":"create-purchase",{operationId:saved.operationId,input:saved.request.input}) as {id?:unknown;replayed?:unknown};
-  if(!receipt||typeof receipt.id!=="string"||!/^BM-PUR-[a-f0-9]{64}$/.test(receipt.id)||typeof receipt.replayed!=="boolean"||Object.keys(receipt).length!==2)throw Error("PURCHASE_RECEIPT_INVALID");
+  const receipt=await send(selected?"create-selected":"create-purchase",{operationId:saved.operationId,input:saved.request.input}) as {id?:unknown;replayed?:unknown;selection?:{vendorProductId:unknown;profileVersionId:unknown;packageCount:unknown}};
+  if(!receipt||typeof receipt.id!=="string"||!/^BM-PUR-[a-f0-9]{64}$/.test(receipt.id)||typeof receipt.replayed!=="boolean"||Object.keys(receipt).length!==(selected?3:2))throw Error("PURCHASE_RECEIPT_INVALID");
   const result=verifyMixed(await send("read-mixed",{}),false),snap=result.projections.find(p=>p.purchase.id===receipt.id),mixedRow=result.purchases.find(p=>p.id===receipt.id);
   const original=selected?mixedRow?.form:snap?.correction.originalForm;
   const input=saved.request.kind==="purchase.correction-selected.create"?saved.request.input.purchase:saved.request.input;
   if(saved.request.kind==="purchase.correction-selected.create"){
-   const a=saved.request.input,b=mixedRow?.selectedInput;
-   if(snap||!b||a.vendorProductId!==b.vendorProductId||a.profileVersionId!==b.profileVersionId||a.packageCount!==b.packageCount||b.roast!==undefined)throw Error("PURCHASE_READBACK_INVALID");
+   const a=saved.request.input,b=receipt.selection;
+   if(snap||!b||Object.keys(b).length!==3||a.vendorProductId!==b.vendorProductId||a.profileVersionId!==b.profileVersionId||a.packageCount!==b.packageCount)throw Error("PURCHASE_READBACK_INVALID");
   }
   if(!original||!["beanId","coffeeLotId","date","quantity","unit","seller","product","amount","currency","roastDate","bestBefore","memo"].every(k=>original[k as keyof PurchaseRecordView]===input[k as keyof typeof input]))throw Error("PURCHASE_READBACK_INVALID");
   const after=await pendingAll();

@@ -64,3 +64,21 @@ test("wire commit scope independently rejects wrong collection, raw purchase upd
  assert.doesNotThrow(()=>assertIntegrityRuntimeCommit("beanWrite",wire([bean])));
  assert.throws(()=>assertIntegrityRuntimeCommit("beanWrite",wire([{...bean,update:{...bean.update,fields:{owner_user_id:{stringValue:"x"}}},updateMask:{fieldPaths:["owner_user_id"]}}])),/SCOPE/);
 });
+
+test("selected creation receipt validates exact selection while the mixed excluded row remains identical to the ordinary verified row",async()=>{
+ const f=purchaseFixture(),m=make(f,purchaseUid);
+ const options=await m.dispatch(req("correction/purchase-options",{beanId:f.beanId}),env);
+ assert.equal(options.status,200);const opt=(await options.json()).products.find(x=>x.id===f.registeredProductId);
+ const input={vendorProductId:opt.id,profileVersionId:opt.profileVersionId,packageCount:1,purchase:{...f.input,seller:opt.vendorName,product:opt.name,coffeeLotId:f.lotId,quantity:250}};
+ const first=await m.dispatch(req("correction/create-selected",{operationId:"selected-proof",input}),env);
+ assert.equal(first.status,200);const receipt=await first.json();
+ assert.deepEqual(receipt.selection,{vendorProductId:input.vendorProductId,profileVersionId:input.profileVersionId,packageCount:1});
+ const replay=await m.dispatch(req("correction/create-selected",{operationId:"selected-proof",input}),env);
+ assert.deepEqual(await replay.json(),{...receipt,replayed:true});assert.equal(f.commits(),1);
+ const mixed=await m.dispatch(req("correction/read-mixed"),env),data=await mixed.json();
+ const {createOwnerLibrary}=await import("../src/owner-library-worker.mjs");
+ const library=createOwnerLibrary({client:f.client,uid:purchaseUid,resolveOwner:()=>assert.fail("legacy auth"),resolveAccountOwner:f.scope,resolveLegacyRecordOwner:f.scope,resolveAccountRecordScope:f.scope,accountNativeLibrary:true,validateDefinition:f.validateDefinition});
+ const raw=(await library.list("purchases")).records.find(p=>p.id===receipt.id);
+ assert.deepEqual(data.purchases.find(p=>p.id===receipt.id),raw);
+ assert.ok(!data.projections.some(p=>p.purchase.id===receipt.id));
+});

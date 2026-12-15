@@ -1,6 +1,5 @@
 // Isolated read-only composition. Existing account scope and list mappers remain
 // authoritative, including legacy and selected purchases. No production route.
-import {decode} from "./correction-firestore-value.mjs";
 import {createOwnerLibrary} from "./owner-library-worker.mjs";
 import {createIsolatedCorrectionFirestorePort} from "./purchase-correction-server-candidate.mjs";
 import {createIsolatedPurchaseCorrectionService} from "./purchase-correction-audit-candidate.mjs";
@@ -58,10 +57,6 @@ export function createIsolatedMixedCorrectionReader({mode,client,uid,resolveAcco
    const d=await readTx.getDocument({documentPath:"purchase_records/"+p.id});
    need(d?.name==="projects/brewmap-next/databases/(default)/documents/purchase_records/"+p.id);
    const f=d.fields;
-   // FORM-2 is not correction-eligible. Retain the verified immutable
-   // selection for exact receipt reconciliation; no owner fields returned.
-   if(f.user_reported_form?.mapValue?.fields?.format?.stringValue==="BM-SLICE1-PURCHASE-FORM-2")
-    p.selectedInput=decode(f.user_reported_form.mapValue.fields.input);
    if(f.owner_user_id?.stringValue!==proof.ownerUserId||Object.hasOwn(f,"purchaser_actor_id")||f.user_reported_form?.mapValue?.fields?.format?.stringValue!=="BM-SLICE1-PURCHASE-FORM-1"||!Object.hasOwn(f.roast_batch_id??{},"nullValue")||f.vendor_product_profile_version_id?.stringValue)continue;
    projections.push(await service.readProjection(p.id));
   }

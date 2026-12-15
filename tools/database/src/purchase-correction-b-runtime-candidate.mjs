@@ -72,8 +72,10 @@ export function createIsolatedBPurchaseCorrectionRuntime({
    if(options)return json(200,await selectedPort.options(args.beanId));
    const result=selected?await selectedPort.create(args):await createPurchaseForVerifiedUid(uid,args);
    // A replay's form describes the immutable original, not the effective
-   // corrected purchase. Return only a receipt; clients must read mixed.
-   return json(200,{id:result.id,replayed:result.replayed});
+   // corrected purchase. Return only a receipt (selected identity proof after exact server validation); clients must read mixed.
+   return json(200,{id:result.id,replayed:result.replayed,...(selected?{selection:{
+    vendorProductId:args.input.vendorProductId,profileVersionId:args.input.profileVersionId,packageCount:args.input.packageCount
+   }}:{})});
   }catch(error){
    if(["ABORTED","FAILED_PRECONDITION"].includes(error?.status)||error?.message==="LIBRARY_CONFLICT")return json(409,{error:"PURCHASE_RETRY_REQUIRED"});
    return json(403,{error:"PURCHASE_UNAVAILABLE"});
