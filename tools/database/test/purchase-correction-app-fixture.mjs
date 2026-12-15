@@ -48,10 +48,11 @@ export function fixture(){
    if(staged.length){
     if(fail)throw Error("SYNTHETIC_ATOMIC_ABORT");
     const next=new Map(records);
-    assert.equal(staged.length,2);
+    assert.ok(staged.length===2||staged.length===4);
+    if(staged.length===4)assert.deepEqual(new Set(staged.map(w=>w.update.name.slice(root.length).split("/")[0])),new Set(["vendors","vendor_products","purchase_records","isolated_correction_heads"]));
     for(const w of staged){
      const path=w.update.name.slice(root.length),old=next.get(path);
-     if(path.startsWith("audit_events/")){assert.deepEqual(w.currentDocument,{exists:false});assert.ok(!old);}
+     if(staged.length===4||path.startsWith("audit_events/")){assert.deepEqual(w.currentDocument,{exists:false});assert.ok(!old);}
      else{assert.equal(path,headPath);assert.equal(w.currentDocument.updateTime,old.updateTime);}
      next.set(path,{...structuredClone(w.update),updateTime:new Date(Date.parse(now)+commits+1).toISOString()});
     }
@@ -65,7 +66,7 @@ export function fixture(){
   authenticate:async token=>{assert.equal(token,"signed");return uid;},client,
   resolveAccountOwner:scope,resolveLegacyRecordOwner:scope,resolveAccountRecordScope:scope,validateDefinition,now:()=>now});
  const originals=structuredClone([...records.entries()].filter(([p])=>p!==headPath));
- return {beanId:bean.bean_id,purchaseId,headPath,records,originals,dispatch:runtime.dispatch,
+ return {beanId:bean.bean_id,purchaseId,headPath,records,originals,input,dispatch:runtime.dispatch,
   originalForm:purchaseFormView(made.purchase,made.vendor,made.product),commits:()=>commits,
   fail:v=>{fail=v;},active:v=>{active=v;},removeAnchor:()=>records.delete(headPath)};
 }
