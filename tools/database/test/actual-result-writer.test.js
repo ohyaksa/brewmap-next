@@ -69,7 +69,7 @@ test("saved actual result is readable from another device through the verified o
  const before=structuredClone(f.db);
  const client={runTransaction:async work=>({result:await work({runQuery:async ({collectionId,structuredQuery})=>{assert.equal(collectionId,"brew_sessions");assert.equal(structuredQuery.where.fieldFilter.value.stringValue,actor);return [f.db.get(path)];},getDocument:async({documentPath})=>f.db.get(documentPath)??null,stageWrite:()=>assert.fail("read route must not write")})})};
  const lib=createOwnerLibrary({client,uid,resolveOwner:async()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");},resolveLegacyRecordOwner:async()=>({authUid:uid,ownerUserId:"usr1_"+"A".repeat(43),legacyRecordOwnerId:actor,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordReferenceVerified:true}),validateDefinition});
- const read=await lib.list("results");assert.equal(read.records.length,1);assert.equal(read.records[0].metrics.ey.value,19.6);assert.equal(read.records[0].metrics.tds.value,1.4);assert.equal(read.records[0].scores.sweetness,null);assert.equal(read.records[0].scores.overall_rating,4);assert.deepEqual(f.db,before);
+ const read=await lib.list("results");assert.equal(read.records.length,1);assert.equal(read.records[0].metrics.ey.value,19.6);assert.equal(read.records[0].metrics.tds.value,1.4);assert.equal(read.records[0].scores.sweetness,null);assert.equal(read.records[0].scores.overall_rating,4);assert.equal(read.records[0].memo,input.memo);assert.deepEqual(f.db,before);
 });
 
 test("blend actual measurements preserve applied lineage, fail atomically and replay without changing prediction",async()=>{
@@ -138,7 +138,7 @@ test("account-owned actual result saves and replays with verified stopped sessio
   const client={runTransaction:async work=>({result:await work({runQuery:async ({collectionId,structuredQuery})=>{assert.equal(collectionId,"brew_sessions");const field=structuredQuery.where.fieldFilter.field.fieldPath,value=structuredQuery.where.fieldFilter.value.stringValue;return [...f.db.values()].filter(d=>d.name===prefix+path&&d.fields[field]?.stringValue===value);},getDocument:async({documentPath})=>f.db.get(documentPath)??null,stageWrite:()=>assert.fail("read route must not write")})})};
   const account={authUid:uid,ownerUserId:accountId,lifecycleStatus:"ACTIVE",identityMappingVerified:true};
   const lib=createOwnerLibrary({client,uid,resolveAccountOwner:async()=>account,resolveLegacyRecordOwner:async()=>{if(mode.native)throw Error("LEGACY_RECORD_REFERENCE_UNAVAILABLE");return {...account,legacyRecordOwnerId:actor,legacyRecordReferenceVerified:true};},resolveOwner:async()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");},validateDefinition,accountNativeLibrary:true});
-  const read=await lib.list("results");assert.equal(read.records.length,1);assert.equal(read.records[0].metrics.ey.value,19.6);assert.equal(read.records[0].scores.overall_rating,4);assert.deepEqual(f.db,before);
+  const read=await lib.list("results");assert.equal(read.records.length,1);assert.equal(read.records[0].metrics.ey.value,19.6);assert.equal(read.records[0].scores.overall_rating,4);assert.equal(read.records[0].memo,input.memo);assert.deepEqual(f.db,before);
   f.setOwner(foreignId);if(mode.native)await assert.rejects(f.writer.save(req),/SESSION_ACCESS_DENIED/);
   assert.deepEqual(f.db,before);
  }

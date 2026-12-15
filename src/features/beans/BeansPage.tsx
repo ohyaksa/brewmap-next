@@ -1,4 +1,6 @@
 import ReferenceBeanPanel from "./ReferenceBeanPanel";
+import BeanEditPanelCandidate from "./BeanEditPanelCandidate";
+import type {BeanEditSession} from "./beanEditSessionCandidate";
 import RegisteredProductsPanel,{isProductFlowPending,type RegisteredPurchaseMode} from "./RegisteredProductsPanel";
 import {purchaseMetrics,purchaseInputPreview} from "./purchaseMetrics";
 import {estimateBeanStock,stockLabel,type StockFilter} from "./beanStock";
@@ -17,9 +19,9 @@ type PurchasePendingRecord = Slice1PendingOperationRecord & { request:Extract<Sl
 const filterProductPending=(rows:readonly Slice1PendingOperationRecord[])=>rows.filter(isProductFlowPending);
 type BeanInput = Omit<Bean,"id">;
 type PurchaseInput = Omit<Purchase,"id">;
-type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1PendingOperationStore|null; repositoryLoading:boolean; repositoryError:string };
+type Props = { repository:Slice1ScreenRepository|null; pendingStore:Slice1PendingOperationStore|null; repositoryLoading:boolean; repositoryError:string; beanEditSession?:BeanEditSession };
 
-export default function BeansPage({repository,pendingStore,repositoryLoading,repositoryError}:Props) {
+export default function BeansPage({repository,pendingStore,repositoryLoading,repositoryError,beanEditSession}:Props) {
   const [beans,setBeans]=useState<Bean[]>([]);
   const [beanQuery,setBeanQuery]=useState("");
   const [stockFilter,setStockFilter]=useState<StockFilter>("all");
@@ -58,6 +60,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
   const flowMode:RegisteredPurchaseMode=repository?.listProductLibrary?(flowState?.repository===repository?flowState.mode:"checking"):"unavailable";
   const onFlowMode=useCallback((mode:RegisteredPurchaseMode)=>{if(repository)setFlowState({repository,mode});},[repository]);
   const [stockRefresh,setStockRefresh]=useState(0);
+  const [beanRefresh,setBeanRefresh]=useState(0);
   const [separateBeanConfirmation,setSeparateBeanConfirmation]=useState("");
   const [activeSuggestion,setActiveSuggestion]=useState<SuggestionField|null>(null);
   const [discardConfirmId,setDiscardConfirmId]=useState("");
@@ -87,7 +90,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
       setDataLoading(false);
     });
     return ()=>{current=false;};
-  },[repository]);
+  },[repository,beanRefresh]);
 
   useEffect(()=>{
     let current=true;setCatalogRepo(null);setCatalogBeans([]);setCatalogError(false);
@@ -386,6 +389,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
     {repository?.listProductLibrary&&<RegisteredProductsPanel repository={repository} pendingStore={pendingStore} pendingReady={pendingStoreReady&&beanDataReady} beanId={active?.id??""} beanName={active?.name??""} availableBeanIds={beanDataReady?allBeans.map(x=>x.id):[]} onFlowMode={onFlowMode} onSelectBean={id=>{if(!beanDataReady||saving||pendingPurchaseIntent||!allBeans.some(x=>x.id===id))return false;setSelected(id);setSelectedLotId("");setPurchaseError("");setLotSelectionError("");return true;}} lots={purchaseDataReady?beanLots:[]} detailsReady={purchaseDataReady} busy={saving} saveLock={saveLock} onBusy={setSaving} pending={beanDataReady&&pendingStoreReady?productPending:[]} onPending={setProductPending} oldPending={!!(pendingBeanRecords.length||pendingPurchaseRecords.length||pendingBeanIntent||pendingPurchaseIntent)} onPurchaseSaved={()=>setPurchaseRefresh(x=>x+1)}/>}
         {!active?<p className="empty-state large">구매 이력을 입력하려면 먼저 원두를 등록하고 선택해 주세요.</p>:<>
           <div className="selected-bean"><span>선택 원두</span><strong>{active.name}</strong></div>
+          {beanEditSession&&beans.some(row=>row.id===active.id)&&<BeanEditPanelCandidate session={beanEditSession} beanId={active.id} newOperationId={()=>crypto.randomUUID()} onSaved={()=>setBeanRefresh(x=>x+1)}/>}
           {flowMode==="ready"&&!pendingPurchaseIntent&&<p className="form-guidance">신규 구매는 위 등록 상품 선택 방식으로 저장합니다. 기존 구매 이력은 아래에서 확인할 수 있습니다.</p>}
           {flowMode==="checking"&&!pendingPurchaseIntent&&<p className="form-guidance">새 상품 저장 기능 확인 중 · 이전 요청 복구는 유지합니다.</p>}
           {(flowMode==="unavailable"||pendingPurchaseIntent)&&<>
