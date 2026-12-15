@@ -110,3 +110,25 @@ test("B runtime defaults closed and cannot enable correction writes without the 
  assert.throws(()=>createIsolatedBPurchaseCorrectionRuntime({...opts,writeEnabled:true}),/READERS_REQUIRED/);
  assert.throws(()=>createIsolatedBPurchaseCorrectionRuntime(opts).createPurchaseForVerifiedUid(uid,{}),/DISABLED/);
 });
+
+test("authenticated B purchase creation requires a complete mixed scope, atomically creates genesis and replays without duplicate writes",async()=>{
+ const {fixture}=await import("./purchase-correction-app-fixture.mjs"),f=fixture();
+ const req=(path,body,token="signed")=>new Request("https://isolated.invalid/isolated/correction/"+path,{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify(body)});
+ const args={operationId:"new-purchase",input:{...f.input,quantity:250,amount:"25000"}};
+ const send=body=>f.dispatch(req("create-purchase",body));
+ assert.equal((await f.dispatch(req("create-purchase",args,"invalid"))).status,401);
+ assert.equal((await send({...args,ownerUserId:"other"})).status,400);
+ assert.equal(f.commits(),0);
+ f.fail(true);assert.equal((await send(args)).status,403);assert.equal(f.commits(),0);f.fail(false);
+ const res=await send(args);assert.equal(res.status,200);
+ const receipt=await res.json();assert.equal(receipt.replayed,false);assert.equal(f.commits(),1);
+ assert.deepEqual(Object.keys(receipt).sort(),["id","replayed"]);
+ const read=await f.dispatch(req("read-mixed",{}));assert.equal(read.status,200);
+ const mixed=await read.json(),created=mixed.projections.find(p=>p.purchase.id===receipt.id);
+ assert.equal(created.correction.revision,0);assert.equal(created.purchase.weightG,250);
+ assert.equal(created.purchase.pricePer100,10000);assert.equal(mixed.purchases.length,3);
+ const replay=await send(args);assert.equal(replay.status,200);assert.deepEqual(await replay.json(),{id:receipt.id,replayed:true});
+ assert.equal(f.commits(),1);
+ for(const [path,doc] of f.originals)assert.deepEqual(f.records.get(path),doc);
+ f.removeAnchor();assert.equal((await send({...args,operationId:"blocked"})).status,403);assert.equal(f.commits(),1);
+});
