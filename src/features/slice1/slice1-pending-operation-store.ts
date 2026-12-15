@@ -1,5 +1,6 @@
 import type { BeanMasterView, PurchaseRecordView, ProductRegistrationInput, SelectedPurchaseInput, ProductProfileAppendInput, LotRegistrationInput } from "./slice1Types";
 import type { RecipeInput } from "../recipes/recipeValidation";
+import type { CorrectionRequest } from "../beans/purchaseCorrectionCandidate";
 
 const STORE_VERSION = 1;
 const DATABASE_PREFIX = "brewmap-slice1-pending-v1-";
@@ -8,6 +9,7 @@ const OBJECT_STORE = "pending_operations";
 export type Slice1PendingOperationRequest =
   | { kind: "bean.create"; input: Omit<BeanMasterView, "id">; createdAt: string }
   | { kind: "purchase.create"; input: Omit<PurchaseRecordView, "id">; createdAt: string }
+  | { kind: "purchase.correct"; input: CorrectionRequest; createdAt: string }
   | { kind: "product.create"; input: ProductRegistrationInput; createdAt: string }
   | { kind: "lot.create"; input: LotRegistrationInput; createdAt: string }
   | { kind: "product.profile.append"; input: ProductProfileAppendInput; createdAt: string }
@@ -136,7 +138,7 @@ function assertCurrentAuthUid(authUid: string, getAuthenticatedUid: () => string
 
 function assertRequest(request: unknown): asserts request is Slice1PendingOperationRequest {
   if (!isPlainObject(request) ||
-      !["bean.create", "purchase.create", "product.create", "lot.create", "product.profile.append", "purchase.selected.create", "recipe.create", "recipe.version.append"].includes(String(request.kind))) {
+      !["bean.create", "purchase.create", "purchase.correct", "product.create", "lot.create", "product.profile.append", "purchase.selected.create", "recipe.create", "recipe.version.append"].includes(String(request.kind))) {
     throw fail("SLICE1_PENDING_REQUEST_INVALID");
   }
   const forbidden = new Set([
@@ -152,13 +154,27 @@ function assertRequest(request: unknown): asserts request is Slice1PendingOperat
     }
   };
   visit(request);
-  const timestamp = request.kind === "bean.create" || request.kind === "purchase.create" || request.kind === "product.create" || request.kind === "lot.create" || request.kind === "product.profile.append" || request.kind === "purchase.selected.create"
+  const timestamp = request.kind === "bean.create" || request.kind === "purchase.create" || request.kind === "purchase.correct" || request.kind === "product.create" || request.kind === "lot.create" || request.kind === "product.profile.append" || request.kind === "purchase.selected.create"
     ? request.createdAt
     : request.publishedAt;
   if (typeof timestamp !== "string" || !Number.isFinite(Date.parse(timestamp))) {
     throw fail("SLICE1_PENDING_TIMESTAMP_INVALID");
   }
   if (!isPlainObject(request.input)) throw fail("SLICE1_PENDING_INPUT_INVALID");
+  if (request.kind === "purchase.correct") {
+    const i=request.input as Record<string,unknown>, c=i.changes;
+    const exact=(v:Record<string,unknown>,keys:string[])=>Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+    if(!exact(request,["kind","input","createdAt"])||!exact(i,["purchaseId","operationId","expectedRevision","changes","reason","confirmed"])||
+       typeof i.purchaseId!=="string"||!/^[-A-Za-z0-9_]{1,150}$/.test(i.purchaseId)||
+       !Number.isSafeInteger(i.expectedRevision)||(i.expectedRevision as number)<0||(i.expectedRevision as number)>=100||
+       i.confirmed!==true||typeof i.reason!=="string"||!i.reason.trim()||i.reason.length>500||
+       !isPlainObject(c)||!exact(c,["quantity","unit","amount","currency"])||
+       typeof c.quantity!=="number"||!Number.isFinite(c.quantity)||c.quantity<=0||
+       !["g","kg"].includes(String(c.unit))||c.quantity*(c.unit==="kg"?1000:1)>1000000||
+       typeof c.amount!=="string"||(c.amount.trim()!==""&&(!/^\d+(?:\.\d+)?$/.test(c.amount.trim())||!Number.isFinite(Number(c.amount))||Number(c.amount)>1e12))||
+       typeof c.currency!=="string"||! /^[A-Z]{3}$/.test(c.currency))throw fail("SLICE1_PENDING_CORRECTION_INVALID");
+    validateOperationId(i.operationId);
+  }
   if (request.kind === "recipe.version.append" &&
       (typeof request.parentId !== "string" || !request.parentId.trim())) {
     throw fail("SLICE1_PENDING_PARENT_ID_INVALID");
@@ -236,6 +252,7 @@ async function verifyRecord(
     validateClock(raw.lastAttemptAtMs);
   }
   assertRequest(raw.request);
+  if(raw.request.kind==="purchase.correct"&&raw.request.input.operationId!==operationId)throw fail("SLICE1_PENDING_OPERATION_CONFLICT");
   const fingerprint = "sha256:" + await sha256Hex(canonicalJson(raw.request), cryptoProvider);
   if (raw.requestFingerprint !== fingerprint) throw fail("SLICE1_PENDING_FINGERPRINT_MISMATCH");
   return deepFreeze({
@@ -270,12 +287,12 @@ export function createFirebaseAuthScopedSlice1PendingOperationStore({
   now = () => Date.now(),
 }: {
   auth: { currentUser: { uid: string } | null } | null | undefined;
-  namespace?: "demo" | "production";
+  namespace?: "demo" | "production" | "correction-candidate";
   indexedDBProvider?: IDBFactory;
   cryptoProvider?: Crypto;
   now?: () => number;
 }): Slice1PendingOperationStore {
-  if (namespace !== "demo" && namespace !== "production") throw fail("SLICE1_PENDING_NAMESPACE_INVALID");
+  if (namespace !== "demo" && namespace !== "production" && namespace !== "correction-candidate") throw fail("SLICE1_PENDING_NAMESPACE_INVALID");
   if (!auth || typeof auth !== "object") throw new TypeError("SLICE1_PENDING_AUTH_REQUIRED");
   if (typeof indexedDBProvider?.open !== "function") throw new TypeError("SLICE1_PENDING_INDEXEDDB_UNAVAILABLE");
   if (typeof now !== "function") throw new TypeError("SLICE1_PENDING_CLOCK_REQUIRED");
@@ -283,6 +300,9 @@ export function createFirebaseAuthScopedSlice1PendingOperationStore({
   const getAuthenticatedUid = () => auth.currentUser?.uid ?? null;
   assertCurrentAuthUid(authUid, getAuthenticatedUid);
 
+  const assertNamespace=(request:Slice1PendingOperationRequest)=>{
+    if((namespace==="correction-candidate")!==(request.kind==="purchase.correct"))throw fail("SLICE1_PENDING_NAMESPACE_INVALID");
+  };
   let databasePromise: Promise<IDBDatabase> | null = null;
   function db(): Promise<IDBDatabase> {
     assertCurrentAuthUid(authUid, getAuthenticatedUid);
@@ -293,7 +313,7 @@ export function createFirebaseAuthScopedSlice1PendingOperationStore({
           cryptoProvider,
         );
         assertCurrentAuthUid(authUid, getAuthenticatedUid);
-        return openDatabase(indexedDBProvider, DATABASE_PREFIX + (namespace==="production"?"production-":"") + namespaceHash);
+        return openDatabase(indexedDBProvider, DATABASE_PREFIX + (namespace==="demo"?"":namespace+"-") + namespaceHash);
       })().catch((error) => {
         databasePromise = null;
         throw error;
@@ -312,6 +332,7 @@ export function createFirebaseAuthScopedSlice1PendingOperationStore({
     });
     assertCurrentAuthUid(authUid, getAuthenticatedUid);
     const record = raw ? await verifyRecord(raw, cryptoProvider) : null;
+    if(record)assertNamespace(record.request);
     assertCurrentAuthUid(authUid, getAuthenticatedUid);
     return record;
   }
@@ -323,6 +344,8 @@ export function createFirebaseAuthScopedSlice1PendingOperationStore({
     assertCurrentAuthUid(authUid, getAuthenticatedUid);
     const operationId = validateOperationId(operationIdValue);
     assertRequest(requestValue);
+    assertNamespace(requestValue);
+    if(requestValue.kind==="purchase.correct"&&requestValue.input.operationId!==operationId)throw fail("SLICE1_PENDING_OPERATION_CONFLICT");
     const request = canonicalize(requestValue) as Slice1PendingOperationRequest;
     const requestFingerprint = "sha256:" + await sha256Hex(canonicalJson(request), cryptoProvider);
     const createdAtMs = validateClock(now());
@@ -407,6 +430,7 @@ export function createFirebaseAuthScopedSlice1PendingOperationStore({
     });
     assertCurrentAuthUid(authUid, getAuthenticatedUid);
     const records = await Promise.all(rawRows.map((row) => verifyRecord(row, cryptoProvider)));
+    for(const record of records)assertNamespace(record.request);
     assertCurrentAuthUid(authUid, getAuthenticatedUid);
     return Object.freeze(records.sort((a, b) => a.createdAtMs - b.createdAtMs));
   }
