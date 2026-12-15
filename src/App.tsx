@@ -1,5 +1,5 @@
 import type {TasteReference} from "./features/brewiq/basicTastePreview";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import LoginPage from "./auth/LoginPage";
 import MemberLoginForm from "./auth/MemberLoginForm";
@@ -10,6 +10,7 @@ import { firebaseAuth, firebaseDemoEmulatorEnabled } from "./firebase";
 import { useSlice1Runtime } from "./features/slice1/Slice1RuntimeProvider";
 import { isPageId, navigationItems, type PageId } from "./lib/navigation";
 import BeansPage from "./features/beans/BeansPage";
+import {createIsolatedBeanEditSession} from "./features/beans/beanEditSessionCandidate";
 import RecipesPage from "./features/recipes/RecipesPage";
 import BrewMotionPage from "./features/brewmotion/BrewMotionPage";
 import ActualBrewMotionPage from "./features/brewmotion/ActualBrewMotionPage";
@@ -39,7 +40,10 @@ const pageCopy: Record<PageId, { title: string; description: string }> = {
   brewmotion: { title: "BrewMotion", description: "3D 브루잉 장면을 시각화하고 드리퍼를 선택합니다." }
 };
 
-export default function App() {
+// An explicit test entry may supply a local dispatch; the normal main.tsx
+// supplies nothing. No production endpoint, flag or credentials are introduced.
+type IsolatedBeanEdit = {enabled:boolean;dispatch:(request:Request)=>Promise<Response>};
+export default function App({isolatedBeanEdit}: {isolatedBeanEdit?:IsolatedBeanEdit} = {}) {
   const [page, setPage] = useState<PageId>("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton=useRef<HTMLButtonElement>(null),closeMenuButton=useRef<HTMLButtonElement>(null);
@@ -55,6 +59,24 @@ export default function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const { user, loading, logout } = useAuth();
   const slice1 = useSlice1Runtime();
+  const uid=user?.uid??null;
+  const isolatedDispatch=import.meta.env.DEV&&firebaseDemoEmulatorEnabled&&
+    ["localhost","127.0.0.1","[::1]"].includes(window.location.hostname)&&
+    isolatedBeanEdit?.enabled===true&&!loading&&!slice1.loading&&!slice1.error&&slice1.repository&&
+    uid&&firebaseAuth?.currentUser?.uid===uid?isolatedBeanEdit.dispatch:undefined;
+  // A retained session cannot send subsequent requests after the gate, account
+  // or repository changes. The server independently checks ownership per call.
+  const scope=useMemo(()=>({uid,dispatch:isolatedDispatch,repository:slice1.repository}),[uid,isolatedDispatch,slice1.repository]);
+  const editScope=useRef<typeof scope|null>(scope);
+  editScope.current=scope;
+  useEffect(()=>{editScope.current=scope;return()=>{if(editScope.current===scope)editScope.current=null;};},[scope]);
+  const beanEditSession=useMemo(()=>{
+    if(!uid||!isolatedDispatch||!slice1.repository)return undefined;
+    const currentUid=()=>editScope.current===scope?firebaseAuth?.currentUser?.uid??null:null;
+    return createIsolatedBeanEditSession({mode:"isolated_bean_edit_test",uid,currentUid,
+      getToken:async()=>{const current=firebaseAuth?.currentUser;if(!current||currentUid()!==uid)throw Error("BEAN_EDIT_AUTH_SCOPE_CHANGED");return current.getIdToken();},
+      dispatch:isolatedDispatch});
+  },[uid,isolatedDispatch,slice1.repository,scope]);
   const current = pageCopy[page];
   const [analysisTransfer,setAnalysisTransfer]=useState<{uid:string;draft:AnalysisDraft;revision:number;initialPlan?:PlanReview;initialDevice?:EstimateDripper;initialTasteReference?:TasteReference;runtimeSelection?:RuntimeSelection}|null>(null);
   const analysisDraft=user&&analysisTransfer?.uid===user.uid?analysisTransfer.draft:null;
@@ -157,7 +179,7 @@ export default function App() {
         <div className="account-area">{user ? <><span className="account-email">{firebaseDemoEmulatorEnabled&&/^id-[0-9a-f]+@brewmap\.local$/.test(user.email??"")?"Demo 회원":user.email??"Google 계정"}</span>{!firebaseDemoEmulatorEnabled && <button className="logout-action" type="button" onClick={() => {if(canLeaveActual())void logout();}}>로그아웃</button>}</> : <span className="account-email">LOCAL DEMO</span>}</div>
       </header>
       <div className="content">
-        {user&&<AccountActorStatus key={user.uid} user={user}/>}
+        {user&&<AccountActorStatus key={"account-status-"+user.uid} user={user}/>}
         {firebaseDemoEmulatorEnabled && <section className="data-panel demo-auth-panel">
           <div className="panel-heading"><div><p className="eyebrow">LOCAL AUTH EMULATOR</p><h2>Demo Emulator 로그인</h2></div><span className="count-pill">운영 Firebase 미사용</span></div>
           {user ? <div className="form-actions"><span>인증 UID: {user.uid}</span><button className="secondary-action" type="button" onClick={leaveDemo}>로그아웃</button><button className="secondary-action" type="button" onClick={slice1.retry}>소유자 연결 재확인</button></div> :
@@ -194,7 +216,7 @@ export default function App() {
             onActualMotion={user?openActualMotion:undefined}
           />
         </div>}
-        {page === "beans" ? <>{user&&<><OwnerLibraryPanel key={"beans-"+user.uid} user={user} kind="beans"/><OwnerLibraryPanel key={"purchases-"+user.uid} user={user} kind="purchases"/></>}<BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} /></> : page === "recipes" ? <>{user&&<OwnerLibraryPanel key={"recipes-"+user.uid} user={user} kind="recipes"/>}<RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} onAnalyze={user?analyzeRecipe:undefined} user={user} /></> : page === "brewmotion" ? (actualStart?<ActualBrewMotionPage key={actualStart.receipt.sessionId} start={actualStart} onSafeToLeave={setActualDepartureSafe} onCancelled={returnAfterCancel} onReturn={returnToAnalysis} onOpenBrewLog={ownerLibraryConfigured()?()=>navigate("brewlog"):undefined}/>:<BrewMotionPage key={user?.uid??"signed-out"} preview={motionPreview} quickGuide={!!motionPreview&&motionTransfer?.quickGuide===true} onConfirmBrew={motionTransfer?.quickGuide?confirmGuideBrewed:undefined} onReturnHome={()=>navigate("dashboard")} onReturnToAnalysis={showingAnalysisPreview?returnToAnalysis:undefined} observationId={motionPreview&&motionTransfer?.quickGuide?motionTransfer.guideId:undefined} observationBeanKey={motionPreview&&motionTransfer?.quickGuide?motionTransfer.guideBeanKey:undefined} onSaveObservation={motionPreview&&motionTransfer?.quickGuide?saveGuideObservation:undefined} />) : page === "brewiq" ? null : page === "brewlog" ? <BrewLogPage key={user?.uid ?? "signed-out"} user={user} /> : page === "dashboard" && user ? <QuickBrewHome key={user.uid} user={user} repository={slice1.repository} repositoryLoading={slice1.loading} repositoryError={slice1.error} onNavigate={navigate} onPreview={(p,bean)=>previewMotion(p,true,bean)} onEdit={analyzeQuickPlan}/> : page === "dashboard" ? <>
+        {page === "beans" ? <>{user&&<><OwnerLibraryPanel key={"beans-"+user.uid} user={user} kind="beans"/><OwnerLibraryPanel key={"purchases-"+user.uid} user={user} kind="purchases"/></>}<BeansPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} beanEditSession={beanEditSession} /></> : page === "recipes" ? <>{user&&<OwnerLibraryPanel key={"recipes-"+user.uid} user={user} kind="recipes"/>}<RecipesPage key={user?.uid ?? "signed-out"} repository={slice1.repository} pendingStore={slice1.pendingStore} repositoryLoading={slice1.loading} repositoryError={slice1.error} onAnalyze={user?analyzeRecipe:undefined} user={user} /></> : page === "brewmotion" ? (actualStart?<ActualBrewMotionPage key={actualStart.receipt.sessionId} start={actualStart} onSafeToLeave={setActualDepartureSafe} onCancelled={returnAfterCancel} onReturn={returnToAnalysis} onOpenBrewLog={ownerLibraryConfigured()?()=>navigate("brewlog"):undefined}/>:<BrewMotionPage key={user?.uid??"signed-out"} preview={motionPreview} quickGuide={!!motionPreview&&motionTransfer?.quickGuide===true} onConfirmBrew={motionTransfer?.quickGuide?confirmGuideBrewed:undefined} onReturnHome={()=>navigate("dashboard")} onReturnToAnalysis={showingAnalysisPreview?returnToAnalysis:undefined} observationId={motionPreview&&motionTransfer?.quickGuide?motionTransfer.guideId:undefined} observationBeanKey={motionPreview&&motionTransfer?.quickGuide?motionTransfer.guideBeanKey:undefined} onSaveObservation={motionPreview&&motionTransfer?.quickGuide?saveGuideObservation:undefined} />) : page === "brewiq" ? null : page === "brewlog" ? <BrewLogPage key={user?.uid ?? "signed-out"} user={user} /> : page === "dashboard" && user ? <QuickBrewHome key={user.uid} user={user} repository={slice1.repository} repositoryLoading={slice1.loading} repositoryError={slice1.error} onNavigate={navigate} onPreview={(p,bean)=>previewMotion(p,true,bean)} onEdit={analyzeQuickPlan}/> : page === "dashboard" ? <>
           <section className="welcome-panel"><div><p className="eyebrow light">YOUR COFFEE, ORGANIZED</p><h2>좋은 커피 경험을<br />차곡차곡 기록하세요.</h2><p>원두부터 구매, 레시피, 추출 노트까지 하나의 흐름으로 관리합니다.</p></div><div className="cup-art" aria-hidden="true"><div className="cup-steam">～</div><div className="cup">B</div><div className="cup-shadow" /></div></section>
           <section className="summary-grid">
             <article className="summary-card"><span>BEAN MASTER</span><strong>원두 관리</strong><p>원두 기본 정보와 구매 로트를 연결합니다.</p><button onClick={() => navigate("beans")} type="button">원두 관리 열기 ↗</button></article>
