@@ -3,6 +3,7 @@
 import {requireAccountRecordScope,accountOwnsRecord} from "./account-record-scope.mjs";
 import {createBackupPackage} from "./backup-package.js";
 import {decode,createIsolatedLibraryCustody,reviewIsolatedLibraryCustody} from "./purchase-correction-library-custody-candidate.mjs";
+import {cutoverProvenanceId} from "./purchase-correction-cutover-transaction-candidate.mjs";
 const ROOT="projects/brewmap-next/databases/(default)/documents/";
 const need=(x,code="PERSONAL_BACKUP_INVALID")=>{if(!x)throw Error(code);};
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
@@ -12,9 +13,12 @@ const specs={
  sources:["source_id","Source",true],source_evidence:["evidence_id","SourceEvidence",true],roast_batches:["roast_batch_id","RoastBatch",true],
  purchase_records:["purchase_record_id","PurchaseRecord",false],recipes:["recipe_id","Recipe",true],recipe_versions:["recipe_version_id","RecipeVersion",false],
  audit_events:["audit_event_id","AuditEvent",false],brew_sessions:["brew_session_id","BrewSession",false],extraction_measurements:["measurement_id","ExtractionMeasurement",false],
- isolated_correction_heads:["id",null,false]
+ isolated_correction_heads:["id",null,false],
+ isolated_correction_cutovers:["id",null,false]
 };
 const names=Object.keys(specs);
+const provenanceCollection="isolated_correction_cutovers";
+const baseNames=names.filter(c=>c!==provenanceCollection);
 const plain=fields=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,decode(v)]));
 const catalogKinds=new Set(["bean_masters","coffee_lots","vendors","vendor_products","vendor_product_profile_versions","sources","source_evidence"]);
 const legacyField=c=>c==="purchase_records"?"purchaser_actor_id":c==="audit_events"?"actor_id":"owner_actor_id";
@@ -32,21 +36,35 @@ function references(c,r){
  if(c==="extraction_measurements"){add("brew_sessions",r.brew_session_id,true);add("extraction_measurements",r.supersedes_measurement_id);}
  if(c==="audit_events"){need(r.action==="PURCHASE_CORRECTION_V1"&&r.actor_id===null,"PERSONAL_BACKUP_UNSUPPORTED_AUDIT");add("purchase_records",r.entity_id,true);}
  if(c==="isolated_correction_heads")add("purchase_records",r.purchaseId,true);
+ if(c===provenanceCollection){
+  for(const key of [...r.eligiblePurchaseIds,...r.unsupportedIds])add("purchase_records",key,true);
+ }
  for(const key of r.source_evidence_refs??[])add("source_evidence",key,true);
  return out;
 }
 function verifyScope(rows,scope,validateDefinition){
  const owner=scope.ownerUserId;
- need(rows&&Object.keys(rows).length===names.length&&names.every(c=>Array.isArray(rows[c])),"PERSONAL_BACKUP_SCOPE_INVALID");
+ // Older verified backup packages do not have a cutover collection. Keep
+ // their exact bytes/receipt valid, but include provenance when it exists.
+ need(rows&&baseNames.every(c=>Array.isArray(rows[c]))&&Object.keys(rows).every(c=>names.includes(c))&&
+  (!Object.hasOwn(rows,provenanceCollection)||Array.isArray(rows[provenanceCollection])),"PERSONAL_BACKUP_SCOPE_INVALID");
  const maps={};
  for(const c of names){
   const [key,def,priv]=specs[c],m=new Map();
-  need(rows[c].length<=500);
-  for(const d of rows[c]){
+  const records=rows[c]??[];
+  need(records.length<=500);
+  for(const d of records){
    need(d&&Object.keys(d).length===2&&typeof d.relativePath==="string");
    const r=plain(d.fields),k=r[key];
    need(id(k)&&d.relativePath===c+"/"+k&&!m.has(k)&&(!def||validateDefinition(def,r)===true));
    if(c==="isolated_correction_heads")need(r.ownerUserId===owner);
+   else if(c===provenanceCollection){
+    const validIds=a=>Array.isArray(a)&&a.every(id)&&new Set(a).size===a.length;
+    need(records.length===1&&r.id===cutoverProvenanceId(owner)&&r.ownerUserId===owner&&r.format==="BM-PC-CUTOVER-PROVENANCE-TEST-1"&&
+     r.historicalAbsence==="NOT_ESTABLISHED"&&id(r.manifestId)&&/^[a-f0-9]{64}$/.test(r.receiptSha256)&&
+     validIds(r.eligiblePurchaseIds)&&validIds(r.unsupportedIds)&&new Set([...r.eligiblePurchaseIds,...r.unsupportedIds]).size===r.eligiblePurchaseIds.length+r.unsupportedIds.length&&
+     r.verifiedReadProof?.correctionRoutesDisabled===true&&r.verifiedReadProof?.sameReadSnapshot===true,"PERSONAL_BACKUP_CUTOVER_INVALID");
+   }
    else if(c==="recipe_versions"||c==="extraction_measurements")need(!Object.hasOwn(r,"owner_actor_id")&&(!Object.hasOwn(r,"owner_user_id")||r.owner_user_id===owner),"PERSONAL_BACKUP_FOREIGN_CHILD");
    else if(c==="audit_events")need(r.owner_user_id===owner&&r.actor_id===null&&!Object.hasOwn(r,"owner_actor_id"),"PERSONAL_BACKUP_UNSUPPORTED_AUDIT");
    else need(catalog(c,r)||accountOwnsRecord(r,scope,{legacyField:legacyField(c),requirePrivate:priv}),"PERSONAL_BACKUP_FOREIGN_RECORD");
@@ -75,6 +93,9 @@ function verifyScope(rows,scope,validateDefinition){
   need(!lot||lot.bean_id===r.bean_id);need(!profile||profile.vendor_product_id===r.vendor_product_id);
   need(!roast||roast.bean_id===r.bean_id&&roast.vendor_product_id===r.vendor_product_id);
  }
+ for(const r of maps[provenanceCollection].values()){
+  for(const purchaseId of r.eligiblePurchaseIds)need([...maps.isolated_correction_heads.values()].some(h=>h.purchaseId===purchaseId&&h.ownerUserId===owner),"PERSONAL_BACKUP_CUTOVER_HEAD_MISSING");
+ }
 }
 export async function collectIsolatedPersonalLibrary({mode,client,uid,resolveAccountRecordScope,validateDefinition,createdAt,backupId}){
  need(mode==="isolated_personal_library_test"&&typeof client?.runTransaction==="function"&&typeof resolveAccountRecordScope==="function"&&typeof validateDefinition==="function","PERSONAL_BACKUP_ISOLATION_REQUIRED");
@@ -91,8 +112,8 @@ export async function collectIsolatedPersonalLibrary({mode,client,uid,resolveAcc
    const existing=rows[c].find(x=>x.relativePath===row.relativePath);need(JSON.stringify(existing.fields)===JSON.stringify(row.fields),"PERSONAL_BACKUP_DUPLICATE_CONFLICT");continue;
   }seen.add(row.relativePath);rows[c].push(row);need(rows[c].length<=500,"PERSONAL_BACKUP_LIMIT");}};
   for(const c of names)if(c!=="recipe_versions"){
-   append(c,await query(c,c==="isolated_correction_heads"?"ownerUserId":"owner_user_id",owner));
-   if(scope.legacyRecordOwnerId!==null&&!["isolated_correction_heads","extraction_measurements"].includes(c))append(c,await query(c,legacyField(c),scope.legacyRecordOwnerId));
+   append(c,await query(c,["isolated_correction_heads",provenanceCollection].includes(c)?"ownerUserId":"owner_user_id",owner));
+   if(scope.legacyRecordOwnerId!==null&&!["isolated_correction_heads",provenanceCollection,"extraction_measurements"].includes(c))append(c,await query(c,legacyField(c),scope.legacyRecordOwnerId));
   }
   for(const r of rows.recipes)append("recipe_versions",await query("recipe_versions","recipe_id",plain(r.fields).recipe_id));
   for(const r of rows.brew_sessions)append("extraction_measurements",await query("extraction_measurements","brew_session_id",plain(r.fields).brew_session_id));
@@ -117,6 +138,9 @@ export async function collectIsolatedPersonalLibrary({mode,client,uid,resolveAcc
   for(const c of names)for(const row of rows[c])await expand(c,row);
   for(const c of names)rows[c].sort((a,b)=>a.relativePath<b.relativePath?-1:a.relativePath>b.relativePath?1:0);
   verifyScope(rows,scope,validateDefinition);
+  // No empty extra field on an older account: keep its existing backup
+  // representation compatible, including deterministic independent receipts.
+  if(rows[provenanceCollection].length===0)delete rows[provenanceCollection];
   return {owner,backup:createBackupPackage({recordsByCollection:rows,schemaVersion:"RC4-native-test-only",createdAt,backupId})};
  })).result;
  const saved=createIsolatedLibraryCustody({mode:"isolated_library_custody_test",backup:captured.backup,expectedOwner:captured.owner,complete:true});

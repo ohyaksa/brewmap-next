@@ -4,6 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,createHash} from "node:crypto";
 import {createIsolatedAnchoredPurchaseCreator} from "../src/purchase-correction-genesis-candidate.mjs";
+import {createIsolatedCutoverTransaction,cutoverProvenanceId} from "../src/purchase-correction-cutover-transaction-candidate.mjs";
+import {createIsolatedBPurchaseCorrectionRuntime} from "../src/purchase-correction-b-runtime-candidate.mjs";
+import {createIsolatedBeanEditor} from "../src/bean-edit-candidate.mjs";
 import {collectIsolatedPersonalLibrary,reviewIsolatedPersonalLibrary} from "../src/purchase-correction-personal-library-candidate.mjs";
 import {createIsolatedLibraryCustody,reviewIsolatedLibraryCustody} from "../src/purchase-correction-library-custody-candidate.mjs";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
@@ -35,17 +38,19 @@ const key=Uint8Array.from({length:32},(_,i)=>i);
 const date="2026-12-06T00:00:00.000Z";
 const recipe={name:"Synthetic recipe",brewMethod:"Pour-over",doseG:"20",contactWaterG:"300",bypassWaterG:"",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"Encore",equipmentNote:"Synthetic only"};
 const bean={name:"Synthetic bean",country:"Kenya",region:"",farm:"",producer:"",varieties:"SL28",process:"washed",altitude:"1800~2000m"};
-test("real Emulator owner library roundtrip, scoped native backup and create-only recovery",{timeout:120000},async()=>{
+async function libraryFixture(cutoverOnly){
  const firestore=origin("FIRESTORE_EMULATOR_HOST"),auth=origin("FIREBASE_AUTH_EMULATOR_HOST"),accounts=[];
  const api=firestore+"/v1/"+ROOT;
- const names=["library_test_"+randomUUID(),"library_test_"+randomUUID()];
+ const names=["library_test_"+randomUUID(),"library_test_"+randomUUID(),"library_cutover_test_"+randomUUID()];
+ const cutoverNamespace=names[2];
+ const allowedIn=(n,c)=>allowed.includes(c)||c==="isolated_correction_cutovers";
  const parent=n=>"library_emulator_runs/"+n;
  const paths=new Set();
  const client=createFirestoreRestTransactionClient({projectId:PROJECT,apiRoot:firestore+"/v1",getAccessToken:async()=>"owner",maxAttempts:3,fetchImpl:(url,init)=>{
   const u=new URL(url);need(u.origin===firestore&&u.pathname.startsWith("/v1/projects/"+PROJECT+"/databases/(default)/documents"));
   return fetch(url,{...init,redirect:"error"});
  }});
- function path(n,p){need(names.includes(n));const [c,i,...extra]=p.split("/");need(!extra.length&&allowed.includes(c)&&id(i));return parent(n)+"/"+p;}
+ function path(n,p){need(names.includes(n));const [c,i,...extra]=p.split("/");need(!extra.length&&allowedIn(n,c)&&id(i));return parent(n)+"/"+p;}
  async function authRequest(action,body){const r=await fetch(auth+"/identitytoolkit.googleapis.com/v1/accounts:"+action+"?key=demo-api-key",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body),redirect:"error"});need(r.ok);return r.json();}
  async function signup(n,canonical,actor){
   const a=await authRequest("signUp",{email:randomUUID()+"@brewmap.local",password:"Synthetic-only-123!",returnSecureToken:true});accounts.push(a.idToken);
@@ -68,7 +73,7 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   return {runTransaction:work=>client.runTransaction(tx=>work({
    getDocument:async({documentPath})=>logical(await tx.getDocument({documentPath:path(n,documentPath)})),
    runQuery:async({collectionId,structuredQuery})=>{
-    need(allowed.includes(collectionId)&&structuredQuery?.from?.length===1&&structuredQuery.from[0].collectionId===collectionId);
+    need(allowedIn(n,collectionId)&&structuredQuery?.from?.length===1&&structuredQuery.from[0].collectionId===collectionId);
     const q=structuredClone(structuredQuery);
     for(const v of q.startAt?.values??[])if(v.referenceValue){need(v.referenceValue.startsWith(LOGICAL));v.referenceValue=ROOT+path(n,v.referenceValue.slice(LOGICAL.length));}
     return (await tx.runQuery({parentDocumentPath:parent(n),collectionId,structuredQuery:q})).map(logical);
@@ -90,12 +95,15 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
  }
  // The reusable candidate is now exercised through an authenticated HTTP-shaped
  // boundary using actual Auth Emulator lookup and the existing scoped transport.
- async function correction(n,a,failHeadCas=false){
+ async function correction(n,a,failHeadCas=false,useBComposition=false){
   const {transactionClient:baseClient,binding}=await ownerBinding(n,a,3);
   const transactionClient=failHeadCas?{runTransaction:work=>baseClient.runTransaction(tx=>work({...tx,stageWrite:w=>tx.stageWrite(w.update.name.includes("/isolated_correction_heads/")?{...w,currentDocument:{updateTime:"2000-01-01T00:00:00.000Z"}}:w)}))}:baseClient;
   const openPort=uid=>({...createIsolatedCorrectionFirestorePort({mode:"isolated_anchor_test",client:transactionClient,uid,resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),validateDefinition:validate}),readMixed:createIsolatedMixedCorrectionReader({mode:"isolated_anchor_test",client:transactionClient,uid,resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),resolveLegacyRecordOwner:args=>binding.resolveLegacyRecordOwnerInTransaction(args),resolveAccountRecordScope:args=>binding.resolveAccountRecordScopeInTransaction(args),validateDefinition:validate,now:()=>date})});
   const authenticate=async token=>{const lookup=await authRequest("lookup",{idToken:token});need(lookup.users?.length===1);return lookup.users[0].localId;};
-  const endpoint=createIsolatedCorrectionEndpoint({mode:"isolated_anchor_test",enabled:true,authenticate,openPort,validateDefinition:validate,now:()=>date});
+  const endpoint=useBComposition?createIsolatedBPurchaseCorrectionRuntime({mode:"isolated_b_runtime_test",readEnabled:true,writeEnabled:true,authenticate,
+   client:transactionClient,resolveAccountOwner:args=>binding.resolveAccountOwnerInTransaction(args),
+   resolveLegacyRecordOwner:args=>binding.resolveLegacyRecordOwnerInTransaction(args),
+   resolveAccountRecordScope:args=>binding.resolveAccountRecordScopeInTransaction(args),validateDefinition:validate,now:()=>date}).dispatch:createIsolatedCorrectionEndpoint({mode:"isolated_anchor_test",enabled:true,authenticate,openPort,validateDefinition:validate,now:()=>date});
   const send=async(action,body,token=a.idToken)=>endpoint(new Request("https://isolated.invalid/isolated/correction/"+action,{method:"POST",headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{})},body:JSON.stringify(body)}));
   const invoke=async(action,body)=>{const response=await send(action,body),result=await response.json();if(!response.ok)throw Error(result.error);return result;};
   return {correct:request=>invoke("write",request),readProjection:purchaseId=>invoke("read",{purchaseId}),listNative:()=>invoke("list-native",{}),readMixed:()=>invoke("read-mixed",{}),send,provisionFixture:purchaseId=>openPort(a.uid).runTransaction(async tx=>{
@@ -118,6 +126,53 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
  }
  const scratch=await mkdtemp(join(tmpdir(),"bm-library-recovery-"));
  try{
+  if(cutoverOnly){
+   // First-introduction baseline rehearsal in a separate, disposable namespace.
+   // The test metadata and receipt are synthetic private fixtures only.
+   const cutoverInput={coffeeLotId:null,date:"2026-12-05",quantity:.25,unit:"kg",seller:"Synthetic vendor",product:"Synthetic coffee",amount:"12000",currency:"KRW",roastDate:"",bestBefore:"",memo:""};
+   const cutoverAccount=await signup(cutoverNamespace,"전환시험",null);
+   const cutoverLibrary=await library(cutoverNamespace,cutoverAccount,true);
+   const cb=await cutoverLibrary.createBean({operationId:"cutover-bean",input:bean});
+   const cutoverPurchase=await cutoverLibrary.createPurchase({operationId:"cutover-purchase",input:{...cutoverInput,beanId:cb.id}});
+   const {transactionClient:cutoverClient,binding:cutoverBinding}=await ownerBinding(cutoverNamespace,cutoverAccount);
+   const scope=args=>cutoverBinding.resolveAccountRecordScopeInTransaction(args);
+   const beanEditor=createIsolatedBeanEditor({mode:"isolated_bean_edit_test",enabled:true,client:cutoverClient,uid:cutoverAccount.uid,resolveAccountRecordScope:scope,validateDefinition:validate,now:()=>date});
+   const beanBefore=await beanEditor.read(cb.id);
+   await beanEditor.edit({beanId:cb.id,expectedRevision:beanBefore.revision,operationId:"bean-edit",changes:{region:"Synthetic amended region"},source:{url:"https://example.invalid/bean",capturedText:"Synthetic evidence"}});
+   assert.equal((await beanEditor.read(cb.id)).region,"Synthetic amended region");
+   assert.equal((await cutoverLibrary.list("purchases")).records[0].form.beanId,cb.id);
+   const receiptStore=new Map();
+   const cutover=createIsolatedCutoverTransaction({mode:"isolated_cutover_transaction_test",client:cutoverClient,uid:cutoverAccount.uid,
+    resolveAccountRecordScope:scope,validateDefinition:validate,now:()=>date,
+    readVerifiedDeployment:async()=>({projectId:"brewmap-next",databaseId:"(default)",mainSha:"a".repeat(40),runtimeVersion:"550d8912-d241-45a6-94ae-aed19f5af6be",correctionRoutesDisabled:true}),
+    loadIndependentReceipt:async({ownerUserId,manifestId})=>{assert.equal(ownerUserId,cutoverAccount.owner);return receiptStore.get(manifestId);},
+    authorizeInitialization:async()=>true});
+   const original=await cutoverClient.runTransaction(tx=>tx.getDocument({documentPath:"purchase_records/"+cutoverPurchase.id}));
+   const capture=await cutover.capture({manifestId:"cutover-emulator"});
+   receiptStore.set(capture.receipt.manifestId,capture.receipt);
+   const cutoverArgs={bytes:capture.bytes,manifestId:capture.receipt.manifestId};
+   assert.equal((await cutover.review(cutoverArgs)).writeCount,0);
+   assert.equal((await cutover.initialize(cutoverArgs)).writeCount,2);
+   await assert.rejects(cutover.initialize(cutoverArgs),/ALREADY_INITIALIZED/);
+   const provenance=await cutoverClient.runTransaction(tx=>tx.getDocument({documentPath:"isolated_correction_cutovers/"+cutoverProvenanceId(cutoverAccount.owner)}));
+   assert.equal(provenance.result.fields.historicalAbsence.stringValue,"NOT_ESTABLISHED");
+   const corrected=await correction(cutoverNamespace,cutoverAccount,false,true);
+   const baseline=await corrected.readProjection(cutoverPurchase.id);
+   assert.equal(baseline.correction.revision,0);
+   await corrected.correct({purchaseId:cutoverPurchase.id,operationId:"price-cutover",expectedRevision:0,changes:{quantity:cutoverInput.quantity,unit:cutoverInput.unit,amount:"11000",currency:"KRW"},reason:"Synthetic correction",confirmed:true});
+   const after=await corrected.readMixed();
+   assert.equal(after.projections.find(p=>p.purchase.id===cutoverPurchase.id).purchase.price,11000);
+   assert.deepEqual((await cutoverClient.runTransaction(tx=>tx.getDocument({documentPath:"purchase_records/"+cutoverPurchase.id}))).result,original.result);
+   const personalCutover=await collectIsolatedPersonalLibrary({mode:"isolated_personal_library_test",client:cutoverClient,uid:cutoverAccount.uid,
+    resolveAccountRecordScope:scope,validateDefinition:validate,createdAt:date,backupId:"cutover-backup"});
+   const verifiedCutover=reviewIsolatedPersonalLibrary({mode:"isolated_personal_library_test",bytes:personalCutover.bytes,
+    trustedReceipt:personalCutover.receipt,expectedOwner:cutoverAccount.owner,validateDefinition:validate});
+   assert.equal(verifiedCutover.backup.payload.records_by_collection.isolated_correction_cutovers.length,1);
+   assert.equal(verifiedCutover.backup.payload.records_by_collection.isolated_correction_heads.length,1);
+   assert.equal(verifiedCutover.backup.payload.records_by_collection.audit_events.length,1);
+   console.log("CUTOVER_TRANSACTION_EMULATOR account_auth=PASS independent_receipt=PASS baseline_create_only=PASS duplicate_init=BLOCKED historical_absence=NOT_ESTABLISHED B_readback=PASS original_immutable=PASS bean_edit_linkage=PASS provenance_backup=PASS");
+   return;
+  }
   const [source,target]=names;
   const a=await signup(source,"연구용","actor_a"),b=await signup(source,"다른계정","actor_b");
   const first=await library(source,a),other=await library(source,b);
@@ -410,9 +465,13 @@ test("real Emulator owner library roundtrip, scoped native backup and create-onl
   assert.equal((await (await library(target,b)).list("purchases")).records.length,0);
   console.log("ACCOUNT_NATIVE_LIBRARY_RECOVERY no_actor=PASS exact_backup=PASS restore=PASS owner_isolation=PASS replay=PASS");
   console.log("LIBRARY_RECOVERY actual_auth=PASS firestore=PASS owner_isolation=PASS purchase_roundtrip=PASS pre_registration=PASS selected_master_reuse=PASS profile_recovery=PASS catalog_read_and_purchase=PASS lot_registration=PASS duplicate_candidate=PASS complete_bean_candidate=PASS concurrent_lot_candidate=PASS roast_batch_reuse=PASS profile_append=PASS inventory_owner_read=PASS immutable_versions=PASS native_backup=PASS fresh_restore=PASS existing_target=BLOCKED");
+
  }finally{
   for(const p of paths){const res=await fetch(api+p,{method:"DELETE",headers:{authorization:"Bearer owner"},redirect:"error"});need(res.ok||res.status===404);}
   for(const token of accounts)await authRequest("delete",{idToken:token}).catch(()=>{});
   await rm(scratch,{recursive:true,force:true});
  }
-});
+}
+
+test("isolated cutover and private bean edit against real Auth and Firestore Emulator",{timeout:120000},()=>libraryFixture(true));
+test("real Emulator owner library roundtrip, scoped native backup and create-only recovery",{timeout:120000},()=>libraryFixture(false));

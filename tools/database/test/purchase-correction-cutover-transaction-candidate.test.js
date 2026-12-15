@@ -1,0 +1,112 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import Ajv2020 from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
+import {mapPrivateBean} from "../src/owner-library-worker.mjs";
+import {purchaseRecords} from "../src/owner-library-form-mapping.mjs";
+import {createIsolatedCutoverTransaction,cutoverProvenanceId} from "../src/purchase-correction-cutover-transaction-candidate.mjs";
+import {correctionAnchorId} from "../src/purchase-correction-integrity-candidate.mjs";
+import {correctionAction} from "../src/purchase-correction-audit-candidate.mjs";
+import {decode} from "../src/purchase-correction-library-custody-candidate.mjs";
+import {createIsolatedBPurchaseCorrectionRuntime} from "../src/purchase-correction-b-runtime-candidate.mjs";
+
+const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
+const ajv=new Ajv2020({strict:false});addFormats(ajv);ajv.addSchema(schema);
+const validateDefinition=(def,row)=>ajv.getSchema(schema.$id+"#/$defs/"+def)(row)===true;
+const owner="usr1_"+"A".repeat(43),uid="synthetic-uid",legacy="synthetic-old-reference",now="2026-12-15T00:00:00.000Z";
+const root="projects/brewmap-next/databases/(default)/documents/";
+const encode=v=>v===null?{nullValue:null}:typeof v==="string"?{stringValue:v}:typeof v==="boolean"?{booleanValue:v}:typeof v==="number"?{doubleValue:v}:Array.isArray(v)?{arrayValue:{values:v.map(encode)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};
+const value=doc=>Object.fromEntries(Object.entries(doc.fields).map(([k,v])=>[k,decode(v)]));
+function fixture(){
+ const records=new Map(),receipts=new Map();
+ const put=(path,row)=>records.set(path,{name:root+path,fields:encode(row).mapValue.fields});
+ const bean=mapPrivateBean({owner,ownerField:"owner_user_id",operationId:"bean",createdAt:now,input:{name:"Synthetic",country:"",region:"",farm:"",producer:"",varieties:"",process:"",altitude:""}});
+ put("bean_masters/"+bean.bean_id,bean);
+ const input={beanId:bean.bean_id,coffeeLotId:null,date:"2026-12-01",quantity:200,unit:"g",seller:"Synthetic",product:"Synthetic",amount:"20000",currency:"KRW",roastDate:"",bestBefore:"",memo:""};
+ const made=purchaseRecords({owner,operationId:"direct",input,createdAt:now,accountOwned:true});
+ const prior=purchaseRecords({owner:legacy,operationId:"legacy",input,createdAt:now});
+ for(const p of [made,prior]){
+  put("purchase_records/"+p.purchase.purchase_record_id,p.purchase);
+  put("vendors/"+p.vendor.vendor_id,p.vendor);
+  put("vendor_products/"+p.product.vendor_product_id,p.product);
+ }
+ let fail=false,authorized=true,active=true,changeDeployment=false,readCount=0,commits=0,tail=Promise.resolve();
+ const client={runTransaction(work){
+  const run=tail.then(async()=>{
+   const staged=[];
+   const tx={
+    getDocument:async({documentPath})=>{assert.equal(staged.length,0);return structuredClone(records.get(documentPath)??null);},
+    runQuery:async({collectionId,structuredQuery:q})=>{
+     assert.equal(staged.length,0);assert.equal(q.from[0].collectionId,collectionId);
+     const filters=q.where.compositeFilter?.filters??[q.where];
+     return [...records.entries()].filter(([p,d])=>p.startsWith(collectionId+"/")&&filters.every(({fieldFilter:f})=>d.fields[f.field.fieldPath]?.stringValue===f.value.stringValue)).
+      slice(0,q.limit).map(([,d])=>structuredClone(d));
+    },
+    stageWrite:w=>{assert.deepEqual(w.currentDocument,{exists:false});staged.push(w);}
+   };
+   const result=await work(tx);
+   if(staged.length){
+    if(fail)throw Error("SYNTHETIC_COMMIT_ABORT");
+    const next=new Map(records);
+    for(const w of staged){const path=w.update.name.slice(root.length);assert.ok(!next.has(path));next.set(path,w.update);}
+    records.clear();for(const [k,v] of next)records.set(k,v);commits++;
+   }
+   return {result};
+  });tail=run.catch(()=>{});return run;
+ }};
+ const service=createIsolatedCutoverTransaction({mode:"isolated_cutover_transaction_test",client,uid,validateDefinition,now:()=>now,
+  resolveAccountRecordScope:async({authUid})=>({authUid,ownerUserId:owner,lifecycleStatus:active?"ACTIVE":"SUSPENDED",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true}),
+  readVerifiedDeployment:async()=>({projectId:"brewmap-next",databaseId:"(default)",mainSha:(changeDeployment&&++readCount%2===0?"b":"a").repeat(40),runtimeVersion:"550d8912-d241-45a6-94ae-aed19f5af6be",correctionRoutesDisabled:true}),
+  loadIndependentReceipt:async({ownerUserId,manifestId})=>{assert.equal(ownerUserId,owner);return receipts.get(manifestId);},
+  authorizeInitialization:async()=>authorized
+ });
+ return {service,records,receipts,put,made,prior,fail:x=>{fail=x;},authorize:x=>{authorized=x;},active:x=>{active=x;},changeDeployment:x=>{changeDeployment=x;},commits:()=>commits};
+}
+test("cutover collects the verified account and legacy scope; initialization is atomic, create-only and preserves provenance",async()=>{
+ const f=fixture(),manifestId="synthetic-manifest",before=structuredClone(f.records);
+ const captured=await f.service.capture({manifestId});
+ assert.equal(captured.writeCount,0);assert.deepEqual(f.records,before);
+ const saved=JSON.parse(captured.bytes);
+ assert.deepEqual(saved.unsupportedIds,[f.prior.purchase.purchase_record_id]);assert.equal(saved.entries.length,1);
+ assert.equal(saved.historicalAbsence,"NOT_ESTABLISHED");
+ await assert.rejects(f.service.review({bytes:captured.bytes,manifestId}),/RECEIPT_UNVERIFIED/);
+ f.receipts.set(manifestId,captured.receipt);
+ assert.equal((await f.service.review({bytes:captured.bytes,manifestId})).writeCount,0);
+ f.authorize(false);await assert.rejects(f.service.initialize({bytes:captured.bytes,manifestId}),/UNAPPROVED/);
+ f.authorize(true);f.fail(true);await assert.rejects(f.service.initialize({bytes:captured.bytes,manifestId}),/COMMIT_ABORT/);
+ assert.deepEqual(f.records,before);
+ f.fail(false);
+ const competing=await Promise.allSettled([f.service.initialize({bytes:captured.bytes,manifestId}),f.service.initialize({bytes:captured.bytes,manifestId})]);
+ assert.equal(competing[0].value.writeCount,2);assert.match(competing[1].reason.message,/ALREADY_INITIALIZED/);
+ assert.equal(f.commits(),1);
+ for(const [key,doc] of before)assert.deepEqual(f.records.get(key),doc);
+ const head=value(f.records.get("isolated_correction_heads/"+correctionAnchorId(owner,f.made.purchase.purchase_record_id)));
+ const provenance=value(f.records.get("isolated_correction_cutovers/"+cutoverProvenanceId(owner)));
+ assert.equal(head.revision,0);assert.equal(provenance.receiptSha256,captured.receipt.fileSha256);
+ assert.equal(provenance.historicalAbsence,"NOT_ESTABLISHED");
+});
+test("changed originals, mismatched evidence, orphaned events and account/deployment changes never initialize",async()=>{
+ const f=fixture(),manifestId="synthetic-manifest",saved=await f.service.capture({manifestId});
+ f.receipts.set(manifestId,saved.receipt);
+ const args={bytes:saved.bytes,manifestId};
+ await assert.rejects(f.service.review({...args,bytes:Buffer.concat([args.bytes,Buffer.from(" ")])}),/FILE_CHANGED/);
+ f.put("vendors/"+f.made.vendor.vendor_id,{...f.made.vendor,vendor_name:"Changed"});
+ await assert.rejects(f.service.initialize(args),/LIBRARY_FORM_INVALID/);
+ f.put("vendors/"+f.made.vendor.vendor_id,{...f.made.vendor,created_at:"2026-12-14T00:00:00.000Z"});
+ await assert.rejects(f.service.initialize(args),/SNAPSHOT_CHANGED/);
+ f.put("vendors/"+f.made.vendor.vendor_id,f.made.vendor);
+ f.active(false);await assert.rejects(f.service.initialize(args),/ACCOUNT_RECORD_SCOPE/);f.active(true);
+ f.changeDeployment(true);await assert.rejects(f.service.initialize(args),/DEPLOYMENT_CHANGED/);f.changeDeployment(false);
+ f.put("audit_events/orphan",{owner_user_id:owner,action:correctionAction,entity_id:"deleted"});
+ await assert.rejects(f.service.initialize(args),/EXISTING_HISTORY/);
+ assert.equal(f.commits(),0);
+});
+test("B runtime defaults closed and cannot enable correction writes without the correction reader",async()=>{
+ const opts={mode:"isolated_b_runtime_test",authenticate:()=>assert.fail("authentication must not execute")};
+ const request=()=>new Request("https://isolated.invalid/isolated/correction/write",{method:"POST"});
+ assert.equal((await createIsolatedBPurchaseCorrectionRuntime(opts).dispatch(request())).status,503);
+ assert.equal((await createIsolatedBPurchaseCorrectionRuntime({...opts,readEnabled:true}).dispatch(request())).status,503);
+ assert.throws(()=>createIsolatedBPurchaseCorrectionRuntime({...opts,writeEnabled:true}),/READERS_REQUIRED/);
+ assert.throws(()=>createIsolatedBPurchaseCorrectionRuntime(opts).createPurchaseForVerifiedUid(uid,{}),/DISABLED/);
+});
