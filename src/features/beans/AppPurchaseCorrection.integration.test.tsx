@@ -1,0 +1,173 @@
+// @vitest-environment jsdom
+import {afterEach,beforeEach,expect,it,vi} from "vitest";
+import {cleanup,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
+import {webcrypto} from "node:crypto";
+import {FakeIndexedDB} from "../slice1/pendingOperationTestFixture";
+import type {Slice1ScreenRepository} from "../slice1/slice1Types";
+// @ts-expect-error Actual isolated server runtime on a synthetic transaction fixture.
+import {fixture,uid} from "../../../tools/database/test/purchase-correction-app-fixture.mjs";
+import App from "../../App";
+
+const state=vi.hoisted(()=>({
+ demo:true,auth:{currentUser:{uid:"synthetic-correction-uid",email:"fixture@example.invalid",getIdToken:vi.fn(async()=>"signed")} as {uid:string;email:string;getIdToken:()=>Promise<string>}|null},
+ repo:null as Slice1ScreenRepository|null
+}));
+vi.mock("../../firebase",()=>({get firebaseDemoEmulatorEnabled(){return state.demo;},firebaseAuth:state.auth,firebaseDb:null,firebaseApp:null}));
+vi.mock("../../auth/AuthProvider",()=>({useAuth:()=>({user:state.auth.currentUser,loading:false,logout:vi.fn()})}));
+vi.mock("../slice1/Slice1RuntimeProvider",()=>({useSlice1Runtime:()=>({repository:state.repo,pendingStore:null,loading:false,error:"",retry:vi.fn()})}));
+vi.mock("../../auth/AccountActorStatus",()=>({default:()=>null}));
+vi.mock("../dashboard/QuickBrewHome",()=>({default:()=>null}));
+vi.mock("../brewlog/OwnerLibraryPanel",()=>({default:({kind}:{kind:string})=><p>ordinary-library-{kind}</p>,ownerLibraryConfigured:()=>false}));
+
+beforeEach(()=>{
+ state.demo=true;state.auth.currentUser={uid,email:"fixture@example.invalid",getIdToken:vi.fn(async()=>"signed")};
+ vi.stubGlobal("indexedDB",new FakeIndexedDB());vi.stubGlobal("crypto",webcrypto);
+ vi.spyOn(window,"scrollTo").mockImplementation(()=>{});
+});
+afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();state.repo=null;});
+function setup(){
+ const f=fixture();
+ const listPurchases=vi.fn(async()=>[f.originalForm]);
+ const listInventoryInputs=vi.fn(async()=>({purchases:[{id:f.purchaseId,beanId:f.beanId,status:"user_recorded_review",weightG:200}],usage:[]}));
+ state.repo={listBeans:vi.fn(async()=>[{id:f.beanId,name:"Synthetic correction bean",country:"",region:"",farm:"",producer:"",varieties:"",process:"",altitude:""}]),
+  listPurchases,listInventoryInputs,listLots:vi.fn(async()=>[]),createBean:vi.fn(),createPurchase:vi.fn(),listRecipes:vi.fn(async()=>[]),createRecipe:vi.fn(),appendRecipeVersion:vi.fn()};
+ const dispatch=vi.fn((request:Request):Promise<Response>=>f.dispatch(request));
+ const expectOriginals=()=>{for(const [path,doc] of f.originals)expect(f.records.get(path)).toEqual(doc);};
+ return {f,dispatch,listPurchases,listInventoryInputs,expectOriginals};
+}
+async function navigate(){fireEvent.click(screen.getByRole("button",{name:"원두 관리"}));}
+async function chooseBean(){
+ await navigate();
+ fireEvent.click(await screen.findByRole("button",{name:/Synthetic correction bean/}));
+}
+function history(){return within(screen.getByRole("region",{name:"격리 개인 구매 이력"}));}
+function workspace(){return within(screen.getByRole("region",{name:"격리 구매 정정"}));}
+async function openCorrection(){
+ const row=await history().findByRole("article",{name:"Synthetic direct purchase"});
+ fireEvent.click(within(row).getByRole("button",{name:"구매 정정"}));
+ await workspace().findByText(/확인된 구매량 200g/);
+}
+function edit(quantity="300",amount="24000"){
+ const w=workspace();
+ fireEvent.change(w.getByLabelText("구매량"),{target:{value:quantity}});
+ fireEvent.change(w.getByLabelText("구매가격"),{target:{value:amount}});
+ fireEvent.change(w.getByLabelText("수정 사유"),{target:{value:"Synthetic correction only"}});
+ fireEvent.click(w.getByLabelText("정정 내용을 확인했습니다."));
+}
+const save=()=>fireEvent.click(workspace().getByRole("button",{name:"정정 저장"}));
+function writes(dispatch:ReturnType<typeof vi.fn>){return dispatch.mock.calls.filter(([request])=>(request as Request).url.endsWith("/write"));}
+
+it("actual App selects a purchase, preserves original and updates weight, price, price per 100g and inventory from the B mixed snapshot",async()=>{
+ const x=setup();
+ render(<App isolatedPurchaseCorrection={{enabled:true,dispatch:x.dispatch}}/>);
+ await chooseBean();
+ await history().findByText(/원두별 구매 합계 300g/);
+ const legacy=await history().findByRole("article",{name:"Synthetic legacy purchase"});
+ expect(within(legacy).queryByRole("button",{name:"구매 정정"})).toBeNull();
+ expect(screen.queryByText("ordinary-library-purchases")).toBeNull();
+ expect(x.listPurchases).not.toHaveBeenCalled();expect(x.listInventoryInputs).not.toHaveBeenCalled();
+ await openCorrection();
+ edit("100","24000");
+ expect(workspace().getByText("사용량 검증 전 구매 중량 감소는 허용되지 않습니다.")).toBeTruthy();
+ expect(workspace().getByRole("button",{name:"정정 저장"})).toHaveProperty("disabled",true);
+ expect(writes(x.dispatch)).toHaveLength(0);
+ // Changing fields resets consent; set it again after the valid increase.
+ fireEvent.change(workspace().getByLabelText("구매량"),{target:{value:"300"}});
+ fireEvent.click(workspace().getByLabelText("정정 내용을 확인했습니다."));
+ save();
+ await workspace().findByText(/확인된 구매량 300g/);
+ await workspace().findByText(/확인된 구매가격 24,000 KRW · 100g당 8,000 KRW/);
+ expect(workspace().getByText(/최초 구매 원본: 200 g \/ 20000 KRW/)).toBeTruthy();
+ expect(workspace().getByText(/원두별 구매 합계 400g/)).toBeTruthy();
+ fireEvent.click(workspace().getByRole("button",{name:"구매 이력으로 돌아가기"}));
+ const row=await history().findByRole("article",{name:"Synthetic direct purchase"});
+ expect(within(row).getByText("100g당 8,000 KRW")).toBeTruthy();
+ expect(within(row).getByText(/최초 구매 원본: 200 g/)).toBeTruthy();
+ expect(history().getByText(/원두별 구매 합계 400g/)).toBeTruthy();
+ expect(writes(x.dispatch)).toHaveLength(1);expect(x.f.commits()).toBe(1);x.expectOriginals();
+});
+
+it("lost write receipt remains recoverable after App restart; exact replay never duplicates the audit",async()=>{
+ const x=setup();let lost=false;
+ const sent:unknown[]=[];
+ const dispatch=vi.fn(async(request:Request):Promise<Response>=>{
+  if(request.url.endsWith("/write"))sent.push(await request.clone().json());
+  const response=await x.dispatch(request);
+  if(request.url.endsWith("/write")&&!lost){lost=true;expect(response.ok).toBe(true);throw Error("SYNTHETIC_RESPONSE_LOST");}
+  return response;
+ });
+ const first=render(<App isolatedPurchaseCorrection={{enabled:true,dispatch}}/>);
+ await chooseBean();await openCorrection();edit();save();
+ await workspace().findByText("미완료 요청: 저장 확인 필요");
+ expect(workspace().queryByText(/확인된 구매량/)).toBeNull();
+ expect(x.f.commits()).toBe(1);
+ first.unmount();
+ render(<App isolatedPurchaseCorrection={{enabled:true,dispatch}}/>);
+ await navigate();
+ fireEvent.click(await history().findByRole("button",{name:"미확정 정정 복구"}));
+ fireEvent.click(await workspace().findByRole("button",{name:"동일 요청 재시도"}));
+ await workspace().findByText(/확인된 구매량 300g/);
+ expect(sent).toHaveLength(2);expect(sent[1]).toEqual(sent[0]);expect(x.f.commits()).toBe(1);
+ expect(workspace().queryByText(/미완료 요청/)).toBeNull();x.expectOriginals();
+});
+
+it("a failed atomic write does not change original or expose mixed values, and the retained request can recover",async()=>{
+ const x=setup();render(<App isolatedPurchaseCorrection={{enabled:true,dispatch:x.dispatch}}/>);
+ await chooseBean();await openCorrection();x.f.fail(true);edit();save();
+ await workspace().findByText("미완료 요청: 저장 확인 필요");
+ expect(workspace().queryByText(/확인된 구매량/)).toBeNull();expect(x.f.commits()).toBe(0);x.expectOriginals();
+ x.f.fail(false);fireEvent.click(workspace().getByRole("button",{name:"동일 요청 재시도"}));
+ await workspace().findByText(/확인된 구매량 300g/);
+ expect(x.f.commits()).toBe(1);x.expectOriginals();
+});
+
+it("default, disabled, non-emulator, revoked account and missing baseline never open a correction form",async()=>{
+ const x=setup();const view=render(<App/>);await chooseBean();
+ expect(screen.queryByRole("region",{name:"격리 개인 구매 이력"})).toBeNull();
+ view.rerender(<App isolatedPurchaseCorrection={{enabled:false,dispatch:x.dispatch}}/>);
+ await screen.findByText(/구매 정정 비활성/);expect(x.dispatch).not.toHaveBeenCalled();
+ state.demo=false;view.rerender(<App isolatedPurchaseCorrection={{enabled:true,dispatch:x.dispatch}}/>);
+ expect(screen.queryByRole("region",{name:"격리 개인 구매 이력"})).toBeNull();
+ expect(x.dispatch).not.toHaveBeenCalled();
+ state.demo=true;x.f.active(false);view.rerender(<App isolatedPurchaseCorrection={{enabled:true,dispatch:x.dispatch}}/>);
+ await history().findByText(/구매·재고 검증 실패/);
+ expect(history().queryByRole("button",{name:"구매 정정"})).toBeNull();
+ x.f.active(true);x.f.removeAnchor();
+ fireEvent.click(history().getByRole("button",{name:"구매 이력 다시 조회"}));
+ await history().findByText(/구매·재고 검증 실패/);
+ expect(history().queryByRole("button",{name:"구매 정정"})).toBeNull();
+ expect(writes(x.dispatch)).toHaveLength(0);expect(x.f.commits()).toBe(0);
+});
+
+it("stale mixed read after a committed correction is withheld until fresh same-revision purchase and inventory arrive",async()=>{
+ const x=setup();let initial:Response|undefined,stale=false;
+ const dispatch=vi.fn(async(request:Request):Promise<Response>=>{
+  if(request.url.endsWith("/read-mixed")&&stale&&initial)return initial.clone();
+  const response=await x.dispatch(request);
+  if(request.url.endsWith("/read-mixed")&&!initial&&response.ok)initial=response.clone();
+  if(request.url.endsWith("/write")&&response.ok)stale=true;
+  return response;
+ });
+ render(<App isolatedPurchaseCorrection={{enabled:true,dispatch}}/>);await chooseBean();await openCorrection();edit();save();
+ await workspace().findByText(/정정 저장 확인 · 구매·재고 자료 재조회 필요/);
+ await waitFor(()=>expect(workspace().queryByText(/확인된 구매량/)).toBeNull());
+ expect(workspace().queryByText(/원두별 구매 합계/)).toBeNull();
+ expect(workspace().queryByRole("button",{name:"정정 저장"})).toBeNull();
+ stale=false;fireEvent.click(workspace().getByRole("button",{name:"다시 조회"}));
+ await workspace().findByText(/확인된 구매량 300g/);
+ expect(workspace().getByText(/원두별 구매 합계 400g/)).toBeTruthy();expect(x.f.commits()).toBe(1);x.expectOriginals();
+});
+
+it("closing the isolation gate or changing active account discards an unsaved edit without sending a write",async()=>{
+ const x=setup();const view=render(<App isolatedPurchaseCorrection={{enabled:true,dispatch:x.dispatch}}/>);
+ await chooseBean();await openCorrection();edit();
+ view.rerender(<App isolatedPurchaseCorrection={{enabled:false,dispatch:x.dispatch}}/>);
+ expect(screen.queryByRole("button",{name:"정정 저장"})).toBeNull();
+ await screen.findByText(/구매 정정 비활성/);
+ expect(writes(x.dispatch)).toHaveLength(0);
+ view.rerender(<App isolatedPurchaseCorrection={{enabled:true,dispatch:x.dispatch}}/>);
+ await openCorrection();edit();
+ state.auth.currentUser=null;view.rerender(<App isolatedPurchaseCorrection={{enabled:true,dispatch:x.dispatch}}/>);
+ expect(screen.queryByRole("button",{name:"정정 저장"})).toBeNull();
+ expect(writes(x.dispatch)).toHaveLength(0);expect(x.f.commits()).toBe(0);x.expectOriginals();
+});
