@@ -382,7 +382,7 @@ export default function BeansPage({repository,pendingStore,repositoryLoading,rep
         <div className="panel-heading"><div><p className="eyebrow">PURCHASE CORRECTION · ISOLATED</p><h2>구매 이력 정정</h2></div></div>
         {active&&<div className="selected-bean"><span>선택 원두</span><strong>{active.name}</strong></div>}
         {active&&beanEditSession&&repository&&loadedRepository===repository&&beans.some(row=>row.id===active.id)&&<BeanEditPanelCandidate disabled={!beanDataReady||repositoryLoading} session={beanEditSession} beanId={active.id} newOperationId={()=>crypto.randomUUID()} onSaved={()=>setBeanRefresh(x=>x+1)}/>}
-        {purchaseCorrectionSession?<PurchaseCorrectionHistoryCandidate key={selected} session={purchaseCorrectionSession} beanId={beanDataReady?selected:""}/>:<p role="status">구매 정정 비활성 · 인증 또는 격리 복구 저장소 확인 필요</p>}
+        {purchaseCorrectionSession?<PurchaseCorrectionHistoryCandidate session={purchaseCorrectionSession} beanId={beanDataReady?selected:""}/>:<p role="status">구매 정정 비활성 · 인증 또는 격리 복구 저장소 확인 필요</p>}
       </section>:<section className="data-panel">
         <div className="panel-heading"><div><p className="eyebrow">PURCHASE RECORDS</p><h2>구매 이력</h2></div><span className="count-pill">{records.length}건</span></div>
         {pendingPurchaseRecords.length>0&&<div className="form-guidance" role="status">

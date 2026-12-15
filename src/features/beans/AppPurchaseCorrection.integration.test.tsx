@@ -203,3 +203,92 @@ it("direct purchase uses B genesis and durable exact retry after lost creation r
  expect(sent).toHaveLength(2);expect(sent[0]).toEqual(sent[1]);expect(x.f.commits()).toBe(1);
  expect(x.listPurchases).not.toHaveBeenCalled();expect(x.listInventoryInputs).not.toHaveBeenCalled();x.expectOriginals();
 });
+
+it("existing LOT uses atomic B genesis, and selected registered product remains visible but correction-excluded",async()=>{
+ const x=setup();
+ render(<App isolatedPurchaseCorrection={{enabled:true,dispatch:x.dispatch}}/>);await chooseBean();
+ async function formOpen(){
+  fireEvent.click(await history().findByRole("button",{name:"신규 구매 등록"}));
+  const form=within(screen.getByRole("region",{name:"격리 신규 구매 등록"}));
+  await waitFor(()=>expect(form.getByLabelText("기존 LOT 선택")).not.toHaveProperty("disabled",true));
+  return form;
+ }
+ let form=await formOpen();
+ fireEvent.change(form.getByLabelText("기존 LOT 선택"),{target:{value:x.f.lotId}});
+ fireEvent.change(form.getByLabelText("판매처명"),{target:{value:"LOT vendor"}});
+ fireEvent.change(form.getByLabelText("상품명"),{target:{value:"LOT direct"}});
+ fireEvent.change(form.getByLabelText("구매가격"),{target:{value:"18000"}});
+ fireEvent.click(form.getByRole("button",{name:"신규 구매 저장"}));
+ const direct=await history().findByRole("article",{name:"LOT direct"});
+ expect(within(direct).getByRole("button",{name:"구매 정정"})).toBeTruthy();
+ expect(x.f.commits()).toBe(1);
+ form=await formOpen();
+ fireEvent.change(form.getByLabelText("기존 등록 상품 선택"),{target:{value:x.f.registeredProductId}});
+ fireEvent.change(form.getByLabelText("기존 LOT 선택"),{target:{value:x.f.lotId}});
+ fireEvent.change(form.getByLabelText(/포장 개수/),{target:{value:"1"}});
+ expect(form.getByLabelText("구매량")).toHaveProperty("value","250");
+ fireEvent.change(form.getByLabelText("구매가격"),{target:{value:"22500"}});
+ fireEvent.click(form.getByRole("button",{name:"신규 구매 저장"}));
+ const selected=await history().findByRole("article",{name:"Registered product"});
+ expect(within(selected).getByText("100g당 9,000 KRW")).toBeTruthy();
+ expect(within(selected).queryByRole("button",{name:"구매 정정"})).toBeNull();
+ expect(history().getByText(/원두별 구매 합계 750g/)).toBeTruthy();
+ expect(x.f.commits()).toBe(2);x.expectOriginals();
+ expect([...x.f.records.keys()].filter(k=>String(k).startsWith("isolated_correction_heads/"))).toHaveLength(2);
+ expect(x.listPurchases).not.toHaveBeenCalled();expect(x.listInventoryInputs).not.toHaveBeenCalled();
+});
+
+it("a selected purchase lost receipt survives navigation during recovery and never creates an anchor",async()=>{
+ const x=setup(),sent:unknown[]=[];let lost=false,release!:()=>void,entered!:()=>void;
+ const paused=new Promise<void>(r=>{release=r;}), retryEntered=new Promise<void>(r=>{entered=r;});
+ const dispatch=vi.fn(async(request:Request):Promise<Response>=>{
+  const selected=request.url.endsWith("/create-selected");
+  if(selected)sent.push(await request.clone().json());
+  const response=await x.dispatch(request);
+  if(selected&&!lost){lost=true;expect(response.ok).toBe(true);throw Error("SYNTHETIC_LOST_SELECTED");}
+  if(selected){entered();await paused;}
+  return response;
+ });
+ render(<App isolatedPurchaseCorrection={{enabled:true,dispatch}}/>);await chooseBean();
+ fireEvent.click(await history().findByRole("button",{name:"신규 구매 등록"}));
+ const form=within(screen.getByRole("region",{name:"격리 신규 구매 등록"}));
+ await waitFor(()=>expect(form.getByLabelText("기존 등록 상품 선택")).not.toHaveProperty("disabled",true));
+ fireEvent.change(form.getByLabelText("기존 등록 상품 선택"),{target:{value:x.f.registeredProductId}});
+ fireEvent.change(form.getByLabelText("구매량"),{target:{value:"250"}});
+ fireEvent.change(form.getByLabelText("구매가격"),{target:{value:"22500"}});
+ fireEvent.click(form.getByRole("button",{name:"신규 구매 저장"}));
+ fireEvent.click(await history().findByRole("button",{name:"미확정 신규 구매 복구"}));
+ await retryEntered;
+ fireEvent.click(screen.getByRole("button",{name:"대시보드"}));
+ await chooseBean();
+ expect(history().queryByRole("article",{name:"Registered product"})).toBeNull();
+ release();
+ const row=await history().findByRole("article",{name:"Registered product"});
+ expect(within(row).queryByRole("button",{name:"구매 정정"})).toBeNull();
+ expect(within(row).getByText("100g당 9,000 KRW")).toBeTruthy();
+ expect(sent).toHaveLength(2);expect(sent[0]).toEqual(sent[1]);expect(x.f.commits()).toBe(1);
+ expect([...x.f.records.keys()].filter(k=>String(k).startsWith("isolated_correction_heads/"))).toHaveLength(1);
+ expect(history().queryByRole("button",{name:"미확정 신규 구매 복구"})).toBeNull();x.expectOriginals();
+});
+
+it("a mismatched creation receipt retains the exact intent until original readback verifies the correct ID",async()=>{
+ const x=setup();let wrong=true;const sent:unknown[]=[];
+ const dispatch=vi.fn(async(request:Request):Promise<Response>=>{
+  const isCreate=request.url.endsWith("/create-purchase");if(isCreate)sent.push(await request.clone().json());
+  const response=await x.dispatch(request);
+  if(isCreate&&wrong){wrong=false;expect(response.ok).toBe(true);return Response.json({id:x.f.purchaseId,replayed:false});}
+  return response;
+ });
+ render(<App isolatedPurchaseCorrection={{enabled:true,dispatch}}/>);await chooseBean();
+ fireEvent.click(await history().findByRole("button",{name:"신규 구매 등록"}));
+ const form=within(screen.getByRole("region",{name:"격리 신규 구매 등록"}));
+ fireEvent.change(form.getByLabelText("판매처명"),{target:{value:"Receipt vendor"}});
+ fireEvent.change(form.getByLabelText("상품명"),{target:{value:"Verified receipt purchase"}});
+ fireEvent.click(form.getByRole("button",{name:"신규 구매 저장"}));
+ await history().findByRole("button",{name:"미확정 신규 구매 복구"});
+ expect(history().queryByRole("article",{name:"Verified receipt purchase"})).toBeNull();
+ fireEvent.click(history().getByRole("button",{name:"미확정 신규 구매 복구"}));
+ await history().findByRole("article",{name:"Verified receipt purchase"});
+ expect(sent).toHaveLength(2);expect(sent[0]).toEqual(sent[1]);expect(x.f.commits()).toBe(1);
+ expect(history().queryByRole("button",{name:"미확정 신규 구매 복구"})).toBeNull();x.expectOriginals();
+});

@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import schema from "../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json" with {type:"json"};
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
-import {mapPrivateBean} from "../src/owner-library-worker.mjs";
+import {mapPrivateBean,mapPrivateLot} from "../src/owner-library-worker.mjs";
+import {productRegistrationRecords} from "../src/owner-library-product-mapping.mjs";
 import {purchaseRecords,purchaseFormView} from "../src/owner-library-form-mapping.mjs";
 import {createIsolatedBPurchaseCorrectionRuntime} from "../src/purchase-correction-b-runtime-candidate.mjs";
 import {initialCorrectionAnchor,correctionAnchorId} from "../src/purchase-correction-integrity-candidate.mjs";
@@ -19,6 +20,11 @@ export function fixture(){
  const records=new Map(),put=(path,row)=>records.set(path,{name:root+path,fields:encode(row).mapValue.fields,updateTime:now});
  const bean=mapPrivateBean({owner,ownerField:"owner_user_id",operationId:"bean",createdAt:now,input:{name:"Synthetic correction bean",country:"",region:"",farm:"",producer:"",varieties:"",process:"",altitude:""}});
  put("bean_masters/"+bean.bean_id,bean);
+ const lot=mapPrivateLot({owner,operationId:"lot",createdAt:now,accountOwned:true,input:{beanId:bean.bean_id,code:"LOT synthetic",harvestYear:"2026",harvestPeriod:"",producerLotRef:"",processingLotRef:"",process:""}});
+ put("coffee_lots/"+lot.coffee_lot_id,lot);
+ const registered=productRegistrationRecords({owner,operationId:"product",createdAt:now,accountOwned:true,input:{beanId:bean.bean_id,vendorId:null,vendorName:"Registered vendor",productName:"Registered product",sku:"",packageWeightG:250,roastLevel:"",originGrade:"",cuppingNotes:""}});
+ for(const [c,k,r] of [["vendors","vendor_id",registered.vendor],["vendor_products","vendor_product_id",registered.product],["vendor_product_profile_versions","vendor_product_profile_version_id",registered.profile]])put(c+"/"+r[k],r);
+
  const input={beanId:bean.bean_id,coffeeLotId:null,date:"2026-12-01",quantity:200,unit:"g",seller:"Synthetic vendor",product:"Synthetic direct purchase",amount:"20000",currency:"KRW",roastDate:"",bestBefore:"",memo:""};
  const made=purchaseRecords({owner,operationId:"direct",input,createdAt:now,accountOwned:true});
  const prior=purchaseRecords({owner:legacy,operationId:"legacy",input:{...input,quantity:100,amount:"8000",product:"Synthetic legacy purchase"},createdAt:now});
@@ -48,12 +54,13 @@ export function fixture(){
    if(staged.length){
     if(fail)throw Error("SYNTHETIC_ATOMIC_ABORT");
     const next=new Map(records);
-    assert.ok(staged.length===2||staged.length===4);
+    assert.ok(staged.length===1||staged.length===2||staged.length===4);
+    if(staged.length===1)assert.ok(staged[0].update.name.startsWith(root+"purchase_records/"));
     if(staged.length===4)assert.deepEqual(new Set(staged.map(w=>w.update.name.slice(root.length).split("/")[0])),new Set(["vendors","vendor_products","purchase_records","isolated_correction_heads"]));
     for(const w of staged){
      const path=w.update.name.slice(root.length),old=next.get(path);
-     if(staged.length===4||path.startsWith("audit_events/")){assert.deepEqual(w.currentDocument,{exists:false});assert.ok(!old);}
-     else{assert.equal(path,headPath);assert.equal(w.currentDocument.updateTime,old.updateTime);}
+     if(staged.length===1||staged.length===4||path.startsWith("audit_events/")){assert.deepEqual(w.currentDocument,{exists:false});assert.ok(!old);}
+     else{assert.ok(path.startsWith("isolated_correction_heads/"));assert.ok(old);assert.equal(w.currentDocument.updateTime,old.updateTime);}
      next.set(path,{...structuredClone(w.update),updateTime:new Date(Date.parse(now)+commits+1).toISOString()});
     }
     records.clear();for(const [k,v] of next)records.set(k,v);commits++;
@@ -66,7 +73,7 @@ export function fixture(){
   authenticate:async token=>{assert.equal(token,"signed");return uid;},client,
   resolveAccountOwner:scope,resolveLegacyRecordOwner:scope,resolveAccountRecordScope:scope,validateDefinition,now:()=>now});
  const originals=structuredClone([...records.entries()].filter(([p])=>p!==headPath));
- return {beanId:bean.bean_id,purchaseId,headPath,records,originals,input,dispatch:runtime.dispatch,
+ return {client,scope,validateDefinition,beanId:bean.bean_id,lotId:lot.coffee_lot_id,registeredProductId:registered.product.vendor_product_id,purchaseId,headPath,records,originals,input,dispatch:runtime.dispatch,
   originalForm:purchaseFormView(made.purchase,made.vendor,made.product),commits:()=>commits,
   fail:v=>{fail=v;},active:v=>{active=v;},removeAnchor:()=>records.delete(headPath)};
 }

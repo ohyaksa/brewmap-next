@@ -6,9 +6,11 @@ import {createIsolatedAnchoredPurchaseCreator} from "./purchase-correction-genes
 
 import {createIsolatedPurchaseCommitGuard} from "./purchase-correction-commit-guard-candidate.mjs";
 
+import {createIsolatedSelectedPurchasePort} from "./purchase-correction-selected-candidate.mjs";
+import {selectedPurchaseForm} from "./owner-library-product-mapping.mjs";
 import {purchaseForm} from "./owner-library-form-mapping.mjs";
 const mode="isolated_anchor_test";
-const createPath="/isolated/correction/create-purchase";
+const createPath="/isolated/correction/create-purchase",selectedPath="/isolated/correction/create-selected",optionsPath="/isolated/correction/purchase-options";
 const json=(status,body)=>new Response(JSON.stringify(body),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
 const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const id=x=>typeof x==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(x);
@@ -53,15 +55,22 @@ export function createIsolatedBPurchaseCorrectionRuntime({
   }).then(x=>x.result);
  };
  const createEndpoint=async request=>{
-  if(writeEnabled!==true)return unavailable();
+  const path=new URL(request.url).pathname,options=path===optionsPath,selected=path===selectedPath;
+  if(readEnabled!==true||!options&&writeEnabled!==true)return unavailable();
   if(request.method!=="POST"||new URL(request.url).search)return json(404,{error:"NOT_FOUND"});
   const match=/^Bearer ([^\s]{1,8192})$/.exec(request.headers.get("authorization")??"");
   let uid;
   try{if(!match)throw Error("AUTH");uid=await authenticate(match[1]);if(!id(uid))throw Error("AUTH");}catch{return json(401,{error:"AUTH_REQUIRED"});}
   let args;
-  try{args=await boundedBody(request);if(!exact(args,["operationId","input"])||!id(args.operationId))throw Error("INVALID");purchaseForm(args.input);}catch{return json(400,{error:"PURCHASE_REQUEST_INVALID"});}
+  try{args=await boundedBody(request);
+   if(options){if(!exact(args,["beanId"])||!id(args.beanId))throw Error("INVALID");}
+   else{if(!exact(args,["operationId","input"])||!id(args.operationId))throw Error("INVALID");
+    if(selected){selectedPurchaseForm(args.input);if(Object.hasOwn(args.input,"roast"))throw Error("INVALID");}else purchaseForm(args.input);}
+  }catch{return json(400,{error:"PURCHASE_REQUEST_INVALID"});}
   try{
-   const result=await createPurchaseForVerifiedUid(uid,args);
+   const selectedPort=createIsolatedSelectedPurchasePort({client,uid,resolveAccountOwner,resolveLegacyRecordOwner,resolveAccountRecordScope,validateDefinition,now});
+   if(options)return json(200,await selectedPort.options(args.beanId));
+   const result=selected?await selectedPort.create(args):await createPurchaseForVerifiedUid(uid,args);
    // A replay's form describes the immutable original, not the effective
    // corrected purchase. Return only a receipt; clients must read mixed.
    return json(200,{id:result.id,replayed:result.replayed});
@@ -72,7 +81,7 @@ export function createIsolatedBPurchaseCorrectionRuntime({
  };
  return Object.freeze({
   dispatch:request=>{
-   if(new URL(request.url).pathname===createPath)return createEndpoint(request);
+   if([createPath,selectedPath,optionsPath].includes(new URL(request.url).pathname))return createEndpoint(request);
    // Default closed before authentication. Read-only rehearsal cannot write.
    if(readEnabled!==true||new URL(request.url).pathname==="/isolated/correction/write"&&writeEnabled!==true)return unavailable();
    const kind=new URL(request.url).pathname==="/isolated/correction/write"?"correct":"read";

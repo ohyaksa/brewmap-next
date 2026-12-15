@@ -33,7 +33,7 @@ export function fixture({enabled=true,catalog=false,legacy=false}={}){
   }
   return {result};
  });tail=run.catch(()=>{});return run;}};
- const editor=createIsolatedBeanEditor({mode:"isolated_bean_edit_test",enabled,uid,client,validateDefinition,now:()=>now,
-  resolveAccountRecordScope:async({authUid})=>({authUid,ownerUserId:owner,lifecycleStatus:active?"ACTIVE":"SUSPENDED",identityMappingVerified:true,legacyRecordOwnerId:legacy?"old-reference":null,legacyRecordReferenceVerified:legacy})});
- return {editor,bean,path,docs,writes:()=>writes,abort:x=>{abort=x;},active:x=>{active=x;}};
+ const scope=async({authUid})=>({authUid,ownerUserId:owner,lifecycleStatus:active?"ACTIVE":"SUSPENDED",identityMappingVerified:true,legacyRecordOwnerId:legacy?"old-reference":null,legacyRecordReferenceVerified:legacy});
+ const editor=createIsolatedBeanEditor({mode:"isolated_bean_edit_test",enabled,uid,client,validateDefinition,now:()=>now,resolveAccountRecordScope:scope});
+ return {client,scope,validateDefinition,editor,bean,path,docs,writes:()=>writes,abort:x=>{abort=x;},active:x=>{active=x;}};
 }

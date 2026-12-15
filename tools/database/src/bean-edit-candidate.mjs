@@ -4,7 +4,7 @@ import {createHash} from "node:crypto";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {accountOwnsRecord,requireAccountRecordScope} from "./account-record-scope.mjs";
 import {mapPrivateBean} from "./owner-library-worker.mjs";
-import {decode} from "./purchase-correction-library-custody-candidate.mjs";
+import {decode} from "./correction-firestore-value.mjs";
 
 const root="projects/brewmap-next/databases/(default)/documents/";
 const id=v=>typeof v==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(v);

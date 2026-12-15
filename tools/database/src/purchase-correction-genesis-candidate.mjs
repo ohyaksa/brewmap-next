@@ -6,7 +6,7 @@ import {purchaseRecords} from "./owner-library-form-mapping.mjs";
 import {readCorrectionAudits,correctionAction} from "./purchase-correction-audit-candidate.mjs";
 import {initialCorrectionAnchor,correctionAnchorId,verifyCorrectionAnchor} from "./purchase-correction-integrity-candidate.mjs";
 import {createIsolatedCorrectionFirestorePort} from "./purchase-correction-server-candidate.mjs";
-import {decode} from "./purchase-correction-library-custody-candidate.mjs";
+import {decode} from "./correction-firestore-value.mjs";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 const ROOT="projects/brewmap-next/databases/(default)/documents/";
 const need=(x,code="GENESIS_INVALID")=>{if(!x)throw Error(code);};
