@@ -1,3 +1,4 @@
+import {assertIsolatedPurchaseCommitScope} from "../src/purchase-correction-commit-guard-candidate.mjs";
 import {captureIsolatedCutover,reviewIsolatedCutover} from "../src/purchase-correction-cutover-candidate.mjs";
 import {reviewIsolatedExistingPurchaseBaseline} from "../src/purchase-correction-existing-baseline-candidate.mjs";
 import {createIsolatedCorrectionCustody,reviewIsolatedCorrectionCustody} from "../src/purchase-correction-custody-candidate.mjs";
@@ -228,4 +229,27 @@ test("cutover evidence is independent of historical absence and requires exact c
  assert.throws(()=>reviewIsolatedCutover({...review,records:changed}));
  await f.service.correct(f.request);
  assert.throws(()=>captureIsolatedCutover({...args,records:[{...records[0],snapshot:{complete:true,rows:[...f.rows.values()]}}]}),/EXISTING_HISTORY_OR_HEAD/);
+});
+
+test("B commit guard permits only route-bound atomic audit/head and new purchase/head batches",async()=>{
+ const f=anchoredFixture(),root="projects/brewmap-next/databases/(default)/documents/";
+ const encode=v=>v===null?{nullValue:null}:typeof v==="string"?{stringValue:v}:typeof v==="number"?(Number.isSafeInteger(v)?{integerValue:String(v)}:{doubleValue:v}):typeof v==="boolean"?{booleanValue:v}:Array.isArray(v)?{arrayValue:{values:v.map(encode)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};
+ const write=(collection,key,row,pre={exists:false})=>({update:{name:root+collection+"/"+key,fields:encode(row).mapValue.fields},currentDocument:pre});
+ const validateDefinition=(def,r)=>ajv.getSchema(schema.$id+"#/$defs/"+def)(r)===true;
+ const old=f.genesis,stamp=now;
+ const tx={getDocument:async({documentPath})=>{assert.equal(documentPath,"isolated_correction_heads/"+old.id);return {name:root+documentPath,fields:encode(old).mapValue.fields,updateTime:stamp};}};
+ const createArgs={operationId:"create",input},ctx=f.ctx;
+ const newWrites=[write("vendors",ctx.vendor.vendor_id,ctx.vendor),write("vendor_products",ctx.product.vendor_product_id,ctx.product),write("purchase_records",ctx.record.purchase_record_id,ctx.record),write("isolated_correction_heads",old.id,old)];
+ const args={ownerUserId:owner,validateDefinition,tx};
+ await assertIsolatedPurchaseCommitScope({...args,kind:"create",writes:newWrites,createArgs});
+ await assert.rejects(assertIsolatedPurchaseCommitScope({...args,kind:"create",writes:newWrites.slice(0,3),createArgs}),/PURCHASE_COMMIT_SCOPE/);
+ await f.service.correct(f.request);
+ const audit=[...f.rows.values()][0],head=f.head();
+ const writes=[write("audit_events",audit.audit_event_id,audit),write("isolated_correction_heads",head.id,head,{updateTime:stamp})];
+ await assertIsolatedPurchaseCommitScope({...args,kind:"correct",writes});
+ for(const bad of [writes.slice(0,1),[...writes,newWrites[2]],[writes[0],{...writes[1],currentDocument:{exists:false}}],[{delete:writes[0].update.name},writes[1]],[writes[0],write("isolated_correction_heads",head.id,{...head,headHash:"0".repeat(64)},{updateTime:stamp})]]){
+  await assert.rejects(assertIsolatedPurchaseCommitScope({...args,kind:"correct",writes:bad}),/PURCHASE_COMMIT_SCOPE/);
+ }
+ await assert.rejects(assertIsolatedPurchaseCommitScope({...args,kind:"read",writes}),/PURCHASE_COMMIT_SCOPE/);
+ await assert.rejects(assertIsolatedPurchaseCommitScope({...args,ownerUserId:"other-owner",kind:"correct",writes}),/PURCHASE_COMMIT_SCOPE/);
 });
