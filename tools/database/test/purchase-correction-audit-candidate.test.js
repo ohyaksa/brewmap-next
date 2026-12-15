@@ -1,3 +1,4 @@
+import {captureIsolatedCutover,reviewIsolatedCutover} from "../src/purchase-correction-cutover-candidate.mjs";
 import {reviewIsolatedExistingPurchaseBaseline} from "../src/purchase-correction-existing-baseline-candidate.mjs";
 import {createIsolatedCorrectionCustody,reviewIsolatedCorrectionCustody} from "../src/purchase-correction-custody-candidate.mjs";
 import {captureIsolatedCorrectionCheckpoint,reviewIsolatedCorrectionCheckpoint,planIsolatedGenesis,verifyTrustedCorrectionCheckpoint} from "../src/purchase-correction-checkpoint-candidate.mjs";
@@ -205,4 +206,26 @@ test("existing baseline review blocks missing evidence and never initializes a d
  assert.throws(()=>reviewIsolatedExistingPurchaseBaseline({...args,complete:false,independentCheckpoint}),/SCOPE_UNVERIFIED/);
  assert.throws(()=>reviewIsolatedExistingPurchaseBaseline({...args,independentCheckpoint:{...independentCheckpoint,trustedDigest:"0".repeat(64)}}),/CHECKPOINT_UNTRUSTED/);
  assert.equal(f.commits(),1);
+});
+
+test("cutover evidence is independent of historical absence and requires exact current original and deployment scope",async()=>{
+ const f=anchoredFixture(),mode="isolated_cutover_test";
+ const validateDefinition=(def,r)=>ajv.getSchema(schema.$id+"#/$defs/"+def)(r)===true;
+ const verifiedReadProof={projectId:"brewmap-next",databaseId:"(default)",mainSha:"a".repeat(40),runtimeVersion:"550d8912-d241-45a6-94ae-aed19f5af6be",correctionRoutesDisabled:true,purchaseScopeComplete:true,historyScopeComplete:true,sameReadSnapshot:true};
+ const records=[{ctx:f.ctx,snapshot:{complete:true,rows:[]},anchor:null}];
+ const args={mode,ownerUserId:owner,records,unsupportedIds:["selected-read-only"],verifiedReadProof,validateDefinition,createdAt:now,manifestId:"synthetic-cutover"};
+ const saved=captureIsolatedCutover(args);
+ const review={...args,bytes:saved.bytes,trustedReceipt:saved.receipt};
+ const result=reviewIsolatedCutover(review);
+ assert.equal(result.status,"READY_FOR_REVIEW");assert.equal(result.historicalAbsence,"NOT_ESTABLISHED");assert.equal(result.writeCount,0);
+ assert.deepEqual(result.candidates,[f.genesis]);assert.equal(f.commits(),0);
+ assert.throws(()=>reviewIsolatedCutover({...review,bytes:Buffer.concat([saved.bytes,Buffer.from(" ")])}),/FILE_CHANGED/);
+ assert.throws(()=>reviewIsolatedCutover({...review,unsupportedIds:[]}),/SNAPSHOT_CHANGED/);
+ assert.throws(()=>reviewIsolatedCutover({...review,verifiedReadProof:{...verifiedReadProof,mainSha:"b".repeat(40)}}),/SNAPSHOT_CHANGED/);
+ assert.throws(()=>captureIsolatedCutover({...args,verifiedReadProof:{...verifiedReadProof,historyScopeComplete:false}}),/SCOPE_UNVERIFIED/);
+ assert.throws(()=>captureIsolatedCutover({...args,records:[{...records[0],anchor:f.genesis}]}),/EXISTING_HISTORY_OR_HEAD/);
+ const changed=structuredClone(records);changed[0].ctx.vendor.vendor_name="changed seller";
+ assert.throws(()=>reviewIsolatedCutover({...review,records:changed}));
+ await f.service.correct(f.request);
+ assert.throws(()=>captureIsolatedCutover({...args,records:[{...records[0],snapshot:{complete:true,rows:[...f.rows.values()]}}]}),/EXISTING_HISTORY_OR_HEAD/);
 });
