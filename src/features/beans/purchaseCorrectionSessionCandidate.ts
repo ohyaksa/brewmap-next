@@ -1,4 +1,5 @@
 // Isolated integration only. No global fetch, live URL, or production store.
+import type {PurchaseRecordView} from "../slice1/slice1Types";
 import {correctionSnapshotValid,type CorrectionRequest,type CorrectionSnapshot} from "./purchaseCorrectionCandidate";
 import {validMixedCorrectionRead} from "./purchaseCorrectionMixedViewCandidate";
 import {createIsolatedCorrectionRecovery,correctionReceiptMatches} from "./purchaseCorrectionRecoveryCandidate";
@@ -8,7 +9,7 @@ type Options={mode:"isolated_test";uid:string;currentUid:()=>string|null;getToke
 export function createIsolatedCorrectionSession(o:Options){
  if(o.mode!=="isolated_test"||!o.uid)throw Error("CORRECTION_ISOLATION_REQUIRED");
  const scope=()=>{if(o.currentUid()!==o.uid)throw Error("CORRECTION_AUTH_SCOPE_CHANGED");};
- const send=async(action:"read"|"write"|"list-native"|"read-mixed",body:unknown):Promise<unknown>=>{
+ const send=async(action:"read"|"write"|"list-native"|"read-mixed"|"create-purchase",body:unknown):Promise<unknown>=>{
   scope();const token=await o.getToken();scope();
   if(!token||/\s/.test(token))throw Error("CORRECTION_AUTH_REQUIRED");
   const response=await o.dispatch(new Request("https://isolated.invalid/isolated/correction/"+action,{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify(body)}));
@@ -22,7 +23,8 @@ export function createIsolatedCorrectionSession(o:Options){
  }});
  const pendingAll=async()=>{
   scope();const rows=await o.store.listRecoverable();scope();
-  return rows.filter(r=>r.request.kind==="purchase.correct");
+  if(rows.some(r=>r.request.kind!=="purchase.correct"&&r.request.kind!=="purchase.anchored.create"))throw Error("CORRECTION_PENDING_MISMATCH");
+  return rows;
  };
  const pending=async(purchaseId:string)=>(await pendingAll()).filter(r=>r.request.kind==="purchase.correct"&&r.request.input.purchaseId===purchaseId);
  const observed=new Map<string,{revision:number;snapshot?:CorrectionSnapshot}>();
@@ -57,15 +59,8 @@ export function createIsolatedCorrectionSession(o:Options){
   for(const s of result.projections)remember(s.purchase.id,s.correction.revision,s);
   return result;
  };
- const readMixed=async()=>{
-  if(busy)throw Error("CORRECTION_BUSY");const generation=writeGeneration;
-  if((await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");
-  if(busy||generation!==writeGeneration)throw Error("CORRECTION_BUSY");
-  const result=await send("read-mixed",{});
+ const verifyMixed=(result:unknown)=>{
   if(!validMixedCorrectionRead(result))throw Error("CORRECTION_MIXED_READ_INVALID");
-  const rows=await o.store.listRecoverable();scope();
-  if(busy||generation!==writeGeneration)throw Error("CORRECTION_BUSY");
-  if(rows.some(r=>r.request.kind==="purchase.correct"))throw Error("CORRECTION_PENDING_EXISTS");
   const all=new Map(result.projections.map(p=>[p.purchase.id,p]));
   for(const [id,prior] of observed){
    const next=all.get(id);
@@ -78,7 +73,41 @@ export function createIsolatedCorrectionSession(o:Options){
   for(const next of result.projections)remember(next.purchase.id,next.correction.revision,next);
   return result;
  };
+ const readMixed=async()=>{
+  if(busy)throw Error("CORRECTION_BUSY");const generation=writeGeneration;
+  if((await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");
+  if(busy||generation!==writeGeneration)throw Error("CORRECTION_BUSY");
+  const result=await send("read-mixed",{});
+  const rows=await pendingAll();scope();
+  if(busy||generation!==writeGeneration)throw Error("CORRECTION_BUSY");
+  if(rows.length)throw Error("CORRECTION_PENDING_EXISTS");
+  return verifyMixed(result);
+ };
+ async function finishCreate(row:Slice1PendingOperationRecord){
+  const rows=await pendingAll(),saved=rows.find(r=>r.operationId===row.operationId);
+  if(rows.length!==1||!saved||saved.requestFingerprint!==row.requestFingerprint||saved.request.kind!=="purchase.anchored.create")throw Error("PURCHASE_PENDING_MISMATCH");
+  await o.store.markSubmitted(saved.operationId,saved.requestFingerprint);scope();
+  const receipt=await send("create-purchase",{operationId:saved.operationId,input:saved.request.input}) as {id?:unknown;replayed?:unknown};
+  if(!receipt||typeof receipt.id!=="string"||!/^BM-PUR-[a-f0-9]{64}$/.test(receipt.id)||typeof receipt.replayed!=="boolean"||Object.keys(receipt).length!==2)throw Error("PURCHASE_RECEIPT_INVALID");
+  const result=verifyMixed(await send("read-mixed",{})),snap=result.projections.find(p=>p.purchase.id===receipt.id),original=snap?.correction.originalForm;
+  const input=saved.request.input;
+  if(!original||!["beanId","coffeeLotId","date","quantity","unit","seller","product","amount","currency","roastDate","bestBefore","memo"].every(k=>original[k as keyof PurchaseRecordView]===input[k as keyof typeof input]))throw Error("PURCHASE_READBACK_INVALID");
+  const after=await pendingAll();
+  if(after.length!==1||after[0].operationId!==saved.operationId||after[0].requestFingerprint!==saved.requestFingerprint)throw Error("PURCHASE_PENDING_MISMATCH");
+  await o.store.remove(saved.operationId,saved.requestFingerprint);scope();
+  return {id:receipt.id,replayed:receipt.replayed};
+ }
  return Object.freeze({pending,pendingAll,read,listNative,readMixed,
+  createPurchase:(operationId:string,input:Omit<PurchaseRecordView,"id">,createdAt:string)=>locked(async()=>{
+   if((await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");
+   const row=await o.store.prepare(operationId,{kind:"purchase.anchored.create",input,createdAt});
+   return finishCreate(row.record);
+  }),
+  retryCreate:(operationId:string)=>locked(async()=>{
+   const row=(await pendingAll()).find(x=>x.operationId===operationId&&x.request.kind==="purchase.anchored.create");
+   if(!row)throw Error("PURCHASE_PENDING_NOT_FOUND");
+   return finishCreate(row);
+  }),
   submit: (request:CorrectionRequest,createdAt:string)=>locked(async()=>{
    if((await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");
    const row=await recovery.prepare(request,createdAt);return finish(row.record);

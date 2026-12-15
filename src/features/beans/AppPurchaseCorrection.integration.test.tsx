@@ -171,3 +171,35 @@ it("closing the isolation gate or changing active account discards an unsaved ed
  expect(screen.queryByRole("button",{name:"정정 저장"})).toBeNull();
  expect(writes(x.dispatch)).toHaveLength(0);expect(x.f.commits()).toBe(0);x.expectOriginals();
 });
+
+it("direct purchase uses B genesis and durable exact retry after lost creation receipt",async()=>{
+ const x=setup(),sent:unknown[]=[];let lost=false;
+ const dispatch=vi.fn(async(request:Request):Promise<Response>=>{
+  const creating=request.url.endsWith("/create-purchase");
+  if(creating)sent.push(await request.clone().json());
+  const response=await x.dispatch(request);
+  if(creating&&!lost){lost=true;expect(response.ok).toBe(true);throw Error("SYNTHETIC_CREATE_RESPONSE_LOST");}
+  return response;
+ });
+ const first=render(<App isolatedPurchaseCorrection={{enabled:true,dispatch}}/>);
+ await chooseBean();
+ fireEvent.click(await history().findByRole("button",{name:"신규 구매 등록"}));
+ const form=within(screen.getByRole("region",{name:"격리 신규 구매 등록"}));
+ fireEvent.change(form.getByLabelText("판매처명"),{target:{value:"New vendor"}});
+ fireEvent.change(form.getByLabelText("상품명"),{target:{value:"New direct purchase"}});
+ fireEvent.change(form.getByLabelText("구매량"),{target:{value:"250"}});
+ fireEvent.change(form.getByLabelText("구매가격"),{target:{value:"25000"}});
+ fireEvent.click(form.getByRole("button",{name:"신규 구매 저장"}));
+ await history().findByRole("button",{name:"미확정 신규 구매 복구"});
+ expect(x.f.commits()).toBe(1);expect(history().queryByText(/원두별 구매 합계/)).toBeNull();
+ first.unmount();render(<App isolatedPurchaseCorrection={{enabled:true,dispatch}}/>);
+ await navigate();
+ fireEvent.click(await history().findByRole("button",{name:"미확정 신규 구매 복구"}));
+ fireEvent.click(await screen.findByRole("button",{name:/Synthetic correction bean/}));
+ const row=await history().findByRole("article",{name:"New direct purchase"});
+ expect(within(row).getByText("100g당 10,000 KRW")).toBeTruthy();
+ expect(within(row).getByRole("button",{name:"구매 정정"})).toBeTruthy();
+ expect(history().getByText(/원두별 구매 합계 550g/)).toBeTruthy();
+ expect(sent).toHaveLength(2);expect(sent[0]).toEqual(sent[1]);expect(x.f.commits()).toBe(1);
+ expect(x.listPurchases).not.toHaveBeenCalled();expect(x.listInventoryInputs).not.toHaveBeenCalled();x.expectOriginals();
+});

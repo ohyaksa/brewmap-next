@@ -10,6 +10,7 @@ export type Slice1PendingOperationRequest =
   | { kind: "bean.create"; input: Omit<BeanMasterView, "id">; createdAt: string }
   | { kind: "purchase.create"; input: Omit<PurchaseRecordView, "id">; createdAt: string }
   | { kind: "purchase.correct"; input: CorrectionRequest; createdAt: string }
+  | { kind: "purchase.anchored.create"; input: Omit<PurchaseRecordView, "id">; createdAt: string }
   | { kind: "product.create"; input: ProductRegistrationInput; createdAt: string }
   | { kind: "lot.create"; input: LotRegistrationInput; createdAt: string }
   | { kind: "product.profile.append"; input: ProductProfileAppendInput; createdAt: string }
@@ -138,7 +139,7 @@ function assertCurrentAuthUid(authUid: string, getAuthenticatedUid: () => string
 
 function assertRequest(request: unknown): asserts request is Slice1PendingOperationRequest {
   if (!isPlainObject(request) ||
-      !["bean.create", "purchase.create", "purchase.correct", "product.create", "lot.create", "product.profile.append", "purchase.selected.create", "recipe.create", "recipe.version.append"].includes(String(request.kind))) {
+      !["bean.create", "purchase.create", "purchase.correct", "purchase.anchored.create", "product.create", "lot.create", "product.profile.append", "purchase.selected.create", "recipe.create", "recipe.version.append"].includes(String(request.kind))) {
     throw fail("SLICE1_PENDING_REQUEST_INVALID");
   }
   const forbidden = new Set([
@@ -154,7 +155,7 @@ function assertRequest(request: unknown): asserts request is Slice1PendingOperat
     }
   };
   visit(request);
-  const timestamp = request.kind === "bean.create" || request.kind === "purchase.create" || request.kind === "purchase.correct" || request.kind === "product.create" || request.kind === "lot.create" || request.kind === "product.profile.append" || request.kind === "purchase.selected.create"
+  const timestamp = request.kind === "bean.create" || request.kind === "purchase.create" || request.kind === "purchase.correct" || request.kind === "purchase.anchored.create" || request.kind === "product.create" || request.kind === "lot.create" || request.kind === "product.profile.append" || request.kind === "purchase.selected.create"
     ? request.createdAt
     : request.publishedAt;
   if (typeof timestamp !== "string" || !Number.isFinite(Date.parse(timestamp))) {
@@ -301,7 +302,7 @@ export function createFirebaseAuthScopedSlice1PendingOperationStore({
   assertCurrentAuthUid(authUid, getAuthenticatedUid);
 
   const assertNamespace=(request:Slice1PendingOperationRequest)=>{
-    if((namespace==="correction-candidate")!==(request.kind==="purchase.correct"))throw fail("SLICE1_PENDING_NAMESPACE_INVALID");
+    if((namespace==="correction-candidate")!==(["purchase.correct","purchase.anchored.create"].includes(request.kind)))throw fail("SLICE1_PENDING_NAMESPACE_INVALID");
   };
   let databasePromise: Promise<IDBDatabase> | null = null;
   function db(): Promise<IDBDatabase> {

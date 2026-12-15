@@ -1,10 +1,12 @@
 // Isolated replacement for the ordinary purchase-detail list. The list,
 // effective amounts and inventory are derived from ONE verified mixed read.
 // The ordinary repository is never a source of amounts in this view.
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import type {IsolatedCorrectionSession} from "./purchaseCorrectionSessionCandidate";
 import {mixedBeanStock,validMixedCorrectionRead,type MixedCorrectionRead} from "./purchaseCorrectionMixedViewCandidate";
 import {stockLabel} from "./beanStock";
+import PurchaseAnchoredCreateCandidate from "./PurchaseAnchoredCreateCandidate";
+import type {PurchaseRecordView} from "../slice1/slice1Types";
 import PurchaseCorrectionWorkspaceCandidate from "./PurchaseCorrectionWorkspaceCandidate";
 import type {Slice1PendingOperationRecord} from "../slice1/slice1-pending-operation-store";
 
@@ -16,18 +18,25 @@ const money=(v:number|null,currency:string)=>v===null?"미기록":v.toLocaleStri
 export default function PurchaseCorrectionHistoryCandidate({session,beanId}:Props){
  const [selected,setSelected]=useState<{session:IsolatedCorrectionSession;purchaseId:string}|null>(null);
  const [refresh,setRefresh]=useState(0);
+ const [creating,setCreating]=useState(false),[createMessage,setCreateMessage]=useState("");
+ const createLock=useRef(false);
+ async function runCreate(action:()=>Promise<unknown>){
+  if(createLock.current)return;createLock.current=true;setCreating(true);setState(null);setCreateMessage("");
+  try{await action();setCreateMessage("신규 구매 저장 및 재조회 확인");}catch{setCreateMessage("신규 구매 확인 필요 · 미확정 요청이 있으면 동일 요청으로 복구해 주세요.");}
+  finally{createLock.current=false;setCreating(false);setRefresh(x=>x+1);}
+ }
  const [state,setState]=useState<ReadState|null>(null);
  const editor=selected?.session===session?selected:null;
  const active=state?.session===session&&state.beanId===beanId?state:null;
  useEffect(()=>{
-  if(editor)return;
+  if(editor||creating)return;
   let current=true;
   setState(null);
   async function load(){
    let pending:readonly Slice1PendingOperationRecord[]=[];
    try{
     pending=await session.pendingAll();
-    if(pending.length){if(current)setState({session,beanId,list:null,pending,error:"미확정 정정 요청이 있어 구매량·가격·재고 표시와 신규 정정을 차단합니다."});return;}
+    if(pending.length){if(current)setState({session,beanId,list:null,pending,error:"미확정 구매·정정 요청이 있어 구매량·가격·재고 표시와 신규 정정을 차단합니다."});return;}
     const list=await session.readMixed();
     if(!validMixedCorrectionRead(list))throw Error("CORRECTION_MIXED_READ_INVALID");
     if(current)setState({session,beanId,list,pending:[],error:""});
@@ -40,17 +49,19 @@ export default function PurchaseCorrectionHistoryCandidate({session,beanId}:Prop
   }
   void load();
   return()=>{current=false;};
- },[session,beanId,editor,refresh]);
+ },[session,beanId,editor,refresh,creating]);
  if(editor)return <PurchaseCorrectionWorkspaceCandidate session={session} purchaseId={editor.purchaseId} newOperationId={newOperationId} now={now}
    onClose={()=>{setState(null);setSelected(null);setRefresh(v=>v+1);}}/>;
- const list=active?.list;
+ const list=creating?null:active?.list;
  const stock=list&&beanId?mixedBeanStock(beanId,list):null;
  const rows=list?.purchases.filter(p=>p.beanId===beanId)??[];
  return <section aria-label="격리 개인 구매 이력">
   <p className="form-guidance">시험 전용 · 원본과 정정 이력을 분리하며, 구매량·가격·재고는 검증된 동일 조회 결과만 표시합니다.</p>
-  {!active?<p role="status">구매·재고 검증 중</p>:active.error?<p role="status">{active.error}</p>:null}
+  {createMessage&&<p role="status">{createMessage}</p>}
+  {!active?<p role="status">{creating?"신규 구매 저장 확인 중":"구매·재고 검증 중"}</p>:active.error?<p role="status">{active.error}</p>:null}
   <button className="secondary-action" type="button" disabled={!active} onClick={()=>{setState(null);setRefresh(v=>v+1);}}>구매 이력 다시 조회</button>
   {active?.pending.map(row=>{
+   if(row.request.kind==="purchase.anchored.create")return <div key={row.operationId} className="pending-operation-row"><p>미확정 신규 구매 · {row.request.input.product} · {row.request.input.quantity} {row.request.input.unit}</p><button type="button" className="secondary-action" disabled={creating} onClick={()=>void runCreate(()=>session.retryCreate(row.operationId))}>미확정 신규 구매 복구</button></div>;
    if(row.request.kind!=="purchase.correct")return null;
    const purchaseId=row.request.input.purchaseId;
    return <div key={row.operationId} className="pending-operation-row">
@@ -59,6 +70,7 @@ export default function PurchaseCorrectionHistoryCandidate({session,beanId}:Prop
    </div>;
   })}
   {list&&(!beanId?<p>구매 이력을 보려면 원두를 선택해 주세요.</p>:<>
+   <PurchaseAnchoredCreateCandidate key={beanId} beanId={beanId} onSave={input=>void runCreate(()=>session.createPurchase(newOperationId(),input,now()))}/>
    {stock&&<p>원두별 구매 합계 {stock.weightG??"미확인"}g · {stockLabel(stock)} · 실제 잔량 미확인</p>}
    <div className="record-list"><div className="list-heading">구매 기록 <span>{rows.length}건</span></div>
     {rows.map(row=>{
