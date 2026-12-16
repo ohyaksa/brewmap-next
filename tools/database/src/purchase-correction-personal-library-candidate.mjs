@@ -19,7 +19,14 @@ const specs={
  isolated_correction_cutovers:["id",null,false]
 };
 const names=Object.keys(specs);
-const preSpecs={...specs,tasting_evaluations:["evaluation_id","TastingEvaluation",false]};
+const preSpecs={...specs,tasting_evaluations:["evaluation_id","TastingEvaluation",false],
+ coffee_notes:["coffee_note_id","CoffeeNote",false],coffee_note_session_links:["coffee_note_session_link_id","CoffeeNoteSessionLink",false],
+ blend_profile_families:["blend_profile_family_id","BlendProfileFamily",false],blend_profile_versions:["blend_profile_version_id","BlendProfileVersion",false],
+ brewiq_calculation_requests:["request_id","BrewIQCalculationRequest",false],brewiq_calculation_input_snapshots:["calculation_input_snapshot_id","BrewIQCalculationInputSnapshot",false],
+ brewiq_calculation_runs:["calculation_run_id","BrewIQCalculationRun",false],
+ prediction_snapshots:["prediction_snapshot_id","PredictionSnapshot",false],recommendation_snapshots:["recommendation_snapshot_id","RecommendationSnapshot",false]};
+const preChildren=new Set(["coffee_note_session_links","blend_profile_versions"]);
+const calcCollections=new Set(["brewiq_calculation_requests","brewiq_calculation_input_snapshots","brewiq_calculation_runs","prediction_snapshots","recommendation_snapshots"]);
 const preNames=Object.keys(preSpecs);
 const provenanceCollection="isolated_correction_cutovers";
 const baseNames=names.filter(c=>c!==provenanceCollection);
@@ -36,10 +43,25 @@ function references(c,r,pre=false){
  if(c==="source_evidence")add("sources",r.source_id,true);
  if(c==="recipes"){add("recipe_versions",r.current_version_id,true);need((r.source_refs??[]).length===0,"PERSONAL_BACKUP_RECIPE_SOURCE_PENDING");}
  if(c==="recipe_versions")add("recipes",r.recipe_id,true);
- if(c==="brew_sessions"){add("purchase_records",r.purchase_record_id);add("recipe_versions",r.recipe_version_id);need(r.blend_profile_version_id==null,"PERSONAL_BACKUP_UNSUPPORTED_BLEND");}
+ if(c==="brew_sessions"){add("purchase_records",r.purchase_record_id);add("recipe_versions",r.recipe_version_id);if(pre)add("blend_profile_versions",r.blend_profile_version_id);else need(r.blend_profile_version_id==null,"PERSONAL_BACKUP_UNSUPPORTED_BLEND");}
  if(c==="extraction_measurements"){add("brew_sessions",r.brew_session_id,true);add("extraction_measurements",r.supersedes_measurement_id);}
  if(pre&&c==="extraction_measurements")add("tasting_evaluations",r.measurement_protocol?.evaluation_id);
  if(pre&&c==="tasting_evaluations")add("brew_sessions",r.brew_session_id,true);
+ if(pre&&c==="coffee_notes"){
+  add("bean_masters",r.bean_id);add("coffee_lots",r.coffee_lot_id);add("purchase_records",r.purchase_record_id);add("blend_profile_versions",r.blend_profile_version_id);
+ }
+ if(pre&&c==="coffee_note_session_links"){add("coffee_notes",r.coffee_note_id,true);add("brew_sessions",r.brew_session_id,true);}
+ if(pre&&c==="blend_profile_versions"){
+  add("blend_profile_families",r.blend_profile_family_id,true);
+  for(const x of r.components){add("bean_masters",x.bean_id,true);add("coffee_lots",x.coffee_lot_id);add("recipe_versions",x.input_recipe_version_id);}
+  for(const k of r.input_recipe_version_refs??[])add("recipe_versions",k,true);
+ }
+ if(pre&&calcCollections.has(c)){
+  if(c!=="brewiq_calculation_requests")add("brewiq_calculation_requests",r.request_id,c==="brewiq_calculation_input_snapshots"||c==="brewiq_calculation_runs");
+  if(c!=="brewiq_calculation_input_snapshots")add("brewiq_calculation_input_snapshots",r.calculation_input_snapshot_id,c==="brewiq_calculation_requests"||c==="brewiq_calculation_runs");
+  if(c==="prediction_snapshots"||c==="recommendation_snapshots")add("brewiq_calculation_runs",r.calculation_run_id);
+  if(c==="prediction_snapshots"){add("recommendation_snapshots",r.recommendation_snapshot_id);add("brew_sessions",r.brew_session_id);add("recipe_versions",r.recipe_version_id);}
+ }
  if(c==="audit_events"){need(r.action==="PURCHASE_CORRECTION_V1"&&r.actor_id===null,"PERSONAL_BACKUP_UNSUPPORTED_AUDIT");add("purchase_records",r.entity_id,true);}
  if(c==="isolated_correction_heads")add("purchase_records",r.purchaseId,true);
  if(c===provenanceCollection){
@@ -52,7 +74,7 @@ function verifyScope(rows,scope,validateDefinition,pre=false){
  const owner=scope.ownerUserId,activeNames=pre?preNames:names,activeSpecs=pre?preSpecs:specs;
  // Older verified backup packages do not have a cutover collection. Keep
  // their exact bytes/receipt valid, but include provenance when it exists.
- need(rows&&baseNames.every(c=>Array.isArray(rows[c]))&&(!pre||Array.isArray(rows.tasting_evaluations))&&Object.keys(rows).every(c=>activeNames.includes(c))&&
+ need(rows&&baseNames.every(c=>Array.isArray(rows[c]))&&(!pre||preNames.filter(c=>c!==provenanceCollection).every(c=>Array.isArray(rows[c])))&&Object.keys(rows).every(c=>activeNames.includes(c))&&
   (!Object.hasOwn(rows,provenanceCollection)||Array.isArray(rows[provenanceCollection])),"PERSONAL_BACKUP_SCOPE_INVALID");
  const maps={};
  for(const c of activeNames){
@@ -71,6 +93,7 @@ function verifyScope(rows,scope,validateDefinition,pre=false){
      validIds(r.eligiblePurchaseIds)&&validIds(r.unsupportedIds)&&new Set([...r.eligiblePurchaseIds,...r.unsupportedIds]).size===r.eligiblePurchaseIds.length+r.unsupportedIds.length&&
      r.verifiedReadProof?.correctionRoutesDisabled===true&&r.verifiedReadProof?.sameReadSnapshot===true,"PERSONAL_BACKUP_CUTOVER_INVALID");
    }
+   else if(pre&&preChildren.has(c))need(!Object.hasOwn(r,"owner_actor_id")&&!Object.hasOwn(r,"owner_user_id"),"PRE_CUTOVER_CHILD_SCOPE");
    else if(c==="recipe_versions"||c==="extraction_measurements")need(!Object.hasOwn(r,"owner_actor_id")&&(!Object.hasOwn(r,"owner_user_id")||r.owner_user_id===owner),"PERSONAL_BACKUP_FOREIGN_CHILD");
    else if(c==="audit_events")need(r.owner_user_id===owner&&r.actor_id===null&&!Object.hasOwn(r,"owner_actor_id"),"PERSONAL_BACKUP_UNSUPPORTED_AUDIT");
    else need(catalog(c,r)||accountOwnsRecord(r,scope,{legacyField:legacyField(c),requirePrivate:priv}),"PERSONAL_BACKUP_FOREIGN_RECORD");
@@ -88,6 +111,25 @@ function verifyScope(rows,scope,validateDefinition,pre=false){
   if(c==="extraction_measurements"){
    const session=maps.brew_sessions.get(r.brew_session_id);need(session&&accountOwnsRecord(session,scope,{requirePrivate:false}));
    need(Object.hasOwn(r,"owner_user_id")||scope.legacyRecordReferenceVerified&&session.owner_actor_id===scope.legacyRecordOwnerId&&!Object.hasOwn(session,"owner_user_id"),"PERSONAL_BACKUP_MEASUREMENT_OWNER_UNVERIFIED");
+  }
+  if(pre&&c==="coffee_note_session_links"){
+   const note=maps.coffee_notes.get(r.coffee_note_id),session=maps.brew_sessions.get(r.brew_session_id);
+   need(accountOwnsRecord(note,scope,{requirePrivate:false})&&accountOwnsRecord(session,scope,{requirePrivate:false}),"PRE_CUTOVER_NOTE_LINK_OWNER");
+  }
+  if(pre&&c==="blend_profile_versions"){
+   const family=maps.blend_profile_families.get(r.blend_profile_family_id);
+   need(accountOwnsRecord(family,scope,{requirePrivate:false})&&(!r.created_by_actor_id||scope.legacyRecordReferenceVerified&&r.created_by_actor_id===scope.legacyRecordOwnerId)&&r.components.reduce((sum,x)=>sum+x.ratio_bp,0)===10000,"PRE_CUTOVER_BLEND_SCOPE");
+   for(const x of r.components)if(x.coffee_lot_id!=null)need(maps.coffee_lots.get(x.coffee_lot_id)?.bean_id===x.bean_id,"PRE_CUTOVER_BLEND_LOT");
+  }
+  if(pre&&calcCollections.has(c)){
+   const request=c==="brewiq_calculation_requests"?r:maps.brewiq_calculation_requests.get(r.request_id);
+   const input=c==="brewiq_calculation_input_snapshots"?r:maps.brewiq_calculation_input_snapshots.get(r.calculation_input_snapshot_id);
+   const run=c==="brewiq_calculation_runs"?r:maps.brewiq_calculation_runs.get(r.calculation_run_id);
+   if(r.request_id&&c!=="brewiq_calculation_requests")need(request&&Object.hasOwn(request,"owner_user_id")===Object.hasOwn(r,"owner_user_id"),"PRE_CUTOVER_CALC_OWNER");
+   if(input&&request)need(input.request_id===request.request_id&&request.calculation_input_snapshot_id===input.calculation_input_snapshot_id,"PRE_CUTOVER_CALC_INPUT");
+   if(input&&r.input_hash!==undefined)need(r.input_hash===input.input_hash&&r.input_revision_no===input.input_revision_no,"PRE_CUTOVER_CALC_HASH");
+   if(run&&c!=="brewiq_calculation_runs")need(run.request_id===r.request_id&&run.calculation_input_snapshot_id===r.calculation_input_snapshot_id&&run.input_hash===r.input_hash&&run.input_revision_no===r.input_revision_no,"PRE_CUTOVER_CALC_RUN");
+   if(c==="prediction_snapshots"&&r.recommendation_snapshot_id!=null){const rec=maps.recommendation_snapshots.get(r.recommendation_snapshot_id);need(rec&&rec.request_id===r.request_id&&rec.calculation_run_id===r.calculation_run_id,"PRE_CUTOVER_PREDICTION_LINK");}
   }
   if(pre&&c==="tasting_evaluations"){
    const session=maps.brew_sessions.get(r.brew_session_id);
@@ -129,14 +171,26 @@ async function collectPersonalRows(tx,scope,validateDefinition,pre){
   const append=(c,rs)=>{for(const row of rs){need(row.relativePath.startsWith(c+"/"));if(seen.has(row.relativePath)){
    const existing=rows[c].find(x=>x.relativePath===row.relativePath);need(JSON.stringify(existing.fields)===JSON.stringify(row.fields),"PERSONAL_BACKUP_DUPLICATE_CONFLICT");continue;
   }seen.add(row.relativePath);rows[c].push(row);need(rows[c].length<=500,"PERSONAL_BACKUP_LIMIT");}};
-  for(const c of activeNames)if(c!=="recipe_versions"){
+  for(const c of activeNames)if(c!=="recipe_versions"&&!(pre&&preChildren.has(c))){
    append(c,await query(c,["isolated_correction_heads",provenanceCollection].includes(c)?"ownerUserId":"owner_user_id",owner));
    if(scope.legacyRecordOwnerId!==null&&!["isolated_correction_heads",provenanceCollection,"extraction_measurements"].includes(c))append(c,await query(c,legacyField(c),scope.legacyRecordOwnerId));
   }
   for(const r of rows.recipes)append("recipe_versions",await query("recipe_versions","recipe_id",plain(r.fields).recipe_id));
+  if(pre){
+   for(const r of rows.coffee_notes)append("coffee_note_session_links",await query("coffee_note_session_links","coffee_note_id",plain(r.fields).coffee_note_id));
+   for(const r of rows.blend_profile_families)append("blend_profile_versions",await query("blend_profile_versions","blend_profile_family_id",plain(r.fields).blend_profile_family_id));
+   for(const r of rows.brewiq_calculation_requests){
+    const requestId=plain(r.fields).request_id;
+    for(const c of calcCollections)if(c!=="brewiq_calculation_requests")append(c,await query(c,"request_id",requestId));
+   }
+  }
   for(const r of rows.brew_sessions){
    append("extraction_measurements",await query("extraction_measurements","brew_session_id",plain(r.fields).brew_session_id));
-   if(pre)append("tasting_evaluations",await query("tasting_evaluations","brew_session_id",plain(r.fields).brew_session_id));
+   if(pre){
+    append("tasting_evaluations",await query("tasting_evaluations","brew_session_id",plain(r.fields).brew_session_id));
+    append("coffee_note_session_links",await query("coffee_note_session_links","brew_session_id",plain(r.fields).brew_session_id));
+    append("prediction_snapshots",await query("prediction_snapshots","brew_session_id",plain(r.fields).brew_session_id));
+   }
   }
   // Only follow references from collected personal rows. Never enumerate or
   // export the whole catalog; foreign private references stop the export.
@@ -176,11 +230,11 @@ export function reviewIsolatedPersonalLibrary({mode,bytes,trustedReceipt,expecte
 
 // A separate, deliberately NOT release-ready pre-cutover package. It must
 // never satisfy the post-cutover checkpoint or operational initialize gate.
-// This stage covers the existing personal collector and tasting evaluations;
-// blends, calculation and other collection completeness are still unreviewed.
+// This stage also covers structured note, blend and calculation collections;
+// nested runtime references and other collection completeness remain unreviewed.
 const preMode="isolated_pre_cutover_backup_test";
-const preSchema="RC4-pre-cutover-partial-test-only";
-const preFormat="BM-PRE-CUTOVER-PARTIAL-TEST-1";
+const preSchema="RC4-pre-cutover-partial-v2-test-only";
+const preFormat="BM-PRE-CUTOVER-PARTIAL-TEST-2";
 const preReceiptFormat="BM-PRE-CUTOVER-RECEIPT-TEST-1";
 const sha=bytes=>createHash("sha256").update(bytes).digest("hex");
 const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
