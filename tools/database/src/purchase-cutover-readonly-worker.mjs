@@ -21,7 +21,7 @@ export function createCensusReadTransport(fetchImpl,{operator=false}={}){
  return async(url,init)=>{
   const u=new URL(url);
   const rollback=u.pathname===root+":rollback";
-  need(!ended&&++calls<=(operator?(rollback?41:40):1000)&&u.origin==="https://firestore.googleapis.com"&&!u.search&&!u.hash&&init?.method==="POST","CENSUS_READ_TRANSPORT_DENIED");
+  need(!ended&&calls<(operator?(rollback?41:40):1000)&&u.origin==="https://firestore.googleapis.com"&&!u.search&&!u.hash&&init?.method==="POST","CENSUS_READ_TRANSPORT_DENIED");
   const operation=u.pathname.slice(root.length+1);
   need(u.pathname===root+":"+operation&&["beginTransaction","batchGet","runQuery","rollback"].includes(operation),"CENSUS_READ_TRANSPORT_DENIED");
   const b=JSON.parse(init.body);
@@ -45,6 +45,7 @@ export function createCensusReadTransport(fetchImpl,{operator=false}={}){
    }
    if(operation==="rollback"){need(exact(b,["transaction"]),"CENSUS_READ_TRANSPORT_DENIED");ended=true;}
   }
+  calls++;
   const response=await fetchImpl(url,{...init,body,redirect:"error"});
   if(operation==="beginTransaction"&&response.ok){const x=await response.clone().json();need(typeof x.transaction==="string"&&x.transaction.length>0,"CENSUS_TRANSACTION_MISMATCH");transaction=x.transaction;}
   return response;
@@ -65,7 +66,7 @@ export function createPurchaseCutoverReadOnlyWorker({mode,enabled=false,readVeri
   if(!token)return json(401,{status:"DENIED"},cors);
   // Reserve a finite overall outbound budget, including auth and OAuth.
   let outbound=0;
-  const network=operator?((url,init)=>{need(++outbound<=45,"CENSUS_FREE_LIMIT");return fetchImpl(url,{...init,redirect:"error"});}):fetchImpl;
+  const network=operator?((url,init)=>{const rollback=new URL(url).pathname===root+":rollback";need(outbound<(rollback?45:44),"CENSUS_FREE_LIMIT");outbound++;return fetchImpl(url,{...init,redirect:"error"});}):fetchImpl;
   let auth,uid;
   try{
    auth=createAuth({projectId:PROJECT,serviceAccountEmail:env.FIRESTORE_SERVICE_ACCOUNT_EMAIL,serviceAccountPrivateKey:env.FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY,fetchImpl:network});
