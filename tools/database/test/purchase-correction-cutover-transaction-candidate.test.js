@@ -15,7 +15,7 @@ import {createIsolatedBPurchaseCorrectionRuntime} from "../src/purchase-correcti
 
 const schema=JSON.parse(readFileSync(new URL("../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json",import.meta.url),"utf8"));
 const ajv=new Ajv2020({strict:false});addFormats(ajv);ajv.addSchema(schema);
-const validateDefinition=(def,row)=>ajv.getSchema(schema.$id+"#/$defs/"+def)(row)===true;
+const validateDefinition=(def,row)=>ajv.getSchema(schema.$id+(def.startsWith("collection:")?"#/properties/collections/properties/"+def.slice(11)+"/items":"#/$defs/"+def))(row)===true;
 const owner="usr1_"+"A".repeat(43),uid="synthetic-uid",legacy="synthetic-old-reference",now="2026-12-15T00:00:00.000Z";
 const root="projects/brewmap-next/databases/(default)/documents/";
 const encode=v=>v===null?{nullValue:null}:typeof v==="string"?{stringValue:v}:typeof v==="boolean"?{booleanValue:v}:typeof v==="number"?{doubleValue:v}:Array.isArray(v)?{arrayValue:{values:v.map(encode)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};
@@ -23,6 +23,8 @@ const value=doc=>Object.fromEntries(Object.entries(doc.fields).map(([k,v])=>[k,d
 function fixture(){
  const records=new Map(),receipts=new Map();
  const put=(path,row)=>records.set(path,{name:root+path,fields:encode(row).mapValue.fields});
+ const fv={source:{value:null,status:"not_stated",unit:null,raw_text:null,evidence_refs:[]},effective:{value:null,status:"not_yet_recorded",unit:null,policy_id:null}};
+ put("brewing_devices/synthetic-device",{device_id:"synthetic-device",device_family:"synthetic",device_name:"Synthetic",device_category:"dripper",manufacturer:null,model:null,size:fv,material:fv,filter_family:"paper",brew_method:"pour_over",status:"active"});
  const bean=mapPrivateBean({owner,ownerField:"owner_user_id",operationId:"bean",createdAt:now,input:{name:"Synthetic",country:"",region:"",farm:"",producer:"",varieties:"",process:"",altitude:""}});
  put("bean_masters/"+bean.bean_id,bean);
  const input={beanId:bean.bean_id,coffeeLotId:null,date:"2026-12-01",quantity:200,unit:"g",seller:"Synthetic",product:"Synthetic",amount:"20000",currency:"KRW",roastDate:"",bestBefore:"",memo:""};
@@ -262,5 +264,30 @@ test("pre-cutover retains immutable historical imports and session environment w
  f.put("brew_sessions/env-session",session);
  f.put("brew_environment_snapshots/env",{...environment,brew_session_id:"other-session"});
  await assert.rejects(captureIsolatedPreCutoverBackup(args),/PRE_CUTOVER_ENVIRONMENT_LINK|PERSONAL_BACKUP_EXTERNAL_OR_MISSING_REFERENCE/);
+ assert.equal(f.commits(),0);
+});
+
+
+test("pre-cutover follows only referenced equipment and checks conversion profile relationships",async()=>{
+ const f=fixture(),device=value(f.records.get("brewing_devices/synthetic-device"));
+ f.put("brewing_devices/unused",{...device,device_id:"unused"});
+ const grinder={grinder_id:"grinder",manufacturer:"Synthetic",model:"Synthetic",adjustment_scale:"D",status:"active"};
+ f.put("grinders/grinder",grinder);f.put("grinders/unused",{...grinder,grinder_id:"unused"});
+ const profile={conversion_profile_id:"profile",grinder_id:"grinder",version:1,created_at:now,native_grinder_scale:"D",conversion_method:"identity_mapping",source_confidence:"synthetic",rows:[{native_grinder_setting:18,raw_d:18,brewmap_standard_d:18}],source_evidence_refs:[]};
+ f.put("grinder_conversion_profiles/profile",profile);
+ const session={brew_session_id:"equipment-session",owner_user_id:owner,brew_type:"single",device_id:"synthetic-device",grinder_id:"grinder",plan_snapshot:{parameters:{},pour_events:[],grind_context:{grinder_id:"grinder",native_grinder_setting:18,native_grinder_scale:"D",conversion_profile_id:"profile",conversion_profile_version:1}},execution_events:[],session_status:"committed",created_at:now};
+ f.put("brew_sessions/equipment-session",session);
+ const scope={authUid:uid,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true};
+ const args={mode:"isolated_pre_cutover_backup_test",client:f.client,uid,resolveAccountRecordScope:async()=>scope,readVerifiedDeployment:async()=>({projectId:"brewmap-next",databaseId:"(default)",mainSha:"a".repeat(40),runtimeVersion:"550d8912-d241-45a6-94ae-aed19f5af6be",correctionRoutesDisabled:true}),validateDefinition,createdAt:now,backupId:"equipment"};
+ const before=structuredClone(f.records),saved=await captureIsolatedPreCutoverBackup(args),rows=JSON.parse(saved.bytes).backup.payload.records_by_collection;
+ for(const [c,k] of [["brewing_devices","synthetic-device"],["grinders","grinder"],["grinder_conversion_profiles","profile"]]){
+  assert.equal(rows[c].length,1);assert.deepEqual(rows[c][0].fields,before.get(c+"/"+k).fields);
+ }
+ assert.deepEqual(f.records,before);assert.equal(saved.scopeStatus,"PARTIAL_REVIEW_REQUIRED");
+ f.put("grinder_conversion_profiles/profile",{...profile,grinder_id:"unused"});
+ await assert.rejects(captureIsolatedPreCutoverBackup(args),/PRE_CUTOVER_GRIND_PROFILE_LINK/);
+ f.put("grinder_conversion_profiles/profile",profile);
+ f.put("grinders/grinder",{...grinder,owner_user_id:"foreign"});
+ await assert.rejects(captureIsolatedPreCutoverBackup(args),/PERSONAL_BACKUP_FOREIGN_REFERENCE/);
  assert.equal(f.commits(),0);
 });
