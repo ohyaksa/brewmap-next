@@ -202,3 +202,36 @@ test("expanded pre-cutover preserves populated evaluations, notes, blends and ca
  await assert.rejects(captureIsolatedPreCutoverBackup(args),/PRE_CUTOVER_NOTE_LINK_OWNER|PERSONAL_BACKUP_EXTERNAL_OR_MISSING_REFERENCE/);
  assert.equal(f.commits(),0);
 });
+
+
+test("nested committed brew plan retains linked purchases and calculation proof, rejects mismatches",async()=>{
+ const f=fixture(),bean=f.made.purchase.bean_id,other=mapPrivateBean({owner,ownerField:"owner_user_id",operationId:"nested-second",createdAt:now,input:{name:"Other",country:"",region:"",farm:"",producer:"",varieties:"",process:"",altitude:""}});
+ f.put("bean_masters/"+other.bean_id,other);
+ const blend={total_dose_g:20,components:[{component_id:"one",bean_id:bean,coffee_lot_id:null,purchase_record_id:f.made.purchase.purchase_record_id,applied_ratio_bp:7500,planned_dose_g:15},{component_id:"two",bean_id:other.bean_id,coffee_lot_id:null,purchase_record_id:null,applied_ratio_bp:2500,planned_dose_g:5}]};
+ const {hashNormalizedInput,INPUT_CANONICALIZATION_VERSION}=await import("../src/calculation-input-review.mjs");
+ const normalized={verified_lineage:{brew_type:"blend",bean_id:null,coffee_lot_id:null,purchase_record_id:null,blend_snapshot:blend}};
+ const common={owner_user_id:owner,request_id:"req",calculation_input_snapshot_id:"in",created_at:now};
+ const hash=hashNormalizedInput(normalized),identity={input_revision_no:1,input_hash:hash},execution={...identity,calculation_run_id:"run"};
+ f.put("brewiq_calculation_requests/req",{...common,requested_outputs:["prediction"],admission_status:"committed"});
+ f.put("brewiq_calculation_input_snapshots/in",{...common,...identity,canonicalization_version:INPUT_CANONICALIZATION_VERSION,normalized_input:normalized});
+ f.put("brewiq_calculation_runs/run",{...common,...execution,execution_status:"completed",engine_version:"synthetic"});
+ f.put("prediction_snapshots/pred",{...common,...execution,prediction_snapshot_id:"pred",input_context:{},predicted_outputs:{},engine_version:"synthetic",prediction_status:"recorded"});
+ const ref={request_id:"req",calculation_input_snapshot_id:"in",...execution,prediction_snapshot_id:"pred",recommendation_snapshot_id:null,candidate_id:null};
+ const session={brew_session_id:"nested",owner_user_id:owner,brew_type:"blend",device_id:"synthetic-device",plan_snapshot:{parameters:{},pour_events:[],blend_snapshot:blend,calculation_result_ref:ref},execution_events:[],session_status:"committed",created_at:now};
+ f.put("brew_sessions/nested",session);
+ const scope={authUid:uid,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true};
+ const args={mode:"isolated_pre_cutover_backup_test",client:f.client,uid,resolveAccountRecordScope:async()=>scope,readVerifiedDeployment:async()=>({projectId:"brewmap-next",databaseId:"(default)",mainSha:"a".repeat(40),runtimeVersion:"550d8912-d241-45a6-94ae-aed19f5af6be",correctionRoutesDisabled:true}),validateDefinition,createdAt:now,backupId:"nested"};
+ const before=structuredClone(f.records),saved=await captureIsolatedPreCutoverBackup(args);
+ const rows=JSON.parse(saved.bytes).backup.payload.records_by_collection;
+ assert.deepEqual(rows.brew_sessions[0].fields,before.get("brew_sessions/nested").fields);
+ assert.equal(saved.scopeStatus,"PARTIAL_REVIEW_REQUIRED");
+ const altered=structuredClone(session);altered.plan_snapshot.blend_snapshot.components[0].bean_id=other.bean_id;
+ f.put("brew_sessions/nested",altered);
+ await assert.rejects(captureIsolatedPreCutoverBackup(args),/PRE_CUTOVER_NESTED_PURCHASE/);
+ f.put("brew_sessions/nested",{...session,plan_snapshot:{...session.plan_snapshot,calculation_result_ref:{...ref,input_hash:"b".repeat(64)}}});
+ await assert.rejects(captureIsolatedPreCutoverBackup(args),/PRE_CUTOVER_NESTED_CALC_HASH/);
+ f.put("brew_sessions/nested",session);
+ f.put("brewiq_calculation_input_snapshots/in",{...common,...identity,canonicalization_version:INPUT_CANONICALIZATION_VERSION,normalized_input:{...normalized,changed:true}});
+ await assert.rejects(captureIsolatedPreCutoverBackup(args),/PRE_CUTOVER_NESTED_INPUT_HASH/);
+ assert.equal(f.commits(),0);
+});
