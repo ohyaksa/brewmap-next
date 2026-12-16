@@ -45,7 +45,7 @@ function original(ctx){
 }
 
 export function createReadOnlyPurchaseCensus({client,uid,resolveAccountRecordScope,readVerifiedDeployment,validateDefinition}){
- need(id(uid)&&typeof client?.runTransaction==="function"&&[resolveAccountRecordScope,readVerifiedDeployment,validateDefinition].every(f=>typeof f==="function"),"CENSUS_NOT_CONFIGURED");
+ need(id(uid)&&typeof client?.runTransaction==="function"&&[resolveAccountRecordScope,validateDefinition].every(f=>typeof f==="function"),"CENSUS_NOT_CONFIGURED");
  function record(doc,collection,keyField,definition,key=doc?.name?.split("/").at(-1)){
   need(id(key)&&doc?.name===root+collection+"/"+key&&doc.fields,"CUTOVER_DOCUMENT_INVALID");
   const value=Object.fromEntries(Object.entries(doc.fields).map(([k,v])=>[k,decode(v)]));
@@ -59,21 +59,24 @@ export function createReadOnlyPurchaseCensus({client,uid,resolveAccountRecordSco
   need(Array.isArray(docs)&&docs.length<=max,limitError);
   return docs;
  }
- async function collect(tx){
-  const before=await readVerifiedDeployment();
+ async function collect(tx,inspectOnly=false){
+  if(!inspectOnly)need(typeof readVerifiedDeployment==="function","CUTOVER_DEPLOYMENT_UNVERIFIED");
+  const before=inspectOnly?null:await readVerifiedDeployment();
   // Scope-completeness flags are derived below, never accepted from the caller.
   const proofKeys=["projectId","databaseId","mainSha","runtimeVersion","correctionRoutesDisabled"];
   const metadata=Object.fromEntries(proofKeys.map(k=>[k,before?.[k]]));
-  need(metadata.projectId==="brewmap-next"&&metadata.databaseId==="(default)"&&
+  if(!inspectOnly)need(metadata.projectId==="brewmap-next"&&metadata.databaseId==="(default)"&&
    metadata.correctionRoutesDisabled===true,"CUTOVER_DEPLOYMENT_UNVERIFIED");
   const scope=requireAccountRecordScope(await resolveAccountRecordScope({tx,authUid:uid}),uid);
   const owner=scope.ownerUserId;
   const provenancePath=cutovers+"/"+cutoverProvenanceId(owner);
+  if(!inspectOnly){
   need(await tx.getDocument({documentPath:provenancePath})===null,"CUTOVER_ALREADY_INITIALIZED");
   // Detect orphaned history/heads of this account even if its purchase was
   // deleted or no longer matches the supported form. Do not reset them.
   await query(tx,"audit_events",[eq("owner_user_id",owner),eq("action",correctionAction)],0,"CUTOVER_EXISTING_HISTORY");
   await query(tx,heads,[eq("ownerUserId",owner)],0,"CUTOVER_EXISTING_HEAD");
+  }
   const owned=await query(tx,"purchase_records",[eq("owner_user_id",owner)],500);
   const legacy=scope.legacyRecordReferenceVerified?
    await query(tx,"purchase_records",[eq("purchaser_actor_id",scope.legacyRecordOwnerId)],500):[];
@@ -88,8 +91,10 @@ export function createReadOnlyPurchaseCensus({client,uid,resolveAccountRecordSco
     seen.add(purchaseId);
     // Check by entity and deterministic head ID as well as by owner. This
     // detects malformed/foreign rows attached to any purchased record.
-    await query(tx,"audit_events",[eq("entity_id",purchaseId),eq("action",correctionAction)],0,"CUTOVER_EXISTING_HISTORY");
-    need(await tx.getDocument({documentPath:heads+"/"+correctionAnchorId(owner,purchaseId)})===null,"CUTOVER_EXISTING_HEAD");
+    if(!inspectOnly){
+     await query(tx,"audit_events",[eq("entity_id",purchaseId),eq("action",correctionAction)],0,"CUTOVER_EXISTING_HISTORY");
+     need(await tx.getDocument({documentPath:heads+"/"+correctionAnchorId(owner,purchaseId)})===null,"CUTOVER_EXISTING_HEAD");
+    }
     const get=async(collection,key,keyField,definition)=>{
      need(id(key),"CUTOVER_REFERENCE_INVALID");
      return record(await tx.getDocument({documentPath:collection+"/"+key}),collection,keyField,definition,key);
@@ -124,6 +129,7 @@ export function createReadOnlyPurchaseCensus({client,uid,resolveAccountRecordSco
     records.push({ctx,snapshot:{complete:true,rows:[]},anchor:null});
    }
   }
+  if(inspectOnly)return {formSupportedCount:records.length,otherCount:unsupportedIds.length,purchaseCount:seen.size};
   const after=await readVerifiedDeployment();
   need(same(metadata,Object.fromEntries(proofKeys.map(k=>[k,after?.[k]]))),"CUTOVER_DEPLOYMENT_CHANGED");
   return {ownerUserId:owner,records,unsupportedIds,verifiedReadProof:{
@@ -133,6 +139,12 @@ export function createReadOnlyPurchaseCensus({client,uid,resolveAccountRecordSco
 
  const within=async work=>(await client.runTransaction(work)).result;
  return Object.freeze({
+ // Operational census has no authority to attest deployment or correction history.
+ inspectExistingPurchases:()=>within(async tx=>{
+   const readOnly=Object.freeze({getDocument:args=>tx.getDocument(args),runQuery:args=>tx.runQuery(args),stageWrite:()=>{throw Error("CUTOVER_PREFLIGHT_READ_ONLY");}});
+   const counts=await collect(readOnly,true);
+   return Object.freeze({status:"OWNER_PURCHASE_SCOPE_READ",...counts,scope:"EXISTING_PURCHASES_ONLY",deploymentVerification:"EXTERNAL_REQUIRED",historicalAbsence:"NOT_ESTABLISHED",initializationEligible:false,writeCount:0});
+ }),
  preflight:()=>within(async tx=>{
    const readOnly=Object.freeze({
     getDocument:args=>tx.getDocument(args),runQuery:args=>tx.runQuery(args),
