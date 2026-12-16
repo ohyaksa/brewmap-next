@@ -1,4 +1,4 @@
-name: Purchase correction preflight 20261215 - Runtime metadata only
+name: C-plan preflight 20261216 - Runtime metadata only
 on:
   push:
     branches: [ops/00-29-cloudflare-readonly-audit-20261208]
