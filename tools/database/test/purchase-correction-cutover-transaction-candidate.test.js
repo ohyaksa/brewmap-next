@@ -6,7 +6,7 @@ import addFormats from "ajv-formats";
 import {mapPrivateBean} from "../src/owner-library-worker.mjs";
 import {purchaseRecords} from "../src/owner-library-form-mapping.mjs";
 import {createIsolatedCutoverTransaction,cutoverProvenanceId} from "../src/purchase-correction-cutover-transaction-candidate.mjs";
-import {captureIsolatedPreCutoverBackup,reviewIsolatedPreCutoverBackup} from "../src/purchase-correction-personal-library-candidate.mjs";
+import {captureIsolatedPreCutoverBackup,reviewIsolatedPreCutoverBackup,reviewPreCutoverCollectionScope} from "../src/purchase-correction-personal-library-candidate.mjs";
 import {createIsolatedLibraryCustody} from "../src/purchase-correction-library-custody-candidate.mjs";
 import {correctionAnchorId} from "../src/purchase-correction-integrity-candidate.mjs";
 import {correctionAction} from "../src/purchase-correction-audit-candidate.mjs";
@@ -288,6 +288,35 @@ test("pre-cutover follows only referenced equipment and checks conversion profil
  await assert.rejects(captureIsolatedPreCutoverBackup(args),/PRE_CUTOVER_GRIND_PROFILE_LINK/);
  f.put("grinder_conversion_profiles/profile",profile);
  f.put("grinders/grinder",{...grinder,owner_user_id:"foreign"});
+ await assert.rejects(captureIsolatedPreCutoverBackup(args),/PERSONAL_BACKUP_FOREIGN_REFERENCE/);
+ assert.equal(f.commits(),0);
+});
+
+
+test("pre-cutover retains explicit evidence and policy references and accounts for all RC4 collections",async()=>{
+ const f=fixture(),device=value(f.records.get("brewing_devices/synthetic-device"));
+ const catalog={access_scope:"catalog",owner_actor_id:null};
+ const src={source_id:"source",publisher:"Synthetic",title:"Synthetic",url:"https://example.invalid/source",source_type:"guide",source_directness:"direct",source_grade:"S1",...catalog};
+ const ev={evidence_id:"evidence",source_id:"source",evidence_scope:"equipment",captured_text:"Synthetic evidence",verification_status:"source_recorded",source_grade:"S1",url:"https://example.invalid/source",...catalog};
+ f.put("sources/source",src);f.put("source_evidence/evidence",ev);
+ const policy={policy_id:"policy",version:"1",scope:"synthetic",rule:"Preserve original"};
+ f.put("default_value_policies/policy",policy);f.put("default_value_policies/unused",{...policy,policy_id:"unused"});
+ const size=structuredClone(device.size);size.source.evidence_refs=["evidence"];size.effective.policy_id="policy";
+ f.put("brewing_devices/synthetic-device",{...device,size});
+ const guide={brew_guide_id:"guide",guide_name:"Synthetic",guide_type:"test",publisher:"Synthetic",source_id:"source",recipe_refs:["recipe"],evidence_refs:["evidence"],source_grade:"S1",status:"active",version:"1",device_id:"synthetic-device"};
+ f.put("brew_guides/guide",guide);
+ const recipe={recipe_id:"recipe",recipe_name:"Synthetic",recipe_family:"user_manual",recipe_kind:"user_single",device_id:"synthetic-device",applicability_scope:{},catalog_status:"private_user_record",source_grade:"S1",source_refs:["evidence"],brew_guide_ids:["guide"],current_version_id:"version",access_scope:"private",owner_user_id:owner};
+ f.put("recipes/recipe",recipe);
+ f.put("recipe_versions/version",{recipe_version_id:"version",recipe_id:"recipe",version:"1",version_status:"published",is_immutable:true,applicability_scope:{},parameters:{},pour_events:[],data_provenance:{},testing_status:"not_tested"});
+ const scope={authUid:uid,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true};
+ const args={mode:"isolated_pre_cutover_backup_test",client:f.client,uid,resolveAccountRecordScope:async()=>scope,readVerifiedDeployment:async()=>({projectId:"brewmap-next",databaseId:"(default)",mainSha:"a".repeat(40),runtimeVersion:"550d8912-d241-45a6-94ae-aed19f5af6be",correctionRoutesDisabled:true}),validateDefinition,createdAt:now,backupId:"policy"};
+ const before=structuredClone(f.records),saved=await captureIsolatedPreCutoverBackup(args),rows=JSON.parse(saved.bytes).backup.payload.records_by_collection;
+ for(const c of ["sources","source_evidence","brew_guides","default_value_policies","recipes","recipe_versions"]){assert.equal(rows[c].length,1);assert.deepEqual(rows[c][0].fields,before.get(rows[c][0].relativePath).fields);}
+ assert.ok(saved.readUsage.calls>0);assert.ok(saved.readUsage.returnedDocuments>0);
+ const schemaCollections=Object.keys(schema.properties.collections.properties),classification=reviewPreCutoverCollectionScope({schemaCollections});
+ assert.equal(classification.declared.length,33);assert.equal(Object.keys(classification.outside).length,4);assert.equal(classification.status,"PARTIAL_REVIEW_REQUIRED");
+ assert.throws(()=>reviewPreCutoverCollectionScope({schemaCollections:[...schemaCollections,"new_unknown"]}),/UNCLASSIFIED_COLLECTION/);
+ f.records.delete("default_value_policies/policy");
  await assert.rejects(captureIsolatedPreCutoverBackup(args),/PERSONAL_BACKUP_FOREIGN_REFERENCE/);
  assert.equal(f.commits(),0);
 });
