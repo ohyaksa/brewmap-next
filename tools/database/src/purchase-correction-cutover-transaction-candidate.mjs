@@ -33,11 +33,12 @@ export const cutoverProvenanceId=owner=>{need(id(owner));return "BM-PC-CUTOVER-"
 // operator deployment freeze: Firestore cannot lock Cloudflare versions.
 export function createIsolatedCutoverTransaction({
  mode:requestedMode,client,uid,resolveAccountRecordScope,readVerifiedDeployment,
- loadIndependentReceipt,validateDefinition,now,authorizeInitialization
+ loadIndependentReceipt,validateDefinition,now,authorizeInitialization,initializationScope="read_only"
 }){
  need(requestedMode===mode&&id(uid)&&typeof client?.runTransaction==="function"&&
   [resolveAccountRecordScope,readVerifiedDeployment,loadIndependentReceipt,validateDefinition,now,authorizeInitialization].every(f=>typeof f==="function"),
  "CUTOVER_ISOLATION_REQUIRED");
+ need(["read_only","purchase_only_synthetic_rehearsal"].includes(initializationScope),"CUTOVER_INITIALIZATION_SCOPE_INVALID");
  function record(doc,collection,keyField,definition,key=doc?.name?.split("/").at(-1)){
   need(id(key)&&doc?.name===root+collection+"/"+key&&doc.fields,"CUTOVER_DOCUMENT_INVALID");
   const value=Object.fromEntries(Object.entries(doc.fields).map(([k,v])=>[k,decode(v)]));
@@ -156,6 +157,9 @@ export function createIsolatedCutoverTransaction({
   }),
   review:({bytes,manifestId})=>within(async tx=>(await revalidate(tx,bytes,manifestId)).review),
   initialize:({bytes,manifestId})=>within(async tx=>{
+   // The old purchase-only proof is sufficient solely for synthetic tests.
+   // No full-library authority exists yet; default callers fail closed.
+   need(initializationScope==="purchase_only_synthetic_rehearsal","CUTOVER_COMPLETE_BACKUP_REQUIRED");
    const {current,review,receipt}=await revalidate(tx,bytes,manifestId);
    need(await authorizeInitialization({ownerUserId:current.ownerUserId,manifestId,fileSha256:receipt.fileSha256})===true,"CUTOVER_INITIALIZATION_UNAPPROVED");
    need(review.candidates.length<500,"CUTOVER_ATOMIC_WRITE_LIMIT");

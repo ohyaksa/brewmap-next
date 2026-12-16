@@ -22,6 +22,10 @@ const specs={
 };
 const names=Object.keys(specs);
 const preSpecs={...specs,tasting_evaluations:["evaluation_id","TastingEvaluation",false],
+ default_value_policies:["policy_id","collection:default_value_policies",false],parameter_definitions:["parameter_id","ParameterDefinition",false],
+ vendor_grade_scheme_versions:["vendor_grade_scheme_version_id","VendorGradeSchemeVersion",true],
+ sources:["source_id","collection:sources",true],source_evidence:["evidence_id","collection:source_evidence",true],
+ recipes:["recipe_id","collection:recipes",true],recipe_versions:["recipe_version_id","collection:recipe_versions",false],
  brewing_devices:["device_id","collection:brewing_devices",false],grinders:["grinder_id","Grinder",false],
  grinder_conversion_profiles:["conversion_profile_id","GrinderConversionProfile",false],brew_guides:["brew_guide_id","BrewGuide",false],
  historical_brew_records:["historical_brew_id","HistoricalBrewRecord",true],brew_environment_snapshots:["environment_snapshot_id","BrewEnvironmentSnapshot",false],
@@ -31,8 +35,10 @@ const preSpecs={...specs,tasting_evaluations:["evaluation_id","TastingEvaluation
  brewiq_calculation_runs:["calculation_run_id","BrewIQCalculationRun",false],
  prediction_snapshots:["prediction_snapshot_id","PredictionSnapshot",false],recommendation_snapshots:["recommendation_snapshot_id","RecommendationSnapshot",false]};
 const preChildren=new Set(["coffee_note_session_links","blend_profile_versions","brew_environment_snapshots"]);
-const preReferenceKinds=new Set(["brewing_devices","grinders","grinder_conversion_profiles","brew_guides"]);
+const preReferenceKinds=new Set(["brewing_devices","grinders","grinder_conversion_profiles","brew_guides","default_value_policies","parameter_definitions"]);
 const preReferenceKeys={
+ default_value_policies:"policy_id version scope rule",
+ parameter_definitions:"parameter_id label category data_type canonical_unit description default_edit_mode is_extensible allowed_values",
  brewing_devices:"device_id device_family device_name device_category manufacturer model size material dimensions_cm origin_country capacity_servings filter_family brew_method status",
  grinders:"grinder_id manufacturer model burr_type adjustment_scale setting_min setting_max setting_step calibration_profile status source_evidence_refs",
  grinder_conversion_profiles:"conversion_profile_id grinder_id version created_at source_evidence_refs native_grinder_scale conversion_method source_confidence rows anchors calibration_context",
@@ -41,12 +47,25 @@ const preReferenceKeys={
 const preReference=(c,r)=>preReferenceKinds.has(c)&&r&&Object.keys(r).every(k=>preReferenceKeys[c].split(" ").includes(k));
 const calcCollections=new Set(["brewiq_calculation_requests","brewiq_calculation_input_snapshots","brewiq_calculation_runs","prediction_snapshots","recommendation_snapshots"]);
 const preNames=Object.keys(preSpecs);
+const outsidePreScope=Object.freeze({
+ actors:"IDENTITY_MAPPING_EXTERNAL_NO_EXPORT",
+ backup_manifests:"INDEPENDENT_CUSTODY_METADATA_EXTERNAL",
+ recipe_import_batches:"OWNER_MAPPING_NOT_ESTABLISHED",
+ recipe_search_snapshots:"OWNER_MAPPING_NOT_ESTABLISHED"
+});
+export function reviewPreCutoverCollectionScope({schemaCollections}){
+ need(Array.isArray(schemaCollections)&&new Set(schemaCollections).size===schemaCollections.length&&schemaCollections.every(id),"PRE_CUTOVER_SCHEMA_SCOPE_INVALID");
+ const declared=preNames.filter(c=>!c.startsWith("isolated_correction_"));
+ const classified=[...declared,...Object.keys(outsidePreScope)].sort();
+ need(canonicalJson([...schemaCollections].sort())===canonicalJson(classified),"PRE_CUTOVER_UNCLASSIFIED_COLLECTION");
+ return {status:"PARTIAL_REVIEW_REQUIRED",declared:[...declared].sort(),outside:{...outsidePreScope},candidateOnly:preNames.filter(c=>c.startsWith("isolated_correction_"))};
+}
 const provenanceCollection="isolated_correction_cutovers";
 const baseNames=names.filter(c=>c!==provenanceCollection);
 const plain=fields=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,decode(v)]));
 const catalogKinds=new Set(["bean_masters","coffee_lots","vendors","vendor_products","vendor_product_profile_versions","sources","source_evidence"]);
 const legacyField=c=>c==="purchase_records"?"purchaser_actor_id":c==="audit_events"?"actor_id":c==="tasting_evaluations"?"evaluator_id":"owner_actor_id";
-const catalog=(c,r,pre=false)=>pre&&preReference(c,r)||catalogKinds.has(c)&&r.access_scope==="catalog"&&r.owner_actor_id===null&&!Object.hasOwn(r,"owner_user_id");
+const catalog=(c,r,pre=false)=>pre&&preReference(c,r)||(catalogKinds.has(c)||pre&&c==="vendor_grade_scheme_versions")&&r.access_scope==="catalog"&&r.owner_actor_id===null&&!Object.hasOwn(r,"owner_user_id");
 const calcRefFields={request_id:"brewiq_calculation_requests",calculation_input_snapshot_id:"brewiq_calculation_input_snapshots",calculation_run_id:"brewiq_calculation_runs",recommendation_snapshot_id:"recommendation_snapshots",prediction_snapshot_id:"prediction_snapshots"};
 function nestedRefs(c,r,add){
  const isSession=c==="brew_sessions",isInput=c==="brewiq_calculation_input_snapshots";
@@ -133,7 +152,7 @@ function references(c,r,pre=false){
  if(["vendor_product_profile_versions","roast_batches","purchase_records"].includes(c))add("vendor_products",r.vendor_product_id,c==="vendor_product_profile_versions");
  if(c==="purchase_records"){add("vendor_product_profile_versions",r.vendor_product_profile_version_id);add("roast_batches",r.roast_batch_id);}
  if(c==="source_evidence")add("sources",r.source_id,true);
- if(c==="recipes"){add("recipe_versions",r.current_version_id,true);need((r.source_refs??[]).length===0,"PERSONAL_BACKUP_RECIPE_SOURCE_PENDING");}
+ if(c==="recipes"){add("recipe_versions",r.current_version_id,true);if(pre){for(const key of r.source_refs??[])add("source_evidence",key,true);}else need((r.source_refs??[]).length===0,"PERSONAL_BACKUP_RECIPE_SOURCE_PENDING");}
  if(c==="recipe_versions")add("recipes",r.recipe_id,true);
  if(c==="brew_sessions"){add("purchase_records",r.purchase_record_id);add("recipe_versions",r.recipe_version_id);if(pre)add("blend_profile_versions",r.blend_profile_version_id);else need(r.blend_profile_version_id==null,"PERSONAL_BACKUP_UNSUPPORTED_BLEND");}
  if(c==="extraction_measurements"){add("brew_sessions",r.brew_session_id,true);add("extraction_measurements",r.supersedes_measurement_id);}
@@ -173,6 +192,22 @@ function references(c,r,pre=false){
    // Their preservation is not claimed by this partial package.
   }
   if(c==="grinder_conversion_profiles")add("grinders",r.grinder_id,true);
+  if(c==="vendor_grade_scheme_versions")add("vendors",r.vendor_id,true);
+  // Only explicit typed field-value and parameter references; do not
+  // reinterpret arbitrary labels, parameter names or raw user text as IDs.
+  const walk=(v,depth=0)=>{
+   need(depth<=40,"PRE_CUTOVER_REFERENCE_DEPTH");
+   if(!v||typeof v!=="object")return;
+   if(!Array.isArray(v)){
+    if(v.source&&v.effective&&typeof v.source==="object"&&typeof v.effective==="object"&&Object.hasOwn(v.source,"value")&&Object.hasOwn(v.effective,"value")){
+     add("default_value_policies",v.effective.policy_id);
+     for(const part of [v.source,v.effective])for(const key of part.evidence_refs??[])add("source_evidence",key,true);
+    }
+    if(Object.hasOwn(v,"parameter_id")&&c!=="parameter_definitions")add("parameter_definitions",v.parameter_id,true);
+   }
+   for(const x of Object.values(v))walk(x,depth+1);
+  };
+  walk(r);
   nestedRefs(c,r,add);
  }
  for(const key of r.source_evidence_refs??[])add("source_evidence",key,true);
@@ -192,7 +227,8 @@ function verifyScope(rows,scope,validateDefinition,pre=false){
   for(const d of records){
    need(d&&Object.keys(d).length===2&&typeof d.relativePath==="string");
    const r=plain(d.fields),k=r[key];
-   need(id(k)&&d.relativePath===c+"/"+k&&!m.has(k)&&(!def||validateDefinition(def,r)===true));
+   need(id(k)&&d.relativePath===c+"/"+k&&!m.has(k),"PERSONAL_BACKUP_DOCUMENT_INVALID");
+   need(!def||validateDefinition(def,r)===true,"PERSONAL_BACKUP_SCHEMA_INVALID:"+c);
    if(c==="isolated_correction_heads")need(r.ownerUserId===owner);
    else if(c===provenanceCollection){
     const validIds=a=>Array.isArray(a)&&a.every(id)&&new Set(a).size===a.length;
@@ -353,8 +389,8 @@ export function reviewIsolatedPersonalLibrary({mode,bytes,trustedReceipt,expecte
 // This stage also covers structured note, blend and calculation collections;
 // Known nested runtime links are checked; other collections and operational completeness remain unreviewed.
 const preMode="isolated_pre_cutover_backup_test";
-const preSchema="RC4-pre-cutover-partial-v4-test-only";
-const preFormat="BM-PRE-CUTOVER-PARTIAL-TEST-4";
+const preSchema="RC4-pre-cutover-partial-v5-test-only";
+const preFormat="BM-PRE-CUTOVER-PARTIAL-TEST-5";
 const preReceiptFormat="BM-PRE-CUTOVER-RECEIPT-TEST-1";
 const sha=bytes=>createHash("sha256").update(bytes).digest("hex");
 const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
@@ -381,7 +417,10 @@ function verifyPrePair(backup,cutover,scope,validateDefinition){
 export async function captureIsolatedPreCutoverBackup({mode,client,uid,resolveAccountRecordScope,readVerifiedDeployment,validateDefinition,createdAt,backupId}){
  need(mode===preMode&&typeof client?.runTransaction==="function"&&[resolveAccountRecordScope,readVerifiedDeployment,validateDefinition].every(x=>typeof x==="function"),"PRE_CUTOVER_ISOLATION_REQUIRED");
  return (await client.runTransaction(async tx=>{
-  const readTx=Object.freeze({getDocument:args=>tx.getDocument(args),runQuery:args=>tx.runQuery(args),stageWrite:forbidden});
+  // Conservative isolated rehearsal ceiling, not a production quota claim.
+  let calls=0,returnedDocuments=0;
+  const count=async work=>{need(++calls<=1000,"PRE_CUTOVER_READ_CALL_LIMIT");const result=await work();returnedDocuments+=Array.isArray(result)?result.length:result==null?0:1;need(returnedDocuments<=5000,"PRE_CUTOVER_READ_DOCUMENT_LIMIT");return result;};
+  const readTx=Object.freeze({getDocument:args=>count(()=>tx.getDocument(args)),runQuery:args=>count(()=>tx.runQuery(args)),stageWrite:forbidden});
   const scope=requireAccountRecordScope(await resolveAccountRecordScope({tx:readTx,authUid:uid}),uid);
   const before=await readVerifiedDeployment();
   const deployment=async()=>{const current=await readVerifiedDeployment();need(canonicalJson(current)===canonicalJson(before),"PRE_CUTOVER_DEPLOYMENT_CHANGED");return current;};
@@ -395,7 +434,7 @@ export async function captureIsolatedPreCutoverBackup({mode,client,uid,resolveAc
   const bytes=Buffer.from(JSON.stringify({format:preFormat,ownerUserId:scope.ownerUserId,scopeStatus:"PARTIAL_REVIEW_REQUIRED",cutoverSha256:cutover.receipt.fileSha256,backup}),"utf8");
   need(bytes.length<=32*1024*1024,"PRE_CUTOVER_SIZE_LIMIT");
   const receipt={format:preReceiptFormat,manifestId:backupId,createdAt,fileSha256:sha(bytes)};
-  return {bytes,receipt,cutoverBytes:cutover.bytes,cutoverReceipt:cutover.receipt,scopeStatus:"PARTIAL_REVIEW_REQUIRED",writeCount:0};
+  return {bytes,receipt,cutoverBytes:cutover.bytes,cutoverReceipt:cutover.receipt,scopeStatus:"PARTIAL_REVIEW_REQUIRED",readUsage:{calls,returnedDocuments},writeCount:0};
  })).result;
 }
 export function reviewIsolatedPreCutoverBackup({mode,bytes,trustedReceipt,cutoverBytes,trustedCutoverReceipt,verifiedScope,authenticatedUid,validateDefinition}){
@@ -408,4 +447,16 @@ export function reviewIsolatedPreCutoverBackup({mode,bytes,trustedReceipt,cutove
   [trustedReceipt,trustedCutoverReceipt].every(r=>r.manifestId===e.backup.manifest.backup_manifest_id&&r.createdAt===e.backup.manifest.created_at),"PRE_CUTOVER_PAIR_INVALID");
  verifyPrePair(e.backup,c,scope,validateDefinition);
  return {status:"PARTIAL_REVIEW_REQUIRED",writeCount:0,recordCounts:e.backup.manifest.record_counts,historicalAbsence:"NOT_ESTABLISHED"};
+}
+
+
+// Recheck the independently retained partial bytes against the current
+// read-only transaction. Matching evidence does not authorize initialization.
+// This helper never returns a complete-backup or approval status.
+export async function recheckIsolatedPreCutoverSnapshot({bytes,trustedReceipt,cutoverBytes,trustedCutoverReceipt,verifiedScope,authenticatedUid,...captureArgs}){
+ need(captureArgs.uid===authenticatedUid&&captureArgs.backupId===trustedReceipt?.manifestId&&captureArgs.createdAt===trustedReceipt?.createdAt,"PRE_CUTOVER_RECHECK_CONTEXT");
+ reviewIsolatedPreCutoverBackup({mode:captureArgs.mode,bytes,trustedReceipt,cutoverBytes,trustedCutoverReceipt,verifiedScope,authenticatedUid,validateDefinition:captureArgs.validateDefinition});
+ const current=await captureIsolatedPreCutoverBackup(captureArgs);
+ need(current.bytes.equals(bytes)&&current.cutoverBytes.equals(cutoverBytes),"PRE_CUTOVER_SNAPSHOT_CHANGED");
+ return {status:"PARTIAL_SNAPSHOT_MATCHED",initializationEligible:false,writeCount:0};
 }

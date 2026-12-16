@@ -72,7 +72,8 @@ jobs:
         run: npm test
 
   mobile-browser-e2e:
-    runs-on: ubuntu-latest
+    # Pin supported LTS to avoid unstable latest image package repositories.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
