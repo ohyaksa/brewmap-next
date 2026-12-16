@@ -132,3 +132,19 @@ test("authenticated B purchase creation requires a complete mixed scope, atomica
  for(const [path,doc] of f.originals)assert.deepEqual(f.records.get(path),doc);
  f.removeAnchor();assert.equal((await send({...args,operationId:"blocked"})).status,403);assert.equal(f.commits(),1);
 });
+
+
+test("cutover preflight returns only scoped counts without receipt, export or writes",async()=>{
+ const f=fixture(),before=structuredClone(f.records);
+ f.authorize(false);
+ assert.deepEqual(await f.service.preflight(),{
+  status:"PURCHASE_SCOPE_REVIEWED",eligibleCount:1,excludedCount:1,purchaseCount:2,
+  historicalAbsence:"NOT_ESTABLISHED",writeCount:0
+ });
+ assert.deepEqual(f.records,before);assert.equal(f.receipts.size,0);assert.equal(f.commits(),0);
+ f.active(false);await assert.rejects(f.service.preflight(),/ACCOUNT_RECORD_SCOPE/);f.active(true);
+ f.changeDeployment(true);await assert.rejects(f.service.preflight(),/DEPLOYMENT_CHANGED/);f.changeDeployment(false);
+ f.put("audit_events/orphan",{owner_user_id:owner,action:correctionAction,entity_id:"deleted"});
+ await assert.rejects(f.service.preflight(),/EXISTING_HISTORY/);
+ assert.equal(f.commits(),0);
+});
