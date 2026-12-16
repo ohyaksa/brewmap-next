@@ -1,12 +1,18 @@
 // Isolated integration only. No global fetch, live URL, or production store.
-import type {PurchaseRecordView,SelectedPurchaseInput} from "../slice1/slice1Types";
+import type {PurchaseRecordView,SelectedPurchaseInput,PurchaseRoastInput,RoastBatchView} from "../slice1/slice1Types";
 import {correctionSnapshotValid,type CorrectionRequest,type CorrectionSnapshot} from "./purchaseCorrectionCandidate";
 import {validMixedCorrectionRead} from "./purchaseCorrectionMixedViewCandidate";
 import {createIsolatedCorrectionRecovery,correctionReceiptMatches} from "./purchaseCorrectionRecoveryCandidate";
 import type {Slice1PendingOperationStore,Slice1PendingOperationRecord} from "../slice1/slice1-pending-operation-store";
-export type PurchaseOptions={beanId:string;lots:{id:string;beanId:string;code:string}[];products:{id:string;beanId:string;name:string;vendorName:string;lotId:string|null;profileVersionId:string|null;packageWeightG:number|null}[]};
+export type PurchaseOptions={beanId:string;lots:{id:string;beanId:string;code:string}[];products:{id:string;beanId:string;name:string;vendorName:string;lotId:string|null;profileVersionId:string|null;packageWeightG:number|null}[];roasts:RoastBatchView[];roastEnabled:boolean};
+const sameRoast=(a:PurchaseRoastInput|undefined,b:PurchaseRoastInput|undefined)=>{
+ if(!a||!b)return a===b;
+ if(a.mode!==b.mode)return false;
+ return a.mode==="existing"?b.mode==="existing"&&Object.keys(b).length===2&&a.id===b.id:
+  b.mode==="new"&&Object.keys(b).length===4&&a.roasterName===b.roasterName&&a.roastLevel===b.roastLevel&&a.batchCode===b.batchCode;
+};
 type Receipt=Parameters<typeof correctionReceiptMatches>[0];
-type Options={mode:"isolated_test";uid:string;currentUid:()=>string|null;getToken:()=>Promise<string>;dispatch:(request:Request)=>Promise<Response>;store:Slice1PendingOperationStore};
+type Options={mode:"isolated_test";uid:string;currentUid:()=>string|null;getToken:()=>Promise<string>;dispatch:(request:Request)=>Promise<Response>;store:Slice1PendingOperationStore;externalPending?:()=>Promise<boolean>};
 export function createIsolatedCorrectionSession(o:Options){
  if(o.mode!=="isolated_test"||!o.uid)throw Error("CORRECTION_ISOLATION_REQUIRED");
  const scope=()=>{if(o.currentUid()!==o.uid)throw Error("CORRECTION_AUTH_SCOPE_CHANGED");};
@@ -27,6 +33,7 @@ export function createIsolatedCorrectionSession(o:Options){
   if(rows.some(r=>r.request.kind!=="purchase.correct"&&r.request.kind!=="purchase.anchored.create"&&r.request.kind!=="purchase.correction-selected.create"))throw Error("CORRECTION_PENDING_MISMATCH");
   return rows;
  };
+ const checkExternal=async()=>{scope();if(o.externalPending&&await o.externalPending())throw Error("ORDINARY_PENDING_EXISTS");scope();};
  const pending=async(purchaseId:string)=>(await pendingAll()).filter(r=>r.request.kind==="purchase.correct"&&r.request.input.purchaseId===purchaseId);
  const observed=new Map<string,{revision:number;snapshot?:CorrectionSnapshot}>();
  const remember=(id:string,revision:number,snapshot?:CorrectionSnapshot)=>{
@@ -80,10 +87,10 @@ export function createIsolatedCorrectionSession(o:Options){
  };
  const readMixed=async()=>{
   if(busy)throw Error("CORRECTION_BUSY");const generation=writeGeneration;
-  if((await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");
+  if((await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");await checkExternal();
   if(busy||generation!==writeGeneration)throw Error("CORRECTION_BUSY");
   const result=await send("read-mixed",{});
-  const rows=await pendingAll();scope();
+  const rows=await pendingAll();await checkExternal();scope();
   if(busy||generation!==writeGeneration)throw Error("CORRECTION_BUSY");
   if(rows.length)throw Error("CORRECTION_PENDING_EXISTS");
   return verifyMixed(result);
@@ -93,14 +100,14 @@ export function createIsolatedCorrectionSession(o:Options){
   if(rows.length!==1||!saved||saved.requestFingerprint!==row.requestFingerprint||saved.request.kind!=="purchase.anchored.create"&&saved.request.kind!=="purchase.correction-selected.create")throw Error("PURCHASE_PENDING_MISMATCH");
   await o.store.markSubmitted(saved.operationId,saved.requestFingerprint);scope();
   const selected=saved.request.kind==="purchase.correction-selected.create";
-  const receipt=await send(selected?"create-selected":"create-purchase",{operationId:saved.operationId,input:saved.request.input}) as {id?:unknown;replayed?:unknown;selection?:{vendorProductId:unknown;profileVersionId:unknown;packageCount:unknown}};
+  const receipt=await send(selected?"create-selected":"create-purchase",{operationId:saved.operationId,input:saved.request.input}) as {id?:unknown;replayed?:unknown;selection?:{vendorProductId:unknown;profileVersionId:unknown;packageCount:unknown;roast?:PurchaseRoastInput}};
   if(!receipt||typeof receipt.id!=="string"||!/^BM-PUR-[a-f0-9]{64}$/.test(receipt.id)||typeof receipt.replayed!=="boolean"||Object.keys(receipt).length!==(selected?3:2))throw Error("PURCHASE_RECEIPT_INVALID");
   const result=verifyMixed(await send("read-mixed",{}),false),snap=result.projections.find(p=>p.purchase.id===receipt.id),mixedRow=result.purchases.find(p=>p.id===receipt.id);
   const original=selected?mixedRow?.form:snap?.correction.originalForm;
   const input=saved.request.kind==="purchase.correction-selected.create"?saved.request.input.purchase:saved.request.input;
   if(saved.request.kind==="purchase.correction-selected.create"){
    const a=saved.request.input,b=receipt.selection;
-   if(snap||!b||Object.keys(b).length!==3||a.vendorProductId!==b.vendorProductId||a.profileVersionId!==b.profileVersionId||a.packageCount!==b.packageCount)throw Error("PURCHASE_READBACK_INVALID");
+   if(snap||!b||Object.keys(b).length!==(a.roast?4:3)||!sameRoast(a.roast,b.roast)||a.vendorProductId!==b.vendorProductId||a.profileVersionId!==b.profileVersionId||a.packageCount!==b.packageCount)throw Error("PURCHASE_READBACK_INVALID");
   }
   if(!original||!["beanId","coffeeLotId","date","quantity","unit","seller","product","amount","currency","roastDate","bestBefore","memo"].every(k=>original[k as keyof PurchaseRecordView]===input[k as keyof typeof input]))throw Error("PURCHASE_READBACK_INVALID");
   const after=await pendingAll();
@@ -112,19 +119,24 @@ export function createIsolatedCorrectionSession(o:Options){
  const purchaseOptions=async(beanId:string):Promise<PurchaseOptions>=>{
   const r=await send("purchase-options",{beanId}) as PurchaseOptions;
   const validId=(v:unknown)=>typeof v==="string"&&/^[-A-Za-z0-9_]{1,150}$/.test(v);
-  if(!r||r.beanId!==beanId||!Array.isArray(r.lots)||!Array.isArray(r.products)||r.lots.length>500||r.products.length>1000||
+  if(!r||r.beanId!==beanId||!Array.isArray(r.lots)||!Array.isArray(r.products)||!Array.isArray(r.roasts)||typeof r.roastEnabled!=="boolean"||!r.roastEnabled&&r.roasts.length>0||r.roasts.length>500||r.lots.length>500||r.products.length>1000||
    !r.lots.every(x=>x&&validId(x.id)&&x.beanId===beanId&&typeof x.code==="string")||
    !r.products.every(x=>x&&validId(x.id)&&x.beanId===beanId&&typeof x.name==="string"&&typeof x.vendorName==="string"&&(x.lotId===null||validId(x.lotId))&&(x.profileVersionId===null||validId(x.profileVersionId))&&(x.packageWeightG===null||typeof x.packageWeightG==="number"&&Number.isFinite(x.packageWeightG)&&x.packageWeightG>0))||
-   new Set(r.lots.map(x=>x.id)).size!==r.lots.length||new Set(r.products.map(x=>x.id)).size!==r.products.length)throw Error("PURCHASE_OPTIONS_INVALID");
+   !r.roasts.every(x=>x&&validId(x.id)&&x.beanId===beanId&&validId(x.productId)&&(x.lotId===null||validId(x.lotId))&&["roasterName","roastDate","roastLevel","batchCode"].every(k=>typeof x[k as keyof RoastBatchView]==="string"))||
+   new Set(r.roasts.map(x=>x.id)).size!==r.roasts.length||new Set(r.lots.map(x=>x.id)).size!==r.lots.length||new Set(r.products.map(x=>x.id)).size!==r.products.length)throw Error("PURCHASE_OPTIONS_INVALID");
   return r;
  };
  return Object.freeze({pending,pendingAll,read,listNative,readMixed,subscribe,getWriteState,purchaseOptions,
+  runManagement:(work:()=>Promise<void>,recovery:boolean)=>locked(async()=>{
+   if(!recovery&&(await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");
+   await work();scope();
+  }),
   createSelectedPurchase:(operationId:string,input:SelectedPurchaseInput,createdAt:string)=>locked(async()=>{
-   if((await pendingAll()).length||input.roast!==undefined)throw Error("CORRECTION_PENDING_EXISTS");
+   if((await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");await checkExternal();
    const row=await o.store.prepare(operationId,{kind:"purchase.correction-selected.create",input,createdAt});return finishCreate(row.record);
   }),
   createPurchase:(operationId:string,input:Omit<PurchaseRecordView,"id">,createdAt:string)=>locked(async()=>{
-   if((await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");
+   if((await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");await checkExternal();
    const row=await o.store.prepare(operationId,{kind:"purchase.anchored.create",input,createdAt});
    return finishCreate(row.record);
   }),
@@ -134,7 +146,7 @@ export function createIsolatedCorrectionSession(o:Options){
    return finishCreate(row);
   }),
   submit: (request:CorrectionRequest,createdAt:string)=>locked(async()=>{
-   if((await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");
+   if((await pendingAll()).length)throw Error("CORRECTION_PENDING_EXISTS");await checkExternal();
    const row=await recovery.prepare(request,createdAt);return finish(row.record);
   }),
   retry:(purchaseId:string,operationId:string)=>locked(async()=>{

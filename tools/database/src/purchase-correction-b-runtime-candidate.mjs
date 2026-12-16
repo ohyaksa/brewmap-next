@@ -26,7 +26,7 @@ const unavailable=()=>new Response(JSON.stringify({error:"CORRECTION_DISABLED"})
  status:503,headers:{"content-type":"application/json","cache-control":"no-store"}
 });
 export function createIsolatedBPurchaseCorrectionRuntime({
- mode:requestedMode,readEnabled=false,writeEnabled=false,authenticate,client,
+ mode:requestedMode,readEnabled=false,writeEnabled=false,roastEnabled=false,authenticate,client,
  resolveAccountOwner,resolveLegacyRecordOwner,resolveAccountRecordScope,validateDefinition,now
 }){
  if(requestedMode!=="isolated_b_runtime_test")throw Error("CORRECTION_ISOLATION_REQUIRED");
@@ -65,16 +65,16 @@ export function createIsolatedBPurchaseCorrectionRuntime({
   try{args=await boundedBody(request);
    if(options){if(!exact(args,["beanId"])||!id(args.beanId))throw Error("INVALID");}
    else{if(!exact(args,["operationId","input"])||!id(args.operationId))throw Error("INVALID");
-    if(selected){selectedPurchaseForm(args.input);if(Object.hasOwn(args.input,"roast"))throw Error("INVALID");}else purchaseForm(args.input);}
+    if(selected){selectedPurchaseForm(args.input);if(Object.hasOwn(args.input,"roast")&&roastEnabled!==true)throw Error("INVALID");}else purchaseForm(args.input);}
   }catch{return json(400,{error:"PURCHASE_REQUEST_INVALID"});}
   try{
-   const selectedPort=createIsolatedSelectedPurchasePort({client,uid,resolveAccountOwner,resolveLegacyRecordOwner,resolveAccountRecordScope,validateDefinition,now});
+   const selectedPort=createIsolatedSelectedPurchasePort({client,uid,resolveAccountOwner,resolveLegacyRecordOwner,resolveAccountRecordScope,validateDefinition,now,roastEnabled});
    if(options)return json(200,await selectedPort.options(args.beanId));
    const result=selected?await selectedPort.create(args):await createPurchaseForVerifiedUid(uid,args);
    // A replay's form describes the immutable original, not the effective
    // corrected purchase. Return only a receipt (selected identity proof after exact server validation); clients must read mixed.
    return json(200,{id:result.id,replayed:result.replayed,...(selected?{selection:{
-    vendorProductId:args.input.vendorProductId,profileVersionId:args.input.profileVersionId,packageCount:args.input.packageCount
+    vendorProductId:args.input.vendorProductId,profileVersionId:args.input.profileVersionId,packageCount:args.input.packageCount,...(args.input.roast?{roast:args.input.roast}:{})
    }}:{})});
   }catch(error){
    if(["ABORTED","FAILED_PRECONDITION"].includes(error?.status)||error?.message==="LIBRARY_CONFLICT")return json(409,{error:"PURCHASE_RETRY_REQUIRED"});

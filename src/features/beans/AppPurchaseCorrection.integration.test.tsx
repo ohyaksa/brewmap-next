@@ -3,6 +3,9 @@ import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {cleanup,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {webcrypto} from "node:crypto";
 import {FakeIndexedDB} from "../slice1/pendingOperationTestFixture";
+import {createFirebaseAuthScopedSlice1PendingOperationStore,type Slice1PendingOperationStore} from "../slice1/slice1-pending-operation-store";
+import {createProductionScreenRepository} from "../slice1/productionScreenRepository";
+import type {User} from "firebase/auth";
 import type {Slice1ScreenRepository} from "../slice1/slice1Types";
 // @ts-expect-error Actual isolated server runtime on a synthetic transaction fixture.
 import {fixture,uid} from "../../../tools/database/test/purchase-correction-app-fixture.mjs";
@@ -10,21 +13,20 @@ import App from "../../App";
 
 const state=vi.hoisted(()=>({
  demo:true,auth:{currentUser:{uid:"synthetic-correction-uid",email:"fixture@example.invalid",getIdToken:vi.fn(async()=>"signed")} as {uid:string;email:string;getIdToken:()=>Promise<string>}|null},
- repo:null as Slice1ScreenRepository|null
+ repo:null as Slice1ScreenRepository|null,pendingStore:null as Slice1PendingOperationStore|null
 }));
 vi.mock("../../firebase",()=>({get firebaseDemoEmulatorEnabled(){return state.demo;},firebaseAuth:state.auth,firebaseDb:null,firebaseApp:null}));
 vi.mock("../../auth/AuthProvider",()=>({useAuth:()=>({user:state.auth.currentUser,loading:false,logout:vi.fn()})}));
-vi.mock("../slice1/Slice1RuntimeProvider",()=>({useSlice1Runtime:()=>({repository:state.repo,pendingStore:null,loading:false,error:"",retry:vi.fn()})}));
+vi.mock("../slice1/Slice1RuntimeProvider",()=>({useSlice1Runtime:()=>({repository:state.repo,pendingStore:state.pendingStore,loading:false,error:"",retry:vi.fn()})}));
 vi.mock("../../auth/AccountActorStatus",()=>({default:()=>null}));
-vi.mock("../dashboard/QuickBrewHome",()=>({default:()=>null}));
 vi.mock("../brewlog/OwnerLibraryPanel",()=>({default:({kind}:{kind:string})=><p>ordinary-library-{kind}</p>,ownerLibraryConfigured:()=>false}));
 
 beforeEach(()=>{
- state.demo=true;state.auth.currentUser={uid,email:"fixture@example.invalid",getIdToken:vi.fn(async()=>"signed")};
+ localStorage.clear();state.demo=true;state.auth.currentUser={uid,email:"fixture@example.invalid",getIdToken:vi.fn(async()=>"signed")};
  vi.stubGlobal("indexedDB",new FakeIndexedDB());vi.stubGlobal("crypto",webcrypto);
  vi.spyOn(window,"scrollTo").mockImplementation(()=>{});
 });
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();state.repo=null;});
+afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();state.repo=null;state.pendingStore=null;});
 function setup(){
  const f=fixture();
  const listPurchases=vi.fn(async()=>[f.originalForm]);
@@ -291,4 +293,113 @@ it("a mismatched creation receipt retains the exact intent until original readba
  await history().findByRole("article",{name:"Verified receipt purchase"});
  expect(sent).toHaveLength(2);expect(sent[0]).toEqual(sent[1]);expect(x.f.commits()).toBe(1);
  expect(history().queryByRole("button",{name:"미확정 신규 구매 복구"})).toBeNull();x.expectOriginals();
+});
+
+
+it("selected purchase atomically creates a roast and exact retry then reuses the same roast without another anchor",async()=>{
+ const x=setup(),sent:unknown[]=[];let lost=false;
+ const dispatch=vi.fn(async(request:Request):Promise<Response>=>{
+  const selected=request.url.endsWith("/create-selected");
+  if(selected)sent.push(await request.clone().json());
+  const response=await x.dispatch(request);
+  if(selected&&!lost){lost=true;expect(response.ok).toBe(true);throw Error("SYNTHETIC_ROAST_RESPONSE_LOST");}
+  return response;
+ });
+ render(<App isolatedPurchaseCorrection={{enabled:true,dispatch}}/>);await chooseBean();
+ async function formOpen(){
+  fireEvent.click(await history().findByRole("button",{name:"신규 구매 등록"}));
+  const w=within(screen.getByRole("region",{name:"격리 신규 구매 등록"}));
+  await waitFor(()=>expect(w.getByLabelText("기존 등록 상품 선택")).not.toHaveProperty("disabled",true));
+  fireEvent.change(w.getByLabelText("기존 등록 상품 선택"),{target:{value:x.f.registeredProductId}});
+  fireEvent.change(w.getByLabelText("기존 LOT 선택"),{target:{value:x.f.lotId}});
+  fireEvent.change(w.getByLabelText("구매일"),{target:{value:"2026-12-15"}});
+  fireEvent.change(w.getByLabelText("구매량"),{target:{value:"250"}});
+  fireEvent.change(w.getByLabelText("구매가격"),{target:{value:"22500"}});
+  return w;
+ }
+ let w=await formOpen();
+ fireEvent.change(w.getByLabelText("로스트 연결"),{target:{value:"new"}});
+ fireEvent.change(w.getByLabelText("로스팅일"),{target:{value:"2026-12-10"}});
+ fireEvent.change(w.getByLabelText("로스터명"),{target:{value:"Synthetic roaster"}});
+ fireEvent.change(w.getByLabelText("배전도"),{target:{value:"medium"}});
+ fireEvent.change(w.getByLabelText("로스트 배치 코드"),{target:{value:"batch-synthetic"}});
+ fireEvent.click(w.getByRole("button",{name:"신규 구매 저장"}));
+ fireEvent.click(await history().findByRole("button",{name:"미확정 신규 구매 복구"}));
+ await history().findByRole("article",{name:"Registered product"});
+ const roastKeys=[...x.f.records.keys()].filter(k=>String(k).startsWith("roast_batches/"));
+ expect(roastKeys).toHaveLength(1);expect(x.f.commits()).toBe(1);expect(sent[0]).toEqual(sent[1]);
+ w=await formOpen();fireEvent.change(w.getByLabelText("로스트 연결"),{target:{value:"existing"}});
+ fireEvent.change(w.getByLabelText("기존 로스트 선택"),{target:{value:String(roastKeys[0]).split("/")[1]}});
+ expect(w.getByLabelText("로스팅일")).toHaveProperty("value","2026-12-10");
+ fireEvent.click(w.getByRole("button",{name:"신규 구매 저장"}));
+ await waitFor(()=>expect(history().getAllByRole("article",{name:"Registered product"})).toHaveLength(2));
+ expect(x.f.commits()).toBe(2);expect([...x.f.records.keys()].filter(k=>String(k).startsWith("roast_batches/"))).toEqual(roastKeys);
+ expect([...x.f.records.keys()].filter(k=>String(k).startsWith("isolated_correction_heads/"))).toHaveLength(1);
+ x.expectOriginals();
+});
+
+
+it("corrected purchase uses the same effective values in actual App dashboard, recipe-to-BrewIQ selection and history; failed mixed read cannot fall back",async()=>{
+ const x=setup();let unavailable=false;
+ const d=vi.fn(async(request:Request):Promise<Response>=>unavailable&&request.url.endsWith("/read-mixed")?new Response("",{status:503}):x.dispatch(request));
+ const name="Synthetic saved recipe";
+ state.repo!.listRecipes=vi.fn(async()=>[{id:"synthetic-recipe",name,versions:[{id:"synthetic-version",versionNo:1,publishedAt:"2026-12-15T00:00:00Z",name,brewMethod:"Pour-over",doseG:"20",contactWaterG:"300",bypassWaterG:"0",waterTempC:"93",brewTimeSeconds:"150",grinderSetting:"14",grinderScale:"D",equipmentNote:""}]}]);
+ render(<App isolatedPurchaseCorrection={{enabled:true,dispatch:d}}/>);
+ await chooseBean();await openCorrection();edit();save();await workspace().findByText(/확인된 구매량 300g/);
+ fireEvent.click(workspace().getByRole("button",{name:"구매 이력으로 돌아가기"}));
+ await history().findByText(/원두별 구매 합계 400g/);
+ fireEvent.click(screen.getByRole("button",{name:"대시보드"}));
+ await screen.findByRole("button",{name:/Synthetic correction bean.*구매 합계 400g/});
+ fireEvent.click(screen.getByRole("button",{name:"추출 레시피"}));
+ fireEvent.click(await screen.findByRole("button",{name:/Synthetic saved recipe/}));
+ fireEvent.click(await screen.findByRole("button",{name:"현재 버전으로 BrewIQ 분석"}));
+ fireEvent.click(await screen.findByRole("button",{name:"실제 구매 원두로 추출 계획"}));
+ const option=await screen.findByRole("option",{name:/Synthetic direct purchase.*유효 구매량 300 g.*100g당 8,000 KRW/});
+ expect(option).toHaveProperty("value",x.f.purchaseId);
+ unavailable=true;
+ fireEvent.click(screen.getByRole("button",{name:"대시보드"}));
+ await screen.findByText("구매 기록을 확인하지 못했습니다.");
+ expect(screen.queryByText(/구매 합계 400g/)).toBeNull();
+ await navigate();await history().findByText(/구매·재고 검증 실패/);
+ expect(history().queryByText(/최초 구매 원본/)).toBeNull();
+ expect(x.listPurchases).not.toHaveBeenCalled();expect(x.listInventoryInputs).not.toHaveBeenCalled();x.expectOriginals();
+});
+
+it("existing LOT, product and profile management remain reachable under coherent view; newly registered product is selectable",async()=>{
+ const x=setup(),user=state.auth.currentUser as User;
+ state.pendingStore=createFirebaseAuthScopedSlice1PendingOperationStore({namespace:"demo",auth:state.auth});
+ const calls:string[]=[];
+ const repo=createProductionScreenRepository(user,{currentUid:()=>uid,fetchImpl:async(raw,init)=>{
+  const u=new URL(String(raw));const path=u.pathname;calls.push(path);
+  const caps={productWriteEnabled:true,selectedPurchaseWriteEnabled:true,lotWriteEnabled:true,profileWriteEnabled:true,roastWriteEnabled:true};
+  if(path==="/v1/library"){
+   const kind=u.searchParams.get("kind");return Response.json({status:"VERIFIED",...await x.f.library.list(kind),productCapabilities:caps});
+  }
+  const action=({"/v1/library/lots":"createLot","/v1/library/products":"createProduct","/v1/library/product-profiles":"appendProductProfile"} as Record<string,string>)[path];
+  if(!action)throw Error("RAW_PURCHASE_FORBIDDEN");
+  return Response.json({status:"VERIFIED",...await x.f.library[action](JSON.parse(String(init?.body)))});
+ }});
+ state.repo={...state.repo!,listLots:repo.listLots,listProductLibrary:repo.listProductLibrary,createLot:repo.createLot,createProduct:repo.createProduct,appendProductProfile:repo.appendProductProfile,createSelectedPurchase:repo.createSelectedPurchase};
+ render(<App isolatedPurchaseCorrection={{enabled:true,dispatch:x.dispatch}}/>);await chooseBean();
+ const lot=await screen.findByRole("button",{name:"실제 생산 LOT 등록"});
+ await waitFor(()=>expect(lot).not.toHaveProperty("disabled",true));fireEvent.click(lot);
+ fireEvent.change(screen.getByLabelText("생두 LOT 코드"),{target:{value:"Additional synthetic LOT"}});
+ fireEvent.click(screen.getByRole("button",{name:"LOT 정보 저장"}));await screen.findByText("LOT를 등록했습니다.");
+ const product=await screen.findByRole("button",{name:"구매 없이 상품 사전등록"});
+ await waitFor(()=>expect(product).not.toHaveProperty("disabled",true));fireEvent.click(product);
+ fireEvent.change(screen.getByLabelText("판매처명 · 필수"),{target:{value:"Added synthetic vendor"}});
+ fireEvent.change(screen.getByLabelText("상품명 · 필수"),{target:{value:"Added synthetic product"}});
+ fireEvent.click(screen.getByRole("button",{name:"상품 정보만 저장"}));
+ fireEvent.click(await screen.findByRole("button",{name:/Added synthetic product/}));
+ fireEvent.click(await screen.findByRole("button",{name:"판매자 컵노트 새 버전"}));
+ fireEvent.change(screen.getByLabelText("변경된 판매자 컵노트"),{target:{value:"Synthetic revised profile"}});
+ fireEvent.click(screen.getByRole("button",{name:"새 프로필 버전 저장"}));
+ await waitFor(()=>expect(calls).toContain("/v1/library/product-profiles"));
+ await waitFor(async()=>expect(await state.pendingStore!.listRecoverable()).toEqual([]));
+ fireEvent.click(await history().findByRole("button",{name:"신규 구매 등록"}));
+ const w=within(screen.getByRole("region",{name:"격리 신규 구매 등록"}));
+ await w.findByRole("option",{name:/Added synthetic product/});await w.findByRole("option",{name:"Additional synthetic LOT"});
+ expect(calls).toContain("/v1/library/products");expect(calls).toContain("/v1/library/lots");
+ expect(calls).not.toContain("/v1/library/selected-purchases");expect(await state.pendingStore.listRecoverable()).toEqual([]);
+ x.expectOriginals();
 });

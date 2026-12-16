@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import schema from "../schema/BrewMap_Standard_DB_Schema_v1.2.0-RC4.json" with {type:"json"};
 import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
-import {mapPrivateBean,mapPrivateLot} from "../src/owner-library-worker.mjs";
+import {createOwnerLibrary,mapPrivateBean,mapPrivateLot} from "../src/owner-library-worker.mjs";
 import {productRegistrationRecords} from "../src/owner-library-product-mapping.mjs";
 import {purchaseRecords,purchaseFormView} from "../src/owner-library-form-mapping.mjs";
 import {createIsolatedBPurchaseCorrectionRuntime} from "../src/purchase-correction-b-runtime-candidate.mjs";
@@ -54,12 +54,16 @@ export function fixture(){
    if(staged.length){
     if(fail)throw Error("SYNTHETIC_ATOMIC_ABORT");
     const next=new Map(records);
-    assert.ok(staged.length===1||staged.length===2||staged.length===4);
-    if(staged.length===1)assert.ok(staged[0].update.name.startsWith(root+"purchase_records/"));
+    assert.ok([1,2,3,4].includes(staged.length));
+    if(staged.length===1)assert.match(staged[0].update.name.slice(root.length),/^(purchase_records|coffee_lots|vendor_product_profile_versions)\//);
+    const collections=staged.map(w=>w.update.name.slice(root.length).split("/")[0]);
+    const selectedRoast=staged.length===2&&collections.includes("purchase_records")&&collections.includes("roast_batches");
+    const productCreate=collections.includes("vendor_products")&&collections.includes("vendor_product_profile_versions")&&collections.every(c=>["vendors","vendor_products","vendor_product_profile_versions"].includes(c));
+    if(staged.length===3)assert.ok(productCreate);
     if(staged.length===4)assert.deepEqual(new Set(staged.map(w=>w.update.name.slice(root.length).split("/")[0])),new Set(["vendors","vendor_products","purchase_records","isolated_correction_heads"]));
     for(const w of staged){
      const path=w.update.name.slice(root.length),old=next.get(path);
-     if(staged.length===1||staged.length===4||path.startsWith("audit_events/")){assert.deepEqual(w.currentDocument,{exists:false});assert.ok(!old);}
+     if(staged.length===1||staged.length===4||selectedRoast||productCreate||path.startsWith("audit_events/")){assert.deepEqual(w.currentDocument,{exists:false});assert.ok(!old);}
      else{assert.ok(path.startsWith("isolated_correction_heads/"));assert.ok(old);assert.equal(w.currentDocument.updateTime,old.updateTime);}
      next.set(path,{...structuredClone(w.update),updateTime:new Date(Date.parse(now)+commits+1).toISOString()});
     }
@@ -69,11 +73,12 @@ export function fixture(){
   });tail=run.catch(()=>{});return run;
  }};
  const scope=async({authUid})=>({authUid,ownerUserId:owner,lifecycleStatus:active?"ACTIVE":"SUSPENDED",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true});
- const runtime=createIsolatedBPurchaseCorrectionRuntime({mode:"isolated_b_runtime_test",readEnabled:true,writeEnabled:true,
+ const runtime=createIsolatedBPurchaseCorrectionRuntime({mode:"isolated_b_runtime_test",readEnabled:true,writeEnabled:true,roastEnabled:true,
   authenticate:async token=>{assert.equal(token,"signed");return uid;},client,
   resolveAccountOwner:scope,resolveLegacyRecordOwner:scope,resolveAccountRecordScope:scope,validateDefinition,now:()=>now});
+ const library=createOwnerLibrary({client,uid,accountNativeLibrary:true,resolveOwner:()=>{throw Error("ACTOR_LOOKUP_FORBIDDEN");},resolveAccountOwner:scope,resolveLegacyRecordOwner:scope,resolveAccountRecordScope:scope,validateDefinition,now:()=>Date.parse(now)});
  const originals=structuredClone([...records.entries()].filter(([p])=>p!==headPath));
- return {client,scope,validateDefinition,beanId:bean.bean_id,lotId:lot.coffee_lot_id,registeredProductId:registered.product.vendor_product_id,purchaseId,headPath,records,originals,input,dispatch:runtime.dispatch,
+ return {client,scope,validateDefinition,library,beanId:bean.bean_id,lotId:lot.coffee_lot_id,registeredProductId:registered.product.vendor_product_id,purchaseId,headPath,records,originals,input,dispatch:runtime.dispatch,
   originalForm:purchaseFormView(made.purchase,made.vendor,made.product),commits:()=>commits,
   fail:v=>{fail=v;},active:v=>{active=v;},removeAnchor:()=>records.delete(headPath)};
 }

@@ -2,10 +2,11 @@ import {useEffect,useRef,useState} from "react";
 import {firebaseAuth,firebaseDemoEmulatorEnabled} from "../../firebase";
 import {useAuth} from "../../auth/AuthProvider";
 import {createProductionScreenRepository,productionScreenEnabled} from "../slice1/productionScreenRepository";
+import type {PurchaseRecordView} from "../slice1/slice1Types";
 import {reverifyPurchasedSelection,type PurchasedBrewSelection} from "./purchasedBrewSelection";
 import type {PlanReview} from "../brewiq/fullPlanReview";
 import {browserStart,eligibleRuntimePlan,reviewedManualRuntimeRequest,reviewedPurchasedRuntimeRequest,runtimeBase,runtimeDevicesForReview,type StartReceipt,type CancelTarget,type RuntimeSelection,type RestoredRuntimePlan} from "./actualBrewRuntime";
-export default function ActualBrewStartPanel({plan,onOpen,onRestore,initialSelection,reviewedDripper="",purchased}:{purchased?:PurchasedBrewSelection;reviewedDripper?:string;plan:PlanReview|null;onOpen?:(receipt:StartReceipt,plan?:PlanReview,deviceId?:string,beanId?:string,purchased?:PurchasedBrewSelection)=>void;onRestore?:(draft:RestoredRuntimePlan)=>void;initialSelection?:RuntimeSelection}){
+export default function ActualBrewStartPanel({plan,onOpen,onRestore,initialSelection,reviewedDripper="",purchased,freshPurchaseRows}:{freshPurchaseRows?:()=>Promise<PurchaseRecordView[]>;purchased?:PurchasedBrewSelection;reviewedDripper?:string;plan:PlanReview|null;onOpen?:(receipt:StartReceipt,plan?:PlanReview,deviceId?:string,beanId?:string,purchased?:PurchasedBrewSelection)=>void;onRestore?:(draft:RestoredRuntimePlan)=>void;initialSelection?:RuntimeSelection}){
  const {user}=useAuth(),base=runtimeBase();
  const uid=user?.uid??null,auth=firebaseAuth;
  const available=!!(uid&&auth&&base&&onOpen&&!firebaseDemoEmulatorEnabled);
@@ -18,7 +19,7 @@ export default function ActualBrewStartPanel({plan,onOpen,onRestore,initialSelec
   if(!available||!auth||!uid||!base||!onOpen||lock.current)return;
   lock.current=true;setBusy(true);setError("");
   try{const flow=browserStart(auth,uid,base);let request:unknown;
-   if(!resume){if(purchased){if(!user||!productionScreenEnabled())throw Error("구매 기록 검증 필요");const rows=await createProductionScreenRepository(user).listAllPurchases!();if(!active.current||auth.currentUser?.uid!==uid)throw Error("계정 또는 계획 변경");request=reviewedPurchasedRuntimeRequest(plan!,reviewedDripper,selectedDevice,reverifyPurchasedSelection(purchased,rows));}else request=reviewedManualRuntimeRequest(plan!,reviewedDripper,selectedDevice,bean.trim());}
+   if(!resume){if(purchased){if(!user||!freshPurchaseRows&&!productionScreenEnabled())throw Error("구매 기록 검증 필요");const rows=freshPurchaseRows?await freshPurchaseRows():await createProductionScreenRepository(user).listAllPurchases!();if(!active.current||auth.currentUser?.uid!==uid)throw Error("계정 또는 계획 변경");request=reviewedPurchasedRuntimeRequest(plan!,reviewedDripper,selectedDevice,reverifyPurchasedSelection(purchased,rows));}else request=reviewedManualRuntimeRequest(plan!,reviewedDripper,selectedDevice,bean.trim());}
    const receipt=resume?await flow.resume():await flow.start(request);let restored:RestoredRuntimePlan|undefined;if(resume){try{restored=await flow.restorePlan({sessionId:receipt.receipt.sessionId,inputHash:receipt.inputHash});}catch{/* Invalid local plan never prevents confirmed-session recovery. */}}if(active.current&&auth.currentUser?.uid===uid)onOpen(receipt,resume?restored?.plan:plan??undefined,resume?restored?.selection.deviceId:selectedDevice,resume?restored?.selection.beanId:purchased?.components[0].beanId??bean.trim(),resume?restored?.selection.purchased:purchased);}
   catch{if(active.current){setError("저장 또는 서버 검증이 확인되지 않았습니다. 이전 요청을 복구하여 확인해 주세요.");try{const flow=browserStart(auth,uid,base);setPending(await flow.hasPending());setCancelTarget(await flow.pendingCancellation());}catch{setPending(null);}}}
   finally{lock.current=false;if(active.current)setBusy(false);}

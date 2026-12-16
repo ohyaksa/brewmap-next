@@ -1,7 +1,7 @@
 import {useAuth} from "../../auth/AuthProvider";
 import {firebaseAuth} from "../../firebase";
 import {useSlice1Runtime} from "../slice1/Slice1RuntimeProvider";
-import type {PurchaseRecordView} from "../slice1/slice1Types";
+import type {PurchaseRecordView,Slice1ScreenRepository} from "../slice1/slice1Types";
 import PurchasedBrewSelector from "../brewmotion/PurchasedBrewSelector";
 import {buildPurchasedSelection,reverifyPurchasedSelection,type PurchasedBrewSelection,type PurchasedDoseInput} from "../brewmotion/purchasedBrewSelection";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -25,7 +25,7 @@ import {supportedRuntimeSource} from "../brewmotion/actualBrewRuntime";
 import CalculationHistoryPanel from "./CalculationHistoryPanel";
 import type {StartReceipt} from "../brewmotion/actualBrewRuntime";
 import type {RuntimeSelection,RestoredRuntimePlan} from "../brewmotion/actualBrewRuntime";
-type BrewIQProps={draft?:AnalysisDraft|null;initialPlan?:PlanReview;initialDevice?:EstimateDripper;initialTasteReference?:TasteReference;onPreviewMotion?:(preview:MotionPreview)=>void;initialRuntimeSelection?:RuntimeSelection;onRestoreRuntimePlan?:(draft:RestoredRuntimePlan)=>void;onActualMotion?:(start:StartReceipt,plan?:PlanReview,deviceId?:string,beanId?:string,purchased?:PurchasedBrewSelection)=>void};
+type BrewIQProps={purchaseRepository?:Slice1ScreenRepository|null;freshPurchaseRows?:()=>Promise<PurchaseRecordView[]>;onPurchaseRefresh?:()=>void;draft?:AnalysisDraft|null;initialPlan?:PlanReview;initialDevice?:EstimateDripper;initialTasteReference?:TasteReference;onPreviewMotion?:(preview:MotionPreview)=>void;initialRuntimeSelection?:RuntimeSelection;onRestoreRuntimePlan?:(draft:RestoredRuntimePlan)=>void;onActualMotion?:(start:StartReceipt,plan?:PlanReview,deviceId?:string,beanId?:string,purchased?:PurchasedBrewSelection)=>void};
 
 const methods=[
  {value:"POUR_OVER",label:"Pour-over"},
@@ -33,11 +33,11 @@ const methods=[
  {value:"MOKA_POT",label:"Moka Pot"}
 ];
 
-export default function BrewIQPage({draft,initialPlan,initialDevice,initialTasteReference,initialRuntimeSelection,onRestoreRuntimePlan,onPreviewMotion,onActualMotion}:BrewIQProps={}){
+export default function BrewIQPage({draft,initialPlan,initialDevice,initialTasteReference,initialRuntimeSelection,onRestoreRuntimePlan,onPreviewMotion,onActualMotion,purchaseRepository,freshPurchaseRows,onPurchaseRefresh}:BrewIQProps={}){
  const [clever,setClever]=useState(draft?.brewMethod==="CLEVER");
- return <>{!draft&&<div className="form-actions"><button type="button" className="secondary-action" aria-pressed={!clever} onClick={()=>setClever(false)}>기존 추출 분석</button><button type="button" className="secondary-action" aria-pressed={clever} onClick={()=>setClever(true)}>클레버 연구 예측</button></div>}{clever?<CleverPredictionReview draft={draft}/>:<StandardBrewIQPage draft={draft} initialPlan={initialPlan} initialDevice={initialDevice} initialTasteReference={initialTasteReference} initialRuntimeSelection={initialRuntimeSelection} onRestoreRuntimePlan={onRestoreRuntimePlan} onPreviewMotion={onPreviewMotion} onActualMotion={onActualMotion}/>}</>;
+ return <>{!draft&&<div className="form-actions"><button type="button" className="secondary-action" aria-pressed={!clever} onClick={()=>setClever(false)}>기존 추출 분석</button><button type="button" className="secondary-action" aria-pressed={clever} onClick={()=>setClever(true)}>클레버 연구 예측</button></div>}{clever?<CleverPredictionReview draft={draft}/>:<StandardBrewIQPage draft={draft} initialPlan={initialPlan} initialDevice={initialDevice} initialTasteReference={initialTasteReference} initialRuntimeSelection={initialRuntimeSelection} onRestoreRuntimePlan={onRestoreRuntimePlan} onPreviewMotion={onPreviewMotion} onActualMotion={onActualMotion} purchaseRepository={purchaseRepository} freshPurchaseRows={freshPurchaseRows} onPurchaseRefresh={onPurchaseRefresh}/>}</>;
 }
-function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReference,initialRuntimeSelection,onRestoreRuntimePlan,onPreviewMotion,onActualMotion}:BrewIQProps={}){
+function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReference,initialRuntimeSelection,onRestoreRuntimePlan,onPreviewMotion,onActualMotion,purchaseRepository,freshPurchaseRows,onPurchaseRefresh}:BrewIQProps={}){
  const [brewMethod,setBrewMethod]=useState(draft?.brewMethod??"POUR_OVER");
  const [estimateDripper,setEstimateDripper]=useState<EstimateDripper|"">(initialDevice??(draft?.source.kind==="recommendation_reference"?draft.source.reference.deviceFamily:""));
  const [doseG,setDoseG]=useState(initialPlan?.rawInput?.doseG??(draft?String(draft.doseG):"15"));
@@ -52,7 +52,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
  const tasteReference:TasteReference={label:initialTasteReference?.label??"원두별 참고 정보 미확인",notes:initialTasteReference?.notes??[],roast};
  const [manualComposition,setManualComposition]=useState<ManualComposition|null>(null);
  const {user}=useAuth(),uid=user?.uid??null;
- const {repository}=useSlice1Runtime();
+ const contextRepository=useSlice1Runtime().repository,repository=purchaseRepository===undefined?contextRepository:purchaseRepository;
  const [purchaseMode,setPurchaseMode]=useState(!!initialRuntimeSelection?.purchased);
  const [purchaseInputs,setPurchaseInputs]=useState<PurchasedDoseInput[]>(()=>initialRuntimeSelection?.purchased?.components.map(c=>({purchaseId:c.purchaseRecordId,doseText:c.doseG.toFixed(1)}))??[{purchaseId:"",doseText:doseG}]);
  const [restoredPurchase,setRestoredPurchase]=useState(initialRuntimeSelection?.purchased);
@@ -117,7 +117,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
  const prediction=result?.prediction??null;
  return <div className="brewiq-workspace iq-workspace">
   <CalculationHistoryPanel onSelect={onRestoreRuntimePlan}/>
-  {!calculatedPlan&&<ActualBrewStartPanel plan={null} onOpen={onActualMotion} initialSelection={initialRuntimeSelection} onRestore={onRestoreRuntimePlan}/>}
+  {!calculatedPlan&&<ActualBrewStartPanel plan={null} onOpen={onActualMotion} initialSelection={initialRuntimeSelection} onRestore={onRestoreRuntimePlan} freshPurchaseRows={freshPurchaseRows}/>}
   <div className="preview-notice">
    <strong>BrewIQ v0.1 · 미보정 연구 예측</strong>
    <span>미보정 예측 · 실측과 구분</span>
@@ -128,7 +128,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
    <form ref={formRef} className="entry-form iq-form" onSubmit={calculate}>
     <div className="iq-mode" role="group" aria-label="BrewIQ 화면 모드"><button type="button" className="secondary-action" aria-pressed={!researchOpen} onClick={()=>setResearchOpen(false)}>기본 추출</button><button type="button" className="secondary-action" aria-pressed={researchOpen} onClick={()=>setResearchOpen(true)}>상세 연구</button></div><h2>추출 조건 및 예측</h2>
     {draft&&draft.source.kind!=="manual"&&<div className="iq-compact-source">원본 참고: {draft.source.kind==="saved_recipe"?draft.source.name:draft.source.kind==="catalog_reference"?draft.source.name:draft.source.reference.name}{initialTasteReference?.label?" · "+initialTasteReference.label:""}</div>}
-    {(purchaseAvailable||purchaseMode)&&<section className="iq-card"><button type="button" aria-pressed={purchaseMode} disabled={!purchaseAvailable&&!purchaseMode} onClick={()=>{setPurchaseMode(v=>!v);setManualComposition(null);changePlan();}}>{purchaseMode?"구매 원두 구성 사용 중 · 해제":"실제 구매 원두로 추출 계획"}</button>{purchaseMode&&<><button type="button" onClick={()=>{setPurchaseRefresh(v=>v+1);changePlan();}}>구매 목록 새로고침</button>{purchaseError?<p role="alert">{purchaseError}</p>:!purchaseRows?<p>구매 목록 확인 필요</p>:<PurchasedBrewSelector rows={purchaseRows} inputs={purchaseInputs} totalDoseG={Number(doseG)} onChange={v=>{setPurchaseInputs(v);setRestoredPurchase(undefined);changePlan();}}/>}</>}</section>}
+    {(purchaseAvailable||purchaseMode)&&<section className="iq-card"><button type="button" aria-pressed={purchaseMode} disabled={!purchaseAvailable&&!purchaseMode} onClick={()=>{setPurchaseMode(v=>!v);setManualComposition(null);changePlan();}}>{purchaseMode?"구매 원두 구성 사용 중 · 해제":"실제 구매 원두로 추출 계획"}</button>{purchaseMode&&<><button type="button" onClick={()=>{onPurchaseRefresh?.();setPurchaseRefresh(v=>v+1);changePlan();}}>구매 목록 새로고침</button>{purchaseError?<p role="alert">{purchaseError}</p>:!purchaseRows?<p>구매 목록 확인 필요</p>:<PurchasedBrewSelector showVerifiedPurchase={!!freshPurchaseRows} rows={purchaseRows} inputs={purchaseInputs} totalDoseG={Number(doseG)} onChange={v=>{setPurchaseInputs(v);setRestoredPurchase(undefined);changePlan();}}/>}</>}</section>}
     {!purchaseMode&&brewMethod==="POUR_OVER"&&(!draft||draft.source.kind==="manual")&&<ManualBlendReview referenceLabel={initialTasteReference?.label} dose={doseG} onChange={x=>{setManualComposition(x);changePlan();}}/>}
     <section className="iq-card iq-core">
     <div className="iq-input-grid">
@@ -173,7 +173,7 @@ function StandardBrewIQPage({draft,initialPlan,initialDevice,initialTasteReferen
       <p>실측 TDS/EY 자료가 입력되지 않았습니다.</p>}
     </div>
    </details>
-   {purchaseMode&&calculatedPurchase&&<p className="form-guidance">구매 기반 {calculatedPurchase.brewType==="blend"?"블렌딩":"단일 원두"} · 서버와 같은 일반 연구 예측식 사용(원두별 보정 미적용). 서버 저장 확인 후 실제 BrewMotion 실행.</p>}{manualComposition&&<p className="form-guidance">수동 원두 구성 연구 분석은 실제 서버 추출 시작으로 전달하지 않습니다. 기존 실행 요청 복구는 가능합니다.</p>}<ActualBrewStartPanel plan={manualComposition||(purchaseMode&&(!calculatedPurchase||!purchaseRows))?null:calculatedPlan} purchased={purchaseMode?calculatedPurchase??undefined:undefined} reviewedDripper={research?estimateDripper:""} onOpen={onActualMotion} initialSelection={initialRuntimeSelection} onRestore={onRestoreRuntimePlan}/>
+   {purchaseMode&&calculatedPurchase&&<p className="form-guidance">구매 기반 {calculatedPurchase.brewType==="blend"?"블렌딩":"단일 원두"} · 서버와 같은 일반 연구 예측식 사용(원두별 보정 미적용). 서버 저장 확인 후 실제 BrewMotion 실행.</p>}{manualComposition&&<p className="form-guidance">수동 원두 구성 연구 분석은 실제 서버 추출 시작으로 전달하지 않습니다. 기존 실행 요청 복구는 가능합니다.</p>}<ActualBrewStartPanel plan={manualComposition||(purchaseMode&&(!calculatedPurchase||!purchaseRows))?null:calculatedPlan} purchased={purchaseMode?calculatedPurchase??undefined:undefined} reviewedDripper={research?estimateDripper:""} onOpen={onActualMotion} initialSelection={initialRuntimeSelection} onRestore={onRestoreRuntimePlan} freshPurchaseRows={freshPurchaseRows}/>
    <p className="form-guidance">위 분석 결과 자체는 비저장입니다. 실제 추출 연결은 별도의 검증된 저장 절차를 사용합니다.</p>
   </section>}
   <details className="iq-help"><summary>지원 범위 및 연구 안내</summary><p className="form-guidance">지원 방식: Pour-over, AeroPress, Moka Pot. 푸어오버에는 미보정 연구 추정값을 표시하며, 검증 모델과 구분합니다. AeroPress 및 Moka Pot은 별도 모델이 필요합니다. 물의 미네랄 구성은 이 분석 범위에 포함하지 않습니다.</p></details>

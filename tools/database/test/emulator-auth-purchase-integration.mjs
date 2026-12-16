@@ -6,6 +6,7 @@ import {recipeRecords,purchaseRecords} from "../src/owner-library-form-mapping.m
 import {createHostSessionHttpClient} from "../../host-session-client/src/host-session-http-client.mjs";
 import {createCommittedMotionHttpClient} from "../../../public/brewmotion/committed-motion-http-client.mjs";
 import {createCommittedMotionPairReader,createCommittedGateReader} from "../../timer-authority/src/committed-motion-pair-reader.mjs";
+import {createIsolatedMixedCorrectionReader} from "../src/purchase-correction-mixed-read-candidate.mjs";
 import {createOwnerLibrary} from "../src/owner-library-worker.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -288,6 +289,39 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
      const lib=createOwnerLibrary({client,uid,resolveOwner:({tx,authUid})=>auth.resolveHostIdentityInTransaction(ctx.readTransaction(original.get(tx)),authUid),resolveLegacyRecordOwner:({tx,authUid})=>auth.resolveLegacyRecordOwnerInTransaction(ctx.readTransaction(original.get(tx)),authUid),validateDefinition:resultValidator});
      return lib.list(kind);
     };
+    // Read-only coherent account snapshot on real emulator transactions. Every
+    // projected document name is checked against its actual run namespace.
+    const integrityFetch=async(raw,init)=>{
+     const request=new Request(raw,init),u=new URL(request.url);
+     assert.equal(u.origin,testRuntimeOrigin);assert.equal(u.pathname,"/v1/library-integrity/correction/read-mixed");assert.equal(request.method,"POST");
+     const token=/^Bearer (.+)$/.exec(request.headers.get("authorization")??"")?.[1];assert.ok(token);
+     const auth=identity(token,candidateV2KeyBytes,true),uid=await auth.verifiedUid();
+     const logicalRoot="projects/brewmap-next/databases/(default)/documents/";
+     const validPath=/^(brew_sessions|extraction_measurements|purchase_records|vendors|vendor_products)\/[-A-Za-z0-9_]{1,150}$/;
+     const physical=path=>{assert.match(path,validPath);const [c,i]=path.split("/");return ["brew_sessions","extraction_measurements"].includes(c)?path:ctx.documentPath(c,i);};
+     const project=(doc,path)=>{if(doc===null)return null;assert.equal(doc.name,prefix+physical(path));return {...doc,name:logicalRoot+path};};
+     let proof;
+     const client={runTransaction:work=>ctx.client.runTransaction(async tx=>{
+      proof=await auth.resolveAccountRecordScopeInTransaction(ctx.readTransaction(tx),uid);
+      return work(Object.freeze({
+       async getDocument({documentPath}){return project(await tx.getDocument({documentPath:physical(documentPath)}),documentPath);},
+       async runQuery({collectionId,structuredQuery:q}){
+        const fields={brew_sessions:"owner_actor_id",purchase_records:"purchaser_actor_id"};
+        assert.ok(Object.hasOwn(fields,collectionId));assert.deepEqual(q.from,[{collectionId}]);
+        const f=q.where?.fieldFilter;assert.ok(f&&[fields[collectionId],"owner_user_id"].includes(f.field.fieldPath));
+        assert.equal(f.op,"EQUAL");assert.equal(typeof f.value.stringValue,"string");
+        assert.deepEqual(q.orderBy,[{field:{fieldPath:"__name__"},direction:"ASCENDING"}]);assert.equal(q.limit,21);assert.equal(q.startAt,undefined);
+        const parentDocumentPath=collectionId==="brew_sessions"?undefined:ctx.documentPath(collectionId,"fixture").split("/").slice(0,-2).join("/");
+        return (await tx.runQuery({collectionId,structuredQuery:q,...(parentDocumentPath?{parentDocumentPath}:{})})).map(d=>project(d,collectionId+"/"+d.name.split("/").at(-1)));
+       },stageWrite(){throw Error("BROWSER_MIXED_READ_ONLY");}
+      }));
+     })};
+     const scope=async({authUid})=>{assert.equal(authUid,uid);assert.ok(proof);return proof;};
+     try{
+      const read=createIsolatedMixedCorrectionReader({mode:"isolated_anchor_test",client,uid,resolveAccountOwner:scope,resolveLegacyRecordOwner:scope,resolveAccountRecordScope:scope,validateDefinition:resultValidator,now:()=>new Date(clock).toISOString()});
+      return Response.json(await read(),{headers:{"cache-control":"no-store"}});
+     }catch(e){console.error("ISOLATED_BROWSER_MIXED_READ_FAILED",e?.message);return Response.json({error:"MIXED_READ_UNAVAILABLE"},{status:503});}
+    };
     const transportConfig={mode:"isolated_test",verifyToken:token=>identity(token).verifiedUid(),hostFor,resultFor,readResults:libraryResults,
      calculate:async(token,{request,operationId,previousRequestId})=>{const admitted=await admission(token).admit(request,{operationId,previousRequestId});return actual(token).execute(admitted.request.request_id);},
      readMotion:(token,query)=>readerFor(createCommittedMotionPairReader,token)(query),readGate:(token,query)=>readerFor(createCommittedGateReader,token)(query)};
@@ -324,7 +358,7 @@ test("integrated Emulator: actual Auth token, UID/Actor same transaction, 911 ca
     const beforeCalculation=p.commits;
     if(browserRequired){
      const {openActualBrowserJourney}=await import("./actual-browser-journey.mjs");
-     browserJourney=await openActualBrowserJourney({account:a,fetchPort,advanceClock:ms=>{clock+=ms;}});
+     browserJourney=await openActualBrowserJourney({account:a,fetchPort,integrityFetch,advanceClock:ms=>{clock+=ms;}});
      journal=await browserJourney.begin({recipeName:recipe.parent.recipe_name,purchaseIds});phases.push(journal.phase);loseCalculation=false;
      blendRequest=structuredClone(journal.calculation.request);
      assert.equal(blendRequest.plan.analysis.source.recipeVersionId,recipe.version.recipe_version_id);
