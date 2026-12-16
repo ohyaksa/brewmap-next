@@ -4,6 +4,7 @@ import {requireAccountRecordScope,accountOwnsRecord} from "./account-record-scop
 import {createBackupPackage,verifyBackupPackage} from "./backup-package.js";
 import {createHash} from "node:crypto";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
+import {hashNormalizedInput,INPUT_CANONICALIZATION_VERSION} from "./calculation-input-review.mjs";
 import {decode,createIsolatedLibraryCustody,reviewIsolatedLibraryCustody} from "./purchase-correction-library-custody-candidate.mjs";
 import {cutoverProvenanceId,createIsolatedCutoverTransaction} from "./purchase-correction-cutover-transaction-candidate.mjs";
 const ROOT="projects/brewmap-next/databases/(default)/documents/";
@@ -34,6 +35,79 @@ const plain=fields=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,de
 const catalogKinds=new Set(["bean_masters","coffee_lots","vendors","vendor_products","vendor_product_profile_versions","sources","source_evidence"]);
 const legacyField=c=>c==="purchase_records"?"purchaser_actor_id":c==="audit_events"?"actor_id":c==="tasting_evaluations"?"evaluator_id":"owner_actor_id";
 const catalog=(c,r)=>catalogKinds.has(c)&&r.access_scope==="catalog"&&r.owner_actor_id===null&&!Object.hasOwn(r,"owner_user_id");
+const calcRefFields={request_id:"brewiq_calculation_requests",calculation_input_snapshot_id:"brewiq_calculation_input_snapshots",calculation_run_id:"brewiq_calculation_runs",recommendation_snapshot_id:"recommendation_snapshots",prediction_snapshot_id:"prediction_snapshots"};
+function nestedRefs(c,r,add){
+ const isSession=c==="brew_sessions",isInput=c==="brewiq_calculation_input_snapshots";
+ if(!isSession&&!isInput)return;
+ const plan=isSession?r.plan_snapshot:r.normalized_input, lineage=isInput?plan?.verified_lineage:null;
+ const component=x=>{add("bean_masters",x.bean_id,true);add("coffee_lots",x.coffee_lot_id);add("purchase_records",x.purchase_record_id);};
+ if(isSession){
+  add("bean_masters",plan?.selected_bean_id);
+  add("recipe_versions",plan?.recipe_version_ref);
+  for(const key of r.extraction_measurement_ids??[])add("extraction_measurements",key,true);
+  if(plan?.calculation_result_ref)for(const [k,kind] of Object.entries(calcRefFields))add(kind,plan.calculation_result_ref[k],!["recommendation_snapshot_id","prediction_snapshot_id"].includes(k));
+ }
+ if(lineage?.brew_type==="single")component(lineage);
+ const blend=isSession?plan?.blend_snapshot:lineage?.blend_snapshot;
+ if(blend!=null){
+  need(Array.isArray(blend.components),"PRE_CUTOVER_NESTED_BLEND");
+  add("blend_profile_versions",blend.blend_profile_version_id);
+  for(const x of blend.components)component(x);
+ }
+ const recipe=plan?.verified_recipe_source;
+ if(recipe){add("recipes",recipe.recipe_id);add("recipe_versions",recipe.recipe_version_id);}
+}
+function checkNested(c,r,maps){
+ const isSession=c==="brew_sessions",isInput=c==="brewiq_calculation_input_snapshots";
+ if(!isSession&&!isInput)return;
+ const plan=isSession?r.plan_snapshot:r.normalized_input,lineage=isInput?plan?.verified_lineage:null;
+ const component=x=>{
+  need(maps.bean_masters.has(x.bean_id),"PRE_CUTOVER_NESTED_BEAN");
+  if(x.coffee_lot_id!=null)need(maps.coffee_lots.get(x.coffee_lot_id)?.bean_id===x.bean_id,"PRE_CUTOVER_NESTED_LOT");
+  if(x.purchase_record_id!=null){const p=maps.purchase_records.get(x.purchase_record_id);need(p&&p.bean_id===x.bean_id&&(p.coffee_lot_id??null)===(x.coffee_lot_id??null),"PRE_CUTOVER_NESTED_PURCHASE");}
+ };
+ if(lineage?.brew_type==="single")component(lineage);
+ if(isSession&&r.bean_id!=null)component(r);
+ const blend=isSession?plan?.blend_snapshot:lineage?.blend_snapshot;
+ if(blend!=null){
+  const xs=blend.components,seen=new Set();
+  need(Array.isArray(xs)&&xs.length>=2&&xs.length<=3&&Number.isFinite(blend.total_dose_g)&&blend.total_dose_g>0,"PRE_CUTOVER_NESTED_BLEND");
+  let ratio=0,dose=0;
+  for(const x of xs){
+   need(id(x.component_id)&&!seen.has(x.component_id)&&Number.isSafeInteger(x.applied_ratio_bp)&&x.applied_ratio_bp>0&&Number.isFinite(x.planned_dose_g)&&x.planned_dose_g>0&&Math.abs(x.planned_dose_g-blend.total_dose_g*x.applied_ratio_bp/10000)<=0.050000001,"PRE_CUTOVER_NESTED_BLEND");
+   seen.add(x.component_id);ratio+=x.applied_ratio_bp;dose+=x.planned_dose_g;component(x);
+  }
+  need(ratio===10000&&Math.abs(dose-blend.total_dose_g)<1e-8,"PRE_CUTOVER_NESTED_BLEND_TOTAL");
+ }
+ const recipe=plan?.verified_recipe_source;
+ if(recipe?.recipe_id&&recipe.recipe_version_id)need(maps.recipe_versions.get(recipe.recipe_version_id)?.recipe_id===recipe.recipe_id,"PRE_CUTOVER_NESTED_RECIPE");
+ if(isInput&&r.canonicalization_version===INPUT_CANONICALIZATION_VERSION)need(hashNormalizedInput(plan)===r.input_hash,"PRE_CUTOVER_NESTED_INPUT_HASH");
+ if(isSession){
+  if(plan?.selected_bean_id!=null)need(plan.selected_bean_id===r.bean_id,"PRE_CUTOVER_NESTED_SELECTED_BEAN");
+  if(plan?.recipe_version_ref!=null)need(plan.recipe_version_ref===r.recipe_version_id,"PRE_CUTOVER_NESTED_RECIPE");
+  if(recipe?.recipe_version_id!=null)need(recipe.recipe_version_id===r.recipe_version_id,"PRE_CUTOVER_NESTED_RECIPE");
+  for(const key of r.extraction_measurement_ids??[])need(maps.extraction_measurements.get(key)?.brew_session_id===r.brew_session_id,"PRE_CUTOVER_NESTED_MEASUREMENT");
+  const ref=plan?.calculation_result_ref;
+  if(ref){
+   const input=maps.brewiq_calculation_input_snapshots.get(ref.calculation_input_snapshot_id);
+   const request=maps.brewiq_calculation_requests.get(ref.request_id);
+   need(input&&request&&request.calculation_input_snapshot_id===ref.calculation_input_snapshot_id,"PRE_CUTOVER_NESTED_CALC");
+   for(const [k,kind] of Object.entries(calcRefFields)){
+    if(ref[k]==null){need(["recommendation_snapshot_id","prediction_snapshot_id"].includes(k),"PRE_CUTOVER_NESTED_CALC");continue;}
+    const x=maps[kind].get(ref[k]);
+    need(x&&Object.hasOwn(x,"owner_user_id")===Object.hasOwn(r,"owner_user_id")&&x.request_id===ref.request_id&&x.calculation_input_snapshot_id===ref.calculation_input_snapshot_id,"PRE_CUTOVER_NESTED_CALC");
+    for(const key of ["input_hash","input_revision_no"])if(kind!=="brewiq_calculation_requests")need(x[key]===ref[key],"PRE_CUTOVER_NESTED_CALC_HASH");
+    if(["prediction_snapshots","recommendation_snapshots"].includes(kind))need(x.calculation_run_id===ref.calculation_run_id,"PRE_CUTOVER_NESTED_CALC_RUN");
+   }
+   const l=input.normalized_input?.verified_lineage;
+   if(l){
+    need(l.brew_type===r.brew_type,"PRE_CUTOVER_NESTED_LINEAGE");
+    if(l.brew_type==="single")need(["bean_id","coffee_lot_id","purchase_record_id"].every(k=>(l[k]??null)===(r[k]??null)),"PRE_CUTOVER_NESTED_LINEAGE");
+    if(l.brew_type==="blend")need(canonicalJson(l.blend_snapshot)===canonicalJson(blend),"PRE_CUTOVER_NESTED_LINEAGE");
+   }
+  }
+ }
+}
 function references(c,r,pre=false){
  const out=[],add=(kind,key,required=false)=>{need(key==null?!required:id(key),"PERSONAL_BACKUP_REFERENCE_INVALID");if(key!=null)out.push([kind,key]);};
  if(["coffee_lots","vendor_products","roast_batches","purchase_records","brew_sessions"].includes(c)){add("bean_masters",r.bean_id,c==="coffee_lots");if(c!=="coffee_lots")add("coffee_lots",r.coffee_lot_id);}
@@ -67,6 +141,7 @@ function references(c,r,pre=false){
  if(c===provenanceCollection){
   for(const key of [...r.eligiblePurchaseIds,...r.unsupportedIds])add("purchase_records",key,true);
  }
+ if(pre)nestedRefs(c,r,add);
  for(const key of r.source_evidence_refs??[])add("source_evidence",key,true);
  return out;
 }
@@ -136,6 +211,7 @@ function verifyScope(rows,scope,validateDefinition,pre=false){
    need(session&&accountOwnsRecord(session,scope,{requirePrivate:false})&&accountOwnsRecord(r,scope,{legacyField:"evaluator_id",requirePrivate:false})&&Object.hasOwn(r,"owner_user_id")===Object.hasOwn(session,"owner_user_id"),"PRE_CUTOVER_EVALUATION_OWNER");
   }
   if(pre&&c==="extraction_measurements"&&r.measurement_protocol?.evaluation_id!=null)need(maps.tasting_evaluations.get(r.measurement_protocol.evaluation_id)?.brew_session_id===r.brew_session_id,"PRE_CUTOVER_EVALUATION_LINK");
+  if(pre)checkNested(c,r,maps);
   if(!catalog(c,r))visit(c,k);
  }
  for(const [c,m] of Object.entries(maps))for(const [k,r] of m)if(catalog(c,r))need(reachable.has(c+"/"+k),"PERSONAL_BACKUP_UNREFERENCED_CATALOG");
@@ -231,7 +307,7 @@ export function reviewIsolatedPersonalLibrary({mode,bytes,trustedReceipt,expecte
 // A separate, deliberately NOT release-ready pre-cutover package. It must
 // never satisfy the post-cutover checkpoint or operational initialize gate.
 // This stage also covers structured note, blend and calculation collections;
-// nested runtime references and other collection completeness remain unreviewed.
+// Known nested runtime links are checked; other collections and operational completeness remain unreviewed.
 const preMode="isolated_pre_cutover_backup_test";
 const preSchema="RC4-pre-cutover-partial-v2-test-only";
 const preFormat="BM-PRE-CUTOVER-PARTIAL-TEST-2";
