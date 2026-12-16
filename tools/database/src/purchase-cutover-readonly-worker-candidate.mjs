@@ -37,6 +37,10 @@ export function createCensusReadTransport(fetchImpl){
     const filters=q.where.compositeFilter?.filters??[q.where];
     need(Array.isArray(filters)&&filters.length>=1&&filters.length<=2&&filters.every(x=>x.fieldFilter?.op==="EQUAL"&&id(x.fieldFilter?.value?.stringValue)&&["actor_id","owner_user_id","purchaser_actor_id","ownerUserId","entity_id","action"].includes(x.fieldFilter?.field?.fieldPath)),"CENSUS_READ_TRANSPORT_DENIED");
     if(q.where.compositeFilter)need(q.where.compositeFilter.op==="AND","CENSUS_READ_TRANSPORT_DENIED");
+    // The only unbounded caller is the existing uniqueness check. Two
+    // matches already disprove uniqueness, so never scan the account table.
+    if(q.limit===undefined){need(from[0].collectionId==="user_accounts"&&filters.length===1&&filters[0].fieldFilter.field.fieldPath==="actor_id","CENSUS_READ_TRANSPORT_DENIED");body=JSON.stringify({...b,structuredQuery:{...q,limit:2}});}
+
    }
    if(operation==="rollback"){need(exact(b,["transaction"]),"CENSUS_READ_TRANSPORT_DENIED");ended=true;}
   }
