@@ -6,7 +6,8 @@ import {fixture as beanFixture,uid as beanUid} from "./bean-edit-fixture.mjs";
 const origin="https://ohyaksa.github.io",base="https://runtime.invalid/v1/library-integrity/",root="projects/brewmap-next/databases/(default)/documents/";
 const env={BREWMAP_ALLOWED_ORIGIN:origin,FIREBASE_PROJECT_ID:"brewmap-next",FIRESTORE_SERVICE_ACCOUNT_EMAIL:"synthetic-only",FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY:"synthetic-only",FIREBASE_WEB_API_KEY:"synthetic-only",
  BM_LIBRARY_INTEGRITY_ROOT_REVIEWED:"true",BM_LIBRARY_INTEGRITY_IAM_REVIEWED:"true",BM_LIBRARY_INTEGRITY_RECOVERY_REVIEWED:"true",BM_LIBRARY_INTEGRITY_CUTOVER_REVIEWED:"true",BM_LIBRARY_INTEGRITY_EFFECTIVE_VIEW_REQUIRED:"true",
- BM_LIBRARY_INTEGRITY_CORRECTION_READ_ENABLED:"true",BM_LIBRARY_INTEGRITY_CORRECTION_WRITE_ENABLED:"true",BM_LIBRARY_INTEGRITY_BEAN_READ_ENABLED:"true",BM_LIBRARY_INTEGRITY_BEAN_WRITE_ENABLED:"true"};
+ BM_LIBRARY_INTEGRITY_CORRECTION_READ_ENABLED:"true",BM_LIBRARY_INTEGRITY_CORRECTION_WRITE_ENABLED:"true",BM_LIBRARY_INTEGRITY_BEAN_READ_ENABLED:"true",BM_LIBRARY_INTEGRITY_BEAN_WRITE_ENABLED:"true",
+ BM_LIBRARY_PURCHASE_WRITE_ENABLED:"true",BM_LIBRARY_SELECTED_PURCHASE_WRITE_ENABLED:"true"};
 function make(f,uid){
  let auth=0,network=0,clients=0,disabled=false;
  const dispatch=createRuntimeLibraryIntegrityCandidate({mode:"isolated_runtime_integrity_test",validateDefinition:f.validateDefinition,
@@ -98,4 +99,17 @@ test("unmounted complete Runtime delegates only unaffected routes and never fall
   assert.equal((await dispatch(r(path),off)).status,503);
  assert.equal((await dispatch(req("correction/read-mixed"),off)).status,503);
  assert.equal(calls,1);
+});
+
+
+test("replacement purchase writes cannot bypass existing direct or selected capability gates",async()=>{
+ const f=purchaseFixture(),m=make(f,purchaseUid);
+ for(const [path,flag] of [["correction/create-purchase","BM_LIBRARY_PURCHASE_WRITE_ENABLED"],["correction/create-selected","BM_LIBRARY_SELECTED_PURCHASE_WRITE_ENABLED"]]){
+  for(const value of [undefined,"false","TRUE"]){
+   const response=await m.dispatch(req(path),{...env,[flag]:value});
+   assert.equal(response.status,503);
+   assert.deepEqual(await response.json(),{error:"INTEGRITY_DISABLED"});
+  }
+ }
+ assert.deepEqual(m.counts(),[0,0,0]);assert.equal(f.commits(),0);
 });
