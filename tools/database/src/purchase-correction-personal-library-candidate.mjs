@@ -5,6 +5,7 @@ import {createBackupPackage,verifyBackupPackage} from "./backup-package.js";
 import {createHash} from "node:crypto";
 import {canonicalJson} from "../../brewiq/recipe-value.js";
 import {hashNormalizedInput,INPUT_CANONICALIZATION_VERSION} from "./calculation-input-review.mjs";
+import {historicalContentHash,historicalRecordId} from "./historical-brew-import-rc2.mjs";
 import {decode,createIsolatedLibraryCustody,reviewIsolatedLibraryCustody} from "./purchase-correction-library-custody-candidate.mjs";
 import {cutoverProvenanceId,createIsolatedCutoverTransaction} from "./purchase-correction-cutover-transaction-candidate.mjs";
 const ROOT="projects/brewmap-next/databases/(default)/documents/";
@@ -21,12 +22,13 @@ const specs={
 };
 const names=Object.keys(specs);
 const preSpecs={...specs,tasting_evaluations:["evaluation_id","TastingEvaluation",false],
+ historical_brew_records:["historical_brew_id","HistoricalBrewRecord",true],brew_environment_snapshots:["environment_snapshot_id","BrewEnvironmentSnapshot",false],
  coffee_notes:["coffee_note_id","CoffeeNote",false],coffee_note_session_links:["coffee_note_session_link_id","CoffeeNoteSessionLink",false],
  blend_profile_families:["blend_profile_family_id","BlendProfileFamily",false],blend_profile_versions:["blend_profile_version_id","BlendProfileVersion",false],
  brewiq_calculation_requests:["request_id","BrewIQCalculationRequest",false],brewiq_calculation_input_snapshots:["calculation_input_snapshot_id","BrewIQCalculationInputSnapshot",false],
  brewiq_calculation_runs:["calculation_run_id","BrewIQCalculationRun",false],
  prediction_snapshots:["prediction_snapshot_id","PredictionSnapshot",false],recommendation_snapshots:["recommendation_snapshot_id","RecommendationSnapshot",false]};
-const preChildren=new Set(["coffee_note_session_links","blend_profile_versions"]);
+const preChildren=new Set(["coffee_note_session_links","blend_profile_versions","brew_environment_snapshots"]);
 const calcCollections=new Set(["brewiq_calculation_requests","brewiq_calculation_input_snapshots","brewiq_calculation_runs","prediction_snapshots","recommendation_snapshots"]);
 const preNames=Object.keys(preSpecs);
 const provenanceCollection="isolated_correction_cutovers";
@@ -45,6 +47,7 @@ function nestedRefs(c,r,add){
   add("bean_masters",plan?.selected_bean_id);
   add("recipe_versions",plan?.recipe_version_ref);
   for(const key of r.extraction_measurement_ids??[])add("extraction_measurements",key,true);
+  for(const key of r.environment_snapshot_ids??[])add("brew_environment_snapshots",key,true);
   if(plan?.calculation_result_ref)for(const [k,kind] of Object.entries(calcRefFields))add(kind,plan.calculation_result_ref[k],!["recommendation_snapshot_id","prediction_snapshot_id"].includes(k));
  }
  if(lineage?.brew_type==="single")component(lineage);
@@ -55,7 +58,7 @@ function nestedRefs(c,r,add){
   for(const x of blend.components)component(x);
  }
  const recipe=plan?.verified_recipe_source;
- if(recipe){add("recipes",recipe.recipe_id);add("recipe_versions",recipe.recipe_version_id);}
+ if(recipe){add("recipes",recipe.recipe_id);add("recipe_versions",recipe.recipe_version_id);add("historical_brew_records",recipe.historical_brew_id);}
 }
 function checkNested(c,r,maps){
  const isSession=c==="brew_sessions",isInput=c==="brewiq_calculation_input_snapshots";
@@ -81,12 +84,17 @@ function checkNested(c,r,maps){
  }
  const recipe=plan?.verified_recipe_source;
  if(recipe?.recipe_id&&recipe.recipe_version_id)need(maps.recipe_versions.get(recipe.recipe_version_id)?.recipe_id===recipe.recipe_id,"PRE_CUTOVER_NESTED_RECIPE");
+ if(recipe?.kind==="recommended_private_history"||recipe?.historical_brew_id!=null){
+  const h=maps.historical_brew_records.get(recipe.historical_brew_id);
+  need(h&&recipe.kind==="recommended_private_history"&&recipe.candidate_id==="history:"+h.historical_brew_id&&recipe.source_revision===h.record_content_sha256&&recipe.source_document_sha256===h.source_document_sha256,"PRE_CUTOVER_HISTORY_SOURCE");
+ }
  if(isInput&&r.canonicalization_version===INPUT_CANONICALIZATION_VERSION)need(hashNormalizedInput(plan)===r.input_hash,"PRE_CUTOVER_NESTED_INPUT_HASH");
  if(isSession){
   if(plan?.selected_bean_id!=null)need(plan.selected_bean_id===r.bean_id,"PRE_CUTOVER_NESTED_SELECTED_BEAN");
   if(plan?.recipe_version_ref!=null)need(plan.recipe_version_ref===r.recipe_version_id,"PRE_CUTOVER_NESTED_RECIPE");
   if(recipe?.recipe_version_id!=null)need(recipe.recipe_version_id===r.recipe_version_id,"PRE_CUTOVER_NESTED_RECIPE");
   for(const key of r.extraction_measurement_ids??[])need(maps.extraction_measurements.get(key)?.brew_session_id===r.brew_session_id,"PRE_CUTOVER_NESTED_MEASUREMENT");
+  for(const key of r.environment_snapshot_ids??[])need(maps.brew_environment_snapshots.get(key)?.brew_session_id===r.brew_session_id,"PRE_CUTOVER_ENVIRONMENT_LINK");
   const ref=plan?.calculation_result_ref;
   if(ref){
    const input=maps.brewiq_calculation_input_snapshots.get(ref.calculation_input_snapshot_id);
@@ -120,7 +128,7 @@ function references(c,r,pre=false){
  if(c==="brew_sessions"){add("purchase_records",r.purchase_record_id);add("recipe_versions",r.recipe_version_id);if(pre)add("blend_profile_versions",r.blend_profile_version_id);else need(r.blend_profile_version_id==null,"PERSONAL_BACKUP_UNSUPPORTED_BLEND");}
  if(c==="extraction_measurements"){add("brew_sessions",r.brew_session_id,true);add("extraction_measurements",r.supersedes_measurement_id);}
  if(pre&&c==="extraction_measurements")add("tasting_evaluations",r.measurement_protocol?.evaluation_id);
- if(pre&&c==="tasting_evaluations")add("brew_sessions",r.brew_session_id,true);
+ if(pre&&["tasting_evaluations","brew_environment_snapshots"].includes(c))add("brew_sessions",r.brew_session_id,true);
  if(pre&&c==="coffee_notes"){
   add("bean_masters",r.bean_id);add("coffee_lots",r.coffee_lot_id);add("purchase_records",r.purchase_record_id);add("blend_profile_versions",r.blend_profile_version_id);
  }
@@ -187,6 +195,11 @@ function verifyScope(rows,scope,validateDefinition,pre=false){
    const session=maps.brew_sessions.get(r.brew_session_id);need(session&&accountOwnsRecord(session,scope,{requirePrivate:false}));
    need(Object.hasOwn(r,"owner_user_id")||scope.legacyRecordReferenceVerified&&session.owner_actor_id===scope.legacyRecordOwnerId&&!Object.hasOwn(session,"owner_user_id"),"PERSONAL_BACKUP_MEASUREMENT_OWNER_UNVERIFIED");
   }
+  if(pre&&c==="historical_brew_records"){
+   const ns=r.owner_user_id??r.owner_actor_id;
+   need(r.record_origin==="historical_import"&&r.record_status==="historical"&&r.execution_eligible===false&&r.linked_brew_session_id===null&&r.hash_contract==="BM-HISTORICAL-CANONICAL-JSON-V1"&&r.recorded_date===r.content?.recorded_date&&historicalContentHash(r.content)===r.record_content_sha256&&historicalRecordId(ns,r.source_document_sha256,r.content.source_record_key)===r.historical_brew_id,"PRE_CUTOVER_HISTORY_INTEGRITY");
+  }
+  if(pre&&c==="brew_environment_snapshots")need(accountOwnsRecord(maps.brew_sessions.get(r.brew_session_id),scope,{requirePrivate:false}),"PRE_CUTOVER_ENVIRONMENT_OWNER");
   if(pre&&c==="coffee_note_session_links"){
    const note=maps.coffee_notes.get(r.coffee_note_id),session=maps.brew_sessions.get(r.brew_session_id);
    need(accountOwnsRecord(note,scope,{requirePrivate:false})&&accountOwnsRecord(session,scope,{requirePrivate:false}),"PRE_CUTOVER_NOTE_LINK_OWNER");
@@ -264,6 +277,7 @@ async function collectPersonalRows(tx,scope,validateDefinition,pre){
    append("extraction_measurements",await query("extraction_measurements","brew_session_id",plain(r.fields).brew_session_id));
    if(pre){
     append("tasting_evaluations",await query("tasting_evaluations","brew_session_id",plain(r.fields).brew_session_id));
+    append("brew_environment_snapshots",await query("brew_environment_snapshots","brew_session_id",plain(r.fields).brew_session_id));
     append("coffee_note_session_links",await query("coffee_note_session_links","brew_session_id",plain(r.fields).brew_session_id));
     append("prediction_snapshots",await query("prediction_snapshots","brew_session_id",plain(r.fields).brew_session_id));
    }
@@ -309,8 +323,8 @@ export function reviewIsolatedPersonalLibrary({mode,bytes,trustedReceipt,expecte
 // This stage also covers structured note, blend and calculation collections;
 // Known nested runtime links are checked; other collections and operational completeness remain unreviewed.
 const preMode="isolated_pre_cutover_backup_test";
-const preSchema="RC4-pre-cutover-partial-v2-test-only";
-const preFormat="BM-PRE-CUTOVER-PARTIAL-TEST-2";
+const preSchema="RC4-pre-cutover-partial-v3-test-only";
+const preFormat="BM-PRE-CUTOVER-PARTIAL-TEST-3";
 const preReceiptFormat="BM-PRE-CUTOVER-RECEIPT-TEST-1";
 const sha=bytes=>createHash("sha256").update(bytes).digest("hex");
 const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
