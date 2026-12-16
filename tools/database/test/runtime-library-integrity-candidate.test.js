@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createRuntimeLibraryIntegrityCandidate,createRuntimeLibraryIntegrityRouterCandidate,assertIntegrityRuntimeCommit} from "../src/runtime-library-integrity-candidate.mjs";
+import {createRuntimeLibraryIntegrityCandidate,createRuntimeLibraryIntegrityRouterCandidate,createRuntimeReleaseCandidate,assertIntegrityRuntimeCommit} from "../src/runtime-library-integrity-candidate.mjs";
 import {fixture as purchaseFixture,uid as purchaseUid} from "./purchase-correction-app-fixture.mjs";
 import {fixture as beanFixture,uid as beanUid} from "./bean-edit-fixture.mjs";
 const origin="https://ohyaksa.github.io",base="https://runtime.invalid/v1/library-integrity/",root="projects/brewmap-next/databases/(default)/documents/";
@@ -57,6 +57,10 @@ test("wire commit scope independently rejects wrong collection, raw purchase upd
  const purchase=create("purchase_records","p","purchase_record_id"),vendor=create("vendors","v","vendor_id"),product=create("vendor_products","v","vendor_product_id"),head=create("isolated_correction_heads","h","id");
  assert.doesNotThrow(()=>assertIntegrityRuntimeCommit("create",wire([purchase,vendor,product,head])));
  assert.doesNotThrow(()=>assertIntegrityRuntimeCommit("selected",wire([purchase])));
+ const roast=create("roast_batches","r","roast_batch_id");
+ assert.doesNotThrow(()=>assertIntegrityRuntimeCommit("selected",wire([purchase,roast])));
+ assert.throws(()=>assertIntegrityRuntimeCommit("selected",wire([roast])),/SCOPE/);
+ assert.throws(()=>assertIntegrityRuntimeCommit("selected",wire([purchase,{...roast,currentDocument:{updateTime:"2026-12-15T00:00:00Z"}}])),/SCOPE/);
  assert.throws(()=>assertIntegrityRuntimeCommit("create",wire([purchase,vendor,product,create("user_accounts","h","id")])),/SCOPE/);
  assert.throws(()=>assertIntegrityRuntimeCommit("selected",wire([{...purchase,currentDocument:{updateTime:"2026-12-15T00:00:00Z"}}])),/SCOPE/);
  assert.throws(()=>assertIntegrityRuntimeCommit("read",wire([purchase])),/SCOPE/);
@@ -81,4 +85,17 @@ test("selected creation receipt validates exact selection while the mixed exclud
  const raw=(await library.list("purchases")).records.find(p=>p.id===receipt.id);
  assert.deepEqual(data.purchases.find(p=>p.id===receipt.id),raw);
  assert.ok(!data.projections.some(p=>p.purchase.id===receipt.id));
+});
+
+
+test("unmounted complete Runtime delegates only unaffected routes and never falls back after disabling correction reads",async()=>{
+ let calls=0;
+ const dispatch=createRuntimeReleaseCandidate({mode:"isolated_runtime_integrity_test",ordinaryRuntime:()=>{calls++;return new Response("ordinary");},validateDefinition:()=>true,fetchImpl:()=>assert.fail("disabled candidate must not use network")});
+ const r=path=>new Request("https://runtime.invalid"+path,{headers:{origin}});
+ assert.equal(await (await dispatch(r("/v1/library?kind=recipes"),env)).text(),"ordinary");
+ const off={...env,BM_LIBRARY_INTEGRITY_CORRECTION_READ_ENABLED:"false",BM_LIBRARY_INTEGRITY_CORRECTION_WRITE_ENABLED:"false"};
+ for(const path of ["/v1/library?kind=purchases","/v1/library?kind=inventoryPurchases","/v1/library?kind=inventoryUsage","/v1/library/purchases","/v1/library/selected-purchases"])
+  assert.equal((await dispatch(r(path),off)).status,503);
+ assert.equal((await dispatch(req("correction/read-mixed"),off)).status,503);
+ assert.equal(calls,1);
 });

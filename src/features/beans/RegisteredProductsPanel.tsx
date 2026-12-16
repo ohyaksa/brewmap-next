@@ -11,8 +11,8 @@ const blank=()=>({vendorId:"",vendorName:"",productName:"",sku:"",packageWeightG
 const blankRoast=()=>({mode:"none",id:"",roasterName:"",roastLevel:"",batchCode:""});
 const blankPurchase=()=>({date:getLocalDateInputValue(),count:"1",total:"",lotId:"",price:"",currency:"KRW",roastDate:"",bestBefore:"",memo:""});
 export type RegisteredPurchaseMode="checking"|"ready"|"unavailable";
-type Props={repository:Slice1ScreenRepository;pendingStore:Slice1PendingOperationStore|null;pendingReady:boolean;beanId:string;beanName:string;availableBeanIds?:readonly string[];onSelectBean?:(id:string)=>boolean;onFlowMode?:(mode:RegisteredPurchaseMode)=>void;lots:readonly CoffeeLotView[];detailsReady:boolean;busy:boolean;saveLock:RefObject<boolean>;onBusy:(v:boolean)=>void;pending:readonly Pending[];onPending:(rows:Pending[])=>void;oldPending:boolean;onPurchaseSaved:()=>void};
-export default function RegisteredProductsPanel({repository,pendingStore,pendingReady,beanId,beanName,availableBeanIds,onSelectBean,onFlowMode,lots,detailsReady,busy,saveLock,onBusy,pending,onPending,oldPending,onPurchaseSaved}:Props){
+type Props={repository:Slice1ScreenRepository;pendingStore:Slice1PendingOperationStore|null;pendingReady:boolean;beanId:string;beanName:string;availableBeanIds?:readonly string[];onSelectBean?:(id:string)=>boolean;onFlowMode?:(mode:RegisteredPurchaseMode)=>void;lots:readonly CoffeeLotView[];detailsReady:boolean;busy:boolean;saveLock:RefObject<boolean>;onBusy:(v:boolean)=>void;pending:readonly Pending[];onPending:(rows:Pending[])=>void;oldPending:boolean;onPurchaseSaved:()=>void; managementOnly?:boolean; runManagement?:(work:()=>Promise<void>,recovery:boolean)=>Promise<void>; onMutationCommitted?:()=>void};
+export default function RegisteredProductsPanel({repository,pendingStore,pendingReady,beanId,beanName,availableBeanIds,onSelectBean,onFlowMode,lots,detailsReady,busy,saveLock,onBusy,pending,onPending,oldPending,onPurchaseSaved,managementOnly=false,runManagement,onMutationCommitted}:Props){
  const [loadedLibrary,setLoadedLibrary]=useState<{repository:Slice1ScreenRepository;data:ProductLibraryView}|null>(null);
  const library=loadedLibrary?.repository===repository?loadedLibrary.data:null;
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[notice,setNotice]=useState(""),[refresh,setRefresh]=useState(0);
@@ -39,21 +39,26 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
  const q=query.normalize("NFKC").trim().toLowerCase();
  const matches=library?.products.filter(p=>p.beanId!==null&&(p.beanId===beanId||!!q&&!!onSelectBean&&availableBeanIds?.includes(p.beanId))&&[p.name,p.vendorName,p.originGrade,p.roastLevel,p.sku??""].join(" ").normalize("NFKC").toLowerCase().includes(q)).slice(0,50)??[];
  const current=selected?library?.products.find(p=>p.id===selected.id&&p.beanId===beanId)??null:null;
- const canCreate=!!library?.productWriteEnabled&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!beanId;
+ const canCreate=!!library?.productWriteEnabled&&!!repository.createProduct&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!beanId;
  const canCreateLot=!!library?.lotWriteEnabled&&!!repository.createLot&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!beanId&&detailsReady;
  const canEditProfile=!!library?.profileWriteEnabled&&!!repository.appendProductProfile&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!current?.profileVersionId&&current.accessScope==="private";
  const roastChoices=library?.roasts?.filter(r=>r.beanId===beanId&&r.productId===current?.id&&r.lotId===(current?.lotId??(purchase.lotId||null)))??[];
- const canBuy=!!library?.selectedPurchaseWriteEnabled&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!current&&detailsReady&&(!current.lotId||confirmLot);
+ const canBuy=!managementOnly&&!!library?.selectedPurchaseWriteEnabled&&pendingReady&&!!pendingStore&&!busy&&!oldPending&&!pending.length&&!!current&&detailsReady&&(!current.lotId||confirmLot);
  const total=current?.packageWeightG!=null&&!directTotal?Number(purchase.count)*current.packageWeightG:Number(purchase.total);
  const derived=purchaseMetrics({date:purchase.date,quantity:total,unit:"g",amount:purchase.price,roastDate:purchase.roastDate,bestBefore:purchase.bestBefore});
  const pricePer100=derived.pricePer100;
  const patch=(k:keyof ReturnType<typeof blank>,v:string)=>setForm(f=>({...f,[k]:v}));
  const patchPurchase=(k:keyof ReturnType<typeof blankPurchase>,v:string)=>setPurchase(f=>({...f,[k]:v}));
  async function send(req:Request,existing?:Pending){
+  if(managementOnly&&req.kind==="purchase.selected.create")return;
+  try{if(runManagement)await runManagement(()=>sendWithin(req,existing),!!existing);else await sendWithin(req,existing);}
+  catch{setError("구매 또는 상품 미확정 요청을 먼저 확인해 주세요.");}
+ }
+ async function sendWithin(req:Request,existing?:Pending){
   if(!pendingStore||!pendingReady||saveLock.current)return;
   const supported=req.kind==="product.create"?library?.productWriteEnabled:req.kind==="product.profile.append"?library?.profileWriteEnabled:req.kind==="lot.create"?library?.lotWriteEnabled:library?.selectedPurchaseWriteEnabled;
   if(req.kind==="purchase.selected.create"&&req.input.roast&&!library?.roastWriteEnabled)return;
-  if(!supported||!repository.createProduct||!repository.createSelectedPurchase||req.kind==="product.profile.append"&&!repository.appendProductProfile||req.kind==="lot.create"&&!repository.createLot)return;
+  if(!supported||req.kind==="product.create"&&!repository.createProduct||req.kind==="purchase.selected.create"&&!repository.createSelectedPurchase||req.kind==="product.profile.append"&&!repository.appendProductProfile||req.kind==="lot.create"&&!repository.createLot)return;
   if(!existing&&(oldPending||pending.length))return;
   const at=epoch.current,still=()=>epoch.current===at&&context.current.repository===repository&&context.current.pendingStore===pendingStore;
   saveLock.current=true;onBusy(true);setError("");setNotice("");
@@ -75,13 +80,13 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
    await pendingStore.markSubmitted(record.operationId,record.requestFingerprint);
    if(!still())return;
    let duplicate=false;
-   if(record.request.kind==="product.create")duplicate=(await repository.createProduct(record.request.input,record.operationId)).duplicateCandidate===true;
+   if(record.request.kind==="product.create")duplicate=(await repository.createProduct!(record.request.input,record.operationId)).duplicateCandidate===true;
    else if(record.request.kind==="lot.create")duplicate=(await repository.createLot!(record.request.input,record.operationId)).duplicateCandidate;
    else if(record.request.kind==="product.profile.append")await repository.appendProductProfile!(record.request.input,record.operationId);
-   else await repository.createSelectedPurchase(record.request.input,record.operationId);
+   else await repository.createSelectedPurchase!(record.request.input,record.operationId);
    await pendingStore.remove(record.operationId,record.requestFingerprint);
    if(!still())return;
-   onPending(pending.filter(x=>x.operationId!==record!.operationId));
+   onPending(pending.filter(x=>x.operationId!==record!.operationId));onMutationCommitted?.();
    if(record.request.kind==="purchase.selected.create"){setPurchase(blankPurchase());setRoastForm(blankRoast());onPurchaseSaved();setNotice("구매 기록을 저장했습니다.");if(record.request.input.roast?.mode==="new")setRefresh(x=>x+1);}
    else if(record.request.kind==="lot.create"){setShowLot(false);setLotForm({code:"",harvestYear:"",harvestPeriod:"",producerLotRef:"",processingLotRef:"",process:""});onPurchaseSaved();setNotice(duplicate?"동일 LOT 후보가 있어 신규 저장하지 않았습니다. 기존 LOT를 확인하고 직접 선택하세요.":"LOT를 등록했습니다.");}
    else{setForm(blank());setShowForm(false);setEditingProfile(false);setUpdatedNotes("");setUpdatedDetails({});setRefresh(x=>x+1);if(duplicate)setNotice("동일 상품 후보가 있어 신규 저장하지 않았습니다. 기존 상품을 직접 선택하세요.");}
@@ -130,7 +135,7 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
   <p className="form-guidance">{beanName||"원두를 선택하세요."} · 상품 정보만 미리 등록하거나 기존 상품을 선택하여 구매합니다.</p>
   {loading&&<p role="status">상품 목록 조회 중</p>}{error&&<p className="form-error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
   {!loading&&!library&&<button type="button" className="secondary-action" disabled={busy} onClick={()=>setRefresh(v=>v+1)}>상품 목록 다시 조회</button>}
-  {pending.length>0&&<div className="form-guidance" role="status"><strong>미확정 상품·구매 요청 {pending.length}건</strong>{pending.map(r=><div key={r.operationId} className="pending-operation-row"><span>{r.request.kind==="product.create"?r.request.input.productName:r.request.kind==="product.profile.append"?"상품 프로필 수정":r.request.kind==="lot.create"?"LOT "+r.request.input.code:r.request.input.purchase.product}</span><button type="button" className="secondary-action" disabled={busy||!pendingReady||!(r.request.kind==="product.create"?library?.productWriteEnabled:r.request.kind==="product.profile.append"?library?.profileWriteEnabled:r.request.kind==="lot.create"?library?.lotWriteEnabled:library?.selectedPurchaseWriteEnabled)} onClick={()=>void send(r.request,r)}>같은 요청 다시 확인</button></div>)}</div>}
+  {pending.length>0&&<div className="form-guidance" role="status"><strong>미확정 상품·구매 요청 {pending.length}건</strong>{pending.filter(row=>!managementOnly||row.request.kind!=="purchase.selected.create").map(r=><div key={r.operationId} className="pending-operation-row"><span>{r.request.kind==="product.create"?r.request.input.productName:r.request.kind==="product.profile.append"?"상품 프로필 수정":r.request.kind==="lot.create"?"LOT "+r.request.input.code:r.request.input.purchase.product}</span><button type="button" className="secondary-action" disabled={busy||!pendingReady||!(r.request.kind==="product.create"?library?.productWriteEnabled:r.request.kind==="product.profile.append"?library?.profileWriteEnabled:r.request.kind==="lot.create"?library?.lotWriteEnabled:library?.selectedPurchaseWriteEnabled)} onClick={()=>void send(r.request,r)}>같은 요청 다시 확인</button></div>)}</div>}
   {library&&<>{library.catalogError&&<p className="form-guidance">공용 상품 카탈로그 조회 실패 · 개인 상품은 이용할 수 있습니다.</p>}<p className="form-guidance">{library.productWriteEnabled&&library.selectedPurchaseWriteEnabled?"서버 저장 기능 확인됨":"일부 신규 저장 기능이 비활성 상태입니다. 승인된 서버 설정이 필요합니다."}</p>
   {beanId&&library.lotWriteEnabled&&<button type="button" className="secondary-action" disabled={!canCreateLot} onClick={()=>setShowLot(v=>!v)}>{showLot?"LOT 등록 접기":"실제 생산 LOT 등록"}</button>}
   {showLot&&<form className="entry-form" onSubmit={e=>{e.preventDefault();if(!canCreateLot)return;const input={beanId,...Object.fromEntries(Object.entries(lotForm).map(([k,v])=>[k,v.trim()]))} as {beanId:string}&typeof lotForm;if(!input.code&&!input.producerLotRef&&!input.processingLotRef){setError("실제 LOT 식별번호를 하나 이상 입력하세요.");return;}if(input.harvestYear&&(!/^\d{4}$/.test(input.harvestYear)||Number(input.harvestYear)<1900||Number(input.harvestYear)>2100)){setError("수확연도를 확인하세요.");return;}void send({kind:"lot.create",input,createdAt:new Date().toISOString()});}}>
@@ -160,7 +165,8 @@ export default function RegisteredProductsPanel({repository,pendingStore,pending
    <details><summary>변경할 판매자 평가 정보</summary><div className="entry-form">{detailLabels.filter(([k])=>["cuppingScore","flavorTags","tagline","description","acidity","sweetness","bitterness","body","aroma","balance"].includes(k)).map(([k,label])=><label key={k}>{label}<input maxLength={k==="description"?2000:500} value={updatedDetails[k]??""} onChange={e=>setUpdatedDetails(v=>({...v,[k]:e.target.value}))}/></label>)}<p className="form-guidance">입력하지 않은 기존 상세 항목은 보존합니다.</p></div></details>
    <button className="primary-action" disabled={!canEditProfile||(!(updatedNotes.trim()&&updatedNotes.trim()!==current.cuppingNotes)&&!Object.values(updatedDetails).some(v=>v?.trim()))}>새 프로필 버전 저장</button>
   </form>}
-  {current&&!editingProfile&&<form className="entry-form" onSubmit={buy}>
+  {managementOnly&&current&&<p className="form-guidance">기존 등록 상품 구매는 아래 통합 구매 등록에서 선택하세요.</p>}
+  {!managementOnly&&current&&!editingProfile&&<form className="entry-form" onSubmit={buy}>
    <strong>구매 상품: {current.name}</strong><small>{current.vendorName} · {current.roastLevel||"배전도 미확인"}</small>{current.cuppingNotes&&<small>등록 컵노트: {current.cuppingNotes}</small>}
    {current.profileVersionId&&<details><summary>등록된 판매자 상세정보 · 출처</summary><div className="entry-form"><small>프로필 v{current.profileVersionNo??"?"} · {current.profileStatus==="published"?"게시된 프로필":current.profileStatus==="pending_review"?"검토 대기":"상태 미확인"} (동일 원두의 확인 근거와는 별개)</small>{detailLabels.map(([k,label])=>{const v=current.profileDetails?.[k];return v?<p key={k}><strong>{label}: </strong>{v.value}{v.unit?" "+v.unit:""} <small>원문 상태: {v.sourceStatus??"미확인"} · 적용 상태: {v.effectiveStatus??"미확인"}</small></p>:null;})}{current.evidence?.map(ev=><p key={ev.id}><strong>저장된 근거 · {ev.verificationStatus}</strong><small>{ev.url}</small><small>{ev.excerpt}</small></p>)}{(current.evidenceCount??0)>(current.evidence?.length??0)&&<small>전체 근거 {current.evidenceCount}건 중 일부는 조회되지 않았습니다.</small>}<small>등록 자료를 독립적으로 확인했다는 뜻은 아닙니다.</small></div></details>}
    <label>실제 구매일<input type="date" value={purchase.date} onChange={e=>patchPurchase("date",e.target.value)}/></label>

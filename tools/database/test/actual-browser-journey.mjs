@@ -8,7 +8,7 @@ import react from "@vitejs/plugin-react";
 import {chromium,expect} from "@playwright/test";
 import {testRuntimeOrigin} from "./isolated-brew-http-port.mjs";
 const root=fileURLToPath(new URL("../../../",import.meta.url));
-export async function openActualBrowserJourney({account,fetchPort,advanceClock}){
+export async function openActualBrowserJourney({account,fetchPort,integrityFetch,advanceClock}){
  const ah=process.env.FIREBASE_AUTH_EMULATOR_HOST,fh=process.env.FIRESTORE_EMULATOR_HOST,loop=/^(127\.0\.0\.1|localhost):\d+$/;
  assert.equal(process.env.GCLOUD_PROJECT,"demo-brewmap-next");assert.ok(loop.test(ah??"")&&loop.test(fh??""));
  const env={VITE_BREWMAP_DEMO_EMULATOR:"true",VITE_BREWMAP_RUNTIME_UI_ENABLED:"true",VITE_BREWMAP_RUNTIME_API_URL:testRuntimeOrigin,VITE_BREWMAP_LIBRARY_SCREEN_ENABLED:"true"};
@@ -18,7 +18,7 @@ export async function openActualBrowserJourney({account,fetchPort,advanceClock})
  const close=async()=>{try{await browser?.close();}finally{try{await vite?.close();}finally{restore();}}};
  try{
   Object.assign(process.env,env);
-  vite=await createServer({root,configFile:false,mode:"development",base:"/brewmap-next/",plugins:[{
+  vite=await createServer({root,configFile:false,mode:"development",base:"/brewmap-next/",define:{__APP_VERSION__:JSON.stringify("isolated"),__BUILD_DATETIME__:JSON.stringify("isolated")},plugins:[{
    name:"isolated-owner-library-test-origin",enforce:"pre",apply:"serve",
    async load(id){
     // Read exact original TSX before React or Vite transforms it. Scope to
@@ -46,14 +46,16 @@ export async function openActualBrowserJourney({account,fetchPort,advanceClock})
   browser=await chromium.launch({headless:true,args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
   context=await browser.newContext({viewport:{width:412,height:915},isMobile:true,hasTouch:true,serviceWorkers:"block"});
   const permitted=new Set([origin,"http://127.0.0.1:9099","http://127.0.0.1:8080"]);
-  let result=null,lostCalculation=false;const blocked=[],errors=[],libraryReads=[];
+  let result=null,lostCalculation=false;const blocked=[],errors=[],libraryReads=[];let mixedReads=0;
   await context.route("**/*",async route=>{
    const req=route.request(),u=new URL(req.url());
    if(u.origin===testRuntimeOrigin){
     const headers={"access-control-allow-origin":origin,"access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"authorization, content-type, accept","cache-control":"no-store"};
     if(req.method()==="OPTIONS")return route.fulfill({status:204,headers,body:""});
     const init={method:req.method(),headers:await req.allHeaders(),...(req.method()==="POST"?{body:req.postData()??""}:{})};
-    const res=await fetchPort(req.url(),init);
+    const mixed=u.pathname==="/v1/library-integrity/correction/read-mixed";
+    const res=await (mixed?integrityFetch:fetchPort)(req.url(),init);
+    if(mixed){assert.equal(res.status,200,"coherent mixed snapshot");mixedReads++;}
     if(u.pathname==="/v1/library"){const data=await res.clone().json();const entry={kind:u.searchParams.get("kind"),status:res.status,count:Array.isArray(data.records)?data.records.length:null,forms:Array.isArray(data.records)?data.records.filter(r=>r.form!=null).length:null};libraryReads.push(entry);console.log("ISOLATED_BROWSER_LIBRARY_RESPONSE",JSON.stringify(entry));}
     if(req.method()==="POST"&&u.pathname==="/v1/brewiq/calculations"&&!lostCalculation){assert.equal(res.status,200);lostCalculation=true;return route.abort("failed");}
     if(req.method()==="POST"&&u.pathname.endsWith("/results")&&res.ok)result=res.clone();
@@ -69,6 +71,8 @@ export async function openActualBrowserJourney({account,fetchPort,advanceClock})
   const key="brewmap.runtime.v1:"+encodeURIComponent(account.localId)+":start";
   return {close,async begin({recipeName,purchaseIds}){
    try{await expect(page.getByTestId("test-repository-ready")).toHaveText("READY",{timeout:20000});
+    await page.getByRole("button",{name:"메뉴 열기"}).click();
+    await page.getByRole("button",{name:"추출 레시피",exact:true}).click();
     await expect(page.locator(".recipe-row").filter({hasText:recipeName})).toHaveCount(1,{timeout:20000});
    }catch(e){console.error("ISOLATED_BROWSER_LIBRARY_FAILURE",JSON.stringify({state:await page.getByTestId("test-repository-ready").textContent().catch(()=>null),alerts:await page.getByRole("alert").allTextContents(),libraryReads,errors}));throw e;}
    await page.locator(".recipe-row").filter({hasText:recipeName}).click();
@@ -114,9 +118,11 @@ export async function openActualBrowserJourney({account,fetchPort,advanceClock})
    }
    await confirm.click();
    await expect(page.getByRole("button",{name:"이전 추출 복구",exact:true})).toBeEnabled({timeout:20000});
-   assert.equal(lostCalculation,true);const journal=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)||"null"),key);
+   assert.equal(lostCalculation,true);assert.ok(mixedReads>=2,"coherent selection and fresh pre-start verification");
+   assert.ok(libraryReads.every(e=>!["purchases","inventoryPurchases","inventoryUsage"].includes(e.kind)),"no raw purchase or inventory fallback");
+   const journal=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)||"null"),key);
    assert.equal(journal?.uid,account.localId);assert.equal(journal.phase,"PREPARED");
-   console.log("ACTUAL_BROWSER_SELECTED_PLAN saved_recipe=PASS purchase_blend=PASS edited_prediction=PASS fresh_start=PASS lost_response_journal=PASS");
+   console.log("ACTUAL_BROWSER_SELECTED_PLAN actual_app=PASS coherent_purchase_read=PASS saved_recipe=PASS purchase_blend=PASS edited_prediction=PASS fresh_start=PASS lost_response_journal=PASS");
    return journal;
   },async recover(start){
    await page.getByRole("button",{name:"이전 추출 복구",exact:true}).click();

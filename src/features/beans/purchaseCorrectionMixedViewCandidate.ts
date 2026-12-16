@@ -40,6 +40,7 @@ export function mixedBeanStock(beanId:string,value:unknown){
  const stock=estimateBeanStock(beanId,{purchases:value.inventory,usage:value.usage});
  // Missing, inconsistent or negative recorded consumption cannot justify a
  // displayed remainder. Even a valid recorded estimate is not physical stock.
+ if(stock.state==="unrecorded")return stock;
  const hasMeasured=value.usage.some(u=>u.beanId===beanId&&u.doseG!==null&&u.purchaseId!==null);
  return stock.incomplete||!hasMeasured||stock.estimateG===null||stock.estimateG<0?{...stock,state:"unknown" as const,estimateG:null,incomplete:true}:stock;
 }

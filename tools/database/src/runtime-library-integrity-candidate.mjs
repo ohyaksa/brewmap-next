@@ -50,8 +50,8 @@ export function assertIntegrityRuntimeCommit(kind,text){
  const body=JSON.parse(text);
  need(writeKind(kind)&&exact(body,["transaction","writes"])&&typeof body.transaction==="string"&&body.transaction.length>0&&Array.isArray(body.writes));
  const allowed=kind==="create"?{vendors:"vendor_id",vendor_products:"vendor_product_id",purchase_records:"purchase_record_id",isolated_correction_heads:"id"}:
-  kind==="selected"?{purchase_records:"purchase_record_id"}:kind==="correct"?{audit_events:"audit_event_id",isolated_correction_heads:"id"}:{bean_masters:"bean_id",sources:"source_id",source_evidence:"evidence_id"};
- need(kind==="beanWrite"?[1,3].includes(body.writes.length):body.writes.length===Object.keys(allowed).length);
+  kind==="selected"?{purchase_records:"purchase_record_id",roast_batches:"roast_batch_id"}:kind==="correct"?{audit_events:"audit_event_id",isolated_correction_heads:"id"}:{bean_masters:"bean_id",sources:"source_id",source_evidence:"evidence_id"};
+ need(kind==="beanWrite"?[1,3].includes(body.writes.length):kind==="selected"?[1,2].includes(body.writes.length):body.writes.length===Object.keys(allowed).length);
  const seen=new Set(),maskKeys=new Set(["canonical_name","origin","variety","process","species","source_evidence_refs","updated_at","verification_status"]);
  for(const w of body.writes){
   need(w?.update&&exact(w.update,["name","fields"])&&typeof w.update.name==="string"&&w.update.name.startsWith(root)&&w.update.fields&&typeof w.update.fields==="object");
@@ -65,6 +65,7 @@ export function assertIntegrityRuntimeCommit(kind,text){
    need(exact(w.currentDocument,["updateTime"])&&typeof w.currentDocument.updateTime==="string"&&Number.isFinite(Date.parse(w.currentDocument.updateTime)));
   else need(exact(w.currentDocument,["exists"])&&w.currentDocument.exists===false);
  }
+ if(kind==="selected")need(seen.has("purchase_records"));
  if(kind==="beanWrite")need(seen.has("bean_masters")&&(seen.size===1||seen.has("sources")&&seen.has("source_evidence")));
 }
 function bindingFor(client,env){
@@ -117,9 +118,16 @@ export function createRuntimeLibraryIntegrityCandidate({mode,validateDefinition,
    const common={client,validateDefinition,now:()=>new Date(now()).toISOString(),...scope};
    const dispatch=bean?createIsolatedBeanEditEndpoint({mode:"isolated_bean_edit_endpoint_test",enabled:true,authenticate,
     openEditor:principal=>createIsolatedBeanEditor({mode:"isolated_bean_edit_test",enabled:true,uid:principal,...common})}):
-    createIsolatedBPurchaseCorrectionRuntime({mode:"isolated_b_runtime_test",readEnabled:true,writeEnabled:writeKind(kind),authenticate,...common}).dispatch;
+    createIsolatedBPurchaseCorrectionRuntime({mode:"isolated_b_runtime_test",readEnabled:true,writeEnabled:writeKind(kind),roastEnabled:env.BM_LIBRARY_ROAST_WRITE_ENABLED==="true",authenticate,...common}).dispatch;
    const response=await dispatch(target),headers=new Headers(response.headers);for(const [k,v] of Object.entries(cors))headers.set(k,v);
    return new Response(response.body,{status:response.status,headers});
   }catch{return json(503,"INTEGRITY_UNAVAILABLE");}
  };
+}
+
+// Complete Runtime composition for a disabled rehearsal. Existing Runtime
+// handler remains the only delegate for unaffected routes; no error fallback.
+export function createRuntimeReleaseCandidate({ordinaryRuntime,...options}){
+ need(options.mode==="isolated_runtime_integrity_test"&&typeof ordinaryRuntime==="function");
+ return createRuntimeLibraryIntegrityRouterCandidate({integrity:createRuntimeLibraryIntegrityCandidate(options),ordinaryLibrary:ordinaryRuntime});
 }

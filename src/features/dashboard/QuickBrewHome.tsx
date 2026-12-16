@@ -1,3 +1,8 @@
+import type {CoherentPurchaseView} from "../beans/coherentPurchaseReadCandidate";
+import {coherentPurchaseForms} from "../beans/coherentPurchaseReadCandidate";
+import {mixedBeanStock,type MixedCorrectionRead} from "../beans/purchaseCorrectionMixedViewCandidate";
+import {stockLabel} from "../beans/beanStock";
+import {purchaseMetrics} from "../beans/purchaseMetrics";
 import QuickConditionComparison from "./QuickConditionComparison";
 import {TASTE_ROASTS,type TasteRoast} from "../brewiq/basicTastePreview";
 import {LEGACY_BEAN_PROFILES} from "../recipes/originalRecipeCatalog";
@@ -15,30 +20,35 @@ import {rankQuickRecommendations} from "./quickBri";
 import {bindPrivateReviewLinks} from "../recipes/privateRecommendationLinks";
 import type {AnalysisSource} from "../brewiq/analysisDraft";
 import "./quickBrew.css";
-type Props={user:User;repository:Slice1ScreenRepository|null;repositoryLoading:boolean;repositoryError:string;onNavigate:(page:string)=>void;onPreview:(p:MotionPreview,bean:QuickBean)=>void;onEdit:(p:PlanReview,d:EstimateDripper,reference?:TasteReference)=>void;historyBaseUrl?:string};
+type OwnerData={repository:Slice1ScreenRepository|null;status:"loading"|"ready"|"error";beans:QuickBean[];recipes:RecipeView[];mixed:MixedCorrectionRead|null};
+const EMPTY_OWNER:OwnerData={repository:null,status:"loading",beans:[],recipes:[],mixed:null};
+type Props={purchaseView?:CoherentPurchaseView;user:User;repository:Slice1ScreenRepository|null;repositoryLoading:boolean;repositoryError:string;onNavigate:(page:string)=>void;onPreview:(p:MotionPreview,bean:QuickBean)=>void;onEdit:(p:PlanReview,d:EstimateDripper,reference?:TasteReference)=>void;historyBaseUrl?:string};
 type Tab="home"|"recentPurchase"|"frequent"|"recentBrew"|"all";
-export default function QuickBrewHome({user,repository,repositoryLoading,repositoryError,onNavigate,onPreview,onEdit,historyBaseUrl=import.meta.env.VITE_BREWMAP_HISTORY_API_URL??""}:Props){
+export default function QuickBrewHome({user,repository,repositoryLoading,repositoryError,onNavigate,onPreview,onEdit,purchaseView,historyBaseUrl=import.meta.env.VITE_BREWMAP_HISTORY_API_URL??""}:Props){
  const uid=user.uid;
  const [settings,setSettings]=useState<QuickSettings>(DEFAULT_QUICK),[preferencesReady,setPreferencesReady]=useState(false),[preferenceError,setPreferenceError]=useState("");
  const [markers,setMarkers]=useState<Map<string,{count:number;date:string}>>(new Map());
- const [ownerData,setOwnerData]=useState<{status:"loading"|"ready"|"error";beans:QuickBean[];recipes:RecipeView[]}>({status:"loading",beans:[],recipes:[]});
+ const [loadedOwner,setOwnerData]=useState<OwnerData>(EMPTY_OWNER);
+ const ownerData=loadedOwner.repository===repository?loadedOwner:EMPTY_OWNER;
  const [historyBinding,setHistoryBinding]=useState<{uid:string;rows:HistoryRecord[];value:ReturnType<typeof bindPrivateReviewLinks>}|null>(null),[historyLinkError,setHistoryLinkError]=useState("");
  const [manualSource,setManualSource]=useState<AnalysisSource|null>(null);
  const [history,setHistory]=useState<{status:"loading"|"ready"|"error";records:HistoryRecord[]}>({status:"loading",records:[]});
  const [listLimit,setListLimit]=useState(6);
  const [tab,setTab]=useState<Tab>("home"),[selected,setSelected]=useState(""),[search,setSearch]=useState(""),[expanded,setExpanded]=useState(false),[params,setParams]=useState<QuickParameters|null>(null),[paramsKey,setParamsKey]=useState(""),[message,setMessage]=useState(""),[savedId,setSavedId]=useState("");
  useEffect(()=>{try{setSettings(readQuickSettings(uid,localStorage));setMarkers(readQuickGuideMarkers(uid,localStorage));setPreferenceError("");setPreferencesReady(true);}catch{setPreferenceError("이 기기의 저장 설정을 읽을 수 없습니다. 기본값으로 이용할 수 있으나 이전 설정을 덮어쓰지 않습니다.");setPreferencesReady(false);}},[uid]);
- useEffect(()=>{let live=true;setOwnerData({status:"loading",beans:[],recipes:[]});if(!repository)return;
+ useEffect(()=>{let live=true;setOwnerData({...EMPTY_OWNER,repository});if(!repository)return;
   async function load(){try{
    const beans=await repository!.listBeans(),purchases:PurchaseRecordView[]=[];
+   const mixed=purchaseView?await purchaseView.read():null;
    // Read only, using the authenticated repository. No arbitrary cross-account query.
-   if(repository!.listAllPurchases)purchases.push(...await repository!.listAllPurchases());
+   if(mixed)purchases.push(...coherentPurchaseForms(mixed));
+   else if(repository!.listAllPurchases)purchases.push(...await repository!.listAllPurchases());
    else for(let i=0;i<beans.length;i+=6){if(!live)return;const group=await Promise.all(beans.slice(i,i+6).map(b=>repository!.listPurchases(b.id)));purchases.push(...group.flat());}
    if(!live)return;
-   const recipes=await repository!.listRecipes();if(live)setOwnerData({status:"ready",beans:purchasedBeans(beans,purchases),recipes});
-  }catch{if(live)setOwnerData({status:"error",beans:[],recipes:[]});}}
+   const recipes=await repository!.listRecipes();if(live)setOwnerData({repository,status:"ready",beans:purchasedBeans(beans,purchases),recipes,mixed});
+  }catch{if(live)setOwnerData({...EMPTY_OWNER,repository,status:"error"});}}
   void load();return()=>{live=false;};
- },[repository,uid]);
+ },[repository,uid,purchaseView]);
  useEffect(()=>{setHistory({status:"loading",records:[]});if(!historyBaseUrl)return;const ctrl=new AbortController();void fetchHistoricalRecords({baseUrl:historyBaseUrl,user,signal:ctrl.signal}).then(records=>{if(!ctrl.signal.aborted)setHistory({status:"ready",records});},()=>{if(!ctrl.signal.aborted)setHistory({status:"error",records:[]});});return()=>ctrl.abort();},[historyBaseUrl,user,uid]);
  const recent=useMemo(()=>historyBeans(history.records),[history.records]);
  const options=useMemo(()=>[...ownerData.beans,...recent,...QUICK_CATALOG].map(x=>{const m=markers.get(x.key);return m?{...x,localBrewCount:m.count,localBrewDate:m.date}:x;}),[ownerData.beans,recent,markers]);
@@ -73,7 +83,14 @@ export default function QuickBrewHome({user,repository,repositoryLoading,reposit
  function applySaved(){if(!p||!bean)return;try{const recipe=ownerData.recipes.find(r=>r.versions.at(-1)?.id===savedId),v=recipe?.versions.at(-1);if(!recipe||!v)throw Error("저장 버전을 먼저 선택하세요.");const next=savedQuickParameters(v,p);const link={beanKey:bean.key,device:settings.device,recipeId:recipe.id,versionId:v.id,versionNo:v.versionNo};const links=[...(settings.savedApplicability??[]).filter(l=>!(l.beanKey===link.beanKey&&l.device===link.device&&l.recipeId===link.recipeId)),link].slice(-100);const saved=persist({...settings,savedApplicability:links});setManualSource({kind:"saved_recipe",recipeId:recipe.id,recipeVersionId:v.id,versionNo:v.versionNo,name:recipe.name});setParams(next);setParamsKey(key);setMessage("저장 레시피의 비율·수온·전체시간·바이패스를 새 계획에 적용했습니다. 분쇄도·단계는 별도 참고 조건입니다. "+(saved?"이 원두·드리퍼에 적용 가능하다는 확인을 기기에 기억했습니다.":"현재 화면에만 적용 범위를 반영했습니다."));}catch(e){setMessage(e instanceof Error?e.message:"저장 레시피 적용 실패");}}
  async function loadHistoryBinding(file:File|undefined){setHistoryLinkError("");setHistoryBinding(null);if(!file||history.status!=="ready")return;try{if(file.size>512*1024)throw Error("SIZE");const rows=history.records;const value=bindPrivateReviewLinks(JSON.parse(await file.text()),rows);setHistoryBinding({uid,rows,value});}catch{setHistoryLinkError("연결 파일이 현재 계정의 검증된 과거 기록과 일치하지 않습니다.");}}
 
- const renderBean=(x:QuickBean)=><button type="button" key={x.key} className={"qb-bean "+(selected===x.key?"selected":"")} aria-pressed={selected===x.key} onClick={()=>select(x)}><strong>{x.label}</strong><small>{x.kind==="catalog"?"카탈로그 참고":x.kind==="history"?"과거 기록 원문"+(x.brewCount?" · "+x.brewCount+"회":""):x.kind==="purchase"?"구매 "+x.purchaseDate:"등록 원두"}{x.brewDate?" · "+x.brewDate:""}{x.localBrewCount?" · 기기 추출 확인 "+x.localBrewCount+"회":""}</small></button>;
+ const purchaseSummary=(x:QuickBean)=>{
+  if(!ownerData.mixed||!x.key.startsWith("master:"))return null;
+  const beanId=x.key.slice(7),s=mixedBeanStock(beanId,ownerData.mixed);
+  const record=coherentPurchaseForms(ownerData.mixed).filter(p=>p.beanId===beanId).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id))[0];
+  const price=record?purchaseMetrics(record).pricePer100:null;
+  return <small>{s.weightG===null?"구매 합계 미확인":"구매 합계 "+s.weightG+"g"} · {stockLabel(s)}{record?" · 최근 유효 구매 "+record.quantity+record.unit:""}{price===null||!record?"":" · 100g당 "+price.toLocaleString("ko-KR",{maximumFractionDigits:2})+" "+record.currency}</small>;
+ };
+ const renderBean=(x:QuickBean)=><button type="button" key={x.key} className={"qb-bean "+(selected===x.key?"selected":"")} aria-pressed={selected===x.key} onClick={()=>select(x)}><strong>{x.label}</strong><small>{x.kind==="catalog"?"카탈로그 참고":x.kind==="history"?"과거 기록 원문"+(x.brewCount?" · "+x.brewCount+"회":""):x.kind==="purchase"?"구매 "+x.purchaseDate:"등록 원두"}{x.brewDate?" · "+x.brewDate:""}{x.localBrewCount?" · 기기 추출 확인 "+x.localBrewCount+"회":""}</small>{purchaseSummary(x)}</button>;
  const list=visible.slice(0,listLimit);
  function changeTab(next:Tab){setTab(next);setSearch("");setListLimit(next==="all"?12:6);}
  function changeSearch(value:string){setSearch(value);setListLimit(value.trim()?12:tab==="all"?12:6);}

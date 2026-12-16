@@ -1,14 +1,15 @@
 import {useState} from "react";
+import {purchaseMetrics} from "../beans/purchaseMetrics";
 import type {PurchaseRecordView} from "../slice1/slice1Types";
 import {buildPurchasedSelection,type PurchasedBrewSelection,type PurchasedDoseInput} from "./purchasedBrewSelection";
 // Controlled draft inputs. Parent must load verified owner-library rows and
 // invalidate the prediction on every edit. No network or start action here.
-export default function PurchasedBrewSelector({rows,inputs,totalDoseG,onChange,disabled=false}:{rows:readonly PurchaseRecordView[];inputs:readonly PurchasedDoseInput[];totalDoseG:number;onChange:(inputs:PurchasedDoseInput[])=>void;disabled?:boolean}){
+export default function PurchasedBrewSelector({rows,inputs,totalDoseG,onChange,disabled=false,showVerifiedPurchase=false}:{showVerifiedPurchase?:boolean;rows:readonly PurchaseRecordView[];inputs:readonly PurchasedDoseInput[];totalDoseG:number;onChange:(inputs:PurchasedDoseInput[])=>void;disabled?:boolean}){
  const [search,setSearch]=useState("");
  let selection:PurchasedBrewSelection|null=null;
  try{selection=buildPurchasedSelection(rows,inputs,totalDoseG);}catch{/* Invalid drafts remain editable. */}
  const update=(i:number,patch:Partial<PurchasedDoseInput>)=>onChange(inputs.map((v,j)=>i===j?{...v,...patch}:{...v}));
- const label=(p:PurchaseRecordView)=>[p.product||p.beanId,p.seller,p.date,p.coffeeLotId?"LOT "+p.coffeeLotId:"LOT 미기록"].filter(Boolean).join(" · ");
+ const label=(p:PurchaseRecordView)=>[p.product||p.beanId,p.seller,p.date,p.coffeeLotId?"LOT "+p.coffeeLotId:"LOT 미기록",...(showVerifiedPurchase?["유효 구매량 "+p.quantity+" "+p.unit,purchaseMetrics(p).pricePer100===null?"100g당 미기록":"100g당 "+purchaseMetrics(p).pricePer100!.toLocaleString("ko-KR",{maximumFractionDigits:2})+" "+p.currency]:[])].filter(Boolean).join(" · ");
  const choices=(i:number)=>rows.filter(p=>p.id===inputs[i].purchaseId||(!inputs.some((v,j)=>j!==i&&v.purchaseId===p.id)&&(!search.trim()||label(p).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))));
  return <section className="iq-card" aria-label="실제 구매 원두 구성">
   <h3>실제 구매 원두 구성</h3><p>구매 기록에서 원두를 선택하고 계획 중량을 입력하세요. 총 원두량 {totalDoseG}g과 일치해야 합니다. 재고 사용량이나 실측 중량은 아닙니다.</p>
