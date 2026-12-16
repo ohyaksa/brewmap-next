@@ -6,6 +6,8 @@ import addFormats from "ajv-formats";
 import {mapPrivateBean} from "../src/owner-library-worker.mjs";
 import {purchaseRecords} from "../src/owner-library-form-mapping.mjs";
 import {createIsolatedCutoverTransaction,cutoverProvenanceId} from "../src/purchase-correction-cutover-transaction-candidate.mjs";
+import {captureIsolatedPreCutoverBackup,reviewIsolatedPreCutoverBackup} from "../src/purchase-correction-personal-library-candidate.mjs";
+import {createIsolatedLibraryCustody} from "../src/purchase-correction-library-custody-candidate.mjs";
 import {correctionAnchorId} from "../src/purchase-correction-integrity-candidate.mjs";
 import {correctionAction} from "../src/purchase-correction-audit-candidate.mjs";
 import {decode} from "../src/purchase-correction-library-custody-candidate.mjs";
@@ -61,7 +63,7 @@ function fixture(){
   loadIndependentReceipt:async({ownerUserId,manifestId})=>{assert.equal(ownerUserId,owner);return receipts.get(manifestId);},
   authorizeInitialization:async()=>authorized
  });
- return {service,records,receipts,put,made,prior,fail:x=>{fail=x;},authorize:x=>{authorized=x;},active:x=>{active=x;},changeDeployment:x=>{changeDeployment=x;},commits:()=>commits};
+ return {service,client,records,receipts,put,made,prior,fail:x=>{fail=x;},authorize:x=>{authorized=x;},active:x=>{active=x;},changeDeployment:x=>{changeDeployment=x;},commits:()=>commits};
 }
 test("cutover collects the verified account and legacy scope; initialization is atomic, create-only and preserves provenance",async()=>{
  const f=fixture(),manifestId="synthetic-manifest",before=structuredClone(f.records);
@@ -147,4 +149,22 @@ test("cutover preflight returns only scoped counts without receipt, export or wr
  f.put("audit_events/orphan",{owner_user_id:owner,action:correctionAction,entity_id:"deleted"});
  await assert.rejects(f.service.preflight(),/EXISTING_HISTORY/);
  assert.equal(f.commits(),0);
+});
+
+
+test("A separate pre-cutover pair preserves typed originals before heads exist and cannot masquerade as post-cutover custody",async()=>{
+ const f=fixture(),before=structuredClone(f.records);
+ const verifiedScope={authUid:uid,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true};
+ const mode="isolated_pre_cutover_backup_test";
+ const args={mode,client:f.client,uid,resolveAccountRecordScope:async()=>verifiedScope,readVerifiedDeployment:async()=>({projectId:"brewmap-next",databaseId:"(default)",mainSha:"a".repeat(40),runtimeVersion:"550d8912-d241-45a6-94ae-aed19f5af6be",correctionRoutesDisabled:true}),validateDefinition,createdAt:now,backupId:"pre-synthetic"};
+ const saved=await captureIsolatedPreCutoverBackup(args);
+ const review={mode,bytes:saved.bytes,trustedReceipt:saved.receipt,cutoverBytes:saved.cutoverBytes,trustedCutoverReceipt:saved.cutoverReceipt,verifiedScope,authenticatedUid:uid,validateDefinition};
+ const result=reviewIsolatedPreCutoverBackup(review);
+ assert.equal(result.status,"PARTIAL_REVIEW_REQUIRED");assert.equal(result.recordCounts.purchase_records,2);assert.equal(result.recordCounts.tasting_evaluations,0);
+ const packageData=JSON.parse(saved.bytes).backup;
+ assert.deepEqual(packageData.payload.records_by_collection.purchase_records.find(r=>r.relativePath==="purchase_records/"+f.made.purchase.purchase_record_id).fields,before.get("purchase_records/"+f.made.purchase.purchase_record_id).fields);
+ assert.throws(()=>createIsolatedLibraryCustody({mode:"isolated_library_custody_test",backup:packageData,expectedOwner:owner,complete:true}));
+ assert.throws(()=>reviewIsolatedPreCutoverBackup({...review,bytes:Buffer.concat([saved.bytes,Buffer.from(" ")])}),/RECEIPT_INVALID/);
+ assert.throws(()=>reviewIsolatedPreCutoverBackup({...review,cutoverBytes:Buffer.concat([saved.cutoverBytes,Buffer.from(" ")])}),/EVIDENCE_INVALID/);
+ assert.deepEqual(f.records,before);assert.equal(f.commits(),0);
 });
