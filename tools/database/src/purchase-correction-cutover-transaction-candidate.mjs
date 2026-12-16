@@ -132,6 +132,24 @@ export function createIsolatedCutoverTransaction({
   return {current,review,receipt};
  }
  return Object.freeze({
+  // Report only counts for the existing first-introduction purchase scope.
+  // This does not create backup bytes, consult a receipt or authorize writes.
+  preflight:()=>within(async tx=>{
+   const readOnly=Object.freeze({
+    getDocument:args=>tx.getDocument(args),runQuery:args=>tx.runQuery(args),
+    stageWrite:()=>{throw Error("CUTOVER_PREFLIGHT_READ_ONLY");}
+   });
+   const current=await collect(readOnly);
+   const {mainSha,runtimeVersion}=current.verifiedReadProof;
+   need(typeof mainSha==="string"&&/^[a-f0-9]{40}$/.test(mainSha)&&
+    typeof runtimeVersion==="string"&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(runtimeVersion),"CUTOVER_DEPLOYMENT_UNVERIFIED");
+   return Object.freeze({
+    status:current.records.length?"PURCHASE_SCOPE_REVIEWED":"NO_ELIGIBLE_PURCHASES",
+    eligibleCount:current.records.length,excludedCount:current.unsupportedIds.length,
+    purchaseCount:current.records.length+current.unsupportedIds.length,
+    historicalAbsence:"NOT_ESTABLISHED",writeCount:0
+   });
+  }),
   capture:({manifestId})=>within(async tx=>{
    const current=await collect(tx);
    return captureIsolatedCutover({...reviewArgs(current),manifestId,createdAt:now()});
