@@ -227,7 +227,8 @@ function verifyScope(rows,scope,validateDefinition,pre=false){
   for(const d of records){
    need(d&&Object.keys(d).length===2&&typeof d.relativePath==="string");
    const r=plain(d.fields),k=r[key];
-   need(id(k)&&d.relativePath===c+"/"+k&&!m.has(k)&&(!def||validateDefinition(def,r)===true));
+   need(id(k)&&d.relativePath===c+"/"+k&&!m.has(k),"PERSONAL_BACKUP_DOCUMENT_INVALID");
+   need(!def||validateDefinition(def,r)===true,"PERSONAL_BACKUP_SCHEMA_INVALID:"+c);
    if(c==="isolated_correction_heads")need(r.ownerUserId===owner);
    else if(c===provenanceCollection){
     const validIds=a=>Array.isArray(a)&&a.every(id)&&new Set(a).size===a.length;
@@ -446,4 +447,16 @@ export function reviewIsolatedPreCutoverBackup({mode,bytes,trustedReceipt,cutove
   [trustedReceipt,trustedCutoverReceipt].every(r=>r.manifestId===e.backup.manifest.backup_manifest_id&&r.createdAt===e.backup.manifest.created_at),"PRE_CUTOVER_PAIR_INVALID");
  verifyPrePair(e.backup,c,scope,validateDefinition);
  return {status:"PARTIAL_REVIEW_REQUIRED",writeCount:0,recordCounts:e.backup.manifest.record_counts,historicalAbsence:"NOT_ESTABLISHED"};
+}
+
+
+// Recheck the independently retained partial bytes against the current
+// read-only transaction. Matching evidence does not authorize initialization.
+// This helper never returns a complete-backup or approval status.
+export async function recheckIsolatedPreCutoverSnapshot({bytes,trustedReceipt,cutoverBytes,trustedCutoverReceipt,verifiedScope,authenticatedUid,...captureArgs}){
+ need(captureArgs.uid===authenticatedUid&&captureArgs.backupId===trustedReceipt?.manifestId&&captureArgs.createdAt===trustedReceipt?.createdAt,"PRE_CUTOVER_RECHECK_CONTEXT");
+ reviewIsolatedPreCutoverBackup({mode:captureArgs.mode,bytes,trustedReceipt,cutoverBytes,trustedCutoverReceipt,verifiedScope,authenticatedUid,validateDefinition:captureArgs.validateDefinition});
+ const current=await captureIsolatedPreCutoverBackup(captureArgs);
+ need(current.bytes.equals(bytes)&&current.cutoverBytes.equals(cutoverBytes),"PRE_CUTOVER_SNAPSHOT_CHANGED");
+ return {status:"PARTIAL_SNAPSHOT_MATCHED",initializationEligible:false,writeCount:0};
 }
