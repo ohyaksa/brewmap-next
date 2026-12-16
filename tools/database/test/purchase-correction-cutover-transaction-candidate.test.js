@@ -235,3 +235,32 @@ test("nested committed brew plan retains linked purchases and calculation proof,
  await assert.rejects(captureIsolatedPreCutoverBackup(args),/PRE_CUTOVER_NESTED_INPUT_HASH/);
  assert.equal(f.commits(),0);
 });
+
+
+test("pre-cutover retains immutable historical imports and session environment with verified source references",async()=>{
+ const f=fixture();
+ const {historicalContentHash,historicalRecordId}=await import("../src/historical-brew-import-rc2.mjs");
+ const val=(value,unit,value_origin="recorded")=>({value,unit,value_origin,source:null}),missing=unit=>val(null,unit,"not_recorded");
+ const content={source_record_key:"synthetic-history",recorded_date:"2026-01-01",source_row:2,original_experiment_no:1,bean_label_raw:"Synthetic only",dose:val(30,"g"),components_recorded:{},water:val(300,"mL","reported_measured"),bypass_water:null,device_label_raw:null,grinder_label_raw:null,native_setting_raw:null,temperature_recorded:missing("degC"),program_time_recorded:missing("s"),stages:[],measurements:{initial_beverage_g:missing("g"),tds:missing("%"),ey:missing("%")},delayed_discharge:null,initial_recovery_recorded:missing("fraction"),sensory:{acidity:missing("score_0_to_5"),sweetness:missing("score_0_to_5"),bitterness:missing("score_0_to_5"),overall_rating:val(3.9,"score_0_to_5","reported_subjective")},historical_predictions:[],memo_raw:null,flags:[]};
+ const sourceHash="c".repeat(64),contentHash=historicalContentHash(content),historyId=historicalRecordId(owner,sourceHash,content.source_record_key);
+ const history={historical_brew_id:historyId,owner_user_id:owner,access_scope:"private",record_origin:"historical_import",record_status:"historical",execution_eligible:false,source_document_sha256:sourceHash,record_content_sha256:contentHash,hash_contract:"BM-HISTORICAL-CANONICAL-JSON-V1",recorded_date:content.recorded_date,imported_at:now,linked_brew_session_id:null,content};
+ f.put("historical_brew_records/"+historyId,history);
+ const recipe={kind:"recommended_private_history",historical_brew_id:historyId,candidate_id:"history:"+historyId,source_revision:contentHash,source_document_sha256:sourceHash};
+ const session={brew_session_id:"env-session",owner_user_id:owner,brew_type:"single",device_id:"synthetic-device",plan_snapshot:{parameters:{},pour_events:[],verified_recipe_source:recipe},execution_events:[],session_status:"committed",environment_snapshot_ids:["env"],created_at:now};
+ const environment={environment_snapshot_id:"env",brew_session_id:"env-session",environment:{temperature_c:26},equipment_snapshot:{grinder_label:"synthetic"},created_at:now};
+ f.put("brew_sessions/env-session",session);f.put("brew_environment_snapshots/env",environment);
+ const scope={authUid:uid,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true};
+ const args={mode:"isolated_pre_cutover_backup_test",client:f.client,uid,resolveAccountRecordScope:async()=>scope,readVerifiedDeployment:async()=>({projectId:"brewmap-next",databaseId:"(default)",mainSha:"a".repeat(40),runtimeVersion:"550d8912-d241-45a6-94ae-aed19f5af6be",correctionRoutesDisabled:true}),validateDefinition,createdAt:now,backupId:"historical-env"};
+ const before=structuredClone(f.records),saved=await captureIsolatedPreCutoverBackup(args),rows=JSON.parse(saved.bytes).backup.payload.records_by_collection;
+ for(const c of ["historical_brew_records","brew_environment_snapshots"]){assert.equal(rows[c].length,1);assert.deepEqual(rows[c][0].fields,before.get(rows[c][0].relativePath).fields);}
+ assert.equal(saved.scopeStatus,"PARTIAL_REVIEW_REQUIRED");assert.deepEqual(f.records,before);
+ f.put("historical_brew_records/"+historyId,{...history,content:{...content,memo_raw:"tampered"}});
+ await assert.rejects(captureIsolatedPreCutoverBackup(args),/PRE_CUTOVER_HISTORY_INTEGRITY/);
+ f.put("historical_brew_records/"+historyId,history);
+ f.put("brew_sessions/env-session",{...session,plan_snapshot:{...session.plan_snapshot,verified_recipe_source:{...recipe,source_revision:"d".repeat(64)}}});
+ await assert.rejects(captureIsolatedPreCutoverBackup(args),/PRE_CUTOVER_HISTORY_SOURCE/);
+ f.put("brew_sessions/env-session",session);
+ f.put("brew_environment_snapshots/env",{...environment,brew_session_id:"other-session"});
+ await assert.rejects(captureIsolatedPreCutoverBackup(args),/PRE_CUTOVER_ENVIRONMENT_LINK|PERSONAL_BACKUP_EXTERNAL_OR_MISSING_REFERENCE/);
+ assert.equal(f.commits(),0);
+});
