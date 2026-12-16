@@ -337,3 +337,41 @@ test("read-only default blocks initialization even with valid purchase proof; ma
  await assert.rejects(recheckIsolatedPreCutoverSnapshot(review),/SNAPSHOT_CHANGED/);
  assert.equal(f.commits(),0);
 });
+
+
+test("unmounted owner census uses a read-only REST transaction, returns counts only and rejects writes",async()=>{
+ const {createPurchaseCutoverReadOnlyWorkerCandidate,createCensusReadTransport}=await import("../src/purchase-cutover-readonly-worker-candidate.mjs");
+ const f=fixture(),before=structuredClone(f.records),calls=[];
+ const firestore="https://firestore.googleapis.com/v1/projects/brewmap-next/databases/(default)/documents";
+ const reply=value=>new Response(JSON.stringify(value),{status:200});
+ const transport=async(url,init)=>{
+  const b=JSON.parse(init.body);
+  if(url.startsWith("https://identitytoolkit.googleapis.com/")){calls.push("lookup");return reply({users:[{localId:uid,disabled:false,validSince:"1"}]});}
+  assert.ok(url.startsWith(firestore+":"));const op=url.slice(firestore.length+1);calls.push(op);
+  if(op==="beginTransaction"){assert.deepEqual(b,{options:{readOnly:{}}});return reply({transaction:"synthetic-transaction"});}
+  assert.equal(b.transaction,"synthetic-transaction");
+  if(op==="batchGet"){const name=b.documents[0],d=f.records.get(name.slice(root.length));return reply([d?{found:d}:{missing:name}]);}
+  if(op==="runQuery"){
+   const q=b.structuredQuery,c=q.from[0].collectionId,filters=q.where.compositeFilter?.filters??[q.where];
+   return reply([...f.records.entries()].filter(([p,d])=>p.startsWith(c+"/")&&filters.every(({fieldFilter:g})=>d.fields[g.field.fieldPath]?.stringValue===g.value.stringValue)).slice(0,q.limit).map(([,document])=>({document})));
+  }
+  if(op==="rollback")return reply({});
+  assert.fail("Unexpected operation "+op);
+ };
+ const scope={authUid:uid,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true};
+ const opts={mode:"isolated_readonly_census_test",readVerifiedDeployment:async()=>({projectId:"brewmap-next",databaseId:"(default)",mainSha:"a".repeat(40),runtimeVersion:"550d8912-d241-45a6-94ae-aed19f5af6be",correctionRoutesDisabled:true}),validateDefinition,fetchImpl:transport,
+  createAuth:()=>({verifyFirebaseIdToken:async t=>({uid:t==="foreign"?"other":uid,claims:{auth_time:2}}),getFirestoreAccessToken:async()=>"synthetic-token"}),
+  createBinding:()=>({resolveAccountRecordScopeInTransaction:async args=>{assert.equal(args.authUid,uid);return scope;}})};
+ const env={FIREBASE_PROJECT_ID:"brewmap-next",BREWMAP_ALLOWED_ORIGIN:"https://ohyaksa.github.io",BM_DIAGNOSTIC_OWNER_UID:uid,FIRESTORE_SERVICE_ACCOUNT_EMAIL:"synthetic",FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY:"synthetic",FIREBASE_WEB_API_KEY:"synthetic"};
+ const request=(token="owner",method="GET",query="")=>new Request("https://example.invalid/isolated/cutover/preflight"+query,{method,headers:{origin:"https://ohyaksa.github.io",authorization:"Bearer "+token}});
+ const disabled=createPurchaseCutoverReadOnlyWorkerCandidate(opts);
+ assert.equal((await disabled(request(),env)).status,503);assert.deepEqual(calls,[]);
+ const worker=createPurchaseCutoverReadOnlyWorkerCandidate({...opts,enabled:true});
+ assert.equal((await worker(request("foreign"),env)).status,403);assert.equal((await worker(request("owner","POST"),env)).status,405);assert.equal((await worker(request("owner","GET","?uid=other"),env)).status,404);assert.deepEqual(calls,[]);
+ const response=await worker(request(),env);assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{status:"PURCHASE_SCOPE_REVIEWED",purchaseCount:2,eligibleCount:1,excludedCount:1,historicalAbsence:"NOT_ESTABLISHED",writeCount:0,scope:"PURCHASE_ONLY",initializationEligible:false});
+ assert.equal(calls[0],"lookup");assert.equal(calls.at(-1),"rollback");assert.ok(!calls.includes("commit"));assert.deepEqual(f.records,before);assert.equal(f.commits(),0);
+ const guarded=createCensusReadTransport(transport);
+ await assert.rejects(guarded(firestore+":commit",{method:"POST",body:"{}"}),/TRANSPORT_DENIED/);
+ await assert.rejects(guarded("https://example.invalid/anything",{method:"POST",body:"{}"}),/TRANSPORT_DENIED/);
+});
