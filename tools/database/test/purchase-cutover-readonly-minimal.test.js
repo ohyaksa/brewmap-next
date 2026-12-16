@@ -60,6 +60,13 @@ test("unmounted owner census uses a read-only REST transaction, returns counts o
  const response=await worker(request(),env);assert.equal(response.status,200);
  assert.deepEqual(await response.json(),{status:"PURCHASE_SCOPE_REVIEWED",purchaseCount:2,eligibleCount:1,excludedCount:1,historicalAbsence:"NOT_ESTABLISHED",writeCount:0,scope:"PURCHASE_ONLY",initializationEligible:false});
  assert.equal(calls[0],"lookup");assert.equal(calls.at(-1),"rollback");assert.ok(!calls.includes("commit"));assert.deepEqual(f.records,before);assert.equal(f.commits(),0);
+ const operator=createPurchaseCutoverReadOnlyWorker({...opts,mode:"operator_data_census",enabled:true,readVerifiedDeployment:undefined});
+ const opEnv={...env,BM_LIBRARY_ENABLED:"true",BM_LIBRARY_ROOT_MAPPING_REVIEWED:"true",BM_LIBRARY_IAM_REVIEWED:"true",BM_LIBRARY_RECOVERY_REVIEWED:"true"};
+ calls.length=0;assert.equal((await operator(request(),opEnv)).status,503);assert.deepEqual(calls,[]);
+ const opResponse=await operator(request(),{...opEnv,BM_PURCHASE_PREFLIGHT_READ_ENABLED:"true"});
+ assert.equal(opResponse.status,200);
+ assert.deepEqual(await opResponse.json(),{status:"OWNER_PURCHASE_SCOPE_READ",formSupportedCount:1,otherCount:1,purchaseCount:2,scope:"EXISTING_PURCHASES_ONLY",deploymentVerification:"EXTERNAL_REQUIRED",historicalAbsence:"NOT_ESTABLISHED",initializationEligible:false,writeCount:0});
+ assert.ok(!calls.includes("commit"));assert.equal(calls.at(-1),"rollback");assert.deepEqual(f.records,before);
  const guarded=createCensusReadTransport(transport);
  await assert.rejects(guarded(firestore+":commit",{method:"POST",body:"{}"}),/TRANSPORT_DENIED/);
  await assert.rejects(guarded("https://example.invalid/anything",{method:"POST",body:"{}"}),/TRANSPORT_DENIED/);
