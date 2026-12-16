@@ -26,6 +26,9 @@ const paths=Object.freeze({
 const cors={"access-control-allow-origin":origin,"access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"Authorization, Content-Type","vary":"Origin"};
 const json=(status,error,headers=cors)=>new Response(JSON.stringify({error}),{status,headers:{...headers,"content-type":"application/json","cache-control":"no-store"}});
 const writeKind=k=>["create","selected","correct","beanWrite"].includes(k);
+// A replacement purchase route must not bypass the independently reviewed
+// existing direct/selected purchase write capabilities.
+const existingPurchaseWriteFlag=Object.freeze({create:"BM_LIBRARY_PURCHASE_WRITE_ENABLED",selected:"BM_LIBRARY_SELECTED_PURCHASE_WRITE_ENABLED"});
 const correctionActive=e=>e.BM_LIBRARY_INTEGRITY_CORRECTION_READ_ENABLED==="true";
 // Candidate router: no raw pre-correction reads or legacy direct writer when
 // the new coherent view is selected. Existing production entry is unchanged.
@@ -86,6 +89,7 @@ export function createRuntimeLibraryIntegrityCandidate({mode,validateDefinition,
   if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
   if(request.method!=="POST")return json(405,"METHOD_NOT_ALLOWED");
   const bean=kind==="beanRead"||kind==="beanWrite";
+  if(Object.hasOwn(existingPurchaseWriteFlag,kind)&&env[existingPurchaseWriteFlag[kind]]!=="true")return json(503,"INTEGRITY_DISABLED");
   if(env.FIREBASE_PROJECT_ID!==project||env.FIRESTORE_API_ROOT||env.FIRESTORE_DATABASE_ID&&env.FIRESTORE_DATABASE_ID!=="(default)"||
     !flags.every(k=>env[k]==="true")||!env.FIRESTORE_SERVICE_ACCOUNT_EMAIL||!env.FIRESTORE_SERVICE_ACCOUNT_PRIVATE_KEY||!env.FIREBASE_WEB_API_KEY||
     !(bean?env.BM_LIBRARY_INTEGRITY_BEAN_READ_ENABLED==="true":correctionActive(env)&&env.BM_LIBRARY_INTEGRITY_CUTOVER_REVIEWED==="true")||
