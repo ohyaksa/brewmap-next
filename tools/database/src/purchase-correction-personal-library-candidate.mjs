@@ -22,6 +22,8 @@ const specs={
 };
 const names=Object.keys(specs);
 const preSpecs={...specs,tasting_evaluations:["evaluation_id","TastingEvaluation",false],
+ brewing_devices:["device_id","collection:brewing_devices",false],grinders:["grinder_id","Grinder",false],
+ grinder_conversion_profiles:["conversion_profile_id","GrinderConversionProfile",false],brew_guides:["brew_guide_id","BrewGuide",false],
  historical_brew_records:["historical_brew_id","HistoricalBrewRecord",true],brew_environment_snapshots:["environment_snapshot_id","BrewEnvironmentSnapshot",false],
  coffee_notes:["coffee_note_id","CoffeeNote",false],coffee_note_session_links:["coffee_note_session_link_id","CoffeeNoteSessionLink",false],
  blend_profile_families:["blend_profile_family_id","BlendProfileFamily",false],blend_profile_versions:["blend_profile_version_id","BlendProfileVersion",false],
@@ -29,6 +31,14 @@ const preSpecs={...specs,tasting_evaluations:["evaluation_id","TastingEvaluation
  brewiq_calculation_runs:["calculation_run_id","BrewIQCalculationRun",false],
  prediction_snapshots:["prediction_snapshot_id","PredictionSnapshot",false],recommendation_snapshots:["recommendation_snapshot_id","RecommendationSnapshot",false]};
 const preChildren=new Set(["coffee_note_session_links","blend_profile_versions","brew_environment_snapshots"]);
+const preReferenceKinds=new Set(["brewing_devices","grinders","grinder_conversion_profiles","brew_guides"]);
+const preReferenceKeys={
+ brewing_devices:"device_id device_family device_name device_category manufacturer model size material dimensions_cm origin_country capacity_servings filter_family brew_method status",
+ grinders:"grinder_id manufacturer model burr_type adjustment_scale setting_min setting_max setting_step calibration_profile status source_evidence_refs",
+ grinder_conversion_profiles:"conversion_profile_id grinder_id version created_at source_evidence_refs native_grinder_scale conversion_method source_confidence rows anchors calibration_context",
+ brew_guides:"brew_guide_id guide_name guide_type publisher source_id recipe_refs evidence_refs source_grade status version device_id applicability_scope published_at source_applicability device_compatibility"
+};
+const preReference=(c,r)=>preReferenceKinds.has(c)&&r&&Object.keys(r).every(k=>preReferenceKeys[c].split(" ").includes(k));
 const calcCollections=new Set(["brewiq_calculation_requests","brewiq_calculation_input_snapshots","brewiq_calculation_runs","prediction_snapshots","recommendation_snapshots"]);
 const preNames=Object.keys(preSpecs);
 const provenanceCollection="isolated_correction_cutovers";
@@ -36,7 +46,7 @@ const baseNames=names.filter(c=>c!==provenanceCollection);
 const plain=fields=>Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,decode(v)]));
 const catalogKinds=new Set(["bean_masters","coffee_lots","vendors","vendor_products","vendor_product_profile_versions","sources","source_evidence"]);
 const legacyField=c=>c==="purchase_records"?"purchaser_actor_id":c==="audit_events"?"actor_id":c==="tasting_evaluations"?"evaluator_id":"owner_actor_id";
-const catalog=(c,r)=>catalogKinds.has(c)&&r.access_scope==="catalog"&&r.owner_actor_id===null&&!Object.hasOwn(r,"owner_user_id");
+const catalog=(c,r,pre=false)=>pre&&preReference(c,r)||catalogKinds.has(c)&&r.access_scope==="catalog"&&r.owner_actor_id===null&&!Object.hasOwn(r,"owner_user_id");
 const calcRefFields={request_id:"brewiq_calculation_requests",calculation_input_snapshot_id:"brewiq_calculation_input_snapshots",calculation_run_id:"brewiq_calculation_runs",recommendation_snapshot_id:"recommendation_snapshots",prediction_snapshot_id:"prediction_snapshots"};
 function nestedRefs(c,r,add){
  const isSession=c==="brew_sessions",isInput=c==="brewiq_calculation_input_snapshots";
@@ -149,7 +159,22 @@ function references(c,r,pre=false){
  if(c===provenanceCollection){
   for(const key of [...r.eligiblePurchaseIds,...r.unsupportedIds])add("purchase_records",key,true);
  }
- if(pre)nestedRefs(c,r,add);
+ if(pre){
+  const grind=x=>{if(x){add("grinders",x.grinder_id,true);add("grinder_conversion_profiles",x.conversion_profile_id);}};
+  const devices=x=>{for(const key of x?.compatible_device_ids??[])add("brewing_devices",key,true);};
+  if(c==="brew_sessions"){add("brewing_devices",r.device_id,true);add("grinders",r.grinder_id);grind(r.plan_snapshot?.grind_context);}
+  if(c==="brewiq_calculation_input_snapshots"){add("brewing_devices",r.normalized_input?.device_id);grind(r.normalized_input?.grind_context);}
+  if(c==="recipes"){add("brewing_devices",r.device_id);devices(r.device_compatibility);for(const key of r.brew_guide_ids??[])add("brew_guides",key,true);}
+  if(c==="recipe_versions")grind(r.grind_context);
+  if(c==="brew_guides"){
+   add("sources",r.source_id,true);add("brewing_devices",r.device_id);devices(r.device_compatibility);
+   for(const key of r.evidence_refs??[])add("source_evidence",key,true);
+   // A guide may refer to public recipes outside the personal scope.
+   // Their preservation is not claimed by this partial package.
+  }
+  if(c==="grinder_conversion_profiles")add("grinders",r.grinder_id,true);
+  nestedRefs(c,r,add);
+ }
  for(const key of r.source_evidence_refs??[])add("source_evidence",key,true);
  return out;
 }
@@ -179,6 +204,7 @@ function verifyScope(rows,scope,validateDefinition,pre=false){
    else if(pre&&preChildren.has(c))need(!Object.hasOwn(r,"owner_actor_id")&&!Object.hasOwn(r,"owner_user_id"),"PRE_CUTOVER_CHILD_SCOPE");
    else if(c==="recipe_versions"||c==="extraction_measurements")need(!Object.hasOwn(r,"owner_actor_id")&&(!Object.hasOwn(r,"owner_user_id")||r.owner_user_id===owner),"PERSONAL_BACKUP_FOREIGN_CHILD");
    else if(c==="audit_events")need(r.owner_user_id===owner&&r.actor_id===null&&!Object.hasOwn(r,"owner_actor_id"),"PERSONAL_BACKUP_UNSUPPORTED_AUDIT");
+   else if(pre&&preReferenceKinds.has(c))need(preReference(c,r),"PRE_CUTOVER_REFERENCE_SCOPE");
    else need(catalog(c,r)||accountOwnsRecord(r,scope,{legacyField:legacyField(c),requirePrivate:priv}),"PERSONAL_BACKUP_FOREIGN_RECORD");
    m.set(k,r);
   }
@@ -224,10 +250,14 @@ function verifyScope(rows,scope,validateDefinition,pre=false){
    need(session&&accountOwnsRecord(session,scope,{requirePrivate:false})&&accountOwnsRecord(r,scope,{legacyField:"evaluator_id",requirePrivate:false})&&Object.hasOwn(r,"owner_user_id")===Object.hasOwn(session,"owner_user_id"),"PRE_CUTOVER_EVALUATION_OWNER");
   }
   if(pre&&c==="extraction_measurements"&&r.measurement_protocol?.evaluation_id!=null)need(maps.tasting_evaluations.get(r.measurement_protocol.evaluation_id)?.brew_session_id===r.brew_session_id,"PRE_CUTOVER_EVALUATION_LINK");
-  if(pre)checkNested(c,r,maps);
-  if(!catalog(c,r))visit(c,k);
+  if(pre){
+   const g=c==="recipe_versions"?r.grind_context:c==="brew_sessions"?r.plan_snapshot?.grind_context:c==="brewiq_calculation_input_snapshots"?r.normalized_input?.grind_context:null;
+   if(g?.conversion_profile_id!=null){const p=maps.grinder_conversion_profiles.get(g.conversion_profile_id);need(p&&p.grinder_id===g.grinder_id&&(g.conversion_profile_version==null||p.version===g.conversion_profile_version),"PRE_CUTOVER_GRIND_PROFILE_LINK");}
+   checkNested(c,r,maps);
+  }
+  if(!catalog(c,r,pre))visit(c,k);
  }
- for(const [c,m] of Object.entries(maps))for(const [k,r] of m)if(catalog(c,r))need(reachable.has(c+"/"+k),"PERSONAL_BACKUP_UNREFERENCED_CATALOG");
+ for(const [c,m] of Object.entries(maps))for(const [k,r] of m)if(catalog(c,r,pre))need(reachable.has(c+"/"+k),"PERSONAL_BACKUP_UNREFERENCED_CATALOG");
  for(const r of maps.recipes.values())need(maps.recipe_versions.get(r.current_version_id)?.recipe_id===r.recipe_id);
  for(const r of maps.purchase_records.values()){
   const product=maps.vendor_products.get(r.vendor_product_id),lot=maps.coffee_lots.get(r.coffee_lot_id),profile=maps.vendor_product_profile_versions.get(r.vendor_product_profile_version_id),roast=maps.roast_batches.get(r.roast_batch_id);
@@ -260,7 +290,7 @@ async function collectPersonalRows(tx,scope,validateDefinition,pre){
   const append=(c,rs)=>{for(const row of rs){need(row.relativePath.startsWith(c+"/"));if(seen.has(row.relativePath)){
    const existing=rows[c].find(x=>x.relativePath===row.relativePath);need(JSON.stringify(existing.fields)===JSON.stringify(row.fields),"PERSONAL_BACKUP_DUPLICATE_CONFLICT");continue;
   }seen.add(row.relativePath);rows[c].push(row);need(rows[c].length<=500,"PERSONAL_BACKUP_LIMIT");}};
-  for(const c of activeNames)if(c!=="recipe_versions"&&!(pre&&preChildren.has(c))){
+  for(const c of activeNames)if(c!=="recipe_versions"&&!(pre&&(preChildren.has(c)||preReferenceKinds.has(c)))){
    append(c,await query(c,["isolated_correction_heads",provenanceCollection].includes(c)?"ownerUserId":"owner_user_id",owner));
    if(scope.legacyRecordOwnerId!==null&&!["isolated_correction_heads",provenanceCollection,"extraction_measurements"].includes(c))append(c,await query(c,legacyField(c),scope.legacyRecordOwnerId));
   }
@@ -292,9 +322,9 @@ async function collectPersonalRows(tx,scope,validateDefinition,pre){
     const path=kind+"/"+key;
     let found=rows[kind].find(x=>x.relativePath===path);
     if(!found){
-     need(catalogKinds.has(kind),"PERSONAL_BACKUP_EXTERNAL_OR_MISSING_REFERENCE");
+     need(catalogKinds.has(kind)||pre&&preReferenceKinds.has(kind),"PERSONAL_BACKUP_EXTERNAL_OR_MISSING_REFERENCE");
      const d=await tx.getDocument({documentPath:path});
-     need(d?.name===ROOT+path&&catalog(kind,plain(d.fields)),"PERSONAL_BACKUP_FOREIGN_REFERENCE");
+     need(d?.name===ROOT+path&&catalog(kind,plain(d.fields),pre),"PERSONAL_BACKUP_FOREIGN_REFERENCE");
      found={relativePath:path,fields:d.fields};append(kind,[found]);
     }
     await expand(kind,found);
@@ -323,8 +353,8 @@ export function reviewIsolatedPersonalLibrary({mode,bytes,trustedReceipt,expecte
 // This stage also covers structured note, blend and calculation collections;
 // Known nested runtime links are checked; other collections and operational completeness remain unreviewed.
 const preMode="isolated_pre_cutover_backup_test";
-const preSchema="RC4-pre-cutover-partial-v3-test-only";
-const preFormat="BM-PRE-CUTOVER-PARTIAL-TEST-3";
+const preSchema="RC4-pre-cutover-partial-v4-test-only";
+const preFormat="BM-PRE-CUTOVER-PARTIAL-TEST-4";
 const preReceiptFormat="BM-PRE-CUTOVER-RECEIPT-TEST-1";
 const sha=bytes=>createHash("sha256").update(bytes).digest("hex");
 const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
