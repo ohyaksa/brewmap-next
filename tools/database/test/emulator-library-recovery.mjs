@@ -142,7 +142,7 @@ async function libraryFixture(cutoverOnly){
    assert.equal((await beanEditor.read(cb.id)).region,"Synthetic amended region");
    assert.equal((await cutoverLibrary.list("purchases")).records[0].form.beanId,cb.id);
    const receiptStore=new Map();
-   const cutover=createIsolatedCutoverTransaction({mode:"isolated_cutover_transaction_test",client:cutoverClient,uid:cutoverAccount.uid,
+   const cutover=createIsolatedCutoverTransaction({mode:"isolated_cutover_transaction_test",initializationScope:"purchase_only_synthetic_rehearsal",client:cutoverClient,uid:cutoverAccount.uid,
     resolveAccountRecordScope:scope,validateDefinition:validate,now:()=>date,
     readVerifiedDeployment:async()=>({projectId:"brewmap-next",databaseId:"(default)",mainSha:"a".repeat(40),runtimeVersion:"550d8912-d241-45a6-94ae-aed19f5af6be",correctionRoutesDisabled:true}),
     loadIndependentReceipt:async({ownerUserId,manifestId})=>{assert.equal(ownerUserId,cutoverAccount.owner);return receiptStore.get(manifestId);},
