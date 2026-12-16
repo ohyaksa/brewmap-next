@@ -54,6 +54,7 @@
     "BM_CALC_HISTORY_ENABLED": "false",
     "BM_CALC_HISTORY_REVIEWED": "false",
     "BM_GATE_READ_ENABLED": "false",
-    "BM_GATE_READ_REVIEWED": "false"
+    "BM_GATE_READ_REVIEWED": "false",
+    "BM_PURCHASE_PREFLIGHT_READ_ENABLED": "false"
   }
 }
