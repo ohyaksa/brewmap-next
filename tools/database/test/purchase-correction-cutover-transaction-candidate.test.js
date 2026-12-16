@@ -6,7 +6,7 @@ import addFormats from "ajv-formats";
 import {mapPrivateBean} from "../src/owner-library-worker.mjs";
 import {purchaseRecords} from "../src/owner-library-form-mapping.mjs";
 import {createIsolatedCutoverTransaction,cutoverProvenanceId} from "../src/purchase-correction-cutover-transaction-candidate.mjs";
-import {captureIsolatedPreCutoverBackup,reviewIsolatedPreCutoverBackup,reviewPreCutoverCollectionScope} from "../src/purchase-correction-personal-library-candidate.mjs";
+import {captureIsolatedPreCutoverBackup,reviewIsolatedPreCutoverBackup,reviewPreCutoverCollectionScope,recheckIsolatedPreCutoverSnapshot} from "../src/purchase-correction-personal-library-candidate.mjs";
 import {createIsolatedLibraryCustody} from "../src/purchase-correction-library-custody-candidate.mjs";
 import {correctionAnchorId} from "../src/purchase-correction-integrity-candidate.mjs";
 import {correctionAction} from "../src/purchase-correction-audit-candidate.mjs";
@@ -20,7 +20,7 @@ const owner="usr1_"+"A".repeat(43),uid="synthetic-uid",legacy="synthetic-old-ref
 const root="projects/brewmap-next/databases/(default)/documents/";
 const encode=v=>v===null?{nullValue:null}:typeof v==="string"?{stringValue:v}:typeof v==="boolean"?{booleanValue:v}:typeof v==="number"?{doubleValue:v}:Array.isArray(v)?{arrayValue:{values:v.map(encode)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};
 const value=doc=>Object.fromEntries(Object.entries(doc.fields).map(([k,v])=>[k,decode(v)]));
-function fixture(){
+function fixture({initializationScope="purchase_only_synthetic_rehearsal"}={}){
  const records=new Map(),receipts=new Map();
  const put=(path,row)=>records.set(path,{name:root+path,fields:encode(row).mapValue.fields});
  const fv={source:{value:null,status:"not_stated",unit:null,raw_text:null,evidence_refs:[]},effective:{value:null,status:"not_yet_recorded",unit:null,policy_id:null}};
@@ -59,7 +59,7 @@ function fixture(){
    return {result};
   });tail=run.catch(()=>{});return run;
  }};
- const service=createIsolatedCutoverTransaction({mode:"isolated_cutover_transaction_test",client,uid,validateDefinition,now:()=>now,
+ const service=createIsolatedCutoverTransaction({mode:"isolated_cutover_transaction_test",initializationScope,client,uid,validateDefinition,now:()=>now,
   resolveAccountRecordScope:async({authUid})=>({authUid,ownerUserId:owner,lifecycleStatus:active?"ACTIVE":"SUSPENDED",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true}),
   readVerifiedDeployment:async()=>({projectId:"brewmap-next",databaseId:"(default)",mainSha:(changeDeployment&&++readCount%2===0?"b":"a").repeat(40),runtimeVersion:"550d8912-d241-45a6-94ae-aed19f5af6be",correctionRoutesDisabled:true}),
   loadIndependentReceipt:async({ownerUserId,manifestId})=>{assert.equal(ownerUserId,owner);return receipts.get(manifestId);},
@@ -307,7 +307,7 @@ test("pre-cutover retains explicit evidence and policy references and accounts f
  f.put("brew_guides/guide",guide);
  const recipe={recipe_id:"recipe",recipe_name:"Synthetic",recipe_family:"user_manual",recipe_kind:"user_single",device_id:"synthetic-device",applicability_scope:{},catalog_status:"private_user_record",source_grade:"S1",source_refs:["evidence"],brew_guide_ids:["guide"],current_version_id:"version",access_scope:"private",owner_user_id:owner};
  f.put("recipes/recipe",recipe);
- f.put("recipe_versions/version",{recipe_version_id:"version",recipe_id:"recipe",version:"1",version_status:"published",is_immutable:true,applicability_scope:{},parameters:{},pour_events:[],data_provenance:{},testing_status:"not_tested"});
+ f.put("recipe_versions/version",{recipe_version_id:"version",recipe_id:"recipe",version:"1",version_status:"published",is_immutable:true,applicability_scope:{},parameters:{},pour_events:[],data_provenance:{},testing_status:"not_tested",readiness_status:"needs_input"});
  const scope={authUid:uid,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true};
  const args={mode:"isolated_pre_cutover_backup_test",client:f.client,uid,resolveAccountRecordScope:async()=>scope,readVerifiedDeployment:async()=>({projectId:"brewmap-next",databaseId:"(default)",mainSha:"a".repeat(40),runtimeVersion:"550d8912-d241-45a6-94ae-aed19f5af6be",correctionRoutesDisabled:true}),validateDefinition,createdAt:now,backupId:"policy"};
  const before=structuredClone(f.records),saved=await captureIsolatedPreCutoverBackup(args),rows=JSON.parse(saved.bytes).backup.payload.records_by_collection;
@@ -318,5 +318,22 @@ test("pre-cutover retains explicit evidence and policy references and accounts f
  assert.throws(()=>reviewPreCutoverCollectionScope({schemaCollections:[...schemaCollections,"new_unknown"]}),/UNCLASSIFIED_COLLECTION/);
  f.records.delete("default_value_policies/policy");
  await assert.rejects(captureIsolatedPreCutoverBackup(args),/PERSONAL_BACKUP_FOREIGN_REFERENCE/);
+ assert.equal(f.commits(),0);
+});
+
+
+test("read-only default blocks initialization even with valid purchase proof; matching partial full snapshot is still ineligible",async()=>{
+ const f=fixture({initializationScope:"read_only"}),before=structuredClone(f.records);
+ const scope={authUid:uid,ownerUserId:owner,lifecycleStatus:"ACTIVE",identityMappingVerified:true,legacyRecordOwnerId:legacy,legacyRecordReferenceVerified:true};
+ const args={mode:"isolated_pre_cutover_backup_test",client:f.client,uid,resolveAccountRecordScope:async()=>scope,readVerifiedDeployment:async()=>({projectId:"brewmap-next",databaseId:"(default)",mainSha:"a".repeat(40),runtimeVersion:"550d8912-d241-45a6-94ae-aed19f5af6be",correctionRoutesDisabled:true}),validateDefinition,createdAt:now,backupId:"partial-gate"};
+ const saved=await captureIsolatedPreCutoverBackup(args);
+ f.receipts.set(args.backupId,saved.cutoverReceipt);
+ await assert.rejects(f.service.initialize({bytes:saved.cutoverBytes,manifestId:args.backupId}),/COMPLETE_BACKUP_REQUIRED/);
+ const review={...args,bytes:saved.bytes,trustedReceipt:saved.receipt,cutoverBytes:saved.cutoverBytes,trustedCutoverReceipt:saved.cutoverReceipt,verifiedScope:scope,authenticatedUid:uid};
+ assert.deepEqual(await recheckIsolatedPreCutoverSnapshot(review),{status:"PARTIAL_SNAPSHOT_MATCHED",initializationEligible:false,writeCount:0});
+ assert.deepEqual(f.records,before);
+ const bean=mapPrivateBean({owner,ownerField:"owner_user_id",operationId:"changed-since-backup",createdAt:now,input:{name:"New synthetic",country:"",region:"",farm:"",producer:"",varieties:"",process:"",altitude:""}});
+ f.put("bean_masters/"+bean.bean_id,bean);
+ await assert.rejects(recheckIsolatedPreCutoverSnapshot(review),/SNAPSHOT_CHANGED/);
  assert.equal(f.commits(),0);
 });
